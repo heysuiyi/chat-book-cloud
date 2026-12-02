@@ -5,14 +5,23 @@
             <span class="conversation-name">{{ friend.username }}</span>
             <span class="conversation-preview">{{ friend.lastChat || friend.profile || '暂无消息' }}</span>
         </span>
-        <time v-if="friend.lastTime" class="conversation-time">{{ friend.lastTime.slice(11, 16) }}</time>
+        <span v-if="lastTime" class="conversation-time">{{ lastTime }}</span>
     </button>
 </template>
 
 <script setup>
-defineProps({
+import { computed } from 'vue';
+
+const props = defineProps({
     friend: { type: Object, required: true },
     active: { type: Boolean, default: false }
+});
+
+const timeFormat = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false });
+const lastTime = computed(() => {
+    const value = props.friend.lastTime;
+    if (value instanceof Date) return timeFormat.format(value);
+    return typeof value === 'string' ? value.slice(11, 16) : '';
 });
 </script>
 

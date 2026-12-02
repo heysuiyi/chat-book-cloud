@@ -90,7 +90,7 @@ export function useChatLogic() {
         if (viewport) viewport.scrollTop = viewport.scrollHeight;
     }
 
-    function setPreview(friend, content, sentTime = new Date().toISOString()) {
+    function setPreview(friend, content, sentTime = new Date()) {
         friend.lastChat = content;
         friend.lastTime = sentTime;
     }

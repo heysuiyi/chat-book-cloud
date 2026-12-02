@@ -133,6 +133,7 @@ const signedIn = ref(Boolean(getAccessToken()));
 const profile = ref(null);
 watch(() => route.path, () => {
     mobileOpen.value = compact.value && section.value === 'chat';
+    if (!compact.value && section.value === 'chat') desktopOpen.value = true;
 }, { immediate: true });
 
 function resizeNavigation(event) {

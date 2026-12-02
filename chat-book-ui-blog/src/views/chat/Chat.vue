@@ -33,7 +33,9 @@
                         <button class="chat-button" type="button" @click="selectFriend(selectedFriend)">重试</button>
                     </div>
                     <p v-else-if="!messages.length" class="chat-status">暂无消息</p>
-                    <ChatMessage v-for="(message, index) in messages" :key="message.id ?? index" :message="message" />
+                    <div v-if="messages.length" class="chat-message-stream">
+                        <ChatMessage v-for="(message, index) in messages" :key="message.id ?? index" :message="message" />
+                    </div>
                 </div>
 
                 <form class="chat-composer" @submit.prevent="sendMessage">
@@ -132,6 +134,7 @@ onUnmounted(destroyChat);
     overscroll-behavior: contain;
     padding: 16px clamp(12px, 3vw, 32px);
 }
+.chat-message-stream { display: flex; flex-direction: column; justify-content: flex-end; min-height: 100%; }
 .chat-status { --chat-tint: var(--workspace-selection); padding: 16px 8px; text-align: center; color: var(--text-color-secondary); font-size: 13px; }
 .chat-status .chat-button { margin-top: 8px; }
 .chat-thread-empty { margin: auto; padding: 16px; text-align: center; color: var(--text-color-secondary); font-size: 14px; }
