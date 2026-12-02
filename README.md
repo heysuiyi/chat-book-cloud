@@ -13,7 +13,7 @@ Chat Book Cloud 是一个面向技术内容社区、知识库管理与 AI 辅助
 
 - 一体化内容平台：同一套系统同时覆盖阅读、创作、互动、社交、私聊和后台治理
 - Agent 深度嵌入写作流程：从选题澄清、草稿生成、版本优化到编辑器改写，形成连续共创体验
-- 微服务边界清晰：Gateway、Auth、Article、User、Interaction、Social、Chat、Agent 各司其职
+- 微服务边界清晰：Gateway、User、Article、Interaction、Social、Chat、Agent 各司其职
 - 双前端协同：博客前台服务读者与作者，管理端服务运营与审核
 - 工程化基础完整：Docker Compose、CI/CD、Nacos、Redis、RabbitMQ、MinIO、Knife4j 已基本成型
 
@@ -26,11 +26,11 @@ chat-book-ui-blog (Vue 3)         chat-book-ui-admin (Vue 3 + TS)
           |                                   |
           +----------- Gateway 统一入口 -----------+
                               |
-    +---------+---------+---------+---------+---------+---------+---------+
-    |         |         |         |         |         |         |         |
-  Auth      User     Article  Interaction  Social    Chat     Agent
-    |         |         |         |         |         |         |
-    +---------------- MySQL / Redis / RabbitMQ / MinIO / Nacos --+
+    +---------+---------+---------+---------+---------+---------+
+    |         |         |         |         |         |
+  User     Article  Interaction  Social    Chat     Agent
+    |         |         |         |         |         |
+    +-------------- MySQL / Redis / RabbitMQ / MinIO / Nacos --+
 ```
 
 - Gateway 负责统一入口、路由转发与认证透传
@@ -174,7 +174,6 @@ chat-book-cloud/
 │   ├── chat-book-cloud-api-social
 │   └── chat-book-cloud-api-user
 ├── chat-book-cloud-gateway              # 网关服务，默认 8080
-├── chat-book-cloud-auth                 # 认证服务，默认 8081
 ├── chat-book-cloud-article              # 文章服务，默认 8082
 ├── chat-book-cloud-user                 # 用户服务，默认 8083
 ├── chat-book-cloud-interaction          # 互动服务，默认 8084
@@ -194,9 +193,8 @@ chat-book-cloud/
 | 模块 | 默认端口 | 说明 |
 | --- | --- | --- |
 | Gateway | `8080` | 统一网关入口 |
-| Auth | `8081` | 注册、登录、验证码、刷新 Token、登出、OAuth2 |
 | Article | `8082` | 文章、标签、草稿、文件、后台内容治理 |
-| User | `8083` | 用户资料、头像、后台用户治理 |
+| User | `8083` | 注册、登录、验证码、会话续期、用户资料和后台用户治理 |
 | Interaction | `8084` | 点赞、收藏、评论、通知、评论治理 |
 | Chat | `8085` | 私聊消息与未读统计 |
 | Social | `8086` | 关注、好友、关系查询 |
@@ -229,14 +227,16 @@ chat-book-cloud/
 
 | 变量 | 用途 | 是否必需 |
 | --- | --- | --- |
-| `GOOGLE_CLIENT_ID` | Google OAuth2 登录 | Auth 使用时必需 |
-| `GOOGLE_CLIENT_SECRET` | Google OAuth2 登录 | Auth 使用时必需 |
+| `GOOGLE_CLIENT_ID` | Google OAuth2 登录 | 启用 Google 登录时必需 |
+| `GOOGLE_CLIENT_SECRET` | Google OAuth2 登录 | 启用 Google 登录时必需 |
+| `OAUTH2_PUBLIC_BASE_URL` | 对外访问 OAuth 网关的地址，如 `https://putl.online` | 自定义部署域名时配置 |
 | `OAUTH2_SUCCESS_REDIRECT_URL` | OAuth2 成功后跳转地址 | 推荐配置 |
+| `QQ_SMTP` | 邮箱验证码的 SMTP 授权码 | 发送验证码时必需 |
 | `ANTHROPIC_API_KEY` | Agent 模型调用 | Agent 使用时必需 |
 | `ANTHROPIC_BASE_URL` | Agent 模型网关地址 | 可选，默认已提供 |
 | `MYSQL_HOST` / `MYSQL_PORT` | 各服务数据库连接 | 本地或 Docker 运行时需要 |
 | `REDIS_HOST` / `REDIS_PORT` | Redis 连接 | 相关服务需要 |
-| `RABBITMQ_HOST` / `RABBITMQ_PORT` | RabbitMQ 连接 | Auth / Article / User / Interaction 需要 |
+| `RABBITMQ_HOST` / `RABBITMQ_PORT` | RabbitMQ 连接 | Article / User / Interaction 需要 |
 | `MINIO_ENDPOINT` / `MINIO_ACCESS_KEY` / `MINIO_SECRET_KEY` | 文件与头像存储 | Article / User / Interaction 需要 |
 | `MINIO_PUBLIC_URL` | 前端可访问的对象存储地址 | 推荐配置 |
 
@@ -253,7 +253,6 @@ cp .env.example .env
 推荐先创建以下数据库：
 
 ```sql
-CREATE DATABASE IF NOT EXISTS chat_book_auth;
 CREATE DATABASE IF NOT EXISTS chat_book_user;
 CREATE DATABASE IF NOT EXISTS chat_book_article;
 CREATE DATABASE IF NOT EXISTS chat_book_interaction;
@@ -276,13 +275,12 @@ mvn clean install -DskipTests
 按推荐顺序启动服务：
 
 1. `chat-book-cloud-gateway`
-2. `chat-book-cloud-auth`
+2. `chat-book-cloud-user`
 3. `chat-book-cloud-agent`
-4. `chat-book-cloud-user`
-5. `chat-book-cloud-article`
-6. `chat-book-cloud-interaction`
-7. `chat-book-cloud-chat`
-8. `chat-book-cloud-social`
+4. `chat-book-cloud-article`
+5. `chat-book-cloud-interaction`
+6. `chat-book-cloud-chat`
+7. `chat-book-cloud-social`
 
 单模块打包：
 
@@ -340,7 +338,7 @@ docker compose --env-file .env -f docker-compose.dev.yml up -d --build
 ### 1. 密码登录
 
 ```bash
-curl -X POST "http://localhost:8080/api/auth/account/login/password" \
+curl -X POST "http://localhost:8080/api/user/account/login/password" \
   -H "Content-Type: application/json" \
   -d "{\"username\":\"admin\",\"password\":\"123456\"}"
 ```
@@ -387,7 +385,6 @@ curl -X POST "http://localhost:8080/api/article/admin/review/approve" \
 各后端服务均集成了 Knife4j / OpenAPI 3，通常可通过各服务自身的 `doc.html` 查看接口文档，例如：
 
 - Gateway: [http://localhost:8080/doc.html](http://localhost:8080/doc.html)
-- Auth: [http://localhost:8081/doc.html](http://localhost:8081/doc.html)
 - Article: [http://localhost:8082/doc.html](http://localhost:8082/doc.html)
 - User: [http://localhost:8083/doc.html](http://localhost:8083/doc.html)
 - Interaction: [http://localhost:8084/doc.html](http://localhost:8084/doc.html)
@@ -397,15 +394,15 @@ curl -X POST "http://localhost:8080/api/article/admin/review/approve" \
 
 ### 主要接口分组
 
-#### Auth
+#### User 账户
 
-- `POST /auth/account/login`
-- `POST /auth/account/login/password`
-- `POST /auth/account/login/captcha`
-- `POST /auth/account/register`
-- `GET /auth/account/captcha`
-- `POST /auth/account/refresh`
-- `POST /auth/account/logout`
+- `POST /user/account/login`
+- `POST /user/account/login/password`
+- `POST /user/account/login/captcha`
+- `POST /user/account/register`
+- `GET /user/account/captcha`
+- `POST /user/account/refresh`
+- `POST /user/account/logout`
 
 #### Article / Page / Tag / Draft
 
@@ -508,6 +505,10 @@ npm run build
 ## 开发说明
 
 ### 认证链路
+
+- User 提供注册、登录、验证码和会话管理。前端通过网关访问 `/api/user/account/**`。
+- 首次部署合并后的 User 服务时，旧的刷新令牌会失效，已有会话在下次需要续期时重新登录。
+- Google 登录走 `/api/user/oauth2/authorization/google`。Google OAuth 客户端需登记实际访问域名下的 `/api/user/oauth2/callback/google`。Vite 本地开发默认使用 `http://localhost:8080/api/user/oauth2/callback/google`。Compose 从 `OAUTH2_PUBLIC_BASE_URL` 读取公开地址。
 
 - Gateway 负责校验 JWT 并透传用户信息 Header
 - 业务服务通过 `UserContextFilter` 建立当前用户上下文

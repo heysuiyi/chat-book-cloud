@@ -10,7 +10,7 @@
         <relativePath>../pom.xml</relativePath>
     </parent>
 
-    <description>用户信息模块</description>
+    <description>用户账号、认证和资料服务</description>
     <artifactId>chat-book-cloud-user</artifactId>
 
     <dependencies>
@@ -49,6 +49,11 @@
         <dependency>
             <groupId>fun.amireux</groupId>
             <artifactId>chat-book-cloud-security-mvc</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-oauth2-client</artifactId>
         </dependency>
 
         <!-- Nacos 注册中心 -->

@@ -25,16 +25,15 @@ import java.util.List;
 public class AuthenticationFilter implements GlobalFilter, Ordered {
 
     private static final List<String> PUBLIC_AUTH_PATH_PATTERNS = List.of(
-            "/api/auth/account/login",
-            "/api/auth/account/login/password",
-            "/api/auth/account/login/captcha",
-            "/api/auth/account/register",
-            "/api/auth/account/registered",
-            "/api/auth/account/captcha",
-            "/api/auth/account/refresh",
-            "/api/auth/account/logout",
-            "/api/auth/oauth2/**",
-            "/api/auth/login/oauth2/**"
+            "/api/user/account/login",
+            "/api/user/account/login/password",
+            "/api/user/account/login/captcha",
+            "/api/user/account/register",
+            "/api/user/account/captcha",
+            "/api/user/account/refresh",
+            "/api/user/account/logout",
+            "/api/user/oauth2/authorization/google",
+            "/api/user/oauth2/callback/google"
     );
 
     private final JwtUtil jwtUtil;

@@ -136,7 +136,7 @@ function isUnauthorized(code) {
 
 function isRefreshRequest(config) {
     const url = String(config?.url || '');
-    return url.includes('/auth/account/refresh');
+    return url.includes('/user/account/refresh');
 }
 
 function redirectToLogin() {

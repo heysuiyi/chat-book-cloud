@@ -7,8 +7,3 @@ export const API_CONFIG = {
     baseURL: (import.meta.env.VITE_APP_BASE_URL ?? import.meta.env.VITE_API_BASE_URL ?? ''),
     timeout: 8000,
 };
-
-export const AUTH_CONFIG = {
-    // Empty string means same-origin OAuth entrypoint (recommended for production).
-    baseURL: (import.meta.env.VITE_AUTH_BASE_URL ?? ''),
-};

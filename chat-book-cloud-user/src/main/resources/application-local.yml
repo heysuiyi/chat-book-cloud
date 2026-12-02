@@ -23,3 +23,7 @@ minio:
   secret-key: ${MINIO_SECRET_KEY:admin@2026}
   bucket: ${MINIO_BUCKET:chat-book-images}
   public-url: ${MINIO_PUBLIC_URL:http://localhost:9000}
+
+oauth2:
+  success:
+    redirect-url: ${OAUTH2_SUCCESS_REDIRECT_URL:http://localhost:5173/login}

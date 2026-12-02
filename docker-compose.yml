@@ -99,32 +99,6 @@ services:
     networks:
       - chat-book-net
 
-  # --- 7. 认证服务 ---
-  auth:
-    image: chat-book-cloud-auth:local
-    container_name: auth
-    restart: always
-    build: ./chat-book-cloud-auth
-    ports:
-      - "8081:8081"
-    environment:
-      SPRING_PROFILES_ACTIVE: local
-      NACOS_SERVER_ADDR: nacos:8848
-      MYSQL_HOST: mysql
-      REDIS_HOST: redis
-      RABBITMQ_HOST: rabbitmq
-      RABBITMQ_USERNAME: admin
-      RABBITMQ_PASSWORD: admin@2026
-      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:?GOOGLE_CLIENT_ID is required for auth oauth2 login}
-      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:?GOOGLE_CLIENT_SECRET is required for auth oauth2 login}
-      OAUTH2_SUCCESS_REDIRECT_URL: ${OAUTH2_SUCCESS_REDIRECT_URL:-http://localhost:5173/login}
-    depends_on:
-      - mysql
-      - redis
-      - rabbitmq
-    networks:
-      - chat-book-net
-
   agent:
     image: chat-book-cloud-agent:local
     container_name: agent
@@ -160,6 +134,11 @@ services:
       RABBITMQ_HOST: rabbitmq
       RABBITMQ_USERNAME: admin
       RABBITMQ_PASSWORD: admin@2026
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      OAUTH2_PUBLIC_BASE_URL: ${OAUTH2_PUBLIC_BASE_URL:-http://localhost}
+      OAUTH2_SUCCESS_REDIRECT_URL: ${OAUTH2_SUCCESS_REDIRECT_URL:-http://localhost/login}
+      QQ_SMTP: ${QQ_SMTP:-}
       MINIO_ENDPOINT: http://minio:9000
       MINIO_ACCESS_KEY: admin
       MINIO_SECRET_KEY: admin@2026
@@ -231,7 +210,6 @@ services:
       - "80:80"
     environment:
       GATEWAY_PROXY_TARGET: http://gateway:8080
-      AUTH_PROXY_TARGET: http://auth:8081
       MINIO_PROXY_TARGET: http://minio:9000
     depends_on:
       - gateway

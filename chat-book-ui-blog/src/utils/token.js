@@ -85,7 +85,7 @@ export async function refreshAccessToken() {
     refreshingPromise = (async () => {
         try {
             const baseURL = getApiBaseURL();
-            const response = await fetch(`${baseURL}/api/auth/account/refresh`, {
+            const response = await fetch(`${baseURL}/api/user/account/refresh`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ refreshToken }),
@@ -127,7 +127,7 @@ export async function logoutAndRevoke() {
     if (refreshToken) {
         try {
             const baseURL = getApiBaseURL();
-            await fetch(`${baseURL}/api/auth/account/logout`, {
+            await fetch(`${baseURL}/api/user/account/logout`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ refreshToken }),

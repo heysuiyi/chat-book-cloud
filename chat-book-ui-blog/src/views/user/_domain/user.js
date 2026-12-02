@@ -1,8 +1,8 @@
-import { AUTH_CONFIG } from '@/config'
+import { API_CONFIG } from '@/config'
 import request from '@/utils/http.js'
 
 export function login(params) {
-    return request.post('/auth/account/login/password', {
+    return request.post('/user/account/login/password', {
         username: params.username,
         email: params.email,
         password: params.password
@@ -10,14 +10,14 @@ export function login(params) {
 }
 
 export function loginByEmailCode(params) {
-    return request.post('/auth/account/login/captcha', {
+    return request.post('/user/account/login/captcha', {
         email: params.email,
         captcha: params.captcha
     });
 }
 
 export function signUp(params) {
-    return request.post('/auth/account/register', {
+    return request.post('/user/account/register', {
         email: params.email,
         username: params.username,
         password: params.password,
@@ -26,7 +26,7 @@ export function signUp(params) {
 }
 
 export function captcha(email) {
-    return request.get('/auth/account/captcha', { params: { email } });
+    return request.get('/user/account/captcha', { params: { email } });
 }
 
 export function getUserBySelf() {
@@ -52,5 +52,5 @@ export function uploadAvatar(file) {
 }
 
 export function oauthLogin(provider) {
-    window.location.href = `${AUTH_CONFIG.baseURL}/oauth2/authorization/${provider}`;
+    window.location.href = `${API_CONFIG.baseURL}/api/user/oauth2/authorization/${provider}`;
 }

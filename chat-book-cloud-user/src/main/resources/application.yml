@@ -22,7 +22,7 @@ spring:
     # 163     smtp.163.com       端口号465或994
     host: smtp.qq.com
     #发送者邮箱
-    username: 1711858319@qq.com
+    username: ${Email:1711858319@qq.com}
     #配置密码,注意不是真正的密码，而是刚刚申请到的授权码
     password: ${QQ_SMTP:}
     #端口号465或587
@@ -62,3 +62,10 @@ resilience4j:
 mybatis-plus:
   configuration:
     log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
+
+auth:
+  jwt-access-expiration: 120
+  jwt-refresh-expiration: 7
+
+server:
+  forward-headers-strategy: framework

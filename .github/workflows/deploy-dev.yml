@@ -26,7 +26,6 @@ jobs:
     env:
       FILE_STORAGE_BASE_URL: ${{ vars.FILE_STORAGE_BASE_URL || '' }}
       VITE_APP_BASE_URL: ${{ vars.VITE_APP_BASE_URL || '' }}
-      VITE_AUTH_BASE_URL: ${{ vars.VITE_AUTH_BASE_URL || '' }}
       NACOS_SERVER_ADDR: ${{ vars.NACOS_SERVER_ADDR || '10.0.0.2:8848' }}
       NACOS_USERNAME: ${{ vars.NACOS_USERNAME || 'nacos' }}
       NACOS_PASSWORD: ${{ secrets.NACOS_PASSWORD || vars.NACOS_PASSWORD || '' }}
@@ -44,7 +43,9 @@ jobs:
       MINIO_BUCKET: ${{ vars.MINIO_BUCKET || 'chat-book-images' }}
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY || vars.ANTHROPIC_API_KEY || '' }}
       ANTHROPIC_BASE_URL: ${{ vars.ANTHROPIC_BASE_URL || 'https://api.minimaxi.com/anthropic' }}
+      QQ_SMTP: ${{ secrets.QQ_SMTP || '' }}
       GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID || vars.GOOGLE_CLIENT_ID || '' }}
+      OAUTH2_PUBLIC_BASE_URL: ${{ vars.OAUTH2_PUBLIC_BASE_URL || '' }}
       GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET || vars.GOOGLE_CLIENT_SECRET || '' }}
       OAUTH2_SUCCESS_REDIRECT_URL: ${{ vars.OAUTH2_SUCCESS_REDIRECT_URL || 'https://putl.online/login' }}
       CHAT_BOOK_MCP_TOKEN: ${{ secrets.CHAT_BOOK_MCP_TOKEN || vars.CHAT_BOOK_MCP_TOKEN || '' }}
@@ -120,7 +121,6 @@ jobs:
 
           service_map = {
               "chat-book-cloud-gateway/": ("gateway", "chat-book-cloud-gateway"),
-              "chat-book-cloud-auth/": ("auth", "chat-book-cloud-auth"),
               "chat-book-cloud-agent/": ("agent", "chat-book-cloud-agent"),
               "chat-book-cloud-user/": ("user", "chat-book-cloud-user"),
               "chat-book-cloud-article/": ("article", "chat-book-cloud-article"),
@@ -133,7 +133,6 @@ jobs:
           }
           backend_services = [
               ("gateway", "chat-book-cloud-gateway"),
-              ("auth", "chat-book-cloud-auth"),
               ("agent", "chat-book-cloud-agent"),
               ("user", "chat-book-cloud-user"),
               ("article", "chat-book-cloud-article"),

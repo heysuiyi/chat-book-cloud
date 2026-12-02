@@ -16,42 +16,12 @@ services:
       REDIS_HOST: ${REDIS_HOST:-10.0.0.2}
       REDIS_PORT: ${REDIS_PORT:-6379}
       REDIS_PASSWORD: ${REDIS_PASSWORD:-}
-      AUTH_SERVICE_URI: http://auth:8081
       ARTICLE_SERVICE_URI: http://article:8082
       USER_SERVICE_URI: http://user:8083
       CHAT_SERVICE_URI: http://chat:8085
       AGENT_SERVICE_URI: http://agent:8087
       INTERACTION_SERVICE_URI: http://interaction:8084
       SOCIAL_SERVICE_URI: http://social:8086
-    networks:
-      - chat-book-net
-
-  auth:
-    image: chat-book-cloud-auth:dev
-    container_name: auth
-    restart: always
-    build: ./chat-book-cloud-auth
-    ports:
-      - "8081:8081"
-    environment:
-      SPRING_PROFILES_ACTIVE: dev
-      NACOS_SERVER_ADDR: ${NACOS_SERVER_ADDR:-10.0.0.2:8848}
-      NACOS_USERNAME: ${NACOS_USERNAME:-nacos}
-      NACOS_PASSWORD: ${NACOS_PASSWORD:-}
-      SPRING_CLOUD_NACOS_DISCOVERY_IP: ${NACOS_REGISTER_IP:-10.0.0.1}
-      SPRING_CLOUD_NACOS_DISCOVERY_PORT: 8081
-      MYSQL_HOST: ${MYSQL_HOST:-10.0.0.2}
-      MYSQL_PORT: ${MYSQL_PORT:-3306}
-      REDIS_HOST: ${REDIS_HOST:-10.0.0.2}
-      REDIS_PORT: ${REDIS_PORT:-6379}
-      RABBITMQ_HOST: ${RABBITMQ_HOST:-10.0.0.2}
-      RABBITMQ_PORT: ${RABBITMQ_PORT:-5672}
-      RABBITMQ_USERNAME: ${RABBITMQ_USERNAME:-admin}
-      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-admin@2026}
-      SERVER_FORWARD_HEADERS_STRATEGY: framework
-      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:?GOOGLE_CLIENT_ID is required for auth oauth2 login}
-      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:?GOOGLE_CLIENT_SECRET is required for auth oauth2 login}
-      OAUTH2_SUCCESS_REDIRECT_URL: ${OAUTH2_SUCCESS_REDIRECT_URL:-https://putl.online/login}
     networks:
       - chat-book-net
 
@@ -100,6 +70,11 @@ services:
       RABBITMQ_PORT: ${RABBITMQ_PORT:-5672}
       RABBITMQ_USERNAME: ${RABBITMQ_USERNAME:-admin}
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-admin@2026}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      OAUTH2_PUBLIC_BASE_URL: ${OAUTH2_PUBLIC_BASE_URL:-https://putl.online}
+      OAUTH2_SUCCESS_REDIRECT_URL: ${OAUTH2_SUCCESS_REDIRECT_URL:-https://putl.online/login}
+      QQ_SMTP: ${QQ_SMTP:-}
       MINIO_ENDPOINT: ${MINIO_ENDPOINT:-http://10.0.0.2:9000}
       MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-admin}
       MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-admin@2026}
@@ -236,7 +211,6 @@ services:
       - "80"
     environment:
       GATEWAY_PROXY_TARGET: http://gateway:8080
-      AUTH_PROXY_TARGET: http://auth:8081
       MINIO_PROXY_TARGET: ${MINIO_PROXY_TARGET:-http://10.0.0.2:9000}
     depends_on:
       - gateway

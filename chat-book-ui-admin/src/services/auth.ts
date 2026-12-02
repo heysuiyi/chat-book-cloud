@@ -103,7 +103,7 @@ export async function revokeAndClearSession(): Promise<void> {
   const refreshToken = readRefreshToken();
   if (refreshToken && shouldRevokeSessionOnLogout()) {
     try {
-      await fetch(`${getBrowserApiBaseUrl()}/auth/account/logout`, {
+      await fetch(`${getBrowserApiBaseUrl()}/user/account/logout`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ refreshToken }),

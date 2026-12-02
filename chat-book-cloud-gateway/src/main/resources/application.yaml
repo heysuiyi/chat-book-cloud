@@ -34,20 +34,6 @@ spring:
         # 格式规范: /api/{service-name}/* → StripPrefix=1
         # 路由规则: Path=/api/xxx/** → 裁剪后传递 /xxx/** 给下游服务
 
-        # 认证服务 - /api/auth/**
-        - id: auth-service
-          uri: ${AUTH_SERVICE_URI:lb://chat-book-cloud-auth}
-          predicates:
-            - Path=/api/auth/**
-          filters:
-            - StripPrefix=1
-            - name: RequestRateLimiter
-              args:
-                key-resolver: "#{@userOrIpKeyResolver}"
-                redis-rate-limiter.replenishRate: ${GATEWAY_RATE_LIMIT_REPLENISH_RATE:20}
-                redis-rate-limiter.burstCapacity: ${GATEWAY_RATE_LIMIT_BURST_CAPACITY:40}
-                redis-rate-limiter.requestedTokens: ${GATEWAY_RATE_LIMIT_REQUESTED_TOKENS:1}
-
         # 文章服务核心业务 - /api/article/**, /api/page/**, /api/author-tag/**, /api/system-tag/**, /api/tag-map/**
         - id: article-service
           uri: ${ARTICLE_SERVICE_URI:lb://chat-book-cloud-article}

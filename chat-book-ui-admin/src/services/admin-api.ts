@@ -157,7 +157,7 @@ async function tryRefreshToken(): Promise<boolean> {
   refreshingPromise = (async () => {
     try {
       const response = await fetch(
-        `${getBrowserApiBaseUrl()}/auth/account/refresh`,
+        `${getBrowserApiBaseUrl()}/user/account/refresh`,
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -353,7 +353,7 @@ function mapInteractionReviewStats(stats: BackendInteractionReviewStats): Intera
 
 export function loginAdmin(username: string, password: string) {
   return requestBrowser<LoginVO>(
-    "/auth/account/login/password",
+    "/user/account/login/password",
     {
       method: "POST",
       body: JSON.stringify({
