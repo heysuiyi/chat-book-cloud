@@ -7,6 +7,8 @@ export const CATEGORY_ENUM = {
     MYSQL: 2,
     ALGORITHM: 3,
     OTHER: 4,
+    EVERYDAY_OBJECTS: 5,
+    THINKING: 6,
 };
 
 /**
@@ -18,6 +20,8 @@ export const CATEGORY_NAMES = {
     [CATEGORY_ENUM.MYSQL]: 'MySQL',
     [CATEGORY_ENUM.ALGORITHM]: '算法',
     [CATEGORY_ENUM.OTHER]: '其他',
+    [CATEGORY_ENUM.EVERYDAY_OBJECTS]: '日常事物',
+    [CATEGORY_ENUM.THINKING]: '思维与决策',
 };
 
 /**

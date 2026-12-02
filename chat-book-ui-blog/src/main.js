@@ -11,11 +11,10 @@ import { initSiteTheme } from '@/composables/useSiteTheme.js'
 
 const APP_NAME = '平安喜乐'
 const ROUTE_TITLES = {
-    Home: '首页',
+    Home: '全部文章',
+    CategoryArticles: '文章分类',
     Learn: '学习',
     Practice: '实战',
-    Tags: '标签',
-    TagArticles: '标签文章',
     Backend: '后端',
     Frontend: '前端',
     Mysql: 'MySQL',
@@ -26,7 +25,6 @@ const ROUTE_TITLES = {
     Profile: '个人主页',
     ProfileEdit: '编辑资料',
     Chat: '聊天',
-    List: '搜索结果',
     CreativeHome: '创作中心',
     Content: '内容管理',
     Drafts: '草稿箱',

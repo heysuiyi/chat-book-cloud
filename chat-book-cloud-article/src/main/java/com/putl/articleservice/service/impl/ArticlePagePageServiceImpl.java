@@ -3,6 +3,7 @@ package com.putl.articleservice.service.impl;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.putl.articleservice.controller.dto.AdminArticlePageRequestDTO;
+import com.putl.articleservice.controller.dto.MultiFilterPageRequestDTO;
 import com.putl.articleservice.controller.vo.ArticleListVO;
 import com.putl.articleservice.enums.ArticleStatus;
 import com.putl.articleservice.mapper.entity.ArticleDO;
@@ -598,8 +599,11 @@ public class ArticlePagePageServiceImpl extends BaseAbstractArticle implements A
     }
 
     @Override
-    public PageResult<ArticleListVO> getMultiFilterPage(Integer pageNo, Integer pageSize, Integer contentType, Integer category, String authorTagName) {
+    public PageResult<ArticleListVO> getMultiFilterPage(MultiFilterPageRequestDTO request) {
         List<Integer> articleIds = null;
+        String authorTagName = request.getAuthorTagName();
+        List<Integer> categories = request.getCategories();
+        String keyword = request.getKeyword();
 
         // 如果有标签筛选，先获取标签关联的文章ID
         if (StringUtils.hasText(authorTagName)) {
@@ -610,12 +614,15 @@ public class ArticlePagePageServiceImpl extends BaseAbstractArticle implements A
         }
 
         // 构建查询条件
-        return toBean(pageNo, pageSize, Wrappers.<ArticleDO>lambdaQuery()
-                .eq(contentType != null, ArticleDO::getContentType, contentType)
-                .eq(category != null, ArticleDO::getCategory, category)
+        return toBean(request.getPageNo(), request.getPageSize(), Wrappers.<ArticleDO>lambdaQuery()
+                .eq(request.getContentType() != null, ArticleDO::getContentType, request.getContentType())
+                .eq(request.getCategory() != null, ArticleDO::getCategory, request.getCategory())
+                .in(categories != null && !categories.isEmpty(), ArticleDO::getCategory, categories)
                 .in(articleIds != null, ArticleDO::getId, articleIds)
+                .and(StringUtils.hasText(keyword), query -> query
+                        .like(ArticleDO::getTitle, keyword).or().like(ArticleDO::getAbstractText, keyword))
                 .eq(ArticleDO::getStatus, ArticleStatus.PUBLISHED)
-                .orderByDesc(ArticleDO::getCreateTime));
+                .orderByDesc(ArticleDO::getCreateTime, ArticleDO::getId));
     }
 
     @Override

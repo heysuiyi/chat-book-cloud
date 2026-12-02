@@ -62,24 +62,17 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .workspace-layout {
-    position: fixed;
-    top: 0;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    width: 100vw;
-    height: 100vh;
+    width: 100%;
+    height: 100dvh;
     display: flex;
     flex-direction: column;
     overflow: hidden;
     background: var(--bg-color-white);
-    z-index: 100;
 }
 
 .workspace-header {
     flex-shrink: 0;
     position: relative !important;
-    border-bottom: 1px solid var(--border-color-light);
 }
 
 .workspace-body {

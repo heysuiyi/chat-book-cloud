@@ -13,7 +13,7 @@ export function useArticleTagCard(authorTagsRef) {
         if (!tagName) {
             return;
         }
-        await router.push(`/tag/${encodeURIComponent(tagName)}`);
+        await router.push({ name: 'Home', query: { tag: tagName } });
     };
 
     return {

@@ -110,6 +110,10 @@ export function getCategoryPage(pageNo, pageSize, category) {
     return request.post('/article/categoryPage', { pageNo, pageSize, category });
 }
 
+export function getFilteredArticles(params) {
+    return request.post('/article/multiFilterPage', params);
+}
+
 /**
  * 根据关键词搜索文?
  * @param {number} pageNo

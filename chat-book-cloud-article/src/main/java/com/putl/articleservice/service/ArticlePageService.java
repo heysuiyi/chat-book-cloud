@@ -1,6 +1,7 @@
 package com.putl.articleservice.service;
 
 import com.putl.articleservice.controller.dto.AdminArticlePageRequestDTO;
+import com.putl.articleservice.controller.dto.MultiFilterPageRequestDTO;
 import com.putl.articleservice.controller.vo.ArticleListVO;
 import com.putl.articleservice.utils.PageResult;
 
@@ -72,7 +73,7 @@ public interface ArticlePageService {
     PageResult<ArticleListVO> getTagPage(Integer pageNo, Integer pageSize, String authorTagName);
 
     // 多条件筛选文章
-    PageResult<ArticleListVO> getMultiFilterPage(Integer pageNo, Integer pageSize, Integer contentType, Integer category, String authorTagName);
+    PageResult<ArticleListVO> getMultiFilterPage(MultiFilterPageRequestDTO request);
 
     // 相关推荐文章列表
     PageResult<ArticleListVO> relatedPage(Integer articleId, Integer pageNo, Integer pageSize);

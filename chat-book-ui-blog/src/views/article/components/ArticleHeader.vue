@@ -1,5 +1,6 @@
 <template>
     <header class="article-header">
+        <RouterLink v-if="board" class="article-board-link" :to="boardLocation(board)">{{ board.title }}</RouterLink>
         <h1 class="article-title">{{ article.title }}</h1>
         <div v-if="metaBadges.length > 0" class="article-badges">
             <span v-for="badge in metaBadges" :key="badge" class="article-badge">{{ badge }}</span>
@@ -41,6 +42,7 @@
 <script setup>
 import { computed } from 'vue';
 import { ARTICLE_TYPE_NAMES, CREATION_STATEMENT_NAMES } from '@/constants';
+import { boardForCategory, boardLocation } from '../_domain/boards.js';
 import { PANEL_TYPE } from "../_utils/config.js";
 
 const props = defineProps({
@@ -50,6 +52,7 @@ const props = defineProps({
 });
 
 const emit = defineEmits(['openDefaultPanel']);
+const board = computed(() => boardForCategory(props.article?.category));
 
 const metaBadges = computed(() => {
     const badges = [];
@@ -72,6 +75,20 @@ const metaBadges = computed(() => {
 </script>
 
 <style scoped>
+.article-board-link {
+    display: inline-block;
+    margin-bottom: 12px;
+    color: var(--article-meta-color);
+    text-decoration: none;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.article-board-link:hover {
+    color: var(--article-title-color);
+    text-decoration: underline;
+}
+
 .article-badges {
     display: flex;
     flex-wrap: wrap;

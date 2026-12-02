@@ -1,6 +1,6 @@
 .article-page {
   display: grid !important;
-  grid-template-columns: 10% 1fr;
+  grid-template-columns: minmax(52px, 10%) minmax(0, 1fr);
   min-height: 100%;
   background: var(--article-page-radial), var(--article-page-bg);
   position: relative;
@@ -84,8 +84,8 @@
   margin: 0 -3px;
   cursor: col-resize;
   position: sticky;
-  top: 60px;
-  height: calc(100vh - 60px);
+  top: 0;
+  height: 100dvh;
   z-index: 100;
   display: flex;
   justify-content: center;
@@ -116,14 +116,14 @@
   flex-direction: column;
   gap: 8px;
   position: sticky;
-  top: 60px;
-  height: calc(100vh - 60px);
+  top: 0;
+  height: 100dvh;
   overflow-y: auto;
   transition: width 0.25s ease;
 }
 
 .article-page .article-right.expanded-panel {
-  height: calc(100vh - 60px);
+  height: 100dvh;
   padding: 0 12px;
   min-width: 0;
 }
@@ -141,8 +141,8 @@
 
 .sidebar {
   position: sticky;
-  top: 60px;
-  height: calc(100vh - 60px);
+  top: 0;
+  height: 100dvh;
   transition:
     width 0.3s ease,
     transform 0.3s ease,
@@ -1508,7 +1508,7 @@
 
   .sidebar {
     position: fixed;
-    left: 0;
+    left: var(--workspace-start, 0px);
     top: 0;
     width: 60px;
     background-color: rgba(255, 255, 255, 0.8);
@@ -1590,7 +1590,7 @@
   .mobile-toolbar {
     position: fixed;
     bottom: 0;
-    left: 0;
+    left: var(--workspace-start, 0px);
     right: 0;
     height: 60px;
     background: rgba(255, 255, 255, 0.95);

@@ -126,9 +126,7 @@ public class ArticlePageController {
     @Operation(summary = "多条件筛选文章")
     @PostMapping("/multiFilterPage")
     public CommonResult<PageResult<ArticleListVO>> getMultiFilterPage(@Valid @RequestBody MultiFilterPageRequestDTO request) {
-        return CommonResult.success(articlePageService.getMultiFilterPage(
-                request.getPageNo(), request.getPageSize(),
-                request.getContentType(), request.getCategory(), request.getAuthorTagName()));
+        return CommonResult.success(articlePageService.getMultiFilterPage(request));
     }
 
     @Operation(summary = "相关推荐文章列表")

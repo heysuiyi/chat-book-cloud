@@ -662,7 +662,7 @@
 @media (max-width: 768px) {
   .chat-page-wrapper {
     padding: 0;
-    height: calc(100vh - var(--header-height, 64px));
+    height: 100dvh;
     align-items: stretch;
     background: var(--bg-color-base);
   }

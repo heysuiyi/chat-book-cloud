@@ -1,197 +1,88 @@
 <template>
-  <el-container class="app-layout page" :class="{'bg-creative': meta.sidebar === 'creative'}">
-    <!-- Creative specific bg decorations -->
-    <template v-if="meta.sidebar === 'creative'">
-      <div class="bg-decoration-1"></div>
-      <div class="bg-decoration-2"></div>
-    </template>
-
-    <el-header class="header" v-if="meta.headerType !== 'none'" :height="headerHeight">
-      <CommonHeader v-if="meta.headerType === 'common'" :show-search="meta.showSearch !== false" />
-      <CreativeHeader v-else-if="meta.headerType === 'creative'" />
-    </el-header>
-
-    <!-- With Sidebar -->
-    <el-container class="main-container" v-if="meta.sidebar === 'creative'">
-      <el-aside class="aside" width="240px">
-        <CreativeAside />
-      </el-aside>
-      <el-main class="main-content">
-        <router-view v-slot="{ Component }">
-          <transition name="fade-slide" mode="out-in">
-            <component :is="Component" />
-          </transition>
-        </router-view>
-        <SiteFooter v-if="meta.showFooter !== false" class="layout-footer creative-footer" />
-      </el-main>
-    </el-container>
-
-    <!-- Without Sidebar -->
-    <el-main class="main-content-wrapper" v-else :class="{'no-padding': meta.headerType === 'none'}">
-      <div class="main-view">
-        <router-view v-slot="{ Component }">
-          <component :is="Component" class="route-view" />
-        </router-view>
-      </div>
-      <SiteFooter v-if="meta.showFooter !== false" class="layout-footer" />
-    </el-main>
-
-  </el-container>
+    <div class="app-layout">
+        <WorkspaceNavigation />
+        <div class="workspace-content" :class="{
+            'workspace-content--framed': route.meta.contentFrame,
+            'workspace-creative': route.meta.creativePage
+        }">
+            <div class="workspace-view">
+                <RouterView v-slot="{ Component }">
+                    <component :is="Component" class="route-view" />
+                </RouterView>
+            </div>
+            <SiteFooter v-if="route.meta.showFooter !== false" class="layout-footer" />
+        </div>
+    </div>
 </template>
 
 <script setup>
-import { computed } from 'vue';
 import { useRoute } from 'vue-router';
-import CommonHeader from "@/components/common/CommonHeader.vue";
-import CreativeHeader from "@/views/creator/components/CreativeHeader.vue";
-import CreativeAside from "@/views/creator/components/CreativeAside.vue";
-import SiteFooter from "@/components/common/SiteFooter.vue";
+import SiteFooter from '@/components/common/SiteFooter.vue';
+import WorkspaceNavigation from './WorkspaceNavigation.vue';
 
 const route = useRoute();
-const meta = computed(() => {
-  // Default values for standard pages
-  const defaults = {
-    headerType: 'common',
-    showSearch: true,
-    showFooter: true,
-    sidebar: false
-  };
-  return Object.assign({}, defaults, route.meta || {});
-});
-const headerHeight = computed(() => 'auto'); // Let it size naturally
 </script>
 
 <style scoped>
-.page {
-  min-height: 100vh;
-  background: var(--app-shell-radial), var(--app-shell-bg);
-  display: flex;
-  flex-direction: column;
+.app-layout {
+    --workspace-rail-width: 56px;
+    --workspace-panel-width: 200px;
+    --workspace-start: var(--workspace-rail-width);
+    --workspace-rail-surface: color-mix(in srgb, var(--text-color-primary) 7%, var(--bg-color-base));
+    --workspace-panel-surface: color-mix(in srgb, var(--text-color-primary) 3%, var(--bg-color-base));
+    --workspace-content-surface: color-mix(in srgb, var(--bg-color-white) 30%, var(--bg-color-base));
+    --workspace-selection: color-mix(in srgb, var(--color-primary) 12%, var(--bg-color-base));
+    --workspace-hover: color-mix(in srgb, var(--text-color-primary) 7%, var(--workspace-panel-surface));
+    display: flex;
+    min-height: 100dvh;
+    background: var(--workspace-panel-surface);
 }
 
-.page.bg-creative {
-  background-color: var(--bg-color-base, #f8fafc);
-  background-image: none; /* override shell background for creative */
-  position: relative;
-  overflow-x: hidden;
+@media (min-width: 821px) {
+    .app-layout:has(.workspace-section-nav.is-open) {
+        --workspace-start: calc(var(--workspace-rail-width) + var(--workspace-panel-width));
+    }
+
+    .workspace-content--framed {
+        margin: 12px;
+        border-radius: 20px;
+        overflow: clip;
+    }
 }
 
-.header {
-  padding: 0;
-  width: 100%;
-  z-index: var(--z-index-header, 100);
-  flex-shrink: 0;
-  position: sticky;
-  top: 0;
+.workspace-content, .workspace-view {
+    flex: 1;
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
 }
 
-/* Creative Background Decorations */
-.bg-decoration-1 {
-  position: absolute;
-  top: -10%;
-  left: -10%;
-  width: 600px;
-  height: 600px;
-  background: radial-gradient(circle, rgba(37, 99, 235, 0.15) 0%, rgba(255, 255, 255, 0) 70%);
-  border-radius: 50%;
-  filter: blur(40px);
-  z-index: 0;
-  pointer-events: none;
+.workspace-content {
+    background: var(--workspace-content-surface);
 }
 
-.bg-decoration-2 {
-  position: absolute;
-  bottom: -10%;
-  right: -5%;
-  width: 500px;
-  height: 500px;
-  background: radial-gradient(circle, rgba(16, 185, 129, 0.1) 0%, rgba(255, 255, 255, 0) 70%);
-  border-radius: 50%;
-  filter: blur(40px);
-  z-index: 0;
-  pointer-events: none;
-}
-
-/* With Sidebar Container */
-.main-container {
-  position: relative;
-  z-index: 10;
-  max-width: 1440px;
-  margin: 0 auto;
-  width: 100%;
-  flex: 1;
-}
-
-.aside {
-  padding-top: 20px;
-  overflow: visible;
-}
-
-.main-content {
-  padding: 20px 40px;
-  display: flex;
-  flex-direction: column;
-}
-
-.creative-footer {
-  margin-top: auto;
-  padding-top: 20px;
-}
-
-/* No Sidebar Wrapper */
-.main-content-wrapper {
-  padding: 0;
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  width: 100%;
-  overflow: visible !important;
-}
-
-.main-content-wrapper.no-padding {
-  background-color: var(--bg-color-base);
-  background-image: none;
-}
-
-.main-view {
-  flex: 1 0 auto;
-  display: flex;
-  flex-direction: column;
+.workspace-creative .workspace-view {
+    padding: 24px clamp(14px, 3vw, 40px);
+    background: var(--bg-color-base);
 }
 
 .route-view {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
 }
 
 .layout-footer {
-  flex-shrink: 0;
-  margin-top: auto;
+    flex-shrink: 0;
 }
 
-/* Router View Transition */
-.fade-slide-enter-active,
-.fade-slide-leave-active {
-  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-}
+.layout-footer :deep(.site-footer__inner) { border-top: 0; padding-top: 0; }
 
-.fade-slide-enter-from {
-  opacity: 0;
-  transform: translateY(10px);
-}
-
-.fade-slide-leave-to {
-  opacity: 0;
-  transform: translateY(-10px);
-}
-
-@media (max-width: 768px) {
-  .aside {
-    display: none !important;
-  }
-  .main-content {
-    padding: 16px;
-  }
+@media (max-width: 820px) {
+    .app-layout {
+        --workspace-rail-width: 48px;
+        --workspace-panel-width: 216px;
+    }
 }
 </style>

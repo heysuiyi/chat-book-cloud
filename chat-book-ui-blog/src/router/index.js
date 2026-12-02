@@ -1,5 +1,9 @@
 import { createWebHistory, createRouter } from 'vue-router';
 
+const articleBrowserMeta = { articleBrowser: true, section: 'articles', contentFrame: true };
+const creativeMeta = { requiresAuth: true, section: 'create', creativePage: true };
+const workspaceMeta = { requiresAuth: true, section: 'create', showFooter: false };
+
 const routes = [
     {
         path: '/',
@@ -11,136 +15,139 @@ const routes = [
                 path: '',
                 name: 'Home',
                 component: () => import('@/views/home/Home.vue'),
-                meta: { headerType: 'common', showSearch: true, showFooter: true, sidebar: false }
+                meta: articleBrowserMeta
+            },
+            {
+                path: 'c/:slug',
+                name: 'CategoryArticles',
+                component: () => import('@/views/home/Home.vue'),
+                meta: articleBrowserMeta
             },
             {
                 path: 'learn',
                 name: 'Learn',
                 component: () => import('@/views/home/Home.vue'),
-                meta: { headerType: 'common', showSearch: true, showFooter: true }
+                meta: articleBrowserMeta
             },
             {
                 path: 'practice',
                 name: 'Practice',
                 component: () => import('@/views/home/Home.vue'),
-                meta: { headerType: 'common', showSearch: true, showFooter: true }
+                meta: articleBrowserMeta
             },
             {
                 path: 'tags',
                 name: 'Tags',
-                component: () => import('@/views/home/Tags.vue'),
-                meta: { headerType: 'common', showSearch: true, showFooter: true }
+                redirect: (to) => ({ name: 'Home', query: to.query })
             },
             {
                 path: 'tag/:tagName',
                 name: 'TagArticles',
-                component: () => import('@/views/home/Home.vue'),
-                meta: { headerType: 'common', showSearch: true, showFooter: true }
+                redirect: (to) => ({ name: 'Home', query: { ...to.query, tag: to.params.tagName } })
             },
             {
                 path: 'backend',
                 name: 'Backend',
                 component: () => import('@/views/home/Home.vue'),
-                meta: { headerType: 'common', showSearch: true, showFooter: true }
+                meta: articleBrowserMeta
             }, 
             {
                 path: 'frontend',
                 name: 'Frontend',
                 component: () => import('@/views/home/Home.vue'),
-                meta: { headerType: 'common', showSearch: true, showFooter: true }
+                meta: articleBrowserMeta
             }, 
             {
                 path: 'mysql',
                 name: 'Mysql',
                 component: () => import('@/views/home/Home.vue'),
-                meta: { headerType: 'common', showSearch: true, showFooter: true }
+                meta: articleBrowserMeta
             },
             {
                 path: 'algorithm',
                 name: 'Algorithm',
                 component: () => import('@/views/home/Home.vue'),
-                meta: { headerType: 'common', showSearch: true, showFooter: true }
+                meta: articleBrowserMeta
             },
             {
                 path: 'article/:id',
                 name: 'Article',
                 component: () => import('@/views/article/Article.vue'),
-                meta: { headerType: 'common', showSearch: true, showFooter: true }
+                meta: { section: 'articles' }
             },
             {
                 path: 'message',
                 name: 'Message',
                 component: () => import('@/views/chat/Message.vue'),
-                meta: { requiresAuth: true, headerType: 'common', showSearch: true, showFooter: true }
+                meta: { requiresAuth: true, section: 'notifications' }
             },
             {
                 path: 'history',
                 name: 'History',
                 component: () => import('@/views/user/UserHistory.vue'),
-                meta: { requiresAuth: true, headerType: 'common', showSearch: true, showFooter: true }
+                meta: { requiresAuth: true, section: 'history' }
             },
             {
                 path: 'profile',
                 name: 'Profile',
                 component: () => import('@/views/user/UserProfile.vue'),
-                meta: { requiresAuth: true, headerType: 'common', showSearch: true, showFooter: true }
+                meta: { requiresAuth: true, section: 'account' }
             },
             {
                 path: 'profile/edit',
                 name: 'ProfileEdit',
                 component: () => import('@/views/user/UserProfileEdit.vue'),
-                meta: { requiresAuth: true, headerType: 'common', showSearch: true, showFooter: true }
+                meta: { requiresAuth: true, section: 'account' }
             },
             {
                 path: 'chat',
                 name: 'Chat',
                 component: () => import('@/views/chat/Chat.vue'),
-                meta: { requiresAuth: true, headerType: 'common', showSearch: true, showFooter: true }
+                meta: { requiresAuth: true, section: 'chat' }
             },
             // ----- Search Layout Routes -----
             {
                 path: 'search/list/:keyValue',
                 name: 'List',
-                component: () => import('@/views/home/Search.vue'),
-                meta: { headerType: 'common', showSearch: false, showFooter: true }
+                redirect: (to) => ({ name: 'Home', query: { ...to.query, q: to.params.keyValue } })
             },
             // ----- Creative Layout Routes -----
             {
                 path: 'creative',
                 name: 'CreativeHome',
                 component: () => import('@/views/creator/Creative.vue'),
-                meta: { requiresAuth: true, headerType: 'creative', sidebar: 'creative', showFooter: true }
+                meta: creativeMeta
             },
             {
                 path: 'creative/content',
                 name: 'Content',
                 component: () => import('@/views/article/Content.vue'),
-                meta: { requiresAuth: true, headerType: 'creative', sidebar: 'creative', showFooter: true }
+                meta: creativeMeta
             },
             {
                 path: 'creative/drafts',
                 name: 'Drafts',
                 component: () => import('@/views/creator/DraftBox.vue'),
-                meta: { requiresAuth: true, headerType: 'creative', sidebar: 'creative', showFooter: true }
+                meta: creativeMeta
             },
             {
                 path: 'creative/agent/:sessionId?',
                 name: 'AgentStudio',
                 component: () => import('@/views/creator/AgentStudio.vue'),
-                meta: { requiresAuth: true, headerType: 'none', showFooter: false }
+                meta: workspaceMeta
             },
             // ----- Less Layout Routes -----
             {
                 path: 'text',
                 name: 'Write',
                 component: () => import('@/views/creator/Text.vue'),
-                meta: { requiresAuth: true, headerType: 'none', showFooter: false }
+                meta: workspaceMeta
             },
             {
                 path: 'text/:id',
                 name: 'Edit',
                 component: () => import('@/views/creator/Text.vue'),
-                meta: { requiresAuth: true, headerType: 'none', showFooter: false }
+                meta: workspaceMeta
             }
         ]
     },
@@ -155,6 +162,12 @@ const routes = [
 const router = createRouter({
     history: createWebHistory(),
     routes,
+    scrollBehavior(to, from, savedPosition) {
+        if (savedPosition) return savedPosition;
+        if (to.path !== from.path || to.meta.articleBrowser) {
+            return { top: 0 };
+        }
+    }
 });
 
 // Route Guard
