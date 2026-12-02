@@ -82,9 +82,11 @@ build_sources() {
     export PATH="$node_bin/bin:$PATH"
     for service in "${npm_projects[@]}"; do
       (
+        umask 022
         cd "$release/$service"
         npm ci --cache "$base/cache/npm" --prefer-offline --no-audit --fund=false </dev/null
         npm run build </dev/null
+        chmod -R a+rX dist
       )
     done
   fi
@@ -181,8 +183,17 @@ for worktree in "$release" "$rollback_release"; do
 done
 
 for service in "${selected[@]}"; do
+  rollback_image="chat-book-rollback/$service:$previous"
+  if docker image inspect "$rollback_image" >/dev/null 2>&1; then
+    continue
+  fi
+  current_release=$(docker inspect "$service" --format '{{index .Config.Labels "com.docker.compose.project.working_dir"}}')
+  if [[ "$current_release" == "$release" ]]; then
+    printf 'Cannot back up %s: candidate %s is already running.\n' "$service" "$commit" >&2
+    exit 1
+  fi
   current_image=$(docker inspect "$service" --format '{{.Image}}')
-  docker image tag "$current_image" "chat-book-rollback/$service:previous"
+  docker image tag "$current_image" "$rollback_image"
 done
 build_sources "$release"
 compose_at "$commit" build "${selected[@]}"
@@ -193,8 +204,9 @@ if compose_at "$commit" up -d --no-deps --no-build --pull never "${selected[@]}"
 else
   printf 'Verification failed. Restoring %s\n' "$previous"
   for service in "${selected[@]}"; do
-    previous_tag=$(compose_at "$previous" config --images "$service")
-    docker image tag "chat-book-rollback/$service:previous" "$previous_tag"
+    previous_tag=$(compose_at "$previous" config --format json "$service" |
+      python3 -c 'import json, sys; print(json.load(sys.stdin)["services"][sys.argv[1]]["image"])' "$service")
+    docker image tag "chat-book-rollback/$service:$previous" "$previous_tag"
   done
   compose_at "$previous" up -d --no-deps --no-build --pull never "${selected[@]}"
   wait_for_services "$previous"
