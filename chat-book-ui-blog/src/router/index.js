@@ -79,13 +79,13 @@ const routes = [
                 path: 'message',
                 name: 'Message',
                 component: () => import('@/views/chat/Message.vue'),
-                meta: { requiresAuth: true, section: 'notifications' }
+                meta: { requiresAuth: true, section: 'notifications', contentFrame: true }
             },
             {
                 path: 'history',
                 name: 'History',
                 component: () => import('@/views/user/UserHistory.vue'),
-                meta: { requiresAuth: true, section: 'history' }
+                meta: { requiresAuth: true, section: 'history', contentFrame: true }
             },
             {
                 path: 'profile',
@@ -103,7 +103,7 @@ const routes = [
                 path: 'chat',
                 name: 'Chat',
                 component: () => import('@/views/chat/Chat.vue'),
-                meta: { requiresAuth: true, section: 'chat' }
+                meta: { requiresAuth: true, section: 'chat', contentFrame: true, showFooter: false }
             },
             // ----- Search Layout Routes -----
             {

@@ -5,8 +5,10 @@
                 <h1 id="browse-title" class="browse-title">{{ title }}</h1>
 
                 <template v-if="filters.valid">
-                    <ArticleSearchBar v-model="searchInput" class="browse-search"
-                        :placeholder="board ? '搜索此分类' : '搜索文章'" @search="submitSearch" />
+                    <div class="browse-search-area">
+                        <ArticleSearchBar v-model="searchInput" class="browse-search"
+                            :placeholder="board ? '搜索此分类' : '搜索文章'" @search="submitSearch" />
+                    </div>
 
                     <div class="browse-controls" role="group" aria-label="文章筛选">
                         <div v-if="canShowHot" class="sort-control" aria-label="文章排序">
@@ -192,7 +194,55 @@ const dateLabel = (value) => value.slice(0, 10);
     white-space: nowrap;
 }
 
-.browse-search { margin-bottom: 24px; }
+.browse-search-area {
+    --search-decoration: color-mix(in srgb, var(--color-primary) 17%, transparent);
+    --search-wash: color-mix(in srgb, var(--color-primary) 7%, var(--workspace-content-surface));
+    position: relative;
+    isolation: isolate;
+    display: grid;
+    align-content: center;
+    min-height: 112px;
+    margin-bottom: 16px;
+    padding: 22px clamp(16px, 4%, 48px);
+    overflow: clip;
+    border-radius: 16px;
+    background:
+        radial-gradient(ellipse at 5% 90%, var(--search-wash), transparent 57%),
+        radial-gradient(ellipse at 96% 10%, var(--search-wash), transparent 58%),
+        color-mix(in srgb, var(--bg-color-white) 42%, var(--workspace-content-surface));
+}
+
+.browse-search-area::before,
+.browse-search-area::after {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    pointer-events: none;
+}
+
+.browse-search-area::before {
+    inset: auto auto -105px -42px;
+    width: 290px;
+    height: 220px;
+    background: repeating-radial-gradient(ellipse, transparent 0 11px, var(--search-decoration) 12px 13px, transparent 14px 20px);
+    mask-image: radial-gradient(ellipse, #000 18%, transparent 71%);
+}
+
+.browse-search-area::after {
+    inset: -14px clamp(22px, 5%, 72px) auto auto;
+    width: 104px;
+    height: 122px;
+    border-radius: 13px;
+    background:
+        radial-gradient(circle, var(--search-decoration) 1px, transparent 1.6px) 5px 4px / 9px 9px,
+        color-mix(in srgb, var(--bg-color-white) 56%, var(--search-wash));
+    box-shadow: 10px 9px 0 color-mix(in srgb, var(--color-primary) 7%, transparent);
+    transform: rotate(17deg);
+}
+
+.browse-search-area .browse-search {
+    --search-shell-bg: color-mix(in srgb, var(--bg-color-white) 90%, var(--workspace-content-surface));
+}
 
 .browse-controls {
     position: sticky;
@@ -291,9 +341,16 @@ const dateLabel = (value) => value.slice(0, 10);
     outline-offset: 2px;
 }
 
+@media (max-width: 1100px) {
+    .browse-search-area::before,
+    .browse-search-area::after { opacity: 0.55; }
+}
+
 @media (max-width: 820px) {
     .browse-layout { padding: 26px 14px 48px; }
-    .browse-search { margin-bottom: 18px; }
+    .browse-search-area { min-height: 78px; margin-bottom: 12px; padding: 12px; }
+    .browse-search-area::before,
+    .browse-search-area::after { display: none; }
     .article-list { gap: 12px; }
     .article-row { padding: 12px 11px; }
     .row-stats { display: none; }

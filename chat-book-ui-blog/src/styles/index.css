@@ -25,10 +25,9 @@
 @import "./components/user-card.css";
 @import "./components/user-metric.css";
 @import "./components/user-page.css";
-@import "./components/user-history.css";
+@import "./components/workspace-activity.css";
 @import "./components/user-profile-edit.css";
 @import "./components/user-profile.css";
 @import "./components/home-page.css";
 @import "./components/article-module.css";
-@import "./components/chat-module.css";
 @import "./components/creator-module.css";

@@ -1,6 +1,6 @@
 <template>
-    <div class="app-layout">
-        <WorkspaceNavigation />
+    <div class="app-layout" :class="{ 'app-layout--chat': route.meta.section === 'chat' }">
+        <WorkspaceNavigation ref="navigation" />
         <div class="workspace-content" :class="{
             'workspace-content--framed': route.meta.contentFrame,
             'workspace-creative': route.meta.creativePage
@@ -16,11 +16,17 @@
 </template>
 
 <script setup>
+import { provide, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import SiteFooter from '@/components/common/SiteFooter.vue';
 import WorkspaceNavigation from './WorkspaceNavigation.vue';
 
 const route = useRoute();
+const navigation = ref(null);
+provide('workspaceMobilePanel', {
+    open: () => navigation.value?.openMobilePanel(),
+    close: () => navigation.value?.closeMobilePanel()
+});
 </script>
 
 <style scoped>
@@ -37,6 +43,8 @@ const route = useRoute();
     min-height: 100dvh;
     background: var(--workspace-panel-surface);
 }
+
+.app-layout--chat { --workspace-panel-width: 256px; }
 
 @media (min-width: 821px) {
     .app-layout:has(.workspace-section-nav.is-open) {
@@ -84,5 +92,6 @@ const route = useRoute();
         --workspace-rail-width: 48px;
         --workspace-panel-width: 216px;
     }
+    .app-layout--chat { --workspace-panel-width: 252px; }
 }
 </style>

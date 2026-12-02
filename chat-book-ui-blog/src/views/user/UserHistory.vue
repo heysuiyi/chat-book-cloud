@@ -1,102 +1,79 @@
 <template>
-    <div class="c-user-page c-user-page--centered c-user-history">
-        <div class="c-user-page__container c-user-page__container--medium c-user-history__container">
-            <div class="c-page-header c-page-header--accent c-user-history__header">
-                <h2 class="c-page-header__title c-page-header__title--gradient">浏览历史</h2>
-                <p class="c-page-header__subtitle">记录您最近阅读过的精彩内容</p>
-            </div>
+    <div class="workspace-activity">
+        <h1 class="activity-title">浏览历史</h1>
 
-            <div class="c-user-history__list-wrap">
-                <div class="c-user-history-list">
-                    <transition-group name="staggered-fade">
-                        <div v-for="(post, index) in posts" :key="post.id || index" class="c-user-history-list__item"
-                            :style="{ '--delay': `${(index % 10) * 0.05}s` }" @click="openArticle(post.id)">
-                            <div class="c-user-history-list__card">
-                                <ArticleCard :post="post" />
-                            </div>
-                        </div>
-                    </transition-group>
-                </div>
+        <ul v-if="posts.length" class="activity-list" aria-label="最近浏览的文章">
+            <li v-for="{ post, board } in rows" :key="post.id">
+                <RouterLink class="activity-card" :to="{ name: 'Article', params: { id: post.id } }">
+                    <span class="activity-icon" aria-hidden="true"><el-icon><Document /></el-icon></span>
+                    <span>
+                        <span class="activity-card-title">{{ post.title }}</span>
+                        <span v-if="board || post.userName || post.createTime" class="activity-meta">
+                            <span v-if="board" class="activity-category">{{ board.title }}</span>
+                            <span v-if="post.userName">{{ post.userName }}</span>
+                            <time v-if="post.createTime" :datetime="post.createTime.slice(0, 10)">发布于 {{ post.createTime.slice(0, 10) }}</time>
+                        </span>
+                    </span>
+                    <el-icon class="activity-arrow" aria-hidden="true"><ArrowRight /></el-icon>
+                </RouterLink>
+            </li>
+        </ul>
 
-                <div v-if="loading" class="c-loading-state c-user-history__loading">
-                    <div class="c-spinner"></div>
-                </div>
-
-                <div ref="loadMoreTrigger" class="c-user-history-list__trigger"></div>
-
-                <div v-if="noMoreArticles && posts.length > 0" class="c-status-note c-user-history__status">
-                    <span>已经到底啦</span>
-                </div>
-
-                <div v-if="!loading && posts.length === 0 && noMoreArticles" class="c-empty-panel c-user-history__empty">
-                    <el-empty description="暂无浏览历史" />
-                </div>
-            </div>
+        <p v-if="loading" class="activity-state" role="status">正在加载浏览历史…</p>
+        <div v-else-if="failed" class="activity-state" role="alert">
+            <span>浏览历史加载失败</span>
+            <button class="activity-action" type="button" @click="loadHistory">重试</button>
         </div>
+        <p v-else-if="finished && !posts.length" class="activity-state">暂无浏览历史</p>
+        <button v-else-if="posts.length && !finished" class="activity-action activity-more" type="button"
+            @click="loadHistory">加载更多</button>
+        <div ref="sentinel" class="activity-sentinel" aria-hidden="true"></div>
     </div>
 </template>
 
 <script setup>
-import ArticleCard from "@/views/article/components/ArticleCard.vue";
-import { onMounted, onUnmounted, ref } from "vue";
-import { getHistory } from "@/views/article/_domain/interaction.js";
-import router from "@/router/index.js";
+import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { ArrowRight, Document } from '@element-plus/icons-vue';
+import { getHistory } from '@/views/article/_domain/interaction.js';
+import { boardForCategory } from '@/views/article/_domain/boards.js';
 
 const posts = ref([]);
+const rows = computed(() => posts.value.map(post => ({ post, board: boardForCategory(post.category) })));
 const loading = ref(false);
-const noMoreArticles = ref(false);
-const currentPage = ref(1);
-const pageSize = ref(10);
-const loadMoreTrigger = ref(null);
-let observer = null;
+const failed = ref(false);
+const finished = ref(false);
+const sentinel = ref(null);
+const pageSize = 10;
+let page = 1;
+let observer;
 
-const historyRequest = async () => {
-    if (loading.value || noMoreArticles.value) return;
+async function loadHistory() {
+    if (loading.value || finished.value) return;
     loading.value = true;
+    failed.value = false;
     try {
-        const res = await getHistory(currentPage.value, pageSize.value);
-        if (!res || res.length === 0) {
-            noMoreArticles.value = true;
+        const result = await getHistory(page, pageSize);
+        if (!result?.length) {
+            finished.value = true;
             return;
         }
-        posts.value = [...posts.value, ...res];
-        currentPage.value++;
-    } catch (error) {
-        console.error('获取历史记录失败', error);
+        const seen = new Set(posts.value.map(post => post.id));
+        posts.value = [...posts.value, ...result.filter(post => !seen.has(post.id))];
+        page++;
+    } catch {
+        failed.value = true;
     } finally {
         loading.value = false;
     }
-};
-
-const openArticle = async (id) => {
-    if (!id) return;
-    await router.push({ name: 'Article', params: { id: id } });
-};
+}
 
 onMounted(() => {
-    historyRequest();
-    
-    // Setup Intersection Observer for seamless scroll functionality
-    observer = new IntersectionObserver((entries) => {
-        if (entries[0].isIntersecting && !loading.value && !noMoreArticles.value) {
-            historyRequest();
-        }
-    }, {
-        rootMargin: '100px',
-        threshold: 0.1
-    });
-
-    if (loadMoreTrigger.value) {
-        observer.observe(loadMoreTrigger.value);
-    }
+    loadHistory();
+    observer = new IntersectionObserver(([entry]) => {
+        if (entry.isIntersecting && !failed.value) loadHistory();
+    }, { rootMargin: '100px' });
+    observer.observe(sentinel.value);
 });
 
-onUnmounted(() => {
-    if (observer && loadMoreTrigger.value) {
-        observer.unobserve(loadMoreTrigger.value);
-    }
-    if (observer) {
-        observer.disconnect();
-    }
-});
+onUnmounted(() => observer?.disconnect());
 </script>
