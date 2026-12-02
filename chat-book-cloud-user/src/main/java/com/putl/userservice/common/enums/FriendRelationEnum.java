@@ -1,4 +1,4 @@
-package com.putl.socialservice.enums;
+package com.putl.userservice.common.enums;
 
 import lombok.AllArgsConstructor;
 import lombok.Getter;

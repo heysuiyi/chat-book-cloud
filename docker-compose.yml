@@ -259,22 +259,7 @@ services:
     networks:
       - chat-book-net
 
-  # --- 13. 社交服务 ---
-  social:
-    image: chat-book-cloud-social:local
-    container_name: social
-    restart: always
-    build: ./chat-book-cloud-social
-    environment:
-      SPRING_PROFILES_ACTIVE: local
-      NACOS_SERVER_ADDR: nacos:8848
-      MYSQL_HOST: mysql
-    depends_on:
-      - mysql
-    networks:
-      - chat-book-net
-
-  # --- 14. 聊天服务 ---
+  # --- 13. 聊天服务 ---
   chat:
     image: chat-book-cloud-chat:local
     container_name: chat

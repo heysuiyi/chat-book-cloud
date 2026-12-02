@@ -19,7 +19,6 @@
         <module>chat-book-cloud-article</module>
         <module>chat-book-cloud-user</module>
         <module>chat-book-cloud-interaction</module>
-        <module>chat-book-cloud-social</module>
         <module>chat-book-cloud-chat</module>
         <module>chat-book-cloud-api</module>
     </modules>

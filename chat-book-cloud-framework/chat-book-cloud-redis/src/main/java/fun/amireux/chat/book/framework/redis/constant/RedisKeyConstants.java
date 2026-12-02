@@ -6,7 +6,7 @@ package fun.amireux.chat.book.framework.redis.constant;
  * Format: cbc:{env}:{module}:{biz}:{identifier}
  * - cbc: Chat Book Cloud project prefix
  * - {env}: environment (dev/test/prod)
- * - {module}: module name (article/user/auth/chat/social/interaction)
+ * - {module}: module name (article/user/chat/interaction)
  * - {biz}: business domain (cache/session/captcha etc.)
  * - {identifier}: specific identifier
  */
@@ -38,7 +38,6 @@ public class RedisKeyConstants {
     public static final String INTERACTION_HOT_INIT_LOCK = "cbc:%s:interaction:hot:init:lock";
 
     // ==================== Social Module ====================
-    public static final String FOLLOW_STAT_CACHE = "cbc:%s:social:follow:stat:%s"; // userId
 
     // ==================== User Module ====================
     public static final String USER_CACHE = "cbc:%s:user:cache:%s"; // userId
@@ -104,10 +103,6 @@ public class RedisKeyConstants {
 
     public static String interactionHotInitLock(String env) {
         return String.format(INTERACTION_HOT_INIT_LOCK, env);
-    }
-
-    public static String followStatCache(String env, String userId) {
-        return String.format(FOLLOW_STAT_CACHE, env, userId);
     }
 
     public static String session(String env, String sessionId) {

@@ -3,6 +3,7 @@ package com.putl.chatservice.service.impl;
 import com.putl.chatservice.entity.MessageDO;
 import com.putl.chatservice.mapper.MessageMapper;
 import com.putl.chatservice.service.MessageService;
+import com.putl.chatservice.controller.vo.ConversationPreview;
 import com.putl.chatservice.controller.vo.MessageVO;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -61,12 +62,20 @@ public class MessageServiceImpl implements MessageService {
     }
 
     @Override
-    public MessageVO queryLastMessage(Integer userId, Integer targetUserId) {
-        List<MessageDO> messages = messageMapper.selectHistoryMessages(userId, targetUserId, 1, 0);
-        if (messages != null && !messages.isEmpty()) {
-            return convertToVO(messages.get(0), userId);
+    public List<ConversationPreview> getConversationPreviews(Integer userId, List<Integer> targetUserIds) {
+        List<Integer> targets = targetUserIds.stream()
+                .filter(target -> target != null && target > 0 && !target.equals(userId))
+                .distinct()
+                .toList();
+        if (targets.isEmpty()) {
+            return List.of();
         }
-        return null;
+        return messageMapper.selectConversationPreviews(userId, targets).stream()
+                .map(message -> new ConversationPreview(
+                        userId.equals(message.getSenderId()) ? message.getReceiverId() : message.getSenderId(),
+                        message.getContent(),
+                        message.getSentTime()))
+                .toList();
     }
 
     /**

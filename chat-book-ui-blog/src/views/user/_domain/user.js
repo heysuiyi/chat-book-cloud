@@ -54,3 +54,38 @@ export function uploadAvatar(file) {
 export function oauthLogin(provider) {
     window.location.href = `${API_CONFIG.baseURL}/api/user/oauth2/authorization/${provider}`;
 }
+
+/**
+ * 获取好友列表（详细）
+ * @returns
+ */
+export function getFriendList() {
+    return request.get(`/user/friends/detailed`);
+}
+
+/**
+ * 关注用户
+ * @param {string|number} userId
+ * @returns
+ */
+export function followUser(userId) {
+    return request.post(`/user/follow/${userId}`);
+}
+
+/**
+ * 取消关注
+ * @param {string|number} userId
+ * @returns
+ */
+export function unfollowUser(userId) {
+    return request.delete(`/user/follow/${userId}`);
+}
+
+/**
+ * 查询与目标用户的关注关系
+ * @param {string|number} userId
+ * @returns
+ */
+export function getFriendRelation(userId) {
+    return request.get(`/user/relation/${userId}`);
+}

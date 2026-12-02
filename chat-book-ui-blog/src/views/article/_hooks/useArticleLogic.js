@@ -3,8 +3,7 @@ import { ElMessage } from 'element-plus';
 import { queryArticle } from "@/views/article/_domain/article.js";
 import { addBrowse, updateCollection, updatePraise } from "@/views/article/_domain/interaction.js";
 import { checkLogin } from "@/utils/http.js";
-import { getUserBySelf } from "@/views/user/_domain/user.js";
-import { followUser, unfollowUser, getFriendRelation } from "@/views/user/_domain/social.js";
+import { getUserBySelf, followUser, unfollowUser, getFriendRelation } from "@/views/user/_domain/user.js";
 import { PANEL_TYPE, SIDEBAR_CONFIG } from "../_utils/config.js";
 
 export function useArticleLogic(articleIdRef) {

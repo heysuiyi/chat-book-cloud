@@ -27,3 +27,7 @@ export function getUnreadCount() {
 export function markAsRead(targetUserId) {
     return request.put(`/chat/messages/read`, null, { params: { targetUserId } });
 }
+
+export function getConversationPreviews(targetUserIds) {
+    return request.post('/chat/messages/previews', targetUserIds);
+}

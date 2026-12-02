@@ -1,7 +1,7 @@
 import { ref } from 'vue';
 import { ElMessage } from "element-plus";
-import { getFriendList } from "@/views/user/_domain/social.js";
-import { getChatHistory, getUnreadCount, markAsRead } from "@/views/chat/_domain/chat.js";
+import { getFriendList } from "@/views/user/_domain/user.js";
+import { getChatHistory, getConversationPreviews } from "@/views/chat/_domain/chat.js";
 import { API_CONFIG } from "@/config/index.js";
 import SocketService, { formatWsUrl } from "@/utils/websocket.js";
 
@@ -14,9 +14,19 @@ export function useChatLogic() {
   let socketService = null;
 
   const friendsListRequest = async () => {
-    const res = await getFriendList();
-    if (res) {
-      friends.value = res;
+    const profiles = await getFriendList();
+    friends.value = profiles;
+    if (profiles.length === 0) return;
+
+    try {
+      const previews = await getConversationPreviews(profiles.map(friend => friend.userId));
+      const byUserId = new Map(previews.map(preview => [preview.userId, preview]));
+      friends.value = profiles.map(friend => {
+        const preview = byUserId.get(friend.userId);
+        return { ...friend, lastChat: preview?.content, lastTime: preview?.sentTime };
+      });
+    } catch (error) {
+      console.warn('会话预览加载失败', error);
     }
   };
 

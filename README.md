@@ -13,7 +13,7 @@ Chat Book Cloud 是一个面向技术内容社区、知识库管理与 AI 辅助
 
 - 一体化内容平台：同一套系统同时覆盖阅读、创作、互动、社交、私聊和后台治理
 - Agent 深度嵌入写作流程：从选题澄清、草稿生成、版本优化到编辑器改写，形成连续共创体验
-- 微服务边界清晰：Gateway、User、Article、Interaction、Social、Chat、Agent 各司其职
+- 微服务边界清晰：Gateway、User、Article、Interaction、Chat、Agent 各司其职
 - 双前端协同：博客前台服务读者与作者，管理端服务运营与审核
 - 工程化基础完整：Docker Compose、CI/CD、Nacos、Redis、RabbitMQ、MinIO、Knife4j 已基本成型
 
@@ -26,15 +26,15 @@ chat-book-ui-blog (Vue 3)         chat-book-ui-admin (Vue 3 + TS)
           |                                   |
           +----------- Gateway 统一入口 -----------+
                               |
-    +---------+---------+---------+---------+---------+---------+
+    +---------+---------+---------+---------+---------+
     |         |         |         |         |         |
-  User     Article  Interaction  Social    Chat     Agent
+  User     Article  Interaction  Chat      Agent
     |         |         |         |         |         |
-    +-------------- MySQL / Redis / RabbitMQ / MinIO / Nacos --+
+    +--------- MySQL / Redis / RabbitMQ / MinIO / Nacos+
 ```
 
 - Gateway 负责统一入口、路由转发与认证透传
-- Agent、Article、User、Interaction、Social、Chat 按领域拆分，避免单体堆叠
+- Agent、Article、User、Interaction、Chat 按领域拆分，避免单体堆叠
 - 博客前台与管理端独立构建、独立部署，但共享同一套服务体系
 - Redis、RabbitMQ、MinIO、Nacos 组成基础设施层，为缓存、消息、对象存储与配置治理提供支撑
 
@@ -171,14 +171,12 @@ chat-book-cloud/
 │   ├── chat-book-cloud-api-article
 │   ├── chat-book-cloud-api-chat
 │   ├── chat-book-cloud-api-interaction
-│   ├── chat-book-cloud-api-social
 │   └── chat-book-cloud-api-user
 ├── chat-book-cloud-gateway              # 网关服务，默认 8080
 ├── chat-book-cloud-article              # 文章服务，默认 8082
 ├── chat-book-cloud-user                 # 用户服务，默认 8083
 ├── chat-book-cloud-interaction          # 互动服务，默认 8084
 ├── chat-book-cloud-chat                 # 聊天服务，默认 8085
-├── chat-book-cloud-social               # 社交服务，默认 8086
 ├── chat-book-cloud-agent                # AI Agent 服务，默认 8087
 ├── chat-book-ui-blog                    # 博客前台，Vite 开发端口 5173
 ├── chat-book-ui-admin                   # 管理端，Vite 开发端口 3001
@@ -194,10 +192,9 @@ chat-book-cloud/
 | --- | --- | --- |
 | Gateway | `8080` | 统一网关入口 |
 | Article | `8082` | 文章、标签、草稿、文件、后台内容治理 |
-| User | `8083` | 注册、登录、验证码、会话续期、用户资料和后台用户治理 |
+| User | `8083` | 注册、登录、验证码、会话续期、用户资料、关注好友和后台用户治理 |
 | Interaction | `8084` | 点赞、收藏、评论、通知、评论治理 |
 | Chat | `8085` | 私聊消息与未读统计 |
-| Social | `8086` | 关注、好友、关系查询 |
 | Agent | `8087` | AI 会话、SSE、草稿生成、编辑器辅助 |
 | Blog UI | `5173` | 前台开发服务 |
 | Admin UI | `3001` | 管理端开发服务 |
@@ -256,10 +253,13 @@ cp .env.example .env
 CREATE DATABASE IF NOT EXISTS chat_book_user;
 CREATE DATABASE IF NOT EXISTS chat_book_article;
 CREATE DATABASE IF NOT EXISTS chat_book_interaction;
-CREATE DATABASE IF NOT EXISTS chat_book_social;
 CREATE DATABASE IF NOT EXISTS chat_book_chat;
 CREATE DATABASE IF NOT EXISTS chat_book_agent;
 ```
+
+### 迁移已有关注与好友关系
+
+已有独立 Social 数据库的环境，先暂停旧 Social 服务写入，再在同一 MySQL 实例执行 [关系迁移脚本](chat-book-cloud-user/src/main/resources/db/migrate-social.sql)，最后切换到新版本。脚本复制 `chat_book_social.user_follow` 中的关系状态、时间和删除标记，并按关注双方去重。重复执行会跳过已存在的关系，源表保留。全新环境直接使用 User 的建表脚本。
 
 ## 快速开始
 
@@ -280,7 +280,6 @@ mvn clean install -DskipTests
 4. `chat-book-cloud-article`
 5. `chat-book-cloud-interaction`
 6. `chat-book-cloud-chat`
-7. `chat-book-cloud-social`
 
 单模块打包：
 
@@ -389,7 +388,6 @@ curl -X POST "http://localhost:8080/api/article/admin/review/approve" \
 - User: [http://localhost:8083/doc.html](http://localhost:8083/doc.html)
 - Interaction: [http://localhost:8084/doc.html](http://localhost:8084/doc.html)
 - Chat: [http://localhost:8085/doc.html](http://localhost:8085/doc.html)
-- Social: [http://localhost:8086/doc.html](http://localhost:8086/doc.html)
 - Agent: [http://localhost:8087/doc.html](http://localhost:8087/doc.html)
 
 ### 主要接口分组
@@ -423,14 +421,18 @@ curl -X POST "http://localhost:8080/api/article/admin/review/approve" \
 - `POST /tag-map/batch-apply`
 - `POST /draft/internal/create`
 
-#### Interaction / Social / Chat
+#### Interaction / User / Chat
 
 - `POST /interaction/foot/praise`
 - `POST /interaction/foot/collection`
 - `POST /interaction/review/save`
 - `GET /interaction/review/getByArticleId`
-- `POST /social/follow/{followId}`
-- `GET /social/friends`
+- `POST /user/follow/{followId}`
+- `DELETE /user/follow/{followId}`
+- `GET /user/relation/{targetUserId}`
+- `GET /user/friends`
+- `GET /user/friends/detailed`
+- `POST /chat/messages/previews`
 - `GET /chat/messages`
 - `GET /chat/unread/count`
 - `PUT /chat/messages/read`

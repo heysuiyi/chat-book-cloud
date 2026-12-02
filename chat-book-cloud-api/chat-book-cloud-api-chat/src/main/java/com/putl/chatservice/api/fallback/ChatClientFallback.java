@@ -35,12 +35,6 @@ public class ChatClientFallback implements FallbackFactory<ChatClient> {
                 log.warn("[ChatClient] markAsRead fallback, targetUserId: {}", targetUserId);
                 return CommonResult.error(500, "Chat service unavailable");
             }
-
-            @Override
-            public CommonResult<Map<String, Object>> getLastMessage(Integer userId, Integer targetUserId) {
-                log.warn("[ChatClient] getLastMessage fallback, userId: {}, targetUserId: {}", userId, targetUserId);
-                return CommonResult.error(500, "Chat service unavailable");
-            }
         };
     }
 }

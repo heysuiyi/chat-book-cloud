@@ -1,5 +1,6 @@
 package com.putl.chatservice.service;
 
+import com.putl.chatservice.controller.vo.ConversationPreview;
 import com.putl.chatservice.controller.vo.MessageVO;
 
 import java.util.List;
@@ -47,11 +48,5 @@ public interface MessageService {
      */
     void markAsRead(Integer userId, Integer targetUserId);
 
-    /**
-     * 查询最后一条消息
-     * @param userId 当前用户ID
-     * @param targetUserId 对方用户ID
-     * @return 消息VO
-     */
-    MessageVO queryLastMessage(Integer userId, Integer targetUserId);
+    List<ConversationPreview> getConversationPreviews(Integer userId, List<Integer> targetUserIds);
 }

@@ -1,7 +1,6 @@
-package com.putl.socialservice.service;
+package com.putl.userservice.service;
 
-import com.putl.socialservice.enums.FriendRelationEnum;
-import com.putl.socialservice.vo.FollowStatVO;
+import com.putl.userservice.common.enums.FriendRelationEnum;
 
 import java.util.List;
 
@@ -35,30 +34,9 @@ public interface UserFollowService {
     FriendRelationEnum checkFriendRelation(Integer userId, Integer targetUserId);
 
     /**
-     * 获取关注列表
-     * @param userId 用户ID
-     * @return 关注用户ID列表
-     */
-    List<Integer> getFollowList(Integer userId);
-
-    /**
-     * 获取粉丝列表
-     * @param userId 用户ID
-     * @return 粉丝用户ID列表
-     */
-    List<Integer> getFanList(Integer userId);
-
-    /**
      * 获取好友列表（互相关注）
      * @param userId 用户ID
      * @return 好友用户ID列表
      */
     List<Integer> getFriendList(Integer userId);
-
-    /**
-     * 获取关注统计
-     * @param userId 用户ID
-     * @return 统计数据
-     */
-    FollowStatVO getFollowStat(Integer userId);
 }

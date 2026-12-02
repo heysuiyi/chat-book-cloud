@@ -63,7 +63,6 @@ public class RedisConfig {
         RedisCacheConfiguration userCacheConfig = defaultCacheConfig.entryTtl(Duration.ofMinutes(15));
         RedisCacheConfiguration tagListCacheConfig = defaultCacheConfig.entryTtl(Duration.ofMinutes(30));
         RedisCacheConfiguration reviewListCacheConfig = defaultCacheConfig.entryTtl(Duration.ofMinutes(30));
-        RedisCacheConfiguration followStatCacheConfig = defaultCacheConfig.entryTtl(Duration.ofMinutes(15));
         RedisCacheConfiguration articleListCacheConfig = defaultCacheConfig.entryTtl(Duration.ofMinutes(5));
         RedisCacheConfiguration hotArticleListCacheConfig = defaultCacheConfig.entryTtl(Duration.ofSeconds(30));
 
@@ -73,7 +72,6 @@ public class RedisConfig {
                 .withCacheConfiguration("userCache", userCacheConfig)
                 .withCacheConfiguration("tagListCache", tagListCacheConfig)
                 .withCacheConfiguration("reviewListCache", reviewListCacheConfig)
-                .withCacheConfiguration("followStatCache", followStatCacheConfig)
                 .withCacheConfiguration("articleListCache", articleListCacheConfig)
                 .withCacheConfiguration("hotArticleListCache", hotArticleListCacheConfig)
                 .build();

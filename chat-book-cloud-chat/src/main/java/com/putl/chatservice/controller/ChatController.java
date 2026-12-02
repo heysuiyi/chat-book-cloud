@@ -1,6 +1,7 @@
 package com.putl.chatservice.controller;
 
 import com.putl.chatservice.service.MessageService;
+import com.putl.chatservice.controller.vo.ConversationPreview;
 import com.putl.chatservice.controller.vo.MessageVO;
 import fun.amireux.chat.book.framework.common.context.UserContext;
 import fun.amireux.chat.book.framework.common.pojo.CommonResult;
@@ -61,10 +62,13 @@ public class ChatController {
         return CommonResult.success(null);
     }
 
-    @GetMapping("/messages/last")
-    @Operation(summary = "查询最后一条消息")
-    public CommonResult<MessageVO> getLastMessage(@RequestParam Integer userId, @RequestParam Integer targetUserId) {
-        MessageVO messageVO = messageService.queryLastMessage(userId, targetUserId);
-        return CommonResult.success(messageVO);
+    @PostMapping("/messages/previews")
+    @Operation(summary = "批量查询当前用户的会话预览")
+    public CommonResult<List<ConversationPreview>> getConversationPreviews(@RequestBody List<Integer> targetUserIds) {
+        String userId = UserContext.getUserId();
+        if (userId == null) {
+            return CommonResult.error(401, "用户未登录");
+        }
+        return CommonResult.success(messageService.getConversationPreviews(Integer.parseInt(userId), targetUserIds));
     }
 }

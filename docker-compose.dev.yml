@@ -21,7 +21,6 @@ services:
       CHAT_SERVICE_URI: http://chat:8085
       AGENT_SERVICE_URI: http://agent:8087
       INTERACTION_SERVICE_URI: http://interaction:8084
-      SOCIAL_SERVICE_URI: http://social:8086
     networks:
       - chat-book-net
 
@@ -161,25 +160,6 @@ services:
       MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-admin@2026}
       MINIO_BUCKET: ${MINIO_BUCKET:-chat-book-images}
       MINIO_PUBLIC_URL: ${MINIO_PUBLIC_URL:-https://putl.online}
-    networks:
-      - chat-book-net
-
-  social:
-    image: chat-book-cloud-social:dev
-    container_name: social
-    restart: always
-    build: ./chat-book-cloud-social
-    ports:
-      - "8086:8086"
-    environment:
-      SPRING_PROFILES_ACTIVE: dev
-      NACOS_SERVER_ADDR: ${NACOS_SERVER_ADDR:-10.0.0.2:8848}
-      NACOS_USERNAME: ${NACOS_USERNAME:-nacos}
-      NACOS_PASSWORD: ${NACOS_PASSWORD:-}
-      SPRING_CLOUD_NACOS_DISCOVERY_IP: ${NACOS_REGISTER_IP:-10.0.0.1}
-      SPRING_CLOUD_NACOS_DISCOVERY_PORT: 8086
-      MYSQL_HOST: ${MYSQL_HOST:-10.0.0.2}
-      MYSQL_PORT: ${MYSQL_PORT:-3306}
     networks:
       - chat-book-net
 

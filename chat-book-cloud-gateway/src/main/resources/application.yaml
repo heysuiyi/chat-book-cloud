@@ -133,20 +133,6 @@ spring:
                 redis-rate-limiter.burstCapacity: ${GATEWAY_RATE_LIMIT_BURST_CAPACITY:40}
                 redis-rate-limiter.requestedTokens: ${GATEWAY_RATE_LIMIT_REQUESTED_TOKENS:1}
 
-        # 社交服务 - /api/social/**
-        - id: social-service
-          uri: ${SOCIAL_SERVICE_URI:lb://chat-book-cloud-social}
-          predicates:
-            - Path=/api/social/**
-          filters:
-            - StripPrefix=1
-            - name: RequestRateLimiter
-              args:
-                key-resolver: "#{@userOrIpKeyResolver}"
-                redis-rate-limiter.replenishRate: ${GATEWAY_RATE_LIMIT_REPLENISH_RATE:20}
-                redis-rate-limiter.burstCapacity: ${GATEWAY_RATE_LIMIT_BURST_CAPACITY:40}
-                redis-rate-limiter.requestedTokens: ${GATEWAY_RATE_LIMIT_REQUESTED_TOKENS:1}
-
         # ==================== WebSocket 路由配置 ====================
         # Article 服务 WebSocket
         - id: article-service-websocket
@@ -189,8 +175,14 @@ authentication:
       pattern: /api/page/userArticlePage
     - name: user-draft-page-api
       pattern: /api/page/userDraftArticlePage
-    - name: social-api
-      pattern: /api/social/**
+    - name: user-follow
+      pattern: /api/user/follow/**
+    - name: user-relation
+      pattern: /api/user/relation/**
+    - name: user-friends
+      pattern: /api/user/friends/**
+    - name: chat-previews
+      pattern: /api/chat/messages/previews
     - name: chat-history-api
       pattern: /api/chat/messages
     - name: chat-unread-api

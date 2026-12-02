@@ -125,7 +125,6 @@ jobs:
               "chat-book-cloud-user/": ("user", "chat-book-cloud-user"),
               "chat-book-cloud-article/": ("article", "chat-book-cloud-article"),
               "chat-book-cloud-interaction/": ("interaction", "chat-book-cloud-interaction"),
-              "chat-book-cloud-social/": ("social", "chat-book-cloud-social"),
               "chat-book-cloud-chat/": ("chat", "chat-book-cloud-chat"),
               "chat-book-ui-blog/": ("frontend", None),
               "chat-book-ui-admin/": ("admin-frontend", None),
@@ -137,7 +136,6 @@ jobs:
               ("user", "chat-book-cloud-user"),
               ("article", "chat-book-cloud-article"),
               ("interaction", "chat-book-cloud-interaction"),
-              ("social", "chat-book-cloud-social"),
               ("chat", "chat-book-cloud-chat"),
           ]
           backend_service_map = dict(backend_services)
