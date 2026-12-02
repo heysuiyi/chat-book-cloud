@@ -19,7 +19,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 
 @RestController
-@RequestMapping("/author-tag")
+@RequestMapping("/article/author-tag")
 @RequiredArgsConstructor
 @Tag(name = "作者标签接口")
 public class AuthorTagController {

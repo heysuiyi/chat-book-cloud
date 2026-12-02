@@ -13,7 +13,7 @@
         <article class="metric-card">
           <p class="metric-label">待审核文章</p>
           <h2>{{ reviewPage.total }}</h2>
-          <p class="metric-detail">真实数据来自 /page/adminArticlePage</p>
+          <p class="metric-detail">真实数据来自 /article/adminArticlePage</p>
         </article>
         <article class="metric-card">
           <p class="metric-label">当前页作者</p>

@@ -12,7 +12,7 @@
       <article class="metric-card">
         <p class="metric-label">系统标签总量</p>
         <h2>{{ systemTagPage?.total ?? 0 }}</h2>
-        <p class="metric-detail">真实数据来自 /system-tag/page</p>
+        <p class="metric-detail">真实数据来自 /article/system-tag/page</p>
       </article>
       <article class="metric-card">
         <p class="metric-label">活跃标签</p>

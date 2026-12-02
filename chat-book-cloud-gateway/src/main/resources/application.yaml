@@ -34,11 +34,11 @@ spring:
         # 格式规范: /api/{service-name}/* → StripPrefix=1
         # 路由规则: Path=/api/xxx/** → 裁剪后传递 /xxx/** 给下游服务
 
-        # 文章服务核心业务 - /api/article/**, /api/page/**, /api/author-tag/**, /api/system-tag/**, /api/tag-map/**
+        # 文章服务核心业务 - /api/article/**
         - id: article-service
           uri: ${ARTICLE_SERVICE_URI:lb://chat-book-cloud-article}
           predicates:
-            - Path=/api/article/**,/api/page/**,/api/tag/**,/api/author-tag/**,/api/system-tag/**,/api/tag-map/**
+            - Path=/api/article/**
           filters:
             - StripPrefix=1
             - name: RequestRateLimiter
@@ -168,13 +168,13 @@ authentication:
     - name: user-update-api
       pattern: /api/user/update
     - name: user-history-page-api
-      pattern: /api/page/userHistoryPage
+      pattern: /api/article/userHistoryPage
     - name: user-collect-page-api
-      pattern: /api/page/userCollectPage
+      pattern: /api/article/userCollectPage
     - name: user-article-page-api
-      pattern: /api/page/userArticlePage
+      pattern: /api/article/userArticlePage
     - name: user-draft-page-api
-      pattern: /api/page/userDraftArticlePage
+      pattern: /api/article/userDraftArticlePage
     - name: user-follow
       pattern: /api/user/follow/**
     - name: user-relation
@@ -204,14 +204,14 @@ authentication:
     - name: admin-user-api
       pattern: /api/user/admin/**
     - name: admin-review-page-api
-      pattern: /api/page/adminArticlePage
+      pattern: /api/article/adminArticlePage
     - name: admin-article-review-action-api
       pattern: /api/article/admin/**
     - name: admin-author-tag-api
-      pattern: /api/author-tag/admin/**
+      pattern: /api/article/author-tag/admin/**
     - name: admin-system-tag-api
-      pattern: /api/system-tag/**
+      pattern: /api/article/system-tag/**
     - name: admin-tag-map-api
-      pattern: /api/tag-map/**
+      pattern: /api/article/tag-map/**
     - name: admin-review-api
       pattern: /api/interaction/admin/review/**

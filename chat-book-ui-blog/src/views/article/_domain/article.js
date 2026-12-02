@@ -88,7 +88,7 @@ export function getLatestArticles(pageNo, pageSize) {
  * @param {number} pageSize
  */
 export function getHotPage(pageNo, pageSize) {
-    return request.post('/page/hotPage', { pageNo, pageSize });
+    return request.post('/article/hotPage', { pageNo, pageSize });
 }
 
 /**
@@ -97,7 +97,7 @@ export function getHotPage(pageNo, pageSize) {
  * @param {number} pageSize
  */
 export function getTodayHotPage(pageNo, pageSize) {
-    return request.post('/page/todayHotPage', { pageNo, pageSize });
+    return request.post('/article/todayHotPage', { pageNo, pageSize });
 }
 
 /**
@@ -107,7 +107,7 @@ export function getTodayHotPage(pageNo, pageSize) {
  * @param {string} category
  */
 export function getCategoryPage(pageNo, pageSize, category) {
-    return request.post('/page/categoryPage', { pageNo, pageSize, category });
+    return request.post('/article/categoryPage', { pageNo, pageSize, category });
 }
 
 /**
@@ -117,7 +117,7 @@ export function getCategoryPage(pageNo, pageSize, category) {
  * @param {string} keyword
  */
 export function getLikePage(pageNo, pageSize, keyword) {
-    return request.post('/page/likePage', { pageNo, pageSize, keyword });
+    return request.post('/article/likePage', { pageNo, pageSize, keyword });
 }
 
 /**
@@ -126,7 +126,7 @@ export function getLikePage(pageNo, pageSize, keyword) {
  * @param {number} pageSize
  */
 export function getSystemRecommendPage(pageNo, pageSize) {
-    return request.post('/page/systemRecommendPage', { pageNo, pageSize });
+    return request.post('/article/systemRecommendPage', { pageNo, pageSize });
 }
 
 /**
@@ -135,7 +135,7 @@ export function getSystemRecommendPage(pageNo, pageSize) {
  * @param {number} pageSize
  */
 export function getPersonalRecommendPage(pageNo, pageSize) {
-    return request.post('/page/personalRecommendPage', { pageNo, pageSize });
+    return request.post('/article/personalRecommendPage', { pageNo, pageSize });
 }
 
 /**
@@ -145,7 +145,7 @@ export function getPersonalRecommendPage(pageNo, pageSize) {
  * @param {string} userId
  */
 export function getUserHistoryPage(pageNo, pageSize) {
-    return request.post('/page/userHistoryPage', { pageNo, pageSize });
+    return request.post('/article/userHistoryPage', { pageNo, pageSize });
 }
 
 /**
@@ -155,7 +155,7 @@ export function getUserHistoryPage(pageNo, pageSize) {
  * @param {string} userId
  */
 export function getUserCollectPage(pageNo, pageSize) {
-    return request.post('/page/userCollectPage', { pageNo, pageSize });
+    return request.post('/article/userCollectPage', { pageNo, pageSize });
 }
 
 /**
@@ -165,7 +165,7 @@ export function getUserCollectPage(pageNo, pageSize) {
  * @param {string} userId
  */
 export function getUserArticlePage(pageNo, pageSize) {
-    return request.post('/page/userArticlePage', { pageNo, pageSize });
+    return request.post('/article/userArticlePage', { pageNo, pageSize });
 }
 
 /**
@@ -175,7 +175,7 @@ export function getUserArticlePage(pageNo, pageSize) {
  * @param {string} userId
  */
 export function getUserDraftArticlePage(pageNo, pageSize) {
-    return request.post('/page/userDraftArticlePage', { pageNo, pageSize });
+    return request.post('/article/userDraftArticlePage', { pageNo, pageSize });
 }
 
 /**
@@ -184,7 +184,7 @@ export function getUserDraftArticlePage(pageNo, pageSize) {
  * @param {number} pageSize
  */
 export function getAdminArticlePage(pageNo, pageSize) {
-    return request.post('/page/adminArticlePage', { pageNo, pageSize });
+    return request.post('/article/adminArticlePage', { pageNo, pageSize });
 }
 
 /**
@@ -194,7 +194,7 @@ export function getAdminArticlePage(pageNo, pageSize) {
  * @param {number} contentType
  */
 export function getContentTypePage(pageNo, pageSize, contentType) {
-    return request.post('/page/contentTypePage', { pageNo, pageSize, contentType });
+    return request.post('/article/contentTypePage', { pageNo, pageSize, contentType });
 }
 
 /**
@@ -204,7 +204,7 @@ export function getContentTypePage(pageNo, pageSize, contentType) {
  * @param {string} authorTagName
  */
 export function getTagPage(pageNo, pageSize, authorTagName) {
-    return request.post('/page/tagPage', { pageNo, pageSize, authorTagName });
+    return request.post('/article/tagPage', { pageNo, pageSize, authorTagName });
 }
 
 /**
@@ -214,5 +214,5 @@ export function getTagPage(pageNo, pageSize, authorTagName) {
  * @param {number} pageSize
  */
 export function getRelatedPage(articleId, pageNo, pageSize) {
-    return request.post('/page/relatedPage', { articleId, pageNo, pageSize });
+    return request.post('/article/relatedPage', { articleId, pageNo, pageSize });
 }

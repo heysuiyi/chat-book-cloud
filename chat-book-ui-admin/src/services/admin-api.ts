@@ -482,7 +482,7 @@ export async function getReviewArticlesPage(params?: {
   const page = params?.page ?? 1;
   const size = params?.size ?? 8;
   const result = await requestBrowser<BackendPageResult<BackendReviewArticle>>(
-    "/page/adminArticlePage",
+    "/article/adminArticlePage",
     {
       method: "POST",
       body: JSON.stringify({ pageNo: page, pageSize: size }),
@@ -507,7 +507,7 @@ export async function getSystemTagsPage(params?: {
   const page = params?.page ?? 1;
   const size = params?.size ?? 12;
   const result = await requestBrowser<BackendPageResult<AdminSystemTag>>(
-    "/system-tag/page",
+    "/article/system-tag/page",
     {
       method: "POST",
       body: JSON.stringify({
@@ -524,12 +524,12 @@ export async function getSystemTagsPage(params?: {
 }
 
 export function getSystemTagList() {
-  return requestBrowser<AdminSystemTag[]>("/system-tag/list", { method: "GET" });
+  return requestBrowser<AdminSystemTag[]>("/article/system-tag/list", { method: "GET" });
 }
 
 export function createSystemTag(values: AdminSystemTagFormValues) {
   return requestBrowser<AdminSystemTag>(
-    "/system-tag/create",
+    "/article/system-tag/create",
     {
       method: "POST",
       body: JSON.stringify(values),
@@ -540,7 +540,7 @@ export function createSystemTag(values: AdminSystemTagFormValues) {
 
 export function updateSystemTag(values: AdminSystemTagFormValues) {
   return requestBrowser<void>(
-    "/system-tag/update",
+    "/article/system-tag/update",
     {
       method: "POST",
       body: JSON.stringify(values),
@@ -551,7 +551,7 @@ export function updateSystemTag(values: AdminSystemTagFormValues) {
 
 export function deleteSystemTag(systemTagId: number) {
   return requestBrowser<void>(
-    `/system-tag/delete?systemTagId=${systemTagId}`,
+    `/article/system-tag/delete?systemTagId=${systemTagId}`,
     { method: "DELETE" },
     { redirectOnUnauthorized: true }
   );

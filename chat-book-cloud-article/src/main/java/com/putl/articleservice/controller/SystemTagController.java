@@ -22,7 +22,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 
 @RestController
-@RequestMapping("/system-tag")
+@RequestMapping("/article/system-tag")
 @RequiredArgsConstructor
 @Tag(name = "系统标签接口")
 public class SystemTagController {

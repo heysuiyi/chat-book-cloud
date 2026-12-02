@@ -26,7 +26,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 
 @RestController
-@RequestMapping("/page")
+@RequestMapping("/article")
 @RequiredArgsConstructor
 @Tag(name = "文章列表接口")
 public class ArticlePageController {

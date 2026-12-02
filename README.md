@@ -345,7 +345,7 @@ curl -X POST "http://localhost:8080/api/user/account/login/password" \
 ### 2. 获取最新文章列表
 
 ```bash
-curl -X POST "http://localhost:8080/api/page/newPage" \
+curl -X POST "http://localhost:8080/api/article/latest" \
   -H "Content-Type: application/json" \
   -d "{\"pageNo\":1,\"pageSize\":10}"
 ```
@@ -402,23 +402,23 @@ curl -X POST "http://localhost:8080/api/article/admin/review/approve" \
 - `POST /user/account/refresh`
 - `POST /user/account/logout`
 
-#### Article / Page / Tag / Draft
+#### Article / Tag / Draft
 
 - `POST /article/saveDraft`
 - `POST /article/publish`
 - `POST /article/queryPage`
 - `GET /article/query`
 - `DELETE /article/delete`
-- `POST /page/newPage`
-- `POST /page/hotPage`
-- `POST /page/todayHotPage`
-- `POST /page/multiFilterPage`
-- `POST /page/relatedPage`
-- `GET /author-tag/search`
-- `GET /author-tag/hot`
-- `POST /system-tag/page`
-- `GET /system-tag/list`
-- `POST /tag-map/batch-apply`
+- `POST /article/latest`
+- `POST /article/hotPage`
+- `POST /article/todayHotPage`
+- `POST /article/multiFilterPage`
+- `POST /article/relatedPage`
+- `GET /article/author-tag/search`
+- `GET /article/author-tag/hot`
+- `POST /article/system-tag/page`
+- `GET /article/system-tag/list`
+- `POST /article/tag-map/batch-apply`
 - `POST /draft/internal/create`
 
 #### Interaction / User / Chat
