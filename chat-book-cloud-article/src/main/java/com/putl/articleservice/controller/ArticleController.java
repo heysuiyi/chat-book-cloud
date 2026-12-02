@@ -1,13 +1,17 @@
 package com.putl.articleservice.controller;
 
+import com.putl.articleservice.controller.dto.PageRequestDTO;
 import com.putl.articleservice.controller.vo.ArticleCommandResult;
+import com.putl.articleservice.controller.vo.ArticleListVO;
 import com.putl.articleservice.controller.vo.ArticleVO;
+import com.putl.articleservice.service.ArticleListCacheService;
 import com.putl.articleservice.service.ArticleService;
 import com.putl.articleservice.utils.PageResult;
 import fun.amireux.chat.book.framework.common.pojo.CommonResult;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -24,6 +28,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class ArticleController {
 
     private final ArticleService articleService;
+    private final ArticleListCacheService articleListCacheService;
 
     @Operation(summary = "保存草稿")
     @PostMapping("/saveDraft")
@@ -55,6 +60,12 @@ public class ArticleController {
         @RequestParam Integer pageNum,
         @RequestParam Integer pageSize) {
         return CommonResult.success(articleService.queryPage(pageNum, pageSize));
+    }
+
+    @Operation(summary = "获取最新文章列表")
+    @PostMapping("/latest")
+    public CommonResult<PageResult<ArticleListVO>> getLatestArticles(@Valid @RequestBody PageRequestDTO request) {
+        return CommonResult.success(articleListCacheService.getNewPage(request.getPageNo(), request.getPageSize()));
     }
 
     @Operation(summary = "查询文章详情")

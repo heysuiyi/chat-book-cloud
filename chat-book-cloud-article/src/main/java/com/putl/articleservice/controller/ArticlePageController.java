@@ -34,12 +34,6 @@ public class ArticlePageController {
     private final ArticlePageService articlePageService;
     private final ArticleListCacheService articleListCacheService;
 
-    @Operation(summary = "获取最新文章列表")
-    @PostMapping("/newPage")
-    public CommonResult<PageResult<ArticleListVO>> getNewPage(@Valid @RequestBody PageRequestDTO request) {
-        return CommonResult.success(articleListCacheService.getNewPage(request.getPageNo(), request.getPageSize()));
-    }
-
     @Operation(summary = "获取热门文章列表")
     @PostMapping("/hotPage")
     public CommonResult<PageResult<ArticleListVO>> getHotPage(@Valid @RequestBody PageRequestDTO request) {

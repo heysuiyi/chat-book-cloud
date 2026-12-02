@@ -78,8 +78,8 @@ export function deleteArticle(id) {
  * @param {number} pageNo
  * @param {number} pageSize
  */
-export function getNewPage(pageNo, pageSize) {
-    return request.post('/page/newPage', { pageNo, pageSize });
+export function getLatestArticles(pageNo, pageSize) {
+    return request.post('/article/latest', { pageNo, pageSize });
 }
 
 /**

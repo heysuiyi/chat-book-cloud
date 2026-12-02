@@ -1,5 +1,5 @@
 import { ref } from 'vue';
-import { getCategoryPage, getNewPage, getTodayHotPage, getContentTypePage, getTagPage } from "@/views/article/_domain/article.js";
+import { getCategoryPage, getLatestArticles, getTodayHotPage, getContentTypePage, getTagPage } from "@/views/article/_domain/article.js";
 import { CATEGORY_ENUM, CONTENT_TYPE_ENUM } from "@/constants/index.js";
 
 export function useHomeLogic() {
@@ -46,7 +46,7 @@ export function useHomeLogic() {
       recommend: () => getCategoryPage(1, 5, CATEGORY_ENUM.FRONTEND)
     },
     'default': {
-      list: (p, s) => getNewPage(p, s),
+      list: (p, s) => getLatestArticles(p, s),
       recommend: () => getTodayHotPage(1, 5)
     }
   };
