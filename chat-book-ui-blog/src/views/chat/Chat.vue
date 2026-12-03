@@ -1,19 +1,11 @@
 <template>
     <div class="chat-workspace">
         <Teleport to="#workspace-chat-conversations" defer>
-            <div class="conversation-toolbar">
-                <label v-if="friends.length" class="conversation-search__field">
-                    <UiIcon aria-hidden="true"><Search /></UiIcon>
-                    <input v-model="query" type="search" aria-label="搜索好友" placeholder="搜索好友"
-                        @keydown.esc="clearSearch" />
-                </label>
-                <RouterLink class="chat-button chat-button--quiet find-people-link"
-                    :class="{ 'is-current': !conversationVisible }"
-                    :to="discoveryLocation" @click="mobilePanel?.close()">
-                    <UiIcon aria-hidden="true"><Plus /></UiIcon>
-                    查找用户
-                </RouterLink>
-            </div>
+            <label v-if="friends.length" class="conversation-search__field">
+                <UiIcon aria-hidden="true"><Search /></UiIcon>
+                <input v-model="query" type="search" aria-label="搜索好友" placeholder="搜索好友"
+                    @keydown.esc="clearSearch" />
+            </label>
             <p v-if="friendsLoading && !friends.length" class="sidebar-status" role="status">正在加载会话…</p>
             <div v-else-if="friendsFailed" class="sidebar-status" role="alert">
                 <span>会话加载失败</span>
@@ -117,7 +109,7 @@ import UiAvatar from '@/components/ui/UiAvatar.vue';
 import { UiIcon } from '@/components/ui/primitives.js';
 import { computed, inject, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { ArrowDown, ArrowLeft, ArrowUp, MessageCircleMore as ChatDotRound, MessageCircle as ChatRound, Plus, Send as Promotion, Search } from '@/components/ui/icons.js';
+import { ArrowDown, ArrowLeft, ArrowUp, MessageCircleMore as ChatDotRound, MessageCircle as ChatRound, Send as Promotion, Search } from '@/components/ui/icons.js';
 import ChatUserCard from './components/ChatUserCard.vue';
 import ChatMessage from './components/ChatMsgCard.vue';
 import { useChatLogic } from './Chat/_hooks/useChatLogic.js';
@@ -126,10 +118,6 @@ import { formatMessageClock, formatMessageDay, isSameMessageDay, parseMessageTim
 const route = useRoute();
 const router = useRouter();
 const conversationVisible = computed(() => route.name !== 'UserSearch' && route.name !== 'ChatPublicProfile');
-const discoveryLocation = computed(() => ({
-    name: 'UserSearch',
-    query: conversationVisible.value ? undefined : route.query
-}));
 const {
     friends, friendsLoading, friendsFailed, messages, historyLoading, historyFailed, selectedFriend,
     messageList, newMessage, connected, sending, hasOlder, olderLoading, loadFriends, selectFriend,
@@ -220,16 +208,13 @@ onUnmounted(destroyChat);
 }
 .chat-workspace.route-view { flex: none; }
 
-.conversation-toolbar { display: flex; align-items: stretch; gap: 8px; margin: 0 2px 14px; }
-.find-people-link { flex-shrink: 0; margin-inline-start: auto; text-decoration: none; white-space: nowrap; }
-.find-people-link.is-current { background: var(--workspace-selection); }
 .conversation-search__field {
     display: flex;
-    flex: 1;
     min-width: 0;
     align-items: center;
     gap: 8px;
     min-height: 39px;
+    margin: 0 2px 14px;
     padding-inline: 10px;
     border: 1px solid color-mix(in srgb, var(--text-color-primary) 12%, transparent);
     border-radius: 9px;

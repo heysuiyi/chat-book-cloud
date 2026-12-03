@@ -12,6 +12,7 @@
 <script setup>
 import { onBeforeUnmount, onMounted, watch } from 'vue';
 import { useRoute } from 'vue-router';
+import { useAgentModelsStore } from '@/store/agentModels.js';
 import { useAgentStudioStore } from '@/store/agentStudio.js';
 import SessionSidebar from '@/views/creator/components/agent/SessionSidebar.vue';
 import DraftRevisionPanel from '@/views/creator/components/agent/DraftRevisionPanel.vue';
@@ -20,6 +21,7 @@ import ChatController from '@/views/creator/components/agent/ChatController.vue'
 
 const route = useRoute();
 const store = useAgentStudioStore();
+const modelPreferences = useAgentModelsStore();
 
 // --- Hydrate Logic ---
 // Watch Route for session ID changes
@@ -40,6 +42,10 @@ watch(
 );
 
 onMounted(() => {
+    modelPreferences.ensureProviders().then(() => {
+        const providerId = modelPreferences.selection?.providerId || modelPreferences.defaultProviderId;
+        if (providerId) modelPreferences.loadCatalog(providerId);
+    });
     store.refreshSessionHistory();
     store.connectWebSocket();
 });

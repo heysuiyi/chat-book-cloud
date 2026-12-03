@@ -61,8 +61,10 @@ it.each([false, true])('查找、查看资料和返回只切换聊天内容区�
         expect(document.querySelector('a[href="/chat/people"]')).toBeNull();
 
         await wrapper.get('a[aria-label="聊天"]').trigger('click');
-        const launcherSelector = '#workspace-chat-conversations a[href="/chat/people"]';
+        const launcherSelector = '#workspace-section-nav .section-heading a[aria-label="查找用户"][href="/chat/people"]';
         await vi.waitFor(() => expect(wrapper.get(launcherSelector).isVisible()).toBe(true));
+        expect(wrapper.get('#workspace-section-nav .section-heading h2').text()).toBe('会话列表');
+        expect(wrapper.get(launcherSelector).text()).toBe('');
         const list = wrapper.get('#workspace-chat-conversations');
         await list.get('li button').trigger('click');
         const draft = wrapper.get('.chat-thread textarea');

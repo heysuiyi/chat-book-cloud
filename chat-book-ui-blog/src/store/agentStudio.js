@@ -1,3 +1,4 @@
+import { useAgentModelsStore } from '@/store/agentModels.js';
 import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
 import { notify } from '@/utils/feedback.js';
@@ -134,6 +135,7 @@ function matchesSessionKeyword(title, keyword = '') {
 }
 
 export const useAgentStudioStore = defineStore('agentStudio', () => {
+    const modelPreferences = useAgentModelsStore();
     // Basic States
     const loadingSession = ref(false);
     const creatingSession = ref(false);
@@ -1113,6 +1115,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
     
             const sent = service.send(AGENT_RUNTIME_COMMAND.MESSAGE_CREATE, {
                 sessionId: currentSessionId,
+                modelSelection: modelPreferences.requestSelection,
                 content
             });
             console.log('[Agent Studio] Message sent successfully:', sent);
@@ -1323,6 +1326,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
     
             const sent = service.send(AGENT_RUNTIME_COMMAND.MESSAGE_CREATE, {
                 sessionId: sessionId.value,
+                modelSelection: modelPreferences.requestSelection,
                 interactionResponse
             });
             console.log('[Agent Studio] Interactive form submitted:', sent);

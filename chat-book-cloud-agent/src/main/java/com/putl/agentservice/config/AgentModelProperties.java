@@ -36,7 +36,8 @@ public class AgentModelProperties {
      */
     public Provider settings(String id) {
         return switch (id) {
-            case "openai", "codex" -> openai == null ? codex : openai;
+            case "openai", "codex" -> openai == null
+                    || (!StringUtils.hasText(openai.getApiKey()) && StringUtils.hasText(codex.getApiKey())) ? codex : openai;
             case "anthropic" -> legacyMiniMax()
                     ? new Provider("https://api.anthropic.com", "claude-sonnet-4-6") : anthropic;
             case "minimax" -> legacyMiniMax() && !StringUtils.hasText(minimax.getApiKey()) ? anthropic : minimax;

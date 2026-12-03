@@ -1,0 +1,244 @@
+package com.putl.agentservice.client.engine;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.putl.agentservice.config.AgentModelProperties;
+import com.putl.agentservice.config.AnthropicConfig;
+import com.putl.agentservice.model.dto.AgentModelSelection;
+import com.putl.agentservice.model.vo.AiInvocationResult;
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class ModelProviderContractTest {
+
+    private final ObjectMapper json = new ObjectMapper();
+    private final List<ObservedRequest> seen = new CopyOnWriteArrayList<>();
+    private final AgentModelProperties properties = new AgentModelProperties();
+    private HttpServer server;
+    private String base;
+
+    @BeforeEach
+    void startLocalProviderFixtures() throws IOException {
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", this::respond);
+        server.start();
+        base = "http://127.0.0.1:" + server.getAddress().getPort();
+        for (String id : List.of("openai", "deepseek", "anthropic", "minimax")) {
+            var settings = properties.settings(id);
+            settings.setBaseUrl(base + "/" + id);
+            settings.setApiKey("fixture-credential-" + id);
+        }
+    }
+
+    @AfterEach
+    void stopFixtures() {
+        server.stop(0);
+    }
+
+    @Test
+    void allProvidersUseTheirOwnCredentialsAndThinkingFormat() {
+        AnthropicConfig sdk = new AnthropicConfig();
+        var anthropic = sdk.anthropicClient(properties);
+        var minimax = sdk.miniMaxClient(properties);
+        try {
+            var factory = new ArticleModelProviderFactory(List.of(
+                    sdk.anthropicProvider(anthropic, properties), sdk.miniMaxProvider(minimax, properties),
+                    new CodexResponsesExecutor(properties, json), new DeepSeekExecutor(properties, json)));
+            var engine = new DefaultArticleAiExecutionEngine(factory, properties, new ModelCatalogService(properties, json));
+
+            assertEquals("visible", invoke(engine, "openai", "gpt-5.4", "high").getData());
+            assertEquals("visible", invoke(engine, "deepseek", "deepseek-flash", "max").getData());
+            assertEquals("visible", invoke(engine, "anthropic", "claude-sonnet-4-6", "high").getData());
+            assertEquals("visible", invoke(engine, "minimax", "MiniMax-M3.1-Flash", "medium").getData());
+
+            assertEquals(4, seen.size());
+            assertEquals("Bearer fixture-credential-openai", seen.get(0).auth());
+            assertEquals("Bearer fixture-credential-deepseek", seen.get(1).auth());
+            assertEquals("fixture-credential-anthropic", seen.get(2).auth());
+            assertEquals("fixture-credential-minimax", seen.get(3).auth());
+            assertEquals("high", seen.get(0).body().path("reasoning").path("effort").asText());
+            assertEquals("max", seen.get(1).body().path("reasoning_effort").asText());
+            assertEquals("adaptive", seen.get(2).body().path("thinking").path("type").asText());
+            assertEquals("high", seen.get(2).body().path("output_config").path("effort").asText());
+            assertEquals("medium", seen.get(3).body().path("output_config").path("effort").asText());
+            assertEquals("/minimax/v1/messages", seen.get(3).path());
+
+            assertThrows(IllegalArgumentException.class, () -> invoke(engine, "minimax", "manually-entered", "max"));
+            assertEquals(4, seen.size());
+            assertEquals("visible", invoke(engine, "minimax", "manually-entered", null).getData());
+            assertEquals("manually-entered", seen.get(4).body().path("model").asText());
+        } finally {
+            anthropic.close();
+            minimax.close();
+        }
+    }
+
+    @Test
+    void dynamicCatalogsProvideCapabilitiesAndMiniMaxUsesPresets() {
+        var catalog = new ModelCatalogService(properties, json);
+
+        assertEquals(List.of("gpt-5.4"), catalog.list("openai").models().stream().map(ModelCatalogService.Model::id).toList());
+        assertEquals(List.of("none", "low", "high", "max"), catalog.list("deepseek").models().get(0).efforts());
+        var claude = catalog.list("anthropic");
+        assertEquals("dynamic", claude.source());
+        assertEquals(2, claude.models().size());
+        assertEquals(List.of("none", "high"), claude.models().get(0).efforts());
+        assertEquals("preset", catalog.list("minimax").source());
+        assertTrue(catalog.list("minimax").models().stream().anyMatch(model -> "MiniMax-M3.1-Flash".equals(model.id())));
+        assertFalse(seen.stream().anyMatch(call -> call.path().startsWith("/minimax")));
+        assertTrue(seen.stream().anyMatch(call -> call.path().contains("after_id=claude-sonnet-4-6")));
+        assertFalse(json.valueToTree(catalog.providers()).toString().contains("fixture-credential"));
+    }
+
+    @Test
+    void deepSeekStreamsVisibleTextAndUsageOnly() {
+        var executor = new DeepSeekExecutor(properties, json);
+        var chunks = new ArrayList<String>();
+        var response = executor.executeStream(ArticleAiRequest.builder().model("deepseek-flash")
+                .maxOutputTokens(100).addUserMessage("write").build(), chunks::add, StreamingControl.noop());
+        assertEquals(List.of("visible", " ", "text"), chunks);
+        assertEquals("visible text", response.getData());
+        assertEquals(2, response.getTokenInput());
+        assertEquals(3, response.getTokenOutput());
+    }
+
+    @Test
+    void openAiAndMessagesAdaptersStreamVisibleTextOnly() {
+        AnthropicConfig sdk = new AnthropicConfig();
+        var anthropic = sdk.anthropicClient(properties);
+        var minimax = sdk.miniMaxClient(properties);
+        try {
+            for (ArticleModelProvider provider : List.of(new CodexResponsesExecutor(properties, json),
+                    sdk.anthropicProvider(anthropic, properties), sdk.miniMaxProvider(minimax, properties))) {
+                var chunks = new ArrayList<String>();
+                var request = ArticleAiRequest.builder().model("fixture-model").maxOutputTokens(5000)
+                        .effort("high", "adaptive").addUserMessage("write").build();
+                var result = provider.executeStream(request, chunks::add, StreamingControl.noop());
+                assertEquals(List.of("visible", " ", "text"), chunks, provider.id());
+                assertEquals("visible text", result.getData(), provider.id());
+            }
+        } finally {
+            anthropic.close();
+            minimax.close();
+        }
+    }
+
+    private AiInvocationResult<String> invoke(DefaultArticleAiExecutionEngine engine, String id, String model, String effort) {
+        return engine.execute(new ArticleAiTask<String>() {
+            @Override public String taskCode() { return "fixture"; }
+            @Override public ArticleAiRequest createRequest(ArticleAiContext context) {
+                return ArticleAiRequest.builder().model("task-default").maxOutputTokens(5000)
+                        .systemPrompt("write clearly").addUserMessage("write").build();
+            }
+            @Override public String parseResponse(String rawText) { return rawText; }
+        }, ArticleAiContext.builder().modelSelection(new AgentModelSelection(id, model, effort)).build());
+    }
+
+    private void respond(HttpExchange exchange) throws IOException {
+        String path = exchange.getRequestURI().toString();
+        String auth = exchange.getRequestHeaders().getFirst("Authorization");
+        if (auth == null) auth = exchange.getRequestHeaders().getFirst("x-api-key");
+        byte[] request = exchange.getRequestBody().readAllBytes();
+        JsonNode body = request.length == 0 ? json.createObjectNode() : json.readTree(request);
+        seen.add(new ObservedRequest(path, auth, body));
+
+        boolean stream = body.path("stream").asBoolean();
+        String model = body.path("model").asText("test");
+        String result;
+        if (path.equals("/openai/v1/models")) {
+            result = "{\"data\":[{\"id\":\"gpt-5.4\"},{\"id\":\"text-embedding-3-small\"}]}";
+        } else if (path.equals("/deepseek/models")) {
+            result = "{\"data\":[{\"id\":\"deepseek-flash\",\"effort\":{\"supported_levels\":[\"low\",\"high\",\"max\"]}}]}";
+        } else if (path.equals("/anthropic/v1/models")) {
+            result = """
+                {"has_more":true,"last_id":"claude-sonnet-4-6","data":[{"id":"claude-sonnet-4-6",
+                 "capabilities":{"effort":{"high":{"supported":true}},
+                 "thinking":{"types":{"adaptive":{"supported":true},"disabled":{"supported":true}}}}}]}
+                """;
+        } else if (path.equals("/anthropic/v1/models?after_id=claude-sonnet-4-6")) {
+            result = "{\"has_more\":false,\"data\":[{\"id\":\"claude-opus-4-6\"}]}";
+        } else if (path.equals("/openai/v1/responses") && stream) {
+            result = """
+                data: {"type":"response.reasoning_text.delta","delta":"hidden"}
+
+                data: {"type":"response.output_text.delta","delta":"visible"}
+
+                data: {"type":"response.output_text.delta","delta":" "}
+
+                data: {"type":"response.output_text.delta","delta":"text"}
+
+                data: {"type":"response.completed","response":{"model":"fixture-model","usage":{"input_tokens":2,"output_tokens":3}}}
+
+                """;
+        } else if (path.equals("/openai/v1/responses")) {
+            result = "{\"output\":[{\"content\":[{\"type\":\"output_text\",\"text\":\"visible\"}]}]}";
+        } else if (path.equals("/deepseek/chat/completions") && stream) {
+            result = """
+                data: {"choices":[{"delta":{"reasoning_content":"hidden","content":"visible"}}]}
+
+                data: {"choices":[{"delta":{"content":" "}}]}
+
+                data: {"choices":[{"delta":{"content":"text"}}],"usage":{"prompt_tokens":2,"completion_tokens":3}}
+
+                data: [DONE]
+
+                """;
+        } else if (path.equals("/deepseek/chat/completions")) {
+            result = "{\"choices\":[{\"message\":{\"reasoning_content\":\"hidden\",\"content\":\"visible\"}}]}";
+        } else if (path.endsWith("/v1/messages") && stream) {
+            result = """
+                event: message_start
+                data: {"type":"message_start","message":{"id":"m1","type":"message","role":"assistant","model":"fixture-model","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":2,"output_tokens":0}}}
+
+                event: content_block_delta
+                data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"hidden"}}
+
+                event: content_block_delta
+                data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"visible"}}
+
+                event: content_block_delta
+                data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" "}}
+
+                event: content_block_delta
+                data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"text"}}
+
+                event: message_stop
+                data: {"type":"message_stop"}
+
+                """;
+        } else if (path.endsWith("/v1/messages")) {
+            result = """
+                {"id":"m1","type":"message","role":"assistant","model":"%s",
+                 "content":[{"type":"thinking","thinking":"hidden","signature":"test"},{"type":"text","text":"visible"}],
+                 "stop_reason":"end_turn","stop_sequence":null,"usage":{"input_tokens":2,"output_tokens":3}}
+                """.formatted(model);
+        } else {
+            exchange.sendResponseHeaders(404, -1);
+            exchange.close();
+            return;
+        }
+        exchange.getResponseHeaders().set("Content-Type", stream ? "text/event-stream" : "application/json");
+        byte[] bytes = result.getBytes(StandardCharsets.UTF_8);
+        exchange.sendResponseHeaders(200, bytes.length);
+        try (var output = exchange.getResponseBody()) {
+            output.write(bytes);
+        }
+    }
+
+    private record ObservedRequest(String path, String auth, JsonNode body) {}
+}

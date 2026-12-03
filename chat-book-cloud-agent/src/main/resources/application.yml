@@ -60,34 +60,62 @@ agent:
     stream-executor-max-pool-size: ${AGENT_CHAT_STREAM_EXECUTOR_MAX_POOL_SIZE:16}
     stream-executor-queue-capacity: ${AGENT_CHAT_STREAM_EXECUTOR_QUEUE_CAPACITY:200}
   ai:
-    provider: ${AGENT_AI_PROVIDER:anthropic}
-    anthropic:
-      api-key: ${ANTHROPIC_API_KEY:}
-      base-url: ${ANTHROPIC_BASE_URL:https://api.minimaxi.com/anthropic}
-      timeout-ms: ${ANTHROPIC_TIMEOUT_MS:300000}
+    provider: ${AGENT_AI_PROVIDER:minimax}
+    minimax:
+      api-key: ${MINIMAX_API_KEY:}
+      base-url: ${MINIMAX_BASE_URL:https://api.minimax.io/anthropic}
+      timeout-ms: ${MINIMAX_TIMEOUT_MS:300000}
       model:
-        chat: ${ANTHROPIC_CHAT_MODEL:MiniMax-M2.7}
-        generate: ${ANTHROPIC_GENERATE_MODEL:MiniMax-M2.7}
-        optimize: ${ANTHROPIC_OPTIMIZE_MODEL:MiniMax-M2.7}
-        notebook: ${ANTHROPIC_NOTEBOOK_MODEL:MiniMax-M2.7}
+        chat: ${MINIMAX_CHAT_MODEL:MiniMax-M3.1-Flash}
+        generate: ${MINIMAX_GENERATE_MODEL:MiniMax-M3.1-Flash}
+        optimize: ${MINIMAX_OPTIMIZE_MODEL:MiniMax-M3.1-Flash}
+        notebook: ${MINIMAX_NOTEBOOK_MODEL:MiniMax-M3.1-Flash}
       max-tokens:
-        chat: ${ANTHROPIC_CHAT_MAX_TOKENS:30000}
-        generate: ${ANTHROPIC_GENERATE_MAX_TOKENS:30000}
-        optimize: ${ANTHROPIC_OPTIMIZE_MAX_TOKENS:30000}
-        notebook: ${ANTHROPIC_NOTEBOOK_MAX_TOKENS:30000}
-    codex:
+        chat: ${MINIMAX_CHAT_MAX_TOKENS:30000}
+        generate: ${MINIMAX_GENERATE_MAX_TOKENS:30000}
+        optimize: ${MINIMAX_OPTIMIZE_MAX_TOKENS:30000}
+        notebook: ${MINIMAX_NOTEBOOK_MAX_TOKENS:30000}
+    deepseek:
+      api-key: ${DEEPSEEK_API_KEY:}
+      base-url: ${DEEPSEEK_BASE_URL:https://api.deepseek.com}
+      timeout-ms: ${DEEPSEEK_TIMEOUT_MS:300000}
+      model:
+        chat: ${DEEPSEEK_CHAT_MODEL:deepseek-flash}
+        generate: ${DEEPSEEK_GENERATE_MODEL:deepseek-flash}
+        optimize: ${DEEPSEEK_OPTIMIZE_MODEL:deepseek-flash}
+        notebook: ${DEEPSEEK_NOTEBOOK_MODEL:deepseek-flash}
+      max-tokens:
+        chat: ${DEEPSEEK_CHAT_MAX_TOKENS:30000}
+        generate: ${DEEPSEEK_GENERATE_MAX_TOKENS:30000}
+        optimize: ${DEEPSEEK_OPTIMIZE_MAX_TOKENS:30000}
+        notebook: ${DEEPSEEK_NOTEBOOK_MAX_TOKENS:30000}
+    openai:
       api-key: ${OPENAI_API_KEY:}
       base-url: ${OPENAI_BASE_URL:https://api.openai.com}
       timeout-ms: ${OPENAI_TIMEOUT_MS:300000}
       reasoning-effort: ${OPENAI_REASONING_EFFORT:}
       store: ${OPENAI_STORE:false}
       model:
-        chat: ${OPENAI_CHAT_MODEL:gpt-5.2}
-        generate: ${OPENAI_GENERATE_MODEL:gpt-5.2}
-        optimize: ${OPENAI_OPTIMIZE_MODEL:gpt-5.2}
-        notebook: ${OPENAI_NOTEBOOK_MODEL:gpt-5.2}
+        chat: ${OPENAI_CHAT_MODEL:gpt-5.4}
+        generate: ${OPENAI_GENERATE_MODEL:gpt-5.4}
+        optimize: ${OPENAI_OPTIMIZE_MODEL:gpt-5.4}
+        notebook: ${OPENAI_NOTEBOOK_MODEL:gpt-5.4}
       max-tokens:
         chat: ${OPENAI_CHAT_MAX_TOKENS:30000}
         generate: ${OPENAI_GENERATE_MAX_TOKENS:30000}
         optimize: ${OPENAI_OPTIMIZE_MAX_TOKENS:30000}
         notebook: ${OPENAI_NOTEBOOK_MAX_TOKENS:30000}
+    anthropic:
+      api-key: ${ANTHROPIC_API_KEY:}
+      base-url: ${ANTHROPIC_BASE_URL:https://api.anthropic.com}
+      timeout-ms: ${ANTHROPIC_TIMEOUT_MS:300000}
+      model:
+        chat: ${ANTHROPIC_CHAT_MODEL:claude-sonnet-4-6}
+        generate: ${ANTHROPIC_GENERATE_MODEL:claude-sonnet-4-6}
+        optimize: ${ANTHROPIC_OPTIMIZE_MODEL:claude-sonnet-4-6}
+        notebook: ${ANTHROPIC_NOTEBOOK_MODEL:claude-sonnet-4-6}
+      max-tokens:
+        chat: ${ANTHROPIC_CHAT_MAX_TOKENS:30000}
+        generate: ${ANTHROPIC_GENERATE_MAX_TOKENS:30000}
+        optimize: ${ANTHROPIC_OPTIMIZE_MAX_TOKENS:30000}
+        notebook: ${ANTHROPIC_NOTEBOOK_MAX_TOKENS:30000}

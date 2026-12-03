@@ -76,7 +76,7 @@ public class DeepSeekExecutor implements ArticleModelProvider {
                 for (String line; (line = reader.readLine()) != null; ) {
                     control.throwIfCancelled();
                     if (!line.startsWith("data:")) continue;
-                    String data = line.substring(5).stripLeading();
+                    String data = line.substring(5).strip();
                     if ("[DONE]".equals(data)) {
                         completed = true;
                         break;

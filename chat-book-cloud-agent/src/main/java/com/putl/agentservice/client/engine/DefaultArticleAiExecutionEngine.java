@@ -2,6 +2,8 @@ package com.putl.agentservice.client.engine;
 
 import com.putl.agentservice.config.AgentModelProperties;
 import com.putl.agentservice.model.vo.AiInvocationResult;
+import com.putl.agentservice.model.dto.AgentModelSelection;
+import org.springframework.util.StringUtils;
 import org.springframework.stereotype.Component;
 
 import java.util.function.Consumer;
@@ -13,10 +15,15 @@ import java.util.function.Consumer;
 @Component
 public class DefaultArticleAiExecutionEngine implements ArticleAiExecutionEngine {
 
-    private final ArticleModelProvider provider;
+    private final ArticleModelProviderFactory factory;
+    private final AgentModelProperties properties;
+    private final ModelCatalogService catalog;
 
-    public DefaultArticleAiExecutionEngine(ArticleModelProviderFactory factory, AgentModelProperties properties) {
-        this.provider = factory.resolve(properties.getProvider());
+    public DefaultArticleAiExecutionEngine(ArticleModelProviderFactory factory, AgentModelProperties properties,
+                                           ModelCatalogService catalog) {
+        this.factory = factory;
+        this.properties = properties;
+        this.catalog = catalog;
     }
 
     @Override
@@ -34,6 +41,13 @@ public class DefaultArticleAiExecutionEngine implements ArticleAiExecutionEngine
             String taskPrompt = request.getSystemPrompt() == null ? "" : request.getSystemPrompt();
             request = request.withSystemPrompt(taskPrompt + "\n\n" + context.getRuntimeInstructions());
         }
+        AgentModelSelection selection = context.getModelSelection();
+        String providerId = selection != null && StringUtils.hasText(selection.providerId())
+                ? selection.providerId() : properties.defaultProviderId();
+        ArticleModelProvider provider = factory.resolve(providerId);
+        if (selection != null) {
+            request = applySelection(provider.id(), selection, request);
+        }
         AiInvocationResult<String> raw = chunkConsumer == null
                 ? provider.execute(request)
                 : provider.executeStream(request, chunkConsumer, control);
@@ -44,5 +58,19 @@ public class DefaultArticleAiExecutionEngine implements ArticleAiExecutionEngine
                 raw.getTokenOutput(),
                 raw.getLatencyMs(),
                 raw.getModel());
+    }
+
+    private ArticleAiRequest applySelection(String provider, AgentModelSelection selection, ArticleAiRequest request) {
+        if (!catalog.configured(provider)) throw new IllegalArgumentException("所选厂商的 API Key 未配置");
+        String id = StringUtils.hasText(selection.modelId()) ? selection.modelId().strip()
+                : properties.settings(provider).getModel().getChat();
+        ModelCatalogService.Model model = catalog.model(provider, id);
+        String effort = StringUtils.hasText(selection.effort()) ? selection.effort() : null;
+        if (effort != null && !model.efforts().contains(effort)) {
+            throw new IllegalArgumentException("该模型不支持所选思考强度");
+        }
+        Integer limit = request.getMaxOutputTokens();
+        if (model.maxOutputTokens() != null && limit != null) limit = Math.min(limit, model.maxOutputTokens());
+        return request.withModel(model.id(), effort, model.thinkingMode(), limit);
     }
 }

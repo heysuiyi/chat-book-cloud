@@ -156,6 +156,12 @@ const routes = [
                 meta: { ...creativeMeta, section: 'articles' }
             },
             {
+                path: 'creative/models',
+                name: 'AgentModels',
+                component: () => import('@/views/creator/AgentModelSettings.vue'),
+                meta: { requiresAuth: true, section: 'agent', showFooter: false, hideSectionPanel: true }
+            },
+            {
                 path: 'creative/agent/:sessionId?',
                 name: 'AgentStudio',
                 component: () => import('@/views/creator/AgentStudio.vue'),

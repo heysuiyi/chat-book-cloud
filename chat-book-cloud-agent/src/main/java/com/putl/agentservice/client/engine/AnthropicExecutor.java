@@ -2,6 +2,7 @@ package com.putl.agentservice.client.engine;
 
 import com.anthropic.client.AnthropicClient;
 import com.anthropic.core.http.StreamResponse;
+import com.anthropic.errors.AnthropicServiceException;
 import com.anthropic.models.messages.ContentBlock;
 import com.anthropic.models.messages.Message;
 import com.anthropic.models.messages.MessageCreateParams;
@@ -45,14 +46,19 @@ public class AnthropicExecutor implements ArticleModelProvider {
     /**
      * 执行非流式 AI 调用
      *
-     * @param params 请求参数
+     * @param request 请求参数
      * @return AI 调用结果，包含响应文本、token 消耗和延迟
      */
     @Override
     public AiInvocationResult<String> execute(ArticleAiRequest request) {
         MessageCreateParams params = requestFactory.toParams(request);
         Instant startedAt = Instant.now();
-        Message response = anthropicClient.messages().create(params);
+        Message response;
+        try {
+            response = anthropicClient.messages().create(params);
+        } catch (AnthropicServiceException ex) {
+            throw providerError(ex);
+        }
         int latencyMs = toInt(Duration.between(startedAt, Instant.now()).toMillis());
         return new AiInvocationResult<>(
                 extractText(response),
@@ -65,7 +71,7 @@ public class AnthropicExecutor implements ArticleModelProvider {
     /**
      * 执行流式 AI 调用
      *
-     * @param params         请求参数
+     * @param request        请求参数
      * @param chunkConsumer  内容块回调，用于处理流式响应
      * @return AI 调用结果
      */
@@ -116,7 +122,7 @@ public class AnthropicExecutor implements ArticleModelProvider {
                     continue;
                 }
                 String chunk = delta.asText().text();
-                if (!StringUtils.hasText(chunk)) {
+                if (chunk.isEmpty()) {
                     continue;
                 }
                 content.append(chunk);
@@ -124,6 +130,9 @@ public class AnthropicExecutor implements ArticleModelProvider {
             }
         } catch (StreamingCancelledException ex) {
             throw ex;
+        } catch (AnthropicServiceException ex) {
+            safeStreamingControl.throwIfCancelled();
+            throw providerError(ex);
         } catch (Exception ex) {
             if (safeStreamingControl.isCancelled()) {
                 throw new StreamingCancelledException();
@@ -136,6 +145,10 @@ public class AnthropicExecutor implements ArticleModelProvider {
             throw new IllegalStateException("Anthropic 流式响应未返回可解析的文本内容");
         }
         return new AiInvocationResult<>(content.toString(), tokenInput.get(), tokenOutput.get(), latencyMs, model.get());
+    }
+
+    private IllegalStateException providerError(AnthropicServiceException ex) {
+        return new IllegalStateException(providerId + " 请求失败（HTTP " + ex.statusCode() + "）");
     }
 
     /**

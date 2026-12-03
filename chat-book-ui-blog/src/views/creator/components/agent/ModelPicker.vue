@@ -1,0 +1,153 @@
+<template>
+    <div ref="root" class="model-control" @keydown.esc.stop.prevent="back">
+        <button ref="trigger" type="button" class="model-trigger" aria-haspopup="dialog"
+            :aria-expanded="Boolean(panel)" aria-label="模型和思考强度" @click="toggle">
+            <span>{{ modelName }}</span>
+            <small v-if="store.activeEffort">{{ effortLabel(store.activeEffort) }}</small>
+            <ChevronDown :size="13" aria-hidden="true" />
+        </button>
+        <section v-if="panel" class="model-popover" role="dialog" :aria-label="panel === 'effort' ? '思考强度' : '选择模型'">
+            <template v-if="panel === 'effort'">
+                <button ref="modelButton" type="button" class="model-heading" @click="showModels">
+                    <span>{{ modelName }}</span><ChevronRight :size="16" aria-hidden="true" />
+                </button>
+                <template v-if="store.supportedEfforts.length">
+                    <label class="effort-label" for="agent-effort">思考强度 <strong>{{ effortLabel(store.activeEffort) }}</strong></label>
+                    <input id="agent-effort" type="range" min="0" :max="effortOptions.length - 1"
+                        :value="effortIndex" :aria-valuetext="effortLabel(store.activeEffort)" @input="changeEffort" />
+                    <div class="effort-ticks" aria-hidden="true">
+                        <span v-for="effort in effortOptions" :key="effort">{{ effortLabel(effort) }}</span>
+                    </div>
+                </template>
+                <p v-else class="muted">{{ store.loadingProviders ? '正在读取模型设置…' : '当前模型使用厂商默认思考设置。' }}</p>
+            </template>
+            <template v-else>
+                <div class="list-heading">
+                    <button ref="backButton" type="button" class="back-button" aria-label="返回思考强度" @click="back">
+                        <ChevronLeft :size="18" aria-hidden="true" />
+                    </button>
+                    <strong>选择模型</strong>
+                </div>
+                <div class="model-list">
+                    <button type="button" class="model-item" :aria-pressed="!store.selection" @click="choose()">
+                        <span>使用默认模型</span><Check v-if="!store.selection" :size="16" aria-hidden="true" />
+                    </button>
+                    <div v-for="provider in store.providers" :key="provider.id">
+                        <p class="provider-label">{{ provider.label }}<span v-if="!provider.configured"> · 未配置密钥</span></p>
+                        <button v-for="model in store.modelsFor(provider.id)" :key="model.id" type="button" class="model-item"
+                            :disabled="!provider.configured" :aria-pressed="isSelected(provider.id, model.id)" @click="choose(provider.id, model.id)">
+                            <span>{{ model.label }}</span><Check v-if="isSelected(provider.id, model.id)" :size="16" aria-hidden="true" />
+                        </button>
+                    </div>
+                </div>
+                <p v-if="store.catalogError" class="muted" role="status">{{ store.catalogError }}</p>
+                <RouterLink class="settings-link" :to="{ name: 'AgentModels' }" @click="close">模型设置</RouterLink>
+            </template>
+        </section>
+    </div>
+</template>
+
+<script setup>
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
+import Check from '@lucide/vue/dist/esm/icons/check.mjs';
+import ChevronDown from '@lucide/vue/dist/esm/icons/chevron-down.mjs';
+import ChevronLeft from '@lucide/vue/dist/esm/icons/chevron-left.mjs';
+import ChevronRight from '@lucide/vue/dist/esm/icons/chevron-right.mjs';
+import { useAgentModelsStore } from '@/store/agentModels.js';
+
+const store = useAgentModelsStore();
+const panels = ref([]);
+const root = ref(null);
+const trigger = ref(null);
+const modelButton = ref(null);
+const backButton = ref(null);
+const panel = computed(() => panels.value.at(-1));
+const modelName = computed(() => store.activeModel?.label || '模型');
+const effortOptions = computed(() => ['', ...store.supportedEfforts]);
+const effortIndex = computed(() => Math.max(0, effortOptions.value.indexOf(store.activeEffort)));
+const labels = { '': '默认', none: '关闭', minimal: '极低', low: '低', medium: '中', high: '高', xhigh: '很高', max: '最大' };
+
+function effortLabel(value) {
+    return labels[value] ?? value;
+}
+
+function close() {
+    panels.value = [];
+}
+
+function toggle() {
+    if (panel.value) {
+        close();
+        return;
+    }
+    panels.value.push('effort');
+    store.ensureProviders().then(() => {
+        const id = store.activeProvider?.id;
+        if (id) store.loadCatalog(id);
+    });
+    nextTick(() => modelButton.value?.focus());
+}
+
+function showModels() {
+    panels.value.push('models');
+    store.loadSelectableCatalogs();
+    nextTick(() => backButton.value?.focus());
+}
+
+function back() {
+    panels.value.pop();
+    nextTick(() => (panel.value ? modelButton.value : trigger.value)?.focus());
+}
+
+function choose(providerId, modelId) {
+    store.select(providerId, modelId);
+    back();
+}
+
+function isSelected(providerId, modelId) {
+    return store.selection?.providerId === providerId && store.selection?.modelId === modelId;
+}
+
+function changeEffort(event) {
+    store.selectEffort(effortOptions.value[Number(event.target.value)]);
+}
+
+function closeOutside(event) {
+    if (panel.value && !root.value?.contains(event.target)) close();
+}
+
+onMounted(() => document.addEventListener('pointerdown', closeOutside));
+onBeforeUnmount(() => document.removeEventListener('pointerdown', closeOutside));
+</script>
+
+<style scoped>
+.model-control { position: relative; min-width: 0; }
+.model-trigger, .model-heading, .back-button, .model-item {
+    border: 0; color: inherit; background: transparent; font: inherit; cursor: pointer;
+}
+.model-trigger {
+    max-width: min(42vw, 16rem); min-width: 0; display: flex; align-items: center; gap: .4rem;
+    padding: .34rem .65rem; border-radius: .45rem; color: var(--text-color, #283340);
+    background: var(--bg-color-hover, #f0f4f4); font-size: .85rem;
+}
+.model-trigger span, .model-item span, .model-heading span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.model-trigger svg, .model-heading svg, .model-item svg { flex-shrink: 0; }
+.model-trigger small, .muted, .provider-label { color: var(--text-secondary, #65717a); }
+.model-popover {
+    position: absolute; right: 0; bottom: calc(100% + .55rem); z-index: 20;
+    width: min(18rem, 76vw); padding: .65rem; box-sizing: border-box;
+    border: 1px solid var(--border-color, #d8e3e2); border-radius: .72rem;
+    background: var(--bg-color-white, #fff); box-shadow: 0 8px 30px #22363820; color: var(--text-color, #283340);
+}
+.model-heading, .model-item { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: .4rem; }
+.model-heading, .model-item, .back-button { padding: .45rem .5rem; border-radius: .4rem; text-align: left; }
+.model-heading:hover, .model-item:hover, .model-item[aria-pressed="true"], .back-button:hover { background: var(--bg-color-hover, #edf5f4); }
+.model-item:disabled { opacity: .5; cursor: default; }
+.effort-label, .effort-ticks { display: flex; justify-content: space-between; padding: .35rem .5rem; font-size: .78rem; }
+input { width: 100%; accent-color: var(--primary-color, #147e79); }
+.effort-ticks { color: var(--text-secondary, #65717a); padding-inline: 0; }
+.list-heading { display: flex; align-items: center; gap: .4rem; }
+.model-list { max-height: min(46vh, 20rem); overflow-y: auto; margin-block: .25rem; }
+.provider-label, .muted { font-size: .78rem; margin: .55rem .5rem .3rem; }
+.settings-link { display: inline-block; font-size: .8rem; margin: .4rem .5rem .1rem; color: var(--primary-color, #147e79); }
+</style>

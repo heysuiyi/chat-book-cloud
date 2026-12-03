@@ -1,6 +1,7 @@
 package com.putl.agentservice.runtime;
 
 import com.putl.agentservice.client.ArticleAiGateway;
+import com.putl.agentservice.model.dto.AgentModelSelection;
 import com.putl.agentservice.client.engine.StreamingControl;
 import com.putl.agentservice.client.engine.ArticleAiContext;
 import com.putl.agentservice.enums.NotebookMode;
@@ -49,6 +50,7 @@ public class ArticleAgentRuntime {
      * @param notebook 当前记事本摘要
      * @param writingNotebook 进入本轮时读取的持久化状态及计划版本
      * @param draft 已关联的草稿详情，无草稿上下文时为空
+     * @param modelSelection 用户本轮所选厂商、模型和思考档位
      * @param chunkConsumer 模型增量的接收方，为空时使用同步请求
      * @param control 当前任务的取消信号
      * @return 本轮路由和完整模型回复，增量仅用于预览
@@ -59,6 +61,7 @@ public class ArticleAgentRuntime {
                          NotebookSummary notebook,
                          WritingNotebook writingNotebook,
                          DraftDetailDTO draft,
+                         AgentModelSelection modelSelection,
                          Consumer<String> chunkConsumer,
                          StreamingControl control) {
         SceneDecision scene = sceneRouter.route(session, messages, notebook, draft != null);
@@ -69,6 +72,7 @@ public class ArticleAgentRuntime {
                 .messages(messages)
                 .notebookSummary(notebook)
                 .writingPlan(writingNotebook.plan())
+                .modelSelection(modelSelection)
                 .sceneType(scene.getCurrentScene())
                 .currentTitle(draft == null ? null : draft.getTitle())
                 .currentSummary(draft == null ? null : draft.getSummary())
@@ -133,10 +137,11 @@ public class ArticleAgentRuntime {
      * @param messages 本轮可用的对话窗口
      * @param summary 原有记事本摘要
      * @param notebook 整理开始时的状态和版本快照
+     * @param modelSelection 同一聊天运行的模型配置
      * @return 刷新后的摘要，调用方决定是否提交为新计划版本
      */
     public NotebookSummary summarize(List<AgentMessageDO> messages, NotebookSummary summary,
-                                     WritingNotebook notebook) {
+                                     WritingNotebook notebook, AgentModelSelection modelSelection) {
         String instructions = notebook.mode() == NotebookMode.CHAT
                 ? "当前为聊天状态，本轮任务为更新写作计划。已有计划是用户可编辑的基线。"
                     + "只依据用户已经确认的信息。只有新消息提供了新信息或明确要求更改时才更新已有字段。目标读者不明确时 audience 留空。"
@@ -145,6 +150,7 @@ public class ArticleAgentRuntime {
                 .messages(messages)
                 .notebookSummary(summary)
                 .writingPlan(notebook.plan())
+                .modelSelection(modelSelection)
                 .runtimeInstructions(instructions)
                 .build()).getData();
     }

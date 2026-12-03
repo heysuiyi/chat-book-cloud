@@ -11,6 +11,7 @@ import com.putl.agentservice.mapper.AgentMessageMapper;
 import com.putl.agentservice.mapper.entity.AgentMessageDO;
 import com.putl.agentservice.mapper.entity.AgentSessionDO;
 import com.putl.agentservice.model.dto.AgentChatRequest;
+import com.putl.agentservice.model.dto.AgentModelSelection;
 import com.putl.agentservice.model.dto.InteractionAnswerRequest;
 import com.putl.agentservice.model.dto.InteractionResponseRequest;
 import com.putl.agentservice.model.vo.AgentAssistantMessage;
@@ -150,6 +151,7 @@ public class AgentConversationServiceImpl implements AgentConversationService {
                 currentNotebook,
                 writingNotebook,
                 draftDetail,
+                request.getModelSelection(),
                 chunk -> handleStreamingChunk(chunk, previewConsumer, previewState),
                 streamingControl);
         SceneDecision routedScene = turn.scene();
@@ -170,7 +172,7 @@ public class AgentConversationServiceImpl implements AgentConversationService {
         List<AgentMessageDO> completedMessages = agentConversationWindowService.appendMessage(
                 request.getSessionId(), messages, assistantMessage);
         NotebookRefresh refreshed = refreshNotebook(session, writingNotebook, completedMessages,
-                currentNotebook, routedScene, draftDetail != null);
+                currentNotebook, routedScene, draftDetail != null, request.getModelSelection());
         SceneDecision finalizedScene = runtime.completeTurn(routedScene, refreshed.summary(), draftDetail != null);
         StreamingChatSummary streamSummary = buildStreamSummary(previewState, resolution);
         logChatStreamTelemetry(request == null ? null : request.getSessionId(), aiReply, assistant, streamSummary);
@@ -496,11 +498,11 @@ public class AgentConversationServiceImpl implements AgentConversationService {
 
     private NotebookRefresh refreshNotebook(AgentSessionDO session, WritingNotebook writingNotebook,
                                             List<AgentMessageDO> messages, NotebookSummary previous,
-                                            SceneDecision scene, boolean hasDraft) {
+                                            SceneDecision scene, boolean hasDraft, AgentModelSelection modelSelection) {
         NotebookSummary summary = previous;
         WritingNotebook plan = writingNotebook;
         try {
-            NotebookSummary candidate = runtime.summarize(messages, previous, writingNotebook);
+            NotebookSummary candidate = runtime.summarize(messages, previous, writingNotebook, modelSelection);
             if (candidate != null) {
                 summary = candidate;
                 if (writingNotebook.mode() == NotebookMode.CHAT) {

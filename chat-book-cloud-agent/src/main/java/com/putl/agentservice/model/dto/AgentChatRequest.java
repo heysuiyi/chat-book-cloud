@@ -15,4 +15,7 @@ public class AgentChatRequest {
 
     @Schema(description = "交互式表单回答")
     private InteractionResponseRequest interactionResponse;
+
+    /** HTTP、SSE 与 WebSocket 共用的单轮模型配置。为空时使用部署默认值。 */
+    private AgentModelSelection modelSelection;
 }

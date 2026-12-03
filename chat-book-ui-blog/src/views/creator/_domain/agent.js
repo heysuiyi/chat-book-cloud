@@ -28,6 +28,16 @@ export const AGENT_DRAFT_READINESS = Object.freeze({
 const EDITOR_IMPORT_KEY = 'chat-book-agent-editor-import';
 const EDITOR_GENERATION_KEY = 'chat-book-agent-editor-generation';
 
+/** 读取可公开的厂商状态和部署默认模型。 */
+export function getAgentModelProviders() {
+    return request.get('/agent/models/providers');
+}
+
+/** 由服务端凭证获取指定厂商目录，响应包含目录来源与各模型思考档位。 */
+export function getAgentModels(providerId) {
+    return request.get('/agent/models', { params: { providerId } });
+}
+
 export function createAgentSession(params) {
     return request.post('/agent/session/create', params);
 }

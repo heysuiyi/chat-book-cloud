@@ -31,6 +31,8 @@ const mockStore = vi.hoisted(() => ({
     submitInteractiveForm: vi.fn()
 }));
 
+vi.mock('./ModelPicker.vue', () => ({ default: { template: '<div />' } }));
+
 vi.mock('@/store/agentStudio.js', () => ({
     useAgentStudioStore: () => mockStore
 }));

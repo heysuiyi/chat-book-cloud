@@ -21,6 +21,8 @@ const ROUTE_TITLES = {
     Profile: '个人主页',
     ProfileEdit: '编辑资料',
     Chat: '聊天',
+    UserSearch: '查找用户',
+    ChatPublicProfile: '用户资料',
     CreativeHome: '创作中心',
     Content: '内容管理',
     Drafts: '草稿箱',

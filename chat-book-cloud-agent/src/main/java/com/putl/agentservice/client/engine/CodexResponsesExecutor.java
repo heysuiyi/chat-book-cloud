@@ -53,7 +53,7 @@ public class CodexResponsesExecutor implements ArticleModelProvider {
             HttpResponse<String> response = httpClient.send(
                     httpRequest(request, false),
                     HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-            ensureSuccess(response.statusCode(), response.body());
+            ensureSuccess(response.statusCode());
             JsonNode root = objectMapper.readTree(response.body());
             int latencyMs = toInt(Duration.between(startedAt, Instant.now()).toMillis());
             return new AiInvocationResult<>(
@@ -86,11 +86,9 @@ public class CodexResponsesExecutor implements ArticleModelProvider {
             HttpResponse<InputStream> response = httpClient.send(
                     httpRequest(request, true),
                     HttpResponse.BodyHandlers.ofInputStream());
-            if (response.statusCode() >= 400) {
-                ensureSuccess(response.statusCode(), readBody(response.body()));
-            }
             try (InputStream body = response.body();
                  BufferedReader reader = new BufferedReader(new InputStreamReader(body, StandardCharsets.UTF_8))) {
+                ensureSuccess(response.statusCode());
                 safeStreamingControl.onCancel(() -> closeQuietly(body));
                 String line;
                 while ((line = reader.readLine()) != null) {
@@ -106,7 +104,7 @@ public class CodexResponsesExecutor implements ArticleModelProvider {
                     String type = event.path("type").asText();
                     if ("response.output_text.delta".equals(type)) {
                         String delta = event.path("delta").asText("");
-                        if (StringUtils.hasText(delta)) {
+                        if (!delta.isEmpty()) {
                             content.append(delta);
                             safeChunkConsumer.accept(delta);
                         }
@@ -120,7 +118,7 @@ public class CodexResponsesExecutor implements ArticleModelProvider {
                         continue;
                     }
                     if ("error".equals(type) || "response.failed".equals(type)) {
-                        throw new IllegalStateException(extractError(event));
+                        throw new IllegalStateException("OpenAI 返回流式错误");
                     }
                 }
             }
@@ -167,7 +165,7 @@ public class CodexResponsesExecutor implements ArticleModelProvider {
         if (stream) {
             payload.put("stream_options", Map.of("include_obfuscation", false));
         }
-        String effort = request.getEffort() == null ? settings.getReasoningEffort() : request.getEffort();
+        String effort = request.getThinkingMode() == null ? settings.getReasoningEffort() : request.getEffort();
         if (StringUtils.hasText(effort)) payload.put("reasoning", Map.of("effort", effort));
         return payload;
     }
@@ -213,15 +211,6 @@ public class CodexResponsesExecutor implements ArticleModelProvider {
         return text;
     }
 
-    private String extractError(JsonNode event) {
-        JsonNode error = event.path("error");
-        if (error.isMissingNode()) {
-            error = event.path("response").path("error");
-        }
-        String message = error.path("message").asText();
-        return StringUtils.hasText(message) ? message : "Codex Responses 返回错误事件";
-    }
-
     private URI responsesUri() {
         String baseUrl = settings.getBaseUrl();
         String normalized = StringUtils.hasText(baseUrl) ? baseUrl.stripTrailing() : "https://api.openai.com";
@@ -238,15 +227,9 @@ public class CodexResponsesExecutor implements ArticleModelProvider {
         }
     }
 
-    private void ensureSuccess(int statusCode, String body) {
+    private void ensureSuccess(int statusCode) {
         if (statusCode >= 400) {
             throw new IllegalStateException("OpenAI 请求失败（HTTP " + statusCode + "）");
-        }
-    }
-
-    private String readBody(InputStream body) throws Exception {
-        try (InputStream input = body) {
-            return new String(input.readAllBytes(), StandardCharsets.UTF_8);
         }
     }
 

@@ -47,7 +47,16 @@
         <aside v-if="panelTitle" v-show="panelOpen" id="workspace-section-nav" class="workspace-section-nav"
             :class="{ 'is-open': panelOpen }">
             <nav :aria-label="panelTitle" class="section-nav">
-                <h2 class="section-title">{{ panelTitle }}</h2>
+                <div class="section-heading">
+                    <h2 class="section-title">{{ panelTitle }}</h2>
+                    <RouterLink v-if="section === 'chat'" class="section-heading__action"
+                        :class="{ 'is-current': inUserDiscovery }"
+                        :to="{ name: 'UserSearch', query: inUserDiscovery ? route.query : undefined }"
+                        aria-label="查找用户" title="查找用户"
+                        @click="closeMobilePanel">
+                        <UiIcon aria-hidden="true"><UserRoundPlus /></UiIcon>
+                    </RouterLink>
+                </div>
                 <RouterLink v-if="section === 'articles'" class="section-link section-home-create"
                     :to="{ name: 'Write' }" @click="closeMobilePanel">
                     <UiIcon aria-hidden="true"><EditPen /></UiIcon>
@@ -103,7 +112,7 @@ import UiOverlay from '@/components/ui/UiOverlay.vue';
 import { UiIcon } from '@/components/ui/primitives.js';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { Bell, Box, MessageCircleMore as ChatDotRound, Clock, BookOpen as Collection, Compass, ChartNoAxesCombined as DataAnalysis, FileText as Document, Files as DocumentCopy, PenLine as EditPen, PanelLeftOpen as Expand, PanelLeftClose as Fold, Folder, House, WandSparkles as MagicStick, Monitor, Search, Star, User } from '@/components/ui/icons.js';
+import { Bell, Box, MessageCircleMore as ChatDotRound, Clock, BookOpen as Collection, Compass, ChartNoAxesCombined as DataAnalysis, FileText as Document, Files as DocumentCopy, PenLine as EditPen, PanelLeftOpen as Expand, PanelLeftClose as Fold, Folder, House, WandSparkles as MagicStick, Monitor, Search, Star, User, UserRoundPlus } from '@/components/ui/icons.js';
 import { articleBoards, boardLocation } from '@/views/article/_domain/boards.js';
 import { getUserBySelf } from '@/views/user/_domain/user.js';
 import { getAccessToken, logoutAndRevoke } from '@/utils/token.js';
@@ -133,6 +142,7 @@ const sectionLinks = { articles: homeLinks, create: creationLinks };
 const route = useRoute();
 const router = useRouter();
 const section = computed(() => route.meta.section);
+const inUserDiscovery = computed(() => route.name === 'UserSearch' || route.name === 'ChatPublicProfile');
 const menuLinks = computed(() => sectionLinks[section.value]);
 const panelTitle = computed(() => sections.find((item) => item.id === section.value)?.panel);
 const compactQuery = window.matchMedia('(max-width: 820px)');
@@ -276,7 +286,23 @@ async function accountAction(command) {
 }
 
 .section-nav { padding: 24px 14px; }
-.section-title { margin: 0 8px 15px; color: var(--text-color-regular); font-size: 15px; font-weight: 700; }
+.section-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 8px 15px; }
+.section-title { margin: 0; color: var(--text-color-regular); font-size: 15px; font-weight: 700; }
+.section-heading__action {
+    display: inline-grid;
+    flex-shrink: 0;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    border-radius: 7px;
+    color: var(--text-color-regular);
+    font-size: 18px;
+    text-decoration: none;
+}
+.section-heading__action:hover, .section-heading__action.is-current {
+    background: var(--workspace-selection);
+    color: var(--color-primary-active);
+}
 .section-link {
     display: flex;
     align-items: center;

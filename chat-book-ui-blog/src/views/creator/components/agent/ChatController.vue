@@ -112,6 +112,7 @@
                                     </div>
                                 </template>
                             </UiDropdown>
+                            <ModelPicker />
                             <UiButton
                                 v-if="store.chatting"
                                 class="composer-action interrupt-btn"
@@ -155,6 +156,7 @@ import { computed, ref, watch, nextTick, onBeforeUnmount } from 'vue';
 import { useAgentStudioStore } from '@/store/agentStudio.js';
 import { buildRichTextHtml } from '@/components/common/rich-text/content-pipeline.js';
 import RichTextViewer from '@/components/common/rich-text/RichTextViewer.vue';
+import ModelPicker from '@/views/creator/components/agent/ModelPicker.vue';
 import InteractiveFormCard from '@/views/creator/components/agent/InteractiveFormCard.vue';
 import StreamingMessageRenderer from '@/views/creator/components/agent/StreamingMessageRenderer.vue';
 import { ArrowUp, Compass, List, PenLine as EditPen, Plus, Square, WandSparkles } from '@/components/ui/icons.js';

@@ -44,5 +44,6 @@ export { default as ThumbsUp } from '@lucide/vue/dist/esm/icons/thumbs-up.mjs';
 export { default as Trash } from '@lucide/vue/dist/esm/icons/trash.mjs';
 export { default as User } from '@lucide/vue/dist/esm/icons/user.mjs';
 export { default as UserRound } from '@lucide/vue/dist/esm/icons/user-round.mjs';
+export { default as UserRoundPlus } from '@lucide/vue/dist/esm/icons/user-round-plus.mjs';
 export { default as WandSparkles } from '@lucide/vue/dist/esm/icons/wand-sparkles.mjs';
 export { default as X } from '@lucide/vue/dist/esm/icons/x.mjs';

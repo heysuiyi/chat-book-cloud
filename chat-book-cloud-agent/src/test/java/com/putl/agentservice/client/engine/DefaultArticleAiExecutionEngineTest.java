@@ -1,5 +1,6 @@
 package com.putl.agentservice.client.engine;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.putl.agentservice.config.AgentModelProperties;
 import com.putl.agentservice.model.vo.AiInvocationResult;
 import org.junit.jupiter.api.BeforeEach;
@@ -44,7 +45,7 @@ class DefaultArticleAiExecutionEngineTest {
     void passesStreamingControlAndParsesCompleteTextWithMetadata() {
         AgentModelProperties properties = new AgentModelProperties();
         properties.setProvider("codex");
-        DefaultArticleAiExecutionEngine engine = new DefaultArticleAiExecutionEngine(factory, properties);
+        DefaultArticleAiExecutionEngine engine = new DefaultArticleAiExecutionEngine(factory, properties, new ModelCatalogService(properties, new ObjectMapper()));
         ArticleAiRequest request = ArticleAiRequest.builder().model("configured-model").build();
         ArticleAiContext context = ArticleAiContext.builder().build();
         ArticleAiTask<Integer> task = numberTask(request);
@@ -71,7 +72,8 @@ class DefaultArticleAiExecutionEngineTest {
 
     @Test
     void combinesTaskPromptWithRuntimeInstructionsBeforeCallingProvider() {
-        DefaultArticleAiExecutionEngine engine = new DefaultArticleAiExecutionEngine(factory, new AgentModelProperties());
+        DefaultArticleAiExecutionEngine engine = new DefaultArticleAiExecutionEngine(factory, new AgentModelProperties(),
+                new ModelCatalogService(new AgentModelProperties(), new ObjectMapper()));
         ArticleAiRequest request = ArticleAiRequest.builder().systemPrompt("静态任务格式").addUserMessage("计划数据").build();
         when(anthropic.execute(org.mockito.ArgumentMatchers.any(ArticleAiRequest.class))).thenAnswer(invocation -> {
             ArticleAiRequest sent = invocation.getArgument(0);
@@ -86,7 +88,8 @@ class DefaultArticleAiExecutionEngineTest {
 
     @Test
     void skipsModelRequestWhenAlreadyCancelled() {
-        DefaultArticleAiExecutionEngine engine = new DefaultArticleAiExecutionEngine(factory, new AgentModelProperties());
+        DefaultArticleAiExecutionEngine engine = new DefaultArticleAiExecutionEngine(factory, new AgentModelProperties(),
+                new ModelCatalogService(new AgentModelProperties(), new ObjectMapper()));
         StreamingControl control = mock(StreamingControl.class, CALLS_REAL_METHODS);
         when(control.isCancelled()).thenReturn(true);
 
