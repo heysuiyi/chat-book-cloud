@@ -14,6 +14,12 @@ class ChatResponseEnvelopeTest {
     }
 
     @Test
+    void extractPreviewHidesPartialCloseTagAndPreservesWhitespace() {
+        assertEquals("正文\n\n", ChatResponseEnvelope.extractPreview("<agent_preview>正文\n\n</agent_pre"));
+        assertEquals("正文\n\n", ChatResponseEnvelope.extractPreview("<agent_preview>正文\n\n</agent_preview>"));
+    }
+
+    @Test
     void extractFinalPayloadShouldReturnWrappedJsonOnly() {
         String payload = ChatResponseEnvelope.extractFinalPayload("""
                 <agent_preview>先看受众</agent_preview>

@@ -62,7 +62,7 @@
                             <StreamingMessageRenderer
                                 v-else-if="msg.role === 'assistant' && msg.messageType === 'text'"
                                 :content="msg.previewText || msg.content"
-                                :streaming="msg.streaming && !store.chatPreviewSettled"
+                                :streaming="msg.streaming"
                             />
                             <RichTextViewer v-else :html="renderHtml(msg.content)" variant="chat" />
                         </div>
@@ -73,6 +73,7 @@
             <footer class="chat-footer">
                 <div ref="composerColumn" class="chat-column">
                     <WritingPlanPanel :key="store.sessionId" v-model:generating="generatingPlan" />
+                    <p class="footer-hint">AI 也可能出错，请核查重要信息</p>
                     <MessageComposer
                         v-model="inputValue"
                         :max-length="messageMaxLength"
@@ -127,7 +128,6 @@
                             </UiButton>
                         </template>
                     </MessageComposer>
-                    <p v-if="footerHint" class="footer-hint" role="status">{{ footerHint }}</p>
                 </div>
             </footer>
         </div>
@@ -176,14 +176,6 @@ const inputDisabled = computed(() => (
 const inputPlaceholder = computed(() => {
     if (store.hasPendingInteractiveForm) return '请先完成上方问题卡片';
     return showWelcome.value ? '写下你想探讨的主题或问题…' : '继续你的讨论…';
-});
-const footerHint = computed(() => {
-    if (store.hasPendingInteractiveForm) return '请先完成上方问题卡片，AI 会根据你的回答继续。';
-    if (store.chatting && store.chatPreviewSettled) return '可见回复已完成，正在同步最终结果。';
-    if (store.chatting) return '正在回复。你可以先编辑下一条消息，也可以打断当前回复。';
-    if (store.generatingDraft || store.optimizingDraft) return store.sessionStatusLabel;
-    if (store.writingNotebook?.mode === 'CHAT') return '';
-    return showWelcome.value || store.loadingSession ? '' : store.sceneFooterHint;
 });
 
 const handleSend = () => {
@@ -245,8 +237,8 @@ const scrollToBottom = () => {
     shouldAutoFollow.value = true;
 };
 
-const scheduleAutoScroll = ({ force = false } = {}) => {
-    if (!chatBodyRef.value || (!force && !shouldAutoFollow.value)) {
+const scheduleAutoScroll = () => {
+    if (!chatBodyRef.value || !shouldAutoFollow.value) {
         return;
     }
     if (scheduledScrollTimer != null) {
@@ -260,6 +252,7 @@ const scheduleAutoScroll = ({ force = false } = {}) => {
 
 const handleChatScroll = () => {
     syncAutoFollowState();
+    if (!shouldAutoFollow.value) cancelScheduledAutoScroll();
 };
 
 watch(() => {
@@ -576,7 +569,7 @@ onBeforeUnmount(() => {
 
 .chat-footer {
     flex: none;
-    padding: 10px var(--chat-gutter) 18px;
+    padding: 10px var(--chat-gutter) 10px;
 }
 
 .is-empty .chat-footer {
@@ -652,7 +645,8 @@ onBeforeUnmount(() => {
 }
 
 .footer-hint {
-    margin: 8px 2px 0;
+    margin: 0 2px 8px;
+    text-align: center;
     color: var(--text-color-secondary);
     font-size: 12px;
     line-height: 1.5;
@@ -674,7 +668,7 @@ onBeforeUnmount(() => {
     }
 
     .chat-footer {
-        padding-bottom: max(12px, env(safe-area-inset-bottom));
+        padding-bottom: max(8px, env(safe-area-inset-bottom));
     }
 }
 

@@ -161,7 +161,7 @@ describe('ChatController', () => {
         expect(wrapper.find('.rich-text-viewer').exists()).toBe(false);
     });
 
-    it('shows settling hint after visible preview finishes but completion is still syncing', () => {
+    it('keeps the fixed footer notice while the final reply is syncing', () => {
         mockStore.chatting = true;
         mockStore.chatPreviewSettled = true;
         mockStore.visibleMessages = [{
@@ -184,8 +184,8 @@ describe('ChatController', () => {
             }
         });
 
-        expect(wrapper.text()).toContain('可见回复已完成，正在同步最终结果');
-        expect(wrapper.find('.streaming-renderer').attributes('data-streaming')).toBe('false');
+        expect(wrapper.get('.footer-hint').text()).toBe('AI 也可能出错，请核查重要信息');
+        expect(wrapper.find('.streaming-renderer').attributes('data-streaming')).toBe('true');
     });
 
     it('keeps interactive form messages on the final card renderer', () => {

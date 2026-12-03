@@ -18,6 +18,7 @@ import fun.amireux.chat.book.framework.common.pojo.CommonResult;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -59,8 +60,11 @@ public class AgentSessionController {
 
     @Operation(summary = "发送消息并流式获取回复")
     @PostMapping(value = "/chat/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-    public SseEmitter chatStream(@RequestBody AgentChatRequest request) {
-        return agentConversationService.chatStream(request);
+    public ResponseEntity<SseEmitter> chatStream(@RequestBody AgentChatRequest request) {
+        return ResponseEntity.ok()
+                .header("X-Accel-Buffering", "no")
+                .header("Cache-Control", "no-cache, no-transform")
+                .body(agentConversationService.chatStream(request));
     }
 
     @Operation(summary = "获取会话详情")

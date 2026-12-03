@@ -7,19 +7,21 @@
         :data-readonly="true">
         <div
             class="rich-text-viewer__body"
-            v-html="renderedHtml"
+            v-rich-text="{ html: renderedHtml, animate: animateStream }"
             @click="handleCopy" />
     </component>
 </template>
 
 <script setup>
 import { computed } from 'vue';
+import { vRichText } from './streaming-dom.js';
 import 'highlight.js/styles/github.css';
 import { notify } from '@/utils/feedback.js';
 import '@/styles/themes/article/light.css';
 import '@/styles/themes/article/reading.css';
 
 const props = defineProps({
+    animateStream: Boolean,
     html: {
         type: String,
         default: ''
@@ -126,5 +128,15 @@ const handleCopy = async (event) => {
 .rich-text-viewer {
     display: block;
     width: 100%;
+}
+@keyframes stream-ink-in {
+    from { opacity: .22; filter: blur(.65px); }
+    to { opacity: 1; filter: blur(0); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .rich-text-viewer :deep(.stream-ink) {
+        animation: stream-ink-in 260ms ease-out;
+    }
 }
 </style>

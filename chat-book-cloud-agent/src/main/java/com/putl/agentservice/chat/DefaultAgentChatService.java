@@ -446,7 +446,7 @@ public class DefaultAgentChatService implements AgentChatService {
     }
 
     private void sendDelta(String userId, Integer sessionId, String content) {
-        if (!StringUtils.hasText(content)) {
+        if (content == null || content.isEmpty()) {
             return;
         }
         messagePublisher.sendToUser(userId, WebSocketResult.of(
@@ -620,7 +620,7 @@ public class DefaultAgentChatService implements AgentChatService {
                 ? previewContent.substring(previewState.lastPreview.length())
                 : previewContent;
         previewState.lastPreview = previewContent;
-        if (!StringUtils.hasText(delta)) {
+        if (delta.isEmpty()) {
             return;
         }
         previewState.deltaCount += 1;

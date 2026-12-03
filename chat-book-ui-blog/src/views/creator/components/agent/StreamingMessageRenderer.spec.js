@@ -1,19 +1,15 @@
 // @vitest-environment jsdom
 import { mount } from '@vue/test-utils';
-import { nextTick } from 'vue';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import StreamingMessageRenderer from './StreamingMessageRenderer.vue';
-
-afterEach(() => {
-    vi.useRealTimers();
-});
 
 describe('StreamingMessageRenderer', () => {
     it('sanitizes raw html while rendering streaming markdown', () => {
         const wrapper = mount(StreamingMessageRenderer, {
             props: {
-                content: '第一行\n<script>alert(1)</script>\n第二行'
+                content: '第一行\n<script>alert(1)</script>\n第二行',
+                streaming: true
             }
         });
 
@@ -49,53 +45,31 @@ describe('StreamingMessageRenderer', () => {
         expect(wrapper.text()).toContain('const a = 1;');
     });
 
-    it('batches rapid content updates before rerendering markdown', async () => {
-        vi.useFakeTimers();
+    it('preserves earlier DOM and only animates newly appended prose', async () => {
         const wrapper = mount(StreamingMessageRenderer, {
-            props: {
-                content: '第一段',
-                streaming: true
-            }
+            props: { content: '首段 **加粗**\n\n固定', streaming: true }
         });
+        const firstParagraph = wrapper.find('p').element;
+        const firstInk = wrapper.get('.stream-ink').element;
 
-        expect(wrapper.text()).toContain('第一段');
+        await wrapper.setProps({ content: '首段 **加粗**\n\n固定新增' });
 
-        await wrapper.setProps({
-            content: '第一段\n\n第二段'
-        });
-        await nextTick();
-
-        expect(wrapper.text()).not.toContain('第二段');
-
-        vi.advanceTimersByTime(60);
-        await nextTick();
-
-        expect(wrapper.text()).toContain('第二段');
+        expect(wrapper.find('p').element).toBe(firstParagraph);
+        expect(wrapper.get('.stream-ink').element).toBe(firstInk);
+        expect(wrapper.findAll('.stream-ink').at(-1).text()).toBe('新增');
+        expect(wrapper.text()).toContain('固定新增');
     });
 
-    it('flushes immediately when streaming ends so the final renderer does not lag behind', async () => {
-        vi.useFakeTimers();
+    it('reconciles Markdown and removes animation spans when the final answer arrives', async () => {
         const wrapper = mount(StreamingMessageRenderer, {
-            props: {
-                content: '第一段',
-                streaming: true
-            }
+            props: { content: '首段\n\n**加', streaming: true }
         });
 
-        await wrapper.setProps({
-            content: '第一段\n\n第二段',
-            streaming: true
-        });
-        await nextTick();
+        await wrapper.setProps({ content: '首段\n\n**加粗**' });
+        expect(wrapper.get('strong').text()).toBe('加粗');
+        await wrapper.setProps({ content: '首段\n\n**完整**', streaming: false });
 
-        expect(wrapper.text()).not.toContain('第二段');
-
-        await wrapper.setProps({
-            content: '第一段\n\n第二段',
-            streaming: false
-        });
-        await nextTick();
-
-        expect(wrapper.text()).toContain('第二段');
+        expect(wrapper.get('strong').text()).toBe('完整');
+        expect(wrapper.find('.stream-ink').exists()).toBe(false);
     });
 });

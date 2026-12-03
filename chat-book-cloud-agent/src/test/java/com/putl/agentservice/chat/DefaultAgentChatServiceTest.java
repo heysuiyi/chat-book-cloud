@@ -220,11 +220,13 @@ class DefaultAgentChatServiceTest {
             @SuppressWarnings("unchecked")
             java.util.function.Consumer<String> consumer = invocation.getArgument(1, java.util.function.Consumer.class);
             consumer.accept("<agent_preview>先");
-            consumer.accept("看受众</agent_preview><agent_final>{\"messageType\":\"text\",\"content\":\"先看受众\",\"payload\":null}</agent_final>");
+            consumer.accept(" ");
+            consumer.accept("看受众</agent_pre");
+            consumer.accept("view><agent_final>{\"messageType\":\"text\",\"content\":\"先 看受众\",\"payload\":null}</agent_final>");
             return new AiInvocationResult<>(
                     AgentAssistantMessage.builder()
                             .messageType(AgentMessageTypeConstants.TEXT)
-                            .content("先看受众")
+                            .content("先 看受众")
                             .build(),
                     10,
                     20,
@@ -236,20 +238,21 @@ class DefaultAgentChatServiceTest {
 
         service.chatByWebSocket("u-1", request);
 
-        verify(messagePublisher, times(4)).sendToUser(anyString(), payloadCaptor.capture());
+        verify(messagePublisher, times(5)).sendToUser(anyString(), payloadCaptor.capture());
         List<String> payloads = payloadCaptor.getAllValues().stream().map(String::valueOf).toList();
 
-        assertEquals(4, payloads.size());
+        assertEquals(5, payloads.size());
         Assertions.assertTrue(payloads.get(0).contains(AgentStreamEventConstants.MESSAGE_STARTED));
         Assertions.assertTrue(payloads.get(0).contains("\"statusText\":\"正在思考...\""));
         Assertions.assertTrue(payloads.get(1).contains(AgentStreamEventConstants.MESSAGE_DELTA));
         Assertions.assertTrue(payloads.get(1).contains("\"delta\":\"先\""));
         Assertions.assertTrue(payloads.get(2).contains(AgentStreamEventConstants.MESSAGE_DELTA));
-        Assertions.assertTrue(payloads.get(2).contains("\"delta\":\"看受众\""));
-        Assertions.assertTrue(payloads.get(3).contains(AgentStreamEventConstants.MESSAGE_COMPLETED));
-        Assertions.assertFalse(payloads.get(3).contains("\"finalMessage\""));
-        Assertions.assertFalse(payloads.get(3).contains("\"previewText\""));
-        Assertions.assertTrue(payloads.get(3).contains("\"previewMode\":\"tagged_preview\""));
+        Assertions.assertTrue(payloads.get(2).contains("\"delta\":\" \""));
+        Assertions.assertTrue(payloads.get(3).contains("\"delta\":\"看受众\""));
+        Assertions.assertTrue(payloads.get(4).contains(AgentStreamEventConstants.MESSAGE_COMPLETED));
+        Assertions.assertFalse(payloads.get(4).contains("\"finalMessage\""));
+        Assertions.assertFalse(payloads.get(4).contains("\"previewText\""));
+        Assertions.assertTrue(payloads.get(4).contains("\"previewMode\":\"tagged_preview\""));
     }
 
     @Test

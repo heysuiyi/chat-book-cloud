@@ -25,28 +25,26 @@ describe('Agent model and thinking control', () => {
         api.models.mockImplementation(id => Promise.resolve({ source: 'dynamic', models: [id === 'openai' ? alternate : model] }));
     });
 
-    it('opens thinking first, pushes model list, and pops to the selected model’s thinking panel', async () => {
+    it('finds a model by provider and applies its thinking strength in the same dialog', async () => {
         const pinia = createPinia();
-        const picker = mount(ModelPicker, { global: { plugins: [pinia], stubs: ['RouterLink'] } });
+        const picker = mount(ModelPicker, { global: { plugins: [pinia], stubs: { Teleport: true } } });
         const store = useAgentModelsStore(pinia);
 
         await picker.get('.model-trigger').trigger('click');
         await flushPromises();
-        expect(picker.get('[role="dialog"]').attributes('aria-label')).toBe('思考强度');
-        expect(picker.find('.model-list').exists()).toBe(false);
+        expect(picker.get('[role="dialog"]').attributes('aria-label')).toBe('模型与思考强度');
+        await picker.get('input[type="search"]').setValue('OpenAI');
+        expect(picker.findAll('.model-item').map(item => item.text())).toEqual(['GPT 5.4']);
+        await picker.get('.model-item').trigger('click');
 
-        await picker.get('input[type="range"]').setValue('2');
-        expect(store.requestSelection).toEqual({ providerId: 'deepseek', modelId: 'deepseek-flash', effort: 'high' });
-
-        await picker.get('.model-heading').trigger('click');
-        expect(picker.get('[role="dialog"]').attributes('aria-label')).toBe('选择模型');
-        await picker.findAll('.model-item').find(item => item.text() === 'GPT 5.4').trigger('click');
-        expect(picker.get('[role="dialog"]').attributes('aria-label')).toBe('思考强度');
-        expect(picker.get('.model-heading').text()).toContain('GPT 5.4');
+        expect(picker.get('.model-header').text()).toContain('GPT 5.4');
         expect(store.requestSelection).toEqual({ providerId: 'openai', modelId: 'gpt-5.4', effort: null });
+        await picker.get('input[value="medium"]').setValue(true);
+        expect(store.requestSelection.effort).toBe('medium');
 
         await picker.trigger('keydown', { key: 'Escape' });
         expect(picker.find('[role="dialog"]').exists()).toBe(false);
+        expect(picker.get('.model-trigger').text()).toContain('GPT 5.4');
     });
 
     it('displays a readable Claude name while retaining the provider model ID', async () => {
@@ -57,15 +55,15 @@ describe('Agent model and thinking control', () => {
         api.models.mockResolvedValue({ source: 'preset', models: [claude] });
 
         const pinia = createPinia();
-        const picker = mount(ModelPicker, { global: { plugins: [pinia], stubs: ['RouterLink'] } });
+        const picker = mount(ModelPicker, { global: { plugins: [pinia], stubs: { Teleport: true, RouterLink: true } } });
         await useAgentModelsStore(pinia).ensureProviders();
         await picker.get('.model-trigger').trigger('click');
         await flushPromises();
-        expect(picker.get('.model-trigger-label').text()).toBe('选择模型');
-        expect(picker.get('.model-heading').text()).toContain('Claude Sonnet 4.6');
-        expect(picker.get('.model-heading-effort').text()).toBe('默认');
-        await picker.get('input[type="range"]').setValue('1');
-        expect(picker.get('.model-heading-effort').text()).toBe('低');
+        expect(picker.get('.model-trigger-label').text()).toBe('Claude Sonnet 4.6');
+        expect(picker.get('.model-header').text()).toContain('Claude Sonnet 4.6');
+        expect(picker.get('.model-trigger-effort').text()).toBe('默认');
+        await picker.get('input[value="low"]').setValue(true);
+        expect(picker.get('.model-trigger-effort').text()).toBe('低');
         expect(useAgentModelsStore(pinia).requestSelection.modelId).toBe('claude-sonnet-4-6');
     });
 

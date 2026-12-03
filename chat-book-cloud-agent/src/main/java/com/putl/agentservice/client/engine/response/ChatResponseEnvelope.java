@@ -45,7 +45,18 @@ public final class ChatResponseEnvelope {
         int contentStart = openIndex + openTag.length();
         int closeIndex = rawText.indexOf(closeTag, contentStart);
         if (closeIndex < 0) {
-            return allowPartial ? rawText.substring(contentStart) : "";
+            if (!allowPartial) {
+                return "";
+            }
+            int partialLength = Math.min(closeTag.length() - 1, rawText.length() - contentStart);
+            while (partialLength > 0) {
+                int suffixStart = rawText.length() - partialLength;
+                if (rawText.regionMatches(suffixStart, closeTag, 0, partialLength)) {
+                    return rawText.substring(contentStart, suffixStart);
+                }
+                partialLength--;
+            }
+            return rawText.substring(contentStart);
         }
         return rawText.substring(contentStart, closeIndex);
     }

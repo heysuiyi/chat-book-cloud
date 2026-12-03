@@ -186,6 +186,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
     let queuedPreviewTokens = [];
     let previewPlaybackTimer = null;
     let pendingCompletionPayload = null;
+    let completionPlaybackBudget = 0;
     let previewSettleTimer = null;
     let draftRevisionRequest = null;
 
@@ -333,6 +334,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         cancelPreviewSettle();
         queuedPreviewTokens = [];
         pendingCompletionPayload = null;
+        completionPlaybackBudget = 0;
     };
 
     const schedulePreviewPlayback = () => {
@@ -352,7 +354,12 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             return;
         }
 
-        const delta = consumePreviewPlaybackTokens(queuedPreviewTokens);
+        const catchUp = Math.ceil(queuedPreviewTokens.length / 10);
+        const acceleratedBudget = catchUp > 12 ? { maxTokens: catchUp, maxChars: catchUp * 12 } : undefined;
+        const budget = pendingCompletionPayload
+            ? { maxTokens: completionPlaybackBudget, maxChars: Infinity }
+            : acceleratedBudget;
+        const delta = consumePreviewPlaybackTokens(queuedPreviewTokens, budget);
         if (delta) {
             chatRun.value = appendMessagePreviewDelta(chatRun.value, delta);
         }
@@ -378,8 +385,12 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             return;
         }
         markChatPreviewActive();
-        queuedPreviewTokens.push(...nextTokens);
-        schedulePreviewPlayback();
+        queuedPreviewTokens = queuedPreviewTokens.concat(nextTokens);
+        if (!getStreamingPreviewText() && previewPlaybackTimer == null) {
+            flushPreviewPlayback();
+        } else {
+            schedulePreviewPlayback();
+        }
     };
 
     const hasPendingPreviewPlayback = () => queuedPreviewTokens.length > 0 || previewPlaybackTimer != null;
@@ -649,13 +660,6 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             const messageIndex = findMessageIndex(streamingAssistantMessageId);
             if (messageIndex < 0) return;
 
-            console.log('[Agent Studio] Message delta received:', {
-                newTime: new Date().toISOString(),
-                length: payload.delta.length, 
-                preview: payload.delta.substring(0, 50),
-                totalPreviewLength: chatRun.value.previewText?.length || 0,
-                queuedTokens: queuedPreviewTokens.length
-            });
             enqueuePreviewDelta(payload.delta);
         });
 
@@ -666,6 +670,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
                 nextScene: payload.nextScene,
                 previewMode: payload.telemetry?.previewMode,
                 deltaCount: payload.telemetry?.deltaCount,
+                firstDeltaLatencyMs: payload.telemetry?.firstDeltaLatencyMs,
                 previewLength: payload.previewText?.length || 0
             });
             interruptingChat.value = false;
@@ -673,6 +678,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             applyScenePayload(payload);
             if (hasPendingPreviewPlayback()) {
                 pendingCompletionPayload = payload;
+                completionPlaybackBudget = Math.max(2, Math.ceil(queuedPreviewTokens.length / 6));
                 schedulePreviewPlayback();
             } else {
                 finishStreamingMessage(payload);
