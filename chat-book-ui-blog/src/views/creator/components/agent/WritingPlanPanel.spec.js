@@ -38,11 +38,14 @@ describe('WritingPlanPanel', () => {
         store.writingNotebook = { mode: 'CHAT', planVersion: 0, plan: null };
         const generated = { mode: 'CHAT', planVersion: 1, plan: { goal: '城市骑行', outline: ['通勤路线'] } };
         api.generate.mockResolvedValue(generated);
-        const wrapper = mount(WritingPlanPanel);
+        const actionTarget = document.createElement('div');
+        const wrapper = mount(WritingPlanPanel, { props: { actionTarget } });
 
         expect(wrapper.find('details').exists()).toBe(false);
         expect(api.generate).not.toHaveBeenCalled();
-        await button(wrapper, '生成大纲').trigger('click');
+        const generateAction = actionTarget.querySelector('button[aria-label="生成大纲"]');
+        expect(generateAction).not.toBeNull();
+        generateAction.click();
         await flushPromises();
 
         expect(api.generate).toHaveBeenCalledWith({

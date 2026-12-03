@@ -271,7 +271,7 @@ const setTextColor = (color) => {
 
 const setHighlightColor = (color) => {
   if (color) {
-    props.editor.chain().focus().toggleHighlight({ color: color }).run();
+    props.editor.chain().focus().setHighlight({ color }).run();
   } else {
     props.editor.chain().focus().unsetHighlight().run();
   }

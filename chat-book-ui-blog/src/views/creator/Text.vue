@@ -444,6 +444,10 @@ watch(aiGenerating, async (isGenerating) => {
 </script>
 
 <style scoped>
+.editor-layout.route-view {
+    flex: none;
+}
+
 .ai-generation-banner {
     display: flex;
     align-items: flex-start;
@@ -454,14 +458,14 @@ watch(aiGenerating, async (isGenerating) => {
     border-radius: 22px;
     background:
         radial-gradient(circle at top right, rgba(209, 96, 61, 0.16), transparent 30%),
-        linear-gradient(135deg, rgba(255, 247, 240, 0.98), rgba(255, 255, 255, 0.96));
+        var(--dark-surface, linear-gradient(135deg, rgba(255, 247, 240, 0.98), rgba(255, 255, 255, 0.96)));
     border: 1px solid rgba(209, 96, 61, 0.18);
     box-shadow: 0 18px 36px rgba(19, 39, 63, 0.06);
 }
 
 .ai-generation-banner.is-stopped {
-    background: linear-gradient(135deg, rgba(246, 248, 251, 0.96), rgba(255, 255, 255, 0.98));
-    border-color: rgba(19, 39, 63, 0.12);
+    background: var(--dark-surface, linear-gradient(135deg, rgba(246, 248, 251, 0.96), rgba(255, 255, 255, 0.98)));
+    border-color: var(--dark-border, rgba(19, 39, 63, 0.12));
 }
 
 .ai-generation-banner__copy {
@@ -471,14 +475,14 @@ watch(aiGenerating, async (isGenerating) => {
 }
 
 .ai-generation-banner__copy strong {
-    color: #13273f;
+    color: var(--dark-ink, #13273f);
     font-size: 16px;
     letter-spacing: -0.02em;
 }
 
 .ai-generation-banner__copy p {
     margin: 0;
-    color: rgba(19, 39, 63, 0.62);
+    color: var(--dark-muted, rgba(19, 39, 63, 0.62));
     font-size: 13px;
     line-height: 1.6;
 }
@@ -488,7 +492,7 @@ watch(aiGenerating, async (isGenerating) => {
     font-weight: 700;
     letter-spacing: 0.12em;
     text-transform: uppercase;
-    color: #d1603d;
+    color: var(--dark-warm-accent, #d1603d);
 }
 
 .ai-generation-banner__actions {
@@ -501,7 +505,7 @@ watch(aiGenerating, async (isGenerating) => {
 .scroll-follow-chip {
     border: none;
     background: rgba(19, 39, 63, 0.08);
-    color: #13273f;
+    color: var(--dark-ink, #13273f);
     border-radius: 999px;
     padding: 10px 14px;
     cursor: pointer;
@@ -526,7 +530,7 @@ watch(aiGenerating, async (isGenerating) => {
 }
 
 .summary-area.is-generating {
-    border-color: rgba(209, 96, 61, 0.16);
+    border-color: var(--dark-border, rgba(209, 96, 61, 0.16));
     box-shadow: 0 12px 28px rgba(209, 96, 61, 0.08);
 }
 
@@ -541,13 +545,13 @@ watch(aiGenerating, async (isGenerating) => {
 .summary-area__label {
     font-size: 13px;
     font-weight: 700;
-    color: #13273f;
+    color: var(--dark-ink, #13273f);
     letter-spacing: 0.04em;
 }
 
 .summary-area__hint {
     font-size: 12px;
-    color: rgba(19, 39, 63, 0.5);
+    color: var(--dark-muted, rgba(19, 39, 63, 0.5));
 }
 
 .summary-textarea {
@@ -557,9 +561,10 @@ watch(aiGenerating, async (isGenerating) => {
     border: none;
     outline: none;
     background: transparent;
+    font-family: inherit;
     font-size: 14px;
     line-height: 1.7;
-    color: #13273f;
+    color: var(--dark-ink, #13273f);
 }
 
 @media (max-width: 900px) {

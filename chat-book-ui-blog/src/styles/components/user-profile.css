@@ -29,7 +29,7 @@
 .c-user-profile__cover-overlay {
     position: absolute;
     inset: 0;
-    background: linear-gradient(to bottom, transparent, rgba(255, 255, 255, 0.3));
+    background: linear-gradient(to bottom, transparent, var(--dark-surface, rgba(255, 255, 255, 0.3)));
 }
 
 .c-user-profile__hero {
@@ -47,7 +47,7 @@
     margin-top: -80px;
     padding: 6px;
     border-radius: 50%;
-    background: rgba(255, 255, 255, 0.8);
+    background: var(--dark-surface, rgba(255, 255, 255, 0.8));
     backdrop-filter: blur(10px);
     -webkit-backdrop-filter: blur(10px);
     box-shadow: 0 8px 20px rgba(0, 0, 0, 0.1);
@@ -110,7 +110,7 @@
 }
 
 .c-user-profile__empty {
-    --empty-panel-bg: rgba(255, 255, 255, 0.5);
+    --empty-panel-bg: var(--dark-surface, rgba(255, 255, 255, 0.5));
 }
 
 .c-user-profile__about {

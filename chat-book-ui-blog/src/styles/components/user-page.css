@@ -28,7 +28,7 @@
     width: 100%;
     margin: 0 auto;
     --surface-padding: 40px;
-    --surface-border: rgba(255, 255, 255, 0.6);
+    --surface-border: var(--dark-border, rgba(255, 255, 255, 0.6));
     --surface-bg: var(--bg-color-glass);
     --surface-shadow: var(--box-shadow-glass);
     --surface-blur: 20px;

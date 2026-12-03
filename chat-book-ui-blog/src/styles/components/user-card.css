@@ -33,7 +33,7 @@
     margin-bottom: 16px;
     padding: 4px;
     border-radius: 50%;
-    background: linear-gradient(135deg, var(--color-primary-light), #e0e7ff);
+    background: linear-gradient(135deg, var(--color-primary-light), var(--dark-surface-hover, #e0e7ff));
 }
 
 .c-user-card__name-row {
@@ -111,7 +111,7 @@
 
 .c-user-card__action--secondary:hover {
     background: var(--color-primary);
-    color: #fff;
+    color: var(--on-accent-color);
 }
 
 .c-user-card__stats {
@@ -153,13 +153,13 @@
     gap: 16px;
     padding: 12px;
     border-radius: 12px;
-    background: rgba(255, 255, 255, 0.45);
+    background: var(--dark-surface, rgba(255, 255, 255, 0.45));
     transition: all 0.3s;
 }
 
 .c-user-achievement:hover {
     transform: translateX(4px);
-    background: rgba(255, 255, 255, 0.72);
+    background: var(--dark-surface-hover, rgba(255, 255, 255, 0.72));
     box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05);
 }
 
@@ -210,7 +210,7 @@
     padding: 12px;
     border: 1px solid transparent;
     border-radius: 18px;
-    background: rgba(255, 255, 255, 0.35);
+    background: var(--dark-surface, rgba(255, 255, 255, 0.35));
     color: inherit;
     text-align: left;
     cursor: pointer;
@@ -220,7 +220,7 @@
 .c-user-theme-option:hover {
     transform: translateY(-2px);
     border-color: rgba(var(--color-primary-rgb), 0.18);
-    background: rgba(255, 255, 255, 0.58);
+    background: var(--dark-surface-hover, rgba(255, 255, 255, 0.58));
     box-shadow: 0 12px 24px rgba(15, 23, 42, 0.08);
 }
 
@@ -242,6 +242,11 @@
     position: absolute;
     border-radius: 999px;
     background: rgba(255, 255, 255, 0.88);
+}
+
+.c-user-theme-option__preview[data-preview-theme="dark"] .c-user-theme-option__preview-layer {
+    background: #282828;
+    box-shadow: inset 0 0 0 1px #555555;
 }
 
 .c-user-theme-option__preview-layer--nav {

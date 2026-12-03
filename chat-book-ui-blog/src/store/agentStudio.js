@@ -1085,30 +1085,26 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
     };
 
     const sendMessage = async (content) => {
-        if (!content || (deletingSessionId.value && deletingSessionId.value === sessionId.value)) return;
+        if (!content || (deletingSessionId.value && deletingSessionId.value === sessionId.value)) return false;
         if (hasPendingInteractiveForm.value) {
             notify.warning('请先完成当前问题卡片');
-            return;
+            return false;
         }
-    
+
         console.log('[Agent Studio] Sending message:', { sessionId: sessionId.value, contentLength: content.length });
+        let userMessageId;
         try {
             const currentSessionId = await ensureSession(content);
             const service = await ensureSocketReady();
-            if (currentSessionId !== sessionId.value || deletingSessionId.value === currentSessionId) return;
-    
+            if (currentSessionId !== sessionId.value || deletingSessionId.value === currentSessionId) return false;
+
+            userMessageId = `user-${Date.now()}`;
             messages.value.push(normalizeMessage({
-                id: `user-${Date.now()}`,
+                id: userMessageId,
                 role: 'USER',
                 messageType: AGENT_MESSAGE_TYPE.TEXT,
                 content
             }));
-            syncActiveSessionHistory({
-                updateTime: new Date().toISOString()
-            }, {
-                removeWhenFiltered: true
-            });
-    
             const assistantMessageId = `assistant-${Date.now()}`;
             beginStreamingAssistantMessage(assistantMessageId, currentSessionId);
             messages.value.push(normalizeMessage({
@@ -1118,7 +1114,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
                 content: '',
                 streaming: true
             }));
-    
+
             const sent = service.send(AGENT_RUNTIME_COMMAND.MESSAGE_CREATE, {
                 sessionId: currentSessionId,
                 modelSelection: modelPreferences.requestSelection,
@@ -1128,10 +1124,22 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             if (!sent) {
                 throw new Error('Agent WebSocket 未连接');
             }
+            syncActiveSessionHistory({
+                updateTime: new Date().toISOString()
+            }, {
+                removeWhenFiltered: true
+            });
+
+            return true;
         } catch (error) {
             console.error('[Agent Studio] Failed to send agent message:', error);
-            discardStreamingMessage();
-            notify.error('发送失败,请稍后重试');
+            if (userMessageId) {
+                discardStreamingMessage();
+                const index = findMessageIndex(userMessageId);
+                if (index >= 0) messages.value.splice(index, 1);
+            }
+            notify.error('发送失败，请稍后重试');
+            return false;
         }
     };
 

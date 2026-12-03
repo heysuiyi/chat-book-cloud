@@ -379,13 +379,13 @@ async function accountAction(command) {
     min-height: 42px;
     margin-bottom: 12px;
     background: var(--color-primary);
-    color: #fff;
+    color: var(--on-accent-color);
     font-weight: 650;
 }
 .section-home-create .ui-icon { color: inherit; }
 .section-home-create:hover {
     background: color-mix(in srgb, var(--color-primary) 88%, #000);
-    color: #fff;
+    color: var(--on-accent-color);
 }
 .section-board-title {
     margin: 14px 0 5px;
@@ -424,7 +424,7 @@ async function accountAction(command) {
 .workspace-backdrop { display: none; }
 
 .workspace-navigation :is(a, button):focus-visible { outline: 2px solid var(--color-primary); outline-offset: -2px; }
-.workspace-navigation .section-home-create:focus-visible { outline-color: #fff; outline-offset: -4px; }
+.workspace-navigation .section-home-create:focus-visible { outline-color: var(--on-accent-color); outline-offset: -4px; }
 
 @media (max-width: 820px) {
     .workspace-section-nav {

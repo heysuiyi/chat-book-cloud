@@ -104,8 +104,9 @@
                                 type="button"
                                 class="c-user-theme-option"
                                 :class="{ 'is-active': siteTheme === option.id }"
+                                :aria-pressed="siteTheme === option.id"
                                 @click="setSiteTheme(option.id)">
-                                <div class="c-user-theme-option__preview" :style="{ background: option.preview }">
+                                <div class="c-user-theme-option__preview" :data-preview-theme="option.id" :style="{ background: option.preview }">
                                     <span class="c-user-theme-option__preview-layer c-user-theme-option__preview-layer--nav"></span>
                                     <span class="c-user-theme-option__preview-layer c-user-theme-option__preview-layer--hero"></span>
                                     <span class="c-user-theme-option__preview-layer c-user-theme-option__preview-layer--paper"></span>

@@ -4,7 +4,7 @@
             v-model="model"
             type="textarea"
             resize="none"
-            :autosize="{ minRows: 2, maxRows: 6 }"
+            :autosize="{ minRows, maxRows: 6 }"
             :maxlength="maxLength"
             :aria-label="label"
             :placeholder="placeholder"
@@ -45,6 +45,7 @@ const props = defineProps({
     label: { type: String, required: true },
     placeholder: String,
     maxLength: { type: Number, required: true },
+    minRows: { type: Number, default: 2 },
     disabled: Boolean,
     sendDisabled: Boolean,
     sending: Boolean
@@ -77,8 +78,8 @@ function handleEnter(event) {
 .message-composer {
     padding: 10px 12px;
     border: 1px solid var(--message-composer-border, var(--border-color-base));
-    border-radius: 18px;
-    background: var(--bg-color-white);
+    border-radius: var(--message-composer-radius, 18px);
+    background: var(--message-composer-surface, var(--bg-color-white));
     box-shadow: var(--box-shadow-base);
     transition: border-color 0.2s ease;
 }

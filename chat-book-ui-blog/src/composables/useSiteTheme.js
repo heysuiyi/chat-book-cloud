@@ -17,12 +17,20 @@ export const SITE_THEME_OPTIONS = Object.freeze([
         description: '将导航、页面背景和文章正文统一切换到纸感暖色阅读风格。',
         preview: 'linear-gradient(135deg, #f2dccb 0%, #fbf0e4 55%, #fffdf9 100%)',
         accent: '#c86143'
+    },
+    {
+        id: 'dark',
+        name: '深色主题',
+        description: '深色背景搭配浅色文字，适合在较暗的环境中阅读与创作。',
+        preview: 'linear-gradient(135deg, #171717 0%, #1c1c1c 55%, #282828 100%)',
+        accent: '#c3aaf5'
     }
 ]);
 
 const ARTICLE_THEME_BY_SITE_THEME = Object.freeze({
     light: 'light',
-    reading: 'reading'
+    reading: 'reading',
+    dark: 'dark'
 });
 
 const activeTheme = ref(DEFAULT_SITE_THEME);
@@ -49,24 +57,26 @@ export const setSiteTheme = (themeId, { persist = true } = {}) => {
     syncDomTheme(resolvedTheme);
 
     if (persist && typeof window !== 'undefined') {
-        window.localStorage.setItem(SITE_THEME_STORAGE_KEY, resolvedTheme);
+        try {
+            window.localStorage.setItem(SITE_THEME_STORAGE_KEY, resolvedTheme);
+        } catch {
+            // Keep the theme active for this visit when storage is unavailable.
+        }
     }
 
     return resolvedTheme;
 };
 
 export const initSiteTheme = () => {
-    if (typeof window === 'undefined') {
-        syncDomTheme(DEFAULT_SITE_THEME);
-        return DEFAULT_SITE_THEME;
+    let storedTheme;
+    if (typeof window !== 'undefined') {
+        try {
+            storedTheme = window.localStorage.getItem(SITE_THEME_STORAGE_KEY);
+        } catch {
+            // Use the default theme when storage is unavailable.
+        }
     }
-
-    const storedTheme = window.localStorage.getItem(SITE_THEME_STORAGE_KEY);
-    const resolvedTheme = normalizeSiteTheme(storedTheme || DEFAULT_SITE_THEME);
-    activeTheme.value = resolvedTheme;
-    syncDomTheme(resolvedTheme);
-
-    return resolvedTheme;
+    return setSiteTheme(storedTheme, { persist: false });
 };
 
 export function useSiteTheme() {

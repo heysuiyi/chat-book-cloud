@@ -172,7 +172,7 @@ onBeforeUnmount(() => {
 }
 .model-trigger {
     max-width: min(55vw, 18rem); min-height: 34px; padding: 0 .55rem;
-    border-radius: 999px; font-size: .84rem;
+    border-radius: 999px; font-size: var(--chat-ui-font-size, .84rem);
 }
 .model-trigger svg, .model-item svg { flex-shrink: 0; }
 .model-trigger-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

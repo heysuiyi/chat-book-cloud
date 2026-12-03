@@ -11,7 +11,7 @@
     justify-content: center;
     height: 100vh;
     overflow: hidden;
-    background: #f0f4f8;
+    background: var(--dark-page, #f0f4f8);
     font-family: 'Inter', system-ui, -apple-system, sans-serif;
 }
 
@@ -59,9 +59,9 @@
     width: 900px;
     max-width: 95%;
     min-height: 600px;
-    border: 1px solid rgba(255, 255, 255, 0.8);
+    border: 1px solid var(--dark-border, rgba(255, 255, 255, 0.8));
     border-radius: 24px;
-    background: rgba(255, 255, 255, 0.7);
+    background: var(--dark-surface, rgba(255, 255, 255, 0.7));
     box-shadow: 0 20px 60px rgba(0, 0, 0, 0.05);
     backdrop-filter: blur(20px);
     -webkit-backdrop-filter: blur(20px);
@@ -73,7 +73,7 @@
     left: 0;
     width: 50%;
     height: 100%;
-    background: rgba(255, 255, 255, 0.4);
+    background: var(--dark-surface, rgba(255, 255, 255, 0.4));
     backdrop-filter: blur(10px);
     transition: all 0.6s cubic-bezier(0.4, 0, 0.2, 1);
 }
@@ -102,7 +102,7 @@
 
 .c-auth-layout__title {
     margin: 0 0 20px;
-    color: #1f2937;
+    color: var(--dark-ink, #1f2937);
     font-size: 28px;
     font-weight: 800;
 }
@@ -432,7 +432,7 @@
         width: 100% !important;
         height: calc(100vh - 180px) !important;
         border-radius: 30px 30px 0 0;
-        background: rgba(255, 255, 255, 0.95);
+        background: var(--dark-surface, rgba(255, 255, 255, 0.95));
         box-shadow: 0 -10px 20px rgba(0, 0, 0, 0.05);
         transition: opacity 0.4s ease, transform 0.4s ease, z-index 0.4s;
     }

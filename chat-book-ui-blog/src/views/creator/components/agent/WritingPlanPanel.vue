@@ -1,9 +1,14 @@
 <template>
-    <div v-if="store.sessionId && notebook && !isWriting && store.hasMessages" class="plan-actions">
-        <UiButton size="small" :loading="generating"
+    <Teleport v-if="actionTarget && store.sessionId && notebook && !isWriting && store.hasMessages" :to="actionTarget">
+        <UiButton class="composer-plan-action" size="small" text :loading="generating"
+            :aria-label="notebook.plan ? '按对话更新大纲' : '生成大纲'"
+            :title="notebook.plan ? '按对话更新大纲' : '生成大纲'"
             :disabled="busy || dirty || outdated || store.chatting || store.loadingSession || store.deletingSessionId === store.sessionId"
-            @click="generate">{{ notebook.plan ? '按对话更新大纲' : '生成大纲' }}</UiButton>
-    </div>
+            @click="generate">
+            <UiIcon aria-hidden="true"><List /></UiIcon>
+            <span class="composer-plan-label">{{ notebook.plan ? '更新大纲' : '生成大纲' }}</span>
+        </UiButton>
+    </Teleport>
     <p v-if="notice && !notebook?.plan" role="status">{{ notice }}</p>
     <details v-if="store.sessionId && notebook?.plan" ref="planDetails" class="writing-plan" :key="store.sessionId">
         <summary>
@@ -34,6 +39,10 @@
 <script setup>
 import { computed, nextTick, ref, watch } from 'vue';
 import UiButton from '@/components/ui/UiButton.vue';
+import { UiIcon } from '@/components/ui/primitives.js';
+import { List } from '@/components/ui/icons.js';
+
+defineProps({ actionTarget: Object });
 import { useAgentStudioStore } from '@/store/agentStudio.js';
 import { useAgentModelsStore } from '@/store/agentModels.js';
 import { confirmAgentWritingPlan, generateAgentWritingPlan, saveAgentWritingPlan } from '@/views/creator/_domain/agent.js';
@@ -152,4 +161,16 @@ input, textarea {
 }
 textarea { resize: vertical; }
 .plan-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; padding-top: 0.65rem; }
+.composer-plan-action {
+    display: inline-flex;
+    min-height: 32px;
+    align-items: center;
+    gap: 5px;
+    color: var(--text-color-secondary);
+    white-space: nowrap;
+}
+
+@media (max-width: 540px) {
+    .composer-plan-label { display: none; }
+}
 </style>

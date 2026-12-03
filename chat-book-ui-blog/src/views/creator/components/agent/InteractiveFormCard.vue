@@ -338,7 +338,7 @@ function handleEdit() {
     border-radius: 20px;
     background:
         radial-gradient(circle at top right, rgba(209, 96, 61, 0.16), transparent 42%),
-        linear-gradient(180deg, #fcf7f2 0%, #ffffff 100%);
+        var(--dark-surface, linear-gradient(180deg, #fcf7f2 0%, #ffffff 100%));
     border: 1px solid rgba(209, 96, 61, 0.14);
     box-shadow: 0 16px 30px rgba(19, 39, 63, 0.08);
     overflow: hidden;
@@ -379,27 +379,27 @@ function handleEdit() {
 }
 
 .interactive-card__eyebrow {
-    color: rgba(209, 96, 61, 0.9);
+    color: var(--dark-warm-accent, rgba(209, 96, 61, 0.9));
 }
 
 .interactive-card__progress,
 .interactive-card__optional,
 .interactive-card__question-index {
-    color: rgba(19, 39, 63, 0.45);
+    color: var(--dark-muted, rgba(19, 39, 63, 0.45));
 }
 
 .interactive-card__title {
     margin: 0;
     font-size: 16px;
     line-height: 1.35;
-    color: #13273f;
+    color: var(--dark-ink, #13273f);
 }
 
 .interactive-card__description {
     margin: 8px 0 0;
     font-size: 13px;
     line-height: 1.6;
-    color: rgba(19, 39, 63, 0.64);
+    color: var(--dark-muted, rgba(19, 39, 63, 0.64));
 }
 
 .interactive-card__progressbar {
@@ -430,7 +430,7 @@ function handleEdit() {
 .interactive-card__question-text {
     font-size: 14px;
     font-weight: 600;
-    color: #13273f;
+    color: var(--dark-ink, #13273f);
 }
 
 .interactive-card__chips {
@@ -444,8 +444,8 @@ function handleEdit() {
     padding: 10px 14px;
     border-radius: 999px;
     border: 1px solid rgba(19, 39, 63, 0.12);
-    background: rgba(255, 255, 255, 0.92);
-    color: #13273f;
+    background: var(--dark-surface, rgba(255, 255, 255, 0.92));
+    color: var(--dark-ink, #13273f);
     cursor: pointer;
     transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
     display: inline-flex;
@@ -456,21 +456,21 @@ function handleEdit() {
 }
 
 .interactive-card__chip small {
-    color: rgba(19, 39, 63, 0.52);
+    color: var(--dark-muted, rgba(19, 39, 63, 0.52));
     font-size: 11px;
     font-weight: 500;
 }
 
 .interactive-card__chip:hover:not(:disabled) {
     transform: translateY(-1px);
-    border-color: rgba(209, 96, 61, 0.38);
+    border-color: var(--dark-border, rgba(209, 96, 61, 0.38));
     box-shadow: 0 8px 16px rgba(209, 96, 61, 0.12);
 }
 
 .interactive-card__chip.is-selected {
     background: rgba(209, 96, 61, 0.1);
-    border-color: rgba(209, 96, 61, 0.5);
-    color: #b94725;
+    border-color: var(--dark-border, rgba(209, 96, 61, 0.5));
+    color: var(--dark-warm-accent, #b94725);
 }
 
 .interactive-card__textarea {
@@ -479,7 +479,7 @@ function handleEdit() {
 
 .interactive-card__textarea :deep(.ui-textarea__inner) {
     border-radius: 14px;
-    border-color: rgba(19, 39, 63, 0.12);
+    border-color: var(--dark-border, rgba(19, 39, 63, 0.12));
     box-shadow: none;
     min-height: 96px;
 }
@@ -505,8 +505,8 @@ function handleEdit() {
 
 .interactive-card__ghost-btn {
     border: 1px solid rgba(19, 39, 63, 0.12);
-    background: rgba(255, 255, 255, 0.82);
-    color: #13273f;
+    background: var(--dark-surface, rgba(255, 255, 255, 0.82));
+    color: var(--dark-ink, #13273f);
 }
 
 .interactive-card__primary-btn {
@@ -543,19 +543,19 @@ function handleEdit() {
     gap: 4px;
     padding: 12px 14px;
     border-radius: 14px;
-    background: rgba(255, 255, 255, 0.8);
+    background: var(--dark-surface, rgba(255, 255, 255, 0.8));
     border: 1px solid rgba(19, 39, 63, 0.06);
 }
 
 .interactive-card__summary-label {
     font-size: 12px;
-    color: rgba(19, 39, 63, 0.52);
+    color: var(--dark-muted, rgba(19, 39, 63, 0.52));
 }
 
 .interactive-card__summary-value {
     font-size: 14px;
     font-weight: 600;
-    color: #13273f;
+    color: var(--dark-ink, #13273f);
     line-height: 1.5;
 }
 </style>

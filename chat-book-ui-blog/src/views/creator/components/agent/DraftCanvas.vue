@@ -122,7 +122,7 @@ const renderHtml = (content) => buildRichTextHtml(content || '', 'markdown');
 .draft-canvas {
     flex: 1;
     height: 100%;
-    background: #F9FAFB;
+    background: var(--dark-surface, #F9FAFB);
     position: relative;
     overflow: hidden;
 }
@@ -155,7 +155,7 @@ const renderHtml = (content) => buildRichTextHtml(content || '', 'markdown');
     height: 64px;
     border-radius: 20px;
     background: rgba(209, 96, 61, 0.1);
-    color: #d1603d;
+    color: var(--dark-warm-accent, #d1603d);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -165,14 +165,14 @@ const renderHtml = (content) => buildRichTextHtml(content || '', 'markdown');
 
 .empty-title {
     font-size: 24px;
-    color: #13273f;
+    color: var(--dark-ink, #13273f);
     margin: 0 0 12px;
     letter-spacing: -0.02em;
 }
 
 .empty-subtitle {
     font-size: 15px;
-    color: rgba(19, 39, 63, 0.6);
+    color: var(--dark-muted, rgba(19, 39, 63, 0.6));
     margin: 0 0 32px;
 }
 
@@ -185,19 +185,19 @@ const renderHtml = (content) => buildRichTextHtml(content || '', 'markdown');
 
 .empty-chip {
     padding: 10px 18px;
-    background: #fff;
+    background: var(--dark-surface, #fff);
     border: 1px solid rgba(22, 50, 79, 0.1);
     border-radius: 999px;
     font-size: 13px;
-    color: rgba(19, 39, 63, 0.7);
+    color: var(--dark-muted, rgba(19, 39, 63, 0.7));
     cursor: pointer;
     transition: all 0.2s ease;
     box-shadow: 0 2px 6px rgba(21, 37, 64, 0.02);
 }
 
 .empty-chip:hover {
-    color: #d1603d;
-    border-color: rgba(209, 96, 61, 0.3);
+    color: var(--dark-warm-accent, #d1603d);
+    border-color: var(--dark-border, rgba(209, 96, 61, 0.3));
     background: rgba(209, 96, 61, 0.02);
     transform: translateY(-2px);
     box-shadow: 0 6px 16px rgba(209, 96, 61, 0.08);
@@ -209,7 +209,7 @@ const renderHtml = (content) => buildRichTextHtml(content || '', 'markdown');
     width: 100%;
     max-width: 800px;
     min-height: 1000px;
-    background: #fff;
+    background: var(--dark-surface, #fff);
     border-radius: 12px;
     box-shadow: 0 12px 32px rgba(21, 37, 64, 0.06), 0 2px 8px rgba(21, 37, 64, 0.04);
     border: 1px solid rgba(22, 50, 79, 0.04);
@@ -250,7 +250,7 @@ const renderHtml = (content) => buildRichTextHtml(content || '', 'markdown');
 .breath-text {
     font-size: 14px;
     font-weight: 500;
-    color: #13273f;
+    color: var(--dark-ink, #13273f);
     letter-spacing: 1px;
 }
 
@@ -299,7 +299,7 @@ const renderHtml = (content) => buildRichTextHtml(content || '', 'markdown');
     font-size: 32px;
     font-weight: 700;
     line-height: 1.3;
-    color: #13273f;
+    color: var(--dark-ink, #13273f);
     margin: 0 0 24px;
 }
 
@@ -309,7 +309,7 @@ const renderHtml = (content) => buildRichTextHtml(content || '', 'markdown');
     border-left: 4px solid rgba(22, 50, 79, 0.1);
     border-radius: 0 8px 8px 0;
     font-size: 15px;
-    color: rgba(19, 39, 63, 0.7);
+    color: var(--dark-muted, rgba(19, 39, 63, 0.7));
     line-height: 1.7;
     margin-bottom: 40px;
 }
@@ -317,7 +317,7 @@ const renderHtml = (content) => buildRichTextHtml(content || '', 'markdown');
 .draft-viewer {
     font-size: 16px;
     line-height: 1.8;
-    color: #334155;
+    color: var(--dark-ink, #334155);
 }
 
 @media (max-width: 1100px) {

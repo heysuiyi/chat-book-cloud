@@ -36,7 +36,7 @@
   align-items: center;
   padding: 0 32px;
   height: var(--header-height);
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.82), rgba(255, 255, 255, 0.68) 100%);
+  background: var(--dark-surface, linear-gradient(180deg, rgba(255, 255, 255, 0.82), rgba(255, 255, 255, 0.68) 100%));
   backdrop-filter: blur(12px);
   border-bottom: 1px solid rgba(255, 255, 255, 0.56);
   box-shadow: 0 14px 40px rgba(15, 23, 42, 0.04);
@@ -141,7 +141,7 @@
   padding: 6px;
   border-radius: 999px;
   border: 1px solid rgba(148, 163, 184, 0.16);
-  background: linear-gradient(135deg, rgba(255, 255, 255, 0.82), rgba(248, 250, 252, 0.72));
+  background: var(--dark-surface, linear-gradient(135deg, rgba(255, 255, 255, 0.82), rgba(248, 250, 252, 0.72)));
   box-shadow: 0 14px 32px rgba(15, 23, 42, 0.06);
 }
 
@@ -266,7 +266,7 @@
   padding: 0;
   margin-bottom: 10px;
   border-radius: 20px;
-  background: linear-gradient(180deg, rgba(248, 250, 252, 0.94), rgba(255, 255, 255, 0.82));
+  background: var(--dark-surface, linear-gradient(180deg, rgba(248, 250, 252, 0.94), rgba(255, 255, 255, 0.82)));
 }
 
 .creator-user-dropdown .profile-summary-item.is-disabled {
@@ -275,7 +275,7 @@
 }
 
 .creator-user-dropdown .profile-summary-item.is-disabled:hover {
-  background: linear-gradient(180deg, rgba(248, 250, 252, 0.94), rgba(255, 255, 255, 0.82));
+  background: var(--dark-surface, linear-gradient(180deg, rgba(248, 250, 252, 0.94), rgba(255, 255, 255, 0.82)));
 }
 
 .creator-user-dropdown .profile-summary-item .user-card-widget {
@@ -309,7 +309,7 @@
 .creator-user-dropdown .profile-summary-item .stat-item {
   padding: 10px 8px;
   border-radius: 16px;
-  background: rgba(255, 255, 255, 0.76);
+  background: var(--dark-surface, rgba(255, 255, 255, 0.76));
   border: 1px solid rgba(148, 163, 184, 0.12);
 }
 
@@ -378,7 +378,7 @@
   background: transparent;
   border-radius: 4px;
   cursor: pointer;
-  color: #4b5563;
+  color: var(--dark-muted, #4b5563);
   transition: all 0.2s;
   font-size: 14px;
   padding: 0 4px;
@@ -386,7 +386,7 @@
 
 .tiptap-toolbar .toolbar-btn:hover {
   background-color: rgba(0, 0, 0, 0.05);
-  color: #111827;
+  color: var(--dark-ink, #111827);
 }
 
 .tiptap-toolbar .toolbar-btn.is-active {
@@ -448,13 +448,6 @@
   justify-content: center;
   width: 28px;
   height: 28px;
-}
-
-.tiptap-toolbar .ui-color-picker__trigger {
-  width: 24px;
-  height: 24px;
-  padding: 2px;
-  border: none;
 }
 
 .right-sidebar .tag-selection {
@@ -626,7 +619,7 @@
 
 .publish-form-content .upload-icon {
   font-size: 28px;
-  color: #a0a0a0;
+  color: var(--dark-muted, #a0a0a0);
   transition: color 0.3s ease;
 }
 
@@ -636,7 +629,7 @@
 
 .publish-form-content .upload-text {
   font-size: 13px;
-  color: #888;
+  color: var(--dark-muted, #888);
   font-weight: 500;
 }
 
@@ -719,7 +712,7 @@
 }
 
 .modern-drawer {
-  background: rgba(255, 255, 255, 0.85) !important;
+  background: var(--dark-surface, rgba(255, 255, 255, 0.85)) !important;
   backdrop-filter: blur(24px) saturate(180%) !important;
   -webkit-backdrop-filter: blur(24px) saturate(180%) !important;
   box-shadow: -10px 0 40px rgba(0, 0, 0, 0.08) !important;
@@ -729,8 +722,8 @@
   padding: 0.2rem;
   position: relative;
   border-radius: 0.5rem;
-  background: #fff;
-  color: rgba(0, 0, 0, 0.8);
+  background: var(--dark-surface, #fff);
+  color: var(--dark-ink, rgba(0, 0, 0, 0.8));
   overflow: hidden;
   font-size: 0.9rem;
   box-shadow:
@@ -751,7 +744,7 @@
   padding: 0.4rem 0.8rem;
   cursor: pointer;
   font-size: 14px;
-  color: #374151;
+  color: var(--dark-ink, #374151);
   transition: all 0.2s;
 }
 
@@ -779,6 +772,7 @@
 }
 
 .editor-layout {
+  --editor-panel-gap: 4px;
   height: var(--workspace-viewport-height, 100dvh);
   display: flex;
   flex-direction: column;
@@ -791,19 +785,19 @@
 }
 
 .editor-layout .text-toolbar {
+  flex-shrink: 0;
   position: relative;
   z-index: 100;
   background: var(--bg-color-glass);
   border-bottom: 1px solid var(--border-color-glass);
+  border-radius: 0 0 var(--border-radius-xl) var(--border-radius-xl);
   backdrop-filter: var(--blur-base);
   -webkit-backdrop-filter: var(--blur-base);
   transition: var(--transition-base);
 }
 
 .editor-layout .toolbar-wrapper {
-  max-width: 1400px;
-  margin: 0 auto;
-  padding: 8px 24px;
+  padding: 8px clamp(12px, 2.5vw, 28px);
   display: flex;
   align-items: center;
   gap: 16px;
@@ -858,11 +852,13 @@
 
 .editor-layout .glass-toolbar {
   flex: 1;
+  padding-inline: 0;
   border: none !important;
   background: transparent !important;
 }
 
 .editor-layout .toolbar-meta {
+  margin-inline-start: auto;
   display: flex;
   align-items: center;
   gap: 14px;
@@ -919,14 +915,13 @@
 }
 
 .editor-layout .sidebar-toggle-btn {
-  margin-left: auto;
   flex-shrink: 0;
   min-width: 0;
   min-height: 38px;
   padding: 4px 6px 4px 10px;
   border: 1px solid rgba(148, 163, 184, 0.18);
   border-radius: 999px;
-  background: linear-gradient(135deg, rgba(255, 255, 255, 0.94), rgba(248, 250, 252, 0.84));
+  background: var(--dark-surface, linear-gradient(135deg, rgba(255, 255, 255, 0.94), rgba(248, 250, 252, 0.84)));
   color: var(--text-color-primary);
   box-shadow: 0 10px 24px rgba(15, 23, 42, 0.08);
   display: inline-flex;
@@ -951,7 +946,7 @@
 
 .editor-layout .sidebar-toggle-btn.is-open {
   border-color: rgba(79, 70, 229, 0.18);
-  background: linear-gradient(135deg, rgba(238, 242, 255, 0.92), rgba(255, 255, 255, 0.96));
+  background: var(--dark-surface, linear-gradient(135deg, rgba(238, 242, 255, 0.92), rgba(255, 255, 255, 0.96)));
 }
 
 .editor-layout .sidebar-toggle-btn__badge {
@@ -1013,12 +1008,12 @@
 .editor-layout .editor-container {
   flex: 1;
   min-height: 0;
+  padding-block-start: var(--editor-panel-gap);
   width: 100%;
   display: flex;
   align-items: stretch;
   overflow: hidden;
   position: relative;
-  padding: 8px;
   background: var(--bg-color-base);
 }
 
@@ -1043,7 +1038,7 @@
 }
 
 .editor-layout .layout-splitter {
-  width: 4px;
+  width: var(--editor-panel-gap);
   flex-shrink: 0;
   position: relative;
   z-index: 10;
@@ -1076,6 +1071,7 @@
   display: flex;
   flex-direction: column;
   overflow-y: auto;
+  overscroll-behavior-y: contain;
   scroll-behavior: auto;
 }
 
@@ -1222,8 +1218,7 @@
   }
 
   .editor-layout .editor-container {
-    padding: 0;
-    background: #fff;
+    background: var(--dark-surface, #fff);
   }
 
   .editor-layout .layout-content {

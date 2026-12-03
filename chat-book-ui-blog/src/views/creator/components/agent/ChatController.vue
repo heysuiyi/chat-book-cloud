@@ -1,5 +1,5 @@
 <template>
-    <div class="chat-controller">
+    <div class="chat-controller" :style="{ '--chat-scrollbar-inset': `${scrollbarInset}px` }">
         <div v-if="store.sessionHeading || showDraftAction" class="chat-toolbar">
             <h1 v-if="store.sessionHeading" class="chat-title" :title="store.sessionHeading">{{ store.sessionHeading }}</h1>
             <UiButton
@@ -15,23 +15,20 @@
         </div>
 
         <div class="chat-main" :class="{ 'is-empty': showWelcome }">
-            <div class="chat-body custom-scrollbar" ref="chatBodyRef" @scroll="handleChatScroll">
+            <div class="chat-body custom-scrollbar" ref="chatBodyRef" tabindex="0" aria-label="对话记录" @scroll="handleChatScroll">
                 <div v-if="store.loadingSession" class="chat-column chat-loading" role="status">
                     <p>{{ store.sessionStatusLabel }}</p>
                     <UiSkeleton :rows="6" animated />
                 </div>
 
                 <section v-else-if="showWelcome" class="chat-column chat-welcome" aria-labelledby="chat-welcome-title">
-                    <component :is="store.sessionHeading ? 'h2' : 'h1'" id="chat-welcome-title" class="welcome-title" :style="{ '--welcome-title-length': welcomeTitle.length }">
-                        <span class="welcome-title-line">
-                            <span class="welcome-title-text">{{ welcomeTitle }}</span>
-                            <span class="welcome-pen" aria-hidden="true"><UiIcon><EditPen /></UiIcon></span>
-                        </span>
+                    <component :is="store.sessionHeading ? 'h2' : 'h1'" id="chat-welcome-title" class="welcome-title">
+                        今天想写点什么？
                     </component>
-                    <p>从一个主题、问题或观点开始，和 AI 一起梳理思路、补充证据，找到值得写的方向。</p>
+                    <p>从一个主题、问题或观点开始，和 AI 一起梳理思路、找到值得写的方向。</p>
                 </section>
 
-                <div v-else class="chat-column chat-list">
+                <div v-else ref="messageList" class="chat-column chat-list">
                     <div v-if="store.writingNotebook?.mode !== 'CHAT'" class="chat-context">
                         <p>{{ store.currentSceneSubtitle }}</p>
                         <p v-if="store.nextSceneLabel && store.nextSceneLabel !== store.currentSceneLabel" class="chat-next">
@@ -44,10 +41,8 @@
                         :key="msg.id"
                         class="chat-msg"
                         :class="`msg-${msg.role}`"
+                        :aria-label="msg.role === 'assistant' ? 'AI 助手' : msg.role === 'user' ? '你的消息' : undefined"
                     >
-                        <span v-if="msg.role === 'assistant'" class="assistant-icon" aria-label="AI 助手" role="img">
-                            <UiIcon aria-hidden="true"><EditPen /></UiIcon>
-                        </span>
                         <InteractiveFormCard
                             v-if="msg.role === 'assistant' && msg.messageType === 'interactive_form'"
                             class="msg-interactive-card"
@@ -56,7 +51,7 @@
                             @submit="handleInteractiveSubmit(msg, $event)"
                         />
                         <div v-else class="msg-bubble">
-                            <p v-if="msg.streaming && !msg.content" class="streaming-hint">
+                            <p v-if="msg.streaming && !msg.content" class="streaming-hint" role="status">
                                 <span class="typing-dot"></span> 正在思考...
                             </p>
                             <StreamingMessageRenderer
@@ -66,25 +61,39 @@
                             />
                             <RichTextViewer v-else :html="renderHtml(msg.content)" variant="chat" />
                         </div>
+                        <button v-if="msg.role === 'assistant' && msg.messageType === 'text' && !msg.streaming && msg.content"
+                            type="button" class="reply-copy"
+                            :aria-label="copiedMessageId === msg.id ? '已复制' : '复制回复'"
+                            :title="copiedMessageId === msg.id ? '已复制' : '复制回复'" @click="copyReply(msg)">
+                            <UiIcon aria-hidden="true"><component :is="copiedMessageId === msg.id ? Check : Copy" /></UiIcon>
+                        </button>
                     </article>
                 </div>
             </div>
 
             <footer class="chat-footer">
-                <div ref="composerColumn" class="chat-column">
-                    <WritingPlanPanel :key="store.sessionId" v-model:generating="generatingPlan" />
-                    <p class="footer-hint">AI 也可能出错，请核查重要信息</p>
+                <div ref="composerColumn" class="chat-column composer-column">
+                    <button v-if="!showWelcome && !store.loadingSession && !shouldAutoFollow"
+                        type="button" class="jump-to-latest" @click="jumpToLatest">
+                        <UiIcon aria-hidden="true"><ArrowDown /></UiIcon> 回到最新
+                    </button>
+                    <WritingPlanPanel :key="store.sessionId" v-model:generating="generatingPlan" :action-target="planActionTarget" />
                     <MessageComposer
                         v-model="inputValue"
                         :max-length="messageMaxLength"
+                        :min-rows="showWelcome ? 2 : 1"
                         label="创作消息"
                         :placeholder="inputPlaceholder"
                         :disabled="inputDisabled"
                         :send-disabled="store.chatting || store.interruptingChat"
-                        :sending="store.creatingSession"
+                        :sending="sending"
                         @send="handleSend"
                     >
                         <template #leading>
+                            <p v-if="store.chatPreviewSettled" class="composer-status" role="status">正在同步回复</p>
+                            <p v-else-if="store.chatting" class="composer-status" role="status">回复中</p>
+                            <div v-show="!store.chatting && !store.chatPreviewSettled" v-if="!showWelcome"
+                                ref="planActionTarget" class="composer-plan-slot"></div>
                             <UiDropdown v-if="showWelcome" placement="top-start" @command="applyWritingStarter">
                                 <UiButton
                                     class="writing-starters-trigger"
@@ -128,6 +137,8 @@
                             </UiButton>
                         </template>
                     </MessageComposer>
+                    <!-- 输入框下方只保留 AI 提醒。发送快捷键由 MessageComposer 处理。 -->
+                    <p class="footer-hint">AI 也可能出错，请核查重要信息</p>
                 </div>
             </footer>
         </div>
@@ -148,7 +159,10 @@ import ModelPicker from '@/views/creator/components/agent/ModelPicker.vue';
 import WritingPlanPanel from '@/views/creator/components/agent/WritingPlanPanel.vue';
 import InteractiveFormCard from '@/views/creator/components/agent/InteractiveFormCard.vue';
 import StreamingMessageRenderer from '@/views/creator/components/agent/StreamingMessageRenderer.vue';
-import { Compass, List, PenLine as EditPen, Plus, Square, WandSparkles } from '@/components/ui/icons.js';
+import Check from '@lucide/vue/dist/esm/icons/check.mjs';
+import Copy from '@lucide/vue/dist/esm/icons/copy.mjs';
+import { notify } from '@/utils/feedback.js';
+import { ArrowDown, Compass, List, Plus, Square, WandSparkles } from '@/components/ui/icons.js';
 
 const store = useAgentStudioStore();
 const inputValue = ref('');
@@ -156,11 +170,14 @@ const generatingPlan = ref(false);
 watch(() => store.sessionId, () => { generatingPlan.value = false; });
 const chatBodyRef = ref(null);
 const composerColumn = ref(null);
+const planActionTarget = ref(null);
+const messageList = ref(null);
+const sending = ref(false);
+const copiedMessageId = ref(null);
 const shouldAutoFollow = ref(true);
-let scheduledScrollTimer = null;
+const scrollbarInset = ref(0);
+let scheduledScrollFrame = null;
 const AUTO_SCROLL_THRESHOLD_PX = 40;
-const AUTO_SCROLL_INTERVAL_MS = 64;
-const welcomeTitle = '今天想写点什么？';
 const messageMaxLength = 1200;
 const writingStarters = [
     { label: '梳理思路', icon: WandSparkles, tone: 'violet', instruction: '帮我梳理值得展开的观点和需要补充的证据。' },
@@ -178,11 +195,33 @@ const inputPlaceholder = computed(() => {
     return showWelcome.value ? '写下你想探讨的主题或问题…' : '继续你的讨论…';
 });
 
-const handleSend = () => {
-    const content = inputValue.value;
-    inputValue.value = '';
+const handleSend = async () => {
+    if (sending.value || !inputValue.value.trim()) return;
 
-    store.sendMessage(content);
+    const content = inputValue.value;
+    const originalSessionId = store.sessionId;
+    sending.value = true;
+    inputValue.value = '';
+    shouldAutoFollow.value = true;
+    scheduleAutoScroll();
+
+    try {
+        const sent = await store.sendMessage(content);
+        if (sent === false && (!originalSessionId || originalSessionId === store.sessionId) && !inputValue.value) {
+            inputValue.value = content;
+        }
+    } finally {
+        sending.value = false;
+    }
+};
+
+const copyReply = async (message) => {
+    try {
+        await navigator.clipboard.writeText(message.content);
+        copiedMessageId.value = message.id;
+    } catch {
+        notify.error('复制失败，请选中文字后手动复制');
+    }
 };
 
 const applyWritingStarter = async (instruction) => {
@@ -213,71 +252,68 @@ const renderHtml = (content) => buildRichTextHtml(content || '', 'markdown');
 const handleInteractiveSubmit = (message, answers) => store.submitInteractiveForm(message, answers);
 
 const cancelScheduledAutoScroll = () => {
-    if (scheduledScrollTimer == null) {
-        return;
-    }
-    clearTimeout(scheduledScrollTimer);
-    scheduledScrollTimer = null;
-};
-
-const syncAutoFollowState = () => {
-    if (!chatBodyRef.value) {
-        shouldAutoFollow.value = true;
-        return;
-    }
-    const { scrollHeight, scrollTop, clientHeight } = chatBodyRef.value;
-    shouldAutoFollow.value = scrollHeight - scrollTop - clientHeight <= AUTO_SCROLL_THRESHOLD_PX;
-};
-
-const scrollToBottom = () => {
-    if (!chatBodyRef.value) {
-        return;
-    }
-    chatBodyRef.value.scrollTop = chatBodyRef.value.scrollHeight;
-    shouldAutoFollow.value = true;
-};
-
-const scheduleAutoScroll = () => {
-    if (!chatBodyRef.value || !shouldAutoFollow.value) {
-        return;
-    }
-    if (scheduledScrollTimer != null) {
-        return;
-    }
-    scheduledScrollTimer = setTimeout(() => {
-        scheduledScrollTimer = null;
-        scrollToBottom();
-    }, AUTO_SCROLL_INTERVAL_MS);
+    if (scheduledScrollFrame == null) return;
+    cancelAnimationFrame(scheduledScrollFrame);
+    scheduledScrollFrame = null;
 };
 
 const handleChatScroll = () => {
-    syncAutoFollowState();
+    const body = chatBodyRef.value;
+    if (!body) return;
+    shouldAutoFollow.value = body.scrollHeight - body.scrollTop - body.clientHeight <= AUTO_SCROLL_THRESHOLD_PX;
     if (!shouldAutoFollow.value) cancelScheduledAutoScroll();
 };
 
-watch(() => {
-    const lastMessage = store.visibleMessages[store.visibleMessages.length - 1];
-    return [
-        store.visibleMessages.length,
-        lastMessage?.id ?? '',
-        lastMessage?.content ?? '',
-        lastMessage?.previewText ?? ''
-    ];
-}, async () => {
-    await nextTick();
-    scheduleAutoScroll();
-}, {
-    flush: 'post'
-});
+const scrollToBottom = () => {
+    const body = chatBodyRef.value;
+    if (body) body.scrollTop = body.scrollHeight;
+};
 
-onBeforeUnmount(() => {
-    cancelScheduledAutoScroll();
-});
+const jumpToLatest = () => {
+    shouldAutoFollow.value = true;
+    scrollToBottom();
+    chatBodyRef.value?.focus({ preventScroll: true });
+};
+
+const scheduleAutoScroll = () => {
+    if (!shouldAutoFollow.value || scheduledScrollFrame != null) return;
+    scheduledScrollFrame = requestAnimationFrame(() => {
+        scheduledScrollFrame = null;
+        if (shouldAutoFollow.value) scrollToBottom();
+    });
+};
+
+watch(() => store.sessionId, () => {
+    shouldAutoFollow.value = true;
+    copiedMessageId.value = null;
+    scheduleAutoScroll();
+}, { flush: 'post' });
+
+watch([messageList, chatBodyRef], ([list, body], _, onCleanup) => {
+    scrollbarInset.value = list && body ? (body.offsetWidth - body.clientWidth) / 2 : 0;
+    if (!list || !body) return;
+    scheduleAutoScroll();
+    if (typeof ResizeObserver === 'undefined') return;
+
+    const observer = new ResizeObserver(() => {
+        scrollbarInset.value = (body.offsetWidth - body.clientWidth) / 2;
+        scheduleAutoScroll();
+    });
+    observer.observe(list);
+    observer.observe(body);
+    onCleanup(() => observer.disconnect());
+}, { flush: 'post' });
+
+onBeforeUnmount(cancelScheduledAutoScroll);
 </script>
 
 <style scoped>
 .chat-controller {
-    --chat-column-width: 784px;
+    --chat-column-width: 720px;
+    --chat-ui-font-size: 0.875rem;
+    --message-composer-font-size: var(--chat-ui-font-size);
+    --message-composer-radius: 16px;
+    --message-composer-surface: color-mix(in srgb, var(--bg-color-white) 94%, var(--color-primary));
     --chat-gutter: clamp(16px, 4vw, 48px);
     --chat-accent-surface: color-mix(in srgb, var(--color-primary) 8%, var(--bg-color-white));
     --chat-accent-border: color-mix(in srgb, var(--color-primary) 18%, var(--border-color-base));
@@ -288,6 +324,7 @@ onBeforeUnmount(() => {
     display: flex;
     flex-direction: column;
     color: var(--text-color-primary);
+    font-size: var(--chat-ui-font-size);
 }
 
 .chat-column {
@@ -311,7 +348,7 @@ onBeforeUnmount(() => {
     min-width: 0;
     margin: 0;
     overflow: hidden;
-    font-size: 15px;
+    font-size: var(--chat-ui-font-size);
     font-weight: 700;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -358,7 +395,14 @@ onBeforeUnmount(() => {
     flex: 1;
     min-height: 0;
     overflow-y: auto;
-    padding: 24px var(--chat-gutter) 12px;
+    overscroll-behavior-y: contain;
+    scrollbar-gutter: stable both-edges;
+    padding: 28px var(--chat-gutter) 12px;
+}
+
+.chat-body:focus-visible {
+    outline: 2px solid var(--chat-accent-border);
+    outline-offset: -2px;
 }
 
 .is-empty .chat-body {
@@ -379,55 +423,11 @@ onBeforeUnmount(() => {
 }
 
 .welcome-title {
-    --welcome-typing-duration: calc(var(--welcome-title-length) * 105ms);
-    --welcome-typing-steps: steps(var(--welcome-title-length));
-    display: inline-block;
     margin: 0;
-    padding-inline-end: 0.85em;
-    font-size: clamp(18px, 6.5vw, 38px);
+    font-size: clamp(24px, 6vw, 42px);
     font-weight: 700;
     line-height: 1.2;
-}
-
-.welcome-title-line {
-    position: relative;
-    display: block;
-    white-space: nowrap;
-}
-
-.welcome-title-text {
-    display: block;
-}
-
-.welcome-pen {
-    position: absolute;
-    inset-block: 0;
-    inset-inline-start: 100%;
-    display: flex;
-    align-items: center;
-    margin-inline-start: 0.16em;
-    font-size: 0.68em;
-    color: var(--chat-accent-text);
-}
-
-@media (prefers-reduced-motion: no-preference) {
-    .welcome-title-text {
-        animation: welcome-type var(--welcome-typing-duration) var(--welcome-typing-steps) 160ms both;
-    }
-
-    .welcome-pen {
-        animation: welcome-pen-move var(--welcome-typing-duration) var(--welcome-typing-steps) 160ms both;
-    }
-}
-
-@keyframes welcome-type {
-    from { clip-path: inset(0 100% 0 0); }
-    to { clip-path: inset(0); }
-}
-
-@keyframes welcome-pen-move {
-    from { inset-inline-start: 0%; }
-    to { inset-inline-start: 100%; }
+    text-wrap: balance;
 }
 
 .chat-welcome p {
@@ -442,7 +442,7 @@ onBeforeUnmount(() => {
 .chat-list {
     display: flex;
     flex-direction: column;
-    gap: 20px;
+    gap: 0;
 }
 
 .chat-context {
@@ -470,24 +470,17 @@ onBeforeUnmount(() => {
 }
 
 .chat-msg {
+    position: relative;
     display: flex;
     align-items: flex-start;
     gap: 12px;
     min-width: 0;
 }
 
-.assistant-icon {
-    display: inline-grid;
-    place-items: center;
-    width: 32px;
-    height: 32px;
-    border-radius: 10px;
-    background: var(--chat-accent-surface);
-    border: 1px solid var(--chat-accent-border);
-    color: var(--chat-accent-text);
-    flex: none;
-    font-size: 16px;
-}
+.chat-msg + .chat-msg { margin-top: 20px; }
+.msg-assistant:has(.reply-copy) + .chat-msg { margin-top: 32px; }
+.msg-assistant:last-child:has(.reply-copy) { margin-bottom: 24px; }
+.chat-context + .chat-msg { margin-top: 20px; }
 
 .msg-user {
     justify-content: flex-end;
@@ -500,30 +493,45 @@ onBeforeUnmount(() => {
 .msg-bubble {
     min-width: 0;
     max-width: 100%;
-    font-size: 14px;
-    line-height: 1.65;
+    font-size: 15px;
+    line-height: 1.8;
     overflow-wrap: anywhere;
     overflow-x: auto;
 }
 
 .msg-assistant .msg-bubble {
     flex: 1;
-    padding: 4px 0;
+    padding: 0;
+}
+
+/* 助手长文采用紧凑行距和更清晰的段间距，生成中与完成后共用这套排版。 */
+.msg-assistant :deep(.content-theme[data-content-variant="chat"]) {
+    --content-body-font: system-ui, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+    --content-heading-font: var(--content-body-font);
+    --content-font-size: 0.9375rem;
+    --content-font-mono: ui-monospace, "SFMono-Regular", Consolas, monospace;
+    --content-code-font-size: 0.75rem;
+    --content-line-height: 1.65;
+    --content-block-gap: 1rem;
+    --content-heading-gap: 1.5rem;
+}
+
+.msg-assistant :deep(.content-theme .rich-text-viewer__body code:not(pre code)) {
+    font-size: var(--content-code-font-size);
 }
 
 .msg-user .msg-bubble {
     max-width: 86%;
-    padding: 8px 14px;
-    border: 1px solid var(--chat-accent-border);
-    border-radius: 14px 14px 4px 14px;
+    padding: 6px 13px;
+    border-radius: 11px 11px 4px 11px;
     background: var(--chat-accent-surface);
 }
 
-.msg-user :deep(.rich-text-viewer__body > :first-child) {
+.chat-msg :deep(.rich-text-viewer__body > :first-child) {
     margin-top: 0;
 }
 
-.msg-user :deep(.rich-text-viewer__body > :last-child) {
+.chat-msg :deep(.rich-text-viewer__body > :last-child) {
     margin-bottom: 0;
 }
 
@@ -569,7 +577,7 @@ onBeforeUnmount(() => {
 
 .chat-footer {
     flex: none;
-    padding: 10px var(--chat-gutter) 10px;
+    padding: 8px calc(var(--chat-gutter) + var(--chat-scrollbar-inset)) 10px;
 }
 
 .is-empty .chat-footer {
@@ -644,12 +652,71 @@ onBeforeUnmount(() => {
     font-size: 15px;
 }
 
+.composer-column { position: relative; }
+.composer-plan-slot:empty { display: none; }
+
+.jump-to-latest, .reply-copy {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    border: 1px solid transparent;
+    color: var(--text-color-secondary);
+    background: transparent;
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+}
+
+.reply-copy {
+    position: absolute;
+    inset-inline-start: 0;
+    top: 100%;
+    width: 28px;
+    height: 24px;
+    justify-content: center;
+    padding: 0;
+    border-radius: 7px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .reply-copy { opacity: 0; }
+    .msg-assistant:hover .reply-copy,
+    .msg-assistant:focus-within .reply-copy { opacity: 1; }
+}
+
+.reply-copy:hover { background: var(--bg-color-base); color: var(--text-color-primary); }
+
+.jump-to-latest {
+    position: absolute;
+    z-index: 2;
+    bottom: calc(100% + 8px);
+    left: 50%;
+    translate: -50%;
+    min-height: 36px;
+    padding: 0 12px;
+    border-color: var(--border-color-base);
+    border-radius: 999px;
+    background: var(--bg-color-white);
+    box-shadow: var(--box-shadow-base);
+    white-space: nowrap;
+}
+
+.jump-to-latest:hover { color: var(--chat-accent-text); }
+
 .footer-hint {
-    margin: 0 2px 8px;
+    margin: 5px 0 0;
     text-align: center;
     color: var(--text-color-secondary);
-    font-size: 12px;
+    font-size: 11px;
     line-height: 1.5;
+}
+
+.composer-status {
+    margin: 0;
+    padding-inline: 4px;
+    color: var(--chat-accent-text);
+    font-size: 12px;
+    white-space: nowrap;
 }
 
 @media (pointer: coarse) {
@@ -659,6 +726,10 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 480px) {
+    .msg-assistant :deep(.content-theme[data-content-variant="chat"]) {
+        --content-block-gap: 0.875rem;
+    }
+
     .chat-body {
         padding-top: 16px;
     }
