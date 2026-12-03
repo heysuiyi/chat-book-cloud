@@ -1,0 +1,58 @@
+package com.putl.agentservice.api.http;
+
+import com.putl.agentservice.model.dto.AdoptDraftVersionRequest;
+import com.putl.agentservice.model.dto.ExtractSummaryRequest;
+import com.putl.agentservice.model.dto.GenerateDraftRequest;
+import com.putl.agentservice.model.dto.OptimizeDraftRequest;
+import com.putl.agentservice.model.vo.ArticleSummaryResponse;
+import com.putl.agentservice.model.vo.DraftGenerateResponse;
+import com.putl.agentservice.model.vo.DraftOptimizeResponse;
+import com.putl.agentservice.draft.FirstDraftService;
+import com.putl.agentservice.draft.DraftRevisionService;
+import fun.amireux.chat.book.framework.common.pojo.CommonResult;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+@Tag(name = "Agent 草稿")
+@RestController
+@RequestMapping("/agent/draft")
+public class DraftWorkflowController {
+
+    private final FirstDraftService firstDraftService;
+    private final DraftRevisionService draftRevisionService;
+
+    public DraftWorkflowController(FirstDraftService firstDraftService,
+                                DraftRevisionService draftRevisionService) {
+        this.firstDraftService = firstDraftService;
+        this.draftRevisionService = draftRevisionService;
+    }
+
+    @Operation(summary = "从会话生成草稿")
+    @PostMapping("/generate")
+    public CommonResult<DraftGenerateResponse> generate(@RequestBody GenerateDraftRequest request) {
+        return CommonResult.success(firstDraftService.generateDraft(request));
+    }
+
+    @Operation(summary = "发起草稿优化")
+    @PostMapping("/optimize")
+    public CommonResult<DraftOptimizeResponse> optimize(@RequestBody OptimizeDraftRequest request) {
+        return CommonResult.success(draftRevisionService.optimizeDraft(request));
+    }
+
+    @Operation(summary = "提取文章摘要")
+    @PostMapping("/summary")
+    public CommonResult<ArticleSummaryResponse> extractSummary(@RequestBody ExtractSummaryRequest request) {
+        return CommonResult.success(draftRevisionService.extractSummary(request));
+    }
+
+    @Operation(summary = "采用某个草稿版本")
+    @PostMapping("/version/adopt")
+    public CommonResult<Void> adopt(@RequestBody AdoptDraftVersionRequest request) {
+        draftRevisionService.adoptVersion(request);
+        return CommonResult.success();
+    }
+}

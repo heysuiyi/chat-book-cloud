@@ -12,7 +12,7 @@ import java.util.stream.Collectors;
 @Component
 public class AgentMessageAssembler {
 
-    public List<ArticleAiRequest.Message> toArticleMessages(List<AgentMessageDO> messages) {
+    public List<ModelRequest.Message> toArticleMessages(List<AgentMessageDO> messages) {
         if (messages == null || messages.isEmpty()) {
             return List.of();
         }
@@ -40,15 +40,15 @@ public class AgentMessageAssembler {
                 .collect(Collectors.joining("\n\n"));
     }
 
-    private ArticleAiRequest.Role toArticleRole(AgentMessageRole role) {
+    private ModelRequest.Role toArticleRole(AgentMessageRole role) {
         if (role == AgentMessageRole.ASSISTANT) {
-            return ArticleAiRequest.Role.ASSISTANT;
+            return ModelRequest.Role.ASSISTANT;
         }
-        return ArticleAiRequest.Role.USER;
+        return ModelRequest.Role.USER;
     }
 
-    private ArticleAiRequest.Message newArticleMessage(ArticleAiRequest.Role role, String content) {
-        return ArticleAiRequest.Message.of(role, content);
+    private ModelRequest.Message newArticleMessage(ModelRequest.Role role, String content) {
+        return ModelRequest.Message.of(role, content);
     }
 
     /**

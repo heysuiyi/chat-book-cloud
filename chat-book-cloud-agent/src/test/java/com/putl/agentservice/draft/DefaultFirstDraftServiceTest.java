@@ -1,0 +1,234 @@
+package com.putl.agentservice.draft;
+
+import com.putl.agentservice.chat.ChatSceneRouter;
+import com.putl.agentservice.notebook.WritingPlanService;
+import com.putl.agentservice.client.engine.stream.StreamingCancelledException;
+import com.putl.agentservice.client.ModelTaskGateway;
+import com.putl.agentservice.runtime.WritingAgentRuntime;
+import com.putl.agentservice.constants.AgentStreamEventConstants;
+import com.putl.agentservice.enums.AgentAssistantAction;
+import com.putl.agentservice.enums.AgentSceneType;
+import com.putl.agentservice.enums.DraftReadiness;
+import com.putl.agentservice.client.engine.ModelTaskContext;
+import com.putl.agentservice.model.vo.WritingPlan;
+import java.util.function.Supplier;
+import com.putl.agentservice.mapper.entity.AgentSessionDO;
+import com.putl.agentservice.model.dto.GenerateDraftRequest;
+import com.putl.agentservice.model.vo.AiInvocationResult;
+import com.putl.agentservice.model.vo.ArticleDraftResult;
+import com.putl.agentservice.model.vo.NotebookSummary;
+import com.putl.agentservice.model.vo.SceneDecision;
+import com.putl.agentservice.notebook.NotebookSummaryStore;
+import com.putl.articleservice.api.ArticleClient;
+import com.putl.articleservice.api.dto.CreateDraftResponse;
+import fun.amireux.chat.book.framework.common.pojo.CommonResult;
+import fun.amireux.chat.book.framework.websocket.server.MessagePublisher;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executor;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(MockitoExtension.class)
+class DefaultFirstDraftServiceTest {
+
+    @Mock
+    private WritingPlanService writingPlans;
+
+    @Mock
+    private ModelTaskGateway modelTaskGateway;
+
+    @Mock
+    private ArticleClient articleClient;
+
+    @Mock
+    private NotebookSummaryStore notebookSummaryStore;
+
+    @Mock
+    private MessagePublisher messagePublisher;
+
+    @Mock
+    private ChatSceneRouter agentSceneRouter;
+
+    private DraftGenerationRegistry activeDraftGenerationRegistry;
+    private DefaultFirstDraftService service;
+
+    @BeforeEach
+    void setUp() {
+        Executor directExecutor = Runnable::run;
+        activeDraftGenerationRegistry = new DraftGenerationRegistry();
+        service = new DefaultFirstDraftService(
+                writingPlans,
+                new WritingAgentRuntime(agentSceneRouter, modelTaskGateway,
+                        org.mockito.Mockito.mock(com.putl.agentservice.runtime.DraftRewriteLoop.class)),
+                articleClient,
+                notebookSummaryStore,
+                messagePublisher,
+                activeDraftGenerationRegistry,
+                directExecutor);
+
+        when(writingPlans.requireOwnedSession(anyInt(), org.mockito.ArgumentMatchers.nullable(String.class)))
+                .thenReturn(AgentSessionDO.builder().id(11).userId(1).build());
+        when(writingPlans.requireConfirmedPlan(any(AgentSessionDO.class), anyInt()))
+                .thenReturn(new WritingPlan("已确认目标", "", List.of("结构"), null, null, null));
+        org.mockito.Mockito.lenient().when(writingPlans.commitFirstDraft(anyInt(),
+                org.mockito.ArgumentMatchers.nullable(String.class), anyInt(), any())).thenAnswer(invocation -> {
+            Supplier<CreateDraftResponse> create = invocation.getArgument(3);
+            CreateDraftResponse created = create.get();
+            return new WritingPlanService.DraftCommit(created.getDraftId(), created);
+        });
+        org.mockito.Mockito.lenient().when(notebookSummaryStore.getNotebook(anyInt()))
+                .thenReturn(NotebookSummary.builder().build());
+    }
+
+    @Test
+    void generateDraftByWebSocketShouldStreamAndPublishDoneEvent() {
+        when(agentSceneRouter.draftGeneratedDecision(any(NotebookSummary.class))).thenReturn(SceneDecision.builder()
+                .currentScene(AgentSceneType.DRAFT)
+                .nextScene(AgentSceneType.EDIT)
+                .assistantAction(AgentAssistantAction.EDIT_DRAFT)
+                .draftReadiness(DraftReadiness.READY)
+                .build());
+        when(agentSceneRouter.applyDecision(any(NotebookSummary.class), any(SceneDecision.class), org.mockito.ArgumentMatchers.eq(true)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+        when(agentSceneRouter.finalizeDecision(any(SceneDecision.class), any(NotebookSummary.class), org.mockito.ArgumentMatchers.eq(true)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+        doAnswer(invocation -> {
+            @SuppressWarnings("unchecked")
+            ModelTaskContext context = invocation.getArgument(0);
+            org.junit.jupiter.api.Assertions.assertEquals("已确认目标", context.getWritingPlan().goal());
+            org.junit.jupiter.api.Assertions.assertNull(context.getMessages());
+            org.junit.jupiter.api.Assertions.assertTrue(context.getRuntimeInstructions().contains("写作状态"));
+            Consumer<String> chunkConsumer = invocation.getArgument(1, Consumer.class);
+            chunkConsumer.accept("{\"title\":\"流式标题\"");
+            chunkConsumer.accept(",\"content\":\"第一段\"}");
+            return new AiInvocationResult<>(
+                    ArticleDraftResult.builder()
+                            .title("流式标题")
+                            .summary(null)
+                            .content("第一段")
+                            .build(),
+                    12,
+                    34,
+                    56,
+                    "MiniMax-M2.7");
+        }).when(modelTaskGateway).generateDraft(any(ModelTaskContext.class), any(), any());
+        when(articleClient.createDraft(any())).thenReturn(CommonResult.success(CreateDraftResponse.builder()
+                .draftId(101)
+                .versionNo(1)
+                .build()));
+
+        GenerateDraftRequest request = new GenerateDraftRequest();
+        request.setSessionId(11);
+        request.setPlanVersion(2);
+        service.generateDraftByWebSocket("1", request);
+
+        ArgumentCaptor<Object> payloadCaptor = ArgumentCaptor.forClass(Object.class);
+        verify(messagePublisher, atLeastOnce()).sendToUser(org.mockito.ArgumentMatchers.eq("1"), payloadCaptor.capture());
+
+        List<Object> allPayloads = payloadCaptor.getAllValues();
+        assertTrue(allPayloads.stream().map(String::valueOf).anyMatch(payload -> payload.contains("\"type\":\"" + AgentStreamEventConstants.ARTIFACT_STARTED + "\"")));
+        assertTrue(allPayloads.stream().map(String::valueOf).anyMatch(payload -> payload.contains("\"type\":\"" + AgentStreamEventConstants.ARTIFACT_DELTA + "\"")));
+        assertTrue(allPayloads.stream().map(String::valueOf).anyMatch(payload -> payload.contains("\"type\":\"" + AgentStreamEventConstants.ARTIFACT_COMPLETED + "\"")));
+        assertTrue(allPayloads.stream().map(String::valueOf).anyMatch(payload -> payload.contains("\"finalArtifact\"")));
+        assertTrue(allPayloads.stream().map(String::valueOf).anyMatch(payload -> payload.contains("\"draftId\":101")));
+        assertTrue(allPayloads.stream().map(String::valueOf).anyMatch(payload -> payload.contains("\"summary\":\"\"")));
+        assertTrue(allPayloads.stream().map(String::valueOf).anyMatch(payload -> payload.contains("\"currentScene\":\"DRAFT\"")));
+        assertTrue(allPayloads.stream().map(String::valueOf).anyMatch(payload -> payload.contains("\"nextScene\":\"EDIT\"")));
+    }
+
+    @Test
+    void generateDraftByWebSocketShouldPublishErrorEventWhenStreamFails() {
+        when(modelTaskGateway.generateDraft(any(ModelTaskContext.class), any(), any()))
+                .thenThrow(new IllegalStateException("Stream failed"));
+
+        GenerateDraftRequest request = new GenerateDraftRequest();
+        request.setSessionId(11);
+        request.setPlanVersion(2);
+        service.generateDraftByWebSocket("1", request);
+
+        ArgumentCaptor<Object> payloadCaptor = ArgumentCaptor.forClass(Object.class);
+        verify(messagePublisher, atLeastOnce()).sendToUser(org.mockito.ArgumentMatchers.eq("1"), payloadCaptor.capture());
+
+        String lastPayload = String.valueOf(payloadCaptor.getAllValues().get(payloadCaptor.getAllValues().size() - 1));
+        assertTrue(lastPayload.contains("\"type\":\"" + AgentStreamEventConstants.ARTIFACT_FAILED + "\""));
+        assertTrue(lastPayload.contains("Stream failed"));
+    }
+
+    @Test
+    void generateDraftShouldFailFastWhenArticleServiceReturnsEmptyPayload() {
+        when(modelTaskGateway.generateDraft(any(ModelTaskContext.class), any(), any())).thenReturn(
+                new AiInvocationResult<>(
+                        ArticleDraftResult.builder()
+                                .title("标题")
+                                .summary("摘要")
+                                .content("内容")
+                                .build(),
+                        1,
+                        2,
+                        3,
+                        "MiniMax-M2.7"));
+        when(articleClient.createDraft(any())).thenReturn(CommonResult.success(null));
+
+        GenerateDraftRequest request = new GenerateDraftRequest();
+        request.setSessionId(11);
+        request.setPlanVersion(2);
+
+        IllegalStateException exception = org.junit.jupiter.api.Assertions.assertThrows(
+                IllegalStateException.class,
+                () -> service.generateDraft(request));
+        assertEquals("文章草稿保存失败", exception.getMessage());
+    }
+
+    @Test
+    void cancelDraftGenerationByWebSocketShouldPublishStoppedEventAndSkipDone() throws Exception {
+        CountDownLatch streamStarted = new CountDownLatch(1);
+        doAnswer(invocation -> {
+            streamStarted.countDown();
+            while (true) {
+                try {
+                    Thread.sleep(50);
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                    throw new StreamingCancelledException();
+                }
+            }
+        }).when(modelTaskGateway).generateDraft(any(ModelTaskContext.class), any(), any());
+
+        GenerateDraftRequest request = new GenerateDraftRequest();
+        request.setSessionId(11);
+        request.setPlanVersion(2);
+
+        Thread generationThread = new Thread(() -> service.generateDraftByWebSocket("1", request));
+        generationThread.start();
+
+        assertTrue(streamStarted.await(1, TimeUnit.SECONDS));
+        service.cancelDraftGenerationByWebSocket("1", request);
+        generationThread.join(1000);
+
+        ArgumentCaptor<Object> payloadCaptor = ArgumentCaptor.forClass(Object.class);
+        verify(messagePublisher, atLeastOnce()).sendToUser(org.mockito.ArgumentMatchers.eq("1"), payloadCaptor.capture());
+
+        List<String> allPayloads = payloadCaptor.getAllValues().stream().map(String::valueOf).toList();
+        assertTrue(allPayloads.stream().anyMatch(payload -> payload.contains("\"type\":\"" + AgentStreamEventConstants.ARTIFACT_STOPPED + "\"")));
+        assertTrue(allPayloads.stream().noneMatch(payload -> payload.contains("\"type\":\"" + AgentStreamEventConstants.ARTIFACT_COMPLETED + "\"")));
+        verify(articleClient, org.mockito.Mockito.never()).createDraft(any());
+    }
+}

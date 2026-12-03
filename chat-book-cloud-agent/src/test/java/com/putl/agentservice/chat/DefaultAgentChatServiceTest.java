@@ -1,0 +1,446 @@
+package com.putl.agentservice.chat;
+
+import com.putl.agentservice.notebook.WritingPlanService;
+import com.putl.agentservice.client.ModelTaskGateway;
+import com.putl.agentservice.runtime.WritingAgentRuntime;
+import com.putl.agentservice.client.engine.stream.StreamingCancelledException;
+import com.putl.agentservice.client.engine.stream.StreamingControl;
+import com.putl.agentservice.config.AgentChatProperties;
+import com.putl.agentservice.constants.AgentMessageTypeConstants;
+import com.putl.agentservice.constants.AgentStreamEventConstants;
+import com.putl.agentservice.enums.AgentAssistantAction;
+import com.putl.agentservice.enums.AgentMessageRole;
+import com.putl.agentservice.enums.AgentSceneType;
+import com.putl.agentservice.enums.DraftReadiness;
+import com.putl.agentservice.client.engine.ModelTaskContext;
+import com.putl.agentservice.enums.NotebookMode;
+import com.putl.agentservice.model.vo.WritingNotebook;
+import com.putl.agentservice.model.vo.WritingPlan;
+import com.putl.agentservice.mapper.AgentMessageMapper;
+import com.putl.agentservice.mapper.entity.AgentMessageDO;
+import com.putl.agentservice.mapper.entity.AgentSessionDO;
+import com.putl.agentservice.model.dto.AgentChatRequest;
+import com.putl.agentservice.model.dto.InteractionAnswerRequest;
+import com.putl.agentservice.model.dto.InteractionResponseRequest;
+import com.putl.agentservice.model.vo.AgentAssistantMessage;
+import com.putl.agentservice.model.vo.AiInvocationResult;
+import com.putl.agentservice.model.vo.AgentChatResponse;
+import com.putl.agentservice.model.vo.InteractiveFormPayload;
+import com.putl.agentservice.model.vo.InteractiveOption;
+import com.putl.agentservice.model.vo.InteractiveQuestion;
+import com.putl.agentservice.model.vo.NotebookSummary;
+import com.putl.agentservice.model.vo.SceneDecision;
+import com.putl.agentservice.chat.ConversationWindow;
+import com.putl.agentservice.notebook.NotebookSummaryStore;
+import com.putl.articleservice.api.ArticleClient;
+import fun.amireux.chat.book.framework.websocket.server.MessagePublisher;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.Executor;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(MockitoExtension.class)
+class DefaultAgentChatServiceTest {
+
+    @Mock
+    private AgentMessageMapper agentMessageMapper;
+
+    @Mock
+    private WritingPlanService writingPlans;
+
+    @Mock
+    private ModelTaskGateway modelTaskGateway;
+
+    @Mock
+    private ConversationWindow agentConversationWindowService;
+
+    @Mock
+    private NotebookSummaryStore notebookSummaryStore;
+
+    @Mock
+    private ChatSceneRouter agentSceneRouter;
+
+    @Mock
+    private ArticleClient articleClient;
+
+    @Mock
+    private AgentChatProperties agentChatProperties;
+
+    @Mock
+    private MessagePublisher messagePublisher;
+
+    private DefaultAgentChatService service;
+
+    @BeforeEach
+    void setUp() {
+        Executor directExecutor = Runnable::run;
+        service = new DefaultAgentChatService(
+                agentMessageMapper,
+                writingPlans,
+                new WritingAgentRuntime(agentSceneRouter, modelTaskGateway,
+                        org.mockito.Mockito.mock(com.putl.agentservice.runtime.DraftRewriteLoop.class)),
+                agentConversationWindowService,
+                notebookSummaryStore,
+                articleClient,
+                agentChatProperties,
+                new ChatStreamRegistry(),
+                messagePublisher,
+                directExecutor);
+
+        when(agentConversationWindowService.getRecentMessages(anyInt())).thenReturn(new ArrayList<AgentMessageDO>());
+        when(agentConversationWindowService.appendMessage(anyInt(), anyList(), any(AgentMessageDO.class))).thenAnswer(invocation -> {
+            @SuppressWarnings("unchecked")
+            List<AgentMessageDO> existingWindow = (List<AgentMessageDO>) invocation.getArgument(1);
+            List<AgentMessageDO> current = new ArrayList<>(existingWindow);
+            current.add(invocation.getArgument(2, AgentMessageDO.class));
+            return current;
+        });
+        when(notebookSummaryStore.getNotebook(anyInt())).thenReturn(NotebookSummary.builder().build());
+        lenient().when(modelTaskGateway.summarizeNotebook(any(ModelTaskContext.class))).thenReturn(
+                new AiInvocationResult<>(NotebookSummary.builder().goal("写作主题").build(), 0, 0, 0, "test"));
+        when(writingPlans.snapshot(any(AgentSessionDO.class))).thenReturn(new WritingNotebook(NotebookMode.CHAT, 0, null));
+        lenient().when(writingPlans.propose(any(AgentSessionDO.class), any(WritingPlan.class))).thenAnswer(
+                invocation -> new WritingNotebook(NotebookMode.CHAT, 1, invocation.getArgument(1)));
+        when(writingPlans.requireOwnedSession(anyInt(), org.mockito.ArgumentMatchers.nullable(String.class))).thenReturn(AgentSessionDO.builder()
+                .id(101)
+                .sceneType(AgentSceneType.DISCUSS)
+                .build());
+        when(agentSceneRouter.route(any(), anyList(), any(NotebookSummary.class), anyBoolean())).thenReturn(SceneDecision.builder()
+                .currentScene(AgentSceneType.DISCUSS)
+                .nextScene(AgentSceneType.DRAFT)
+                .switchReason("route")
+                .assistantAction(AgentAssistantAction.SUGGEST_DRAFT)
+                .draftReadiness(DraftReadiness.READY)
+                .build());
+        lenient().when(agentSceneRouter.applyDecision(any(NotebookSummary.class), any(SceneDecision.class), anyBoolean()))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+        lenient().when(agentSceneRouter.finalizeDecision(any(SceneDecision.class), any(NotebookSummary.class), anyBoolean()))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+    }
+
+    @Test
+    void chatShouldPersistStructuredInteractionResponseAndInteractiveFormReply() {
+        AgentChatRequest request = new AgentChatRequest();
+        request.setSessionId(101);
+        request.setInteractionResponse(buildInteractionResponse());
+
+        AiInvocationResult<AgentAssistantMessage> aiReply = new AiInvocationResult<>(
+                AgentAssistantMessage.builder()
+                        .messageType(AgentMessageTypeConstants.INTERACTIVE_FORM)
+                        .content("我还需要确认最后一个重点")
+                        .payload(InteractiveFormPayload.builder()
+                                .formId("followup_form")
+                                .title("补充一个细节")
+                                .description("再确认最后一题")
+                                .submitMode("batch")
+                                .questions(List.of(
+                                        InteractiveQuestion.builder()
+                                                .id("depth")
+                                                .label("希望解读深度到什么程度？")
+                                                .type("single_choice")
+                                                .required(true)
+                                                .options(List.of(
+                                                        InteractiveOption.builder().label("全面解读").value("全面解读").build()
+                                                ))
+                                                .build()
+                                ))
+                                .build())
+                        .build(),
+                12,
+                34,
+                56,
+                "claude-test");
+        when(modelTaskGateway.chat(any(ModelTaskContext.class), any(), any(StreamingControl.class)))
+                .thenReturn(aiReply);
+
+        AgentChatResponse response = service.chat(request);
+
+        ArgumentCaptor<AgentMessageDO> captor = ArgumentCaptor.forClass(AgentMessageDO.class);
+        verify(agentMessageMapper, times(2)).insert(captor.capture());
+        List<AgentMessageDO> savedMessages = captor.getAllValues();
+
+        AgentMessageDO userMessage = savedMessages.get(0);
+        assertEquals(AgentMessageRole.USER, userMessage.getRole());
+        assertEquals(AgentMessageTypeConstants.TEXT, userMessage.getMessageType());
+        assertTrue(userMessage.getContent().contains("[STRUCTURED_FORM_RESPONSE]"));
+        assertTrue(userMessage.getContent().contains("目标读者"));
+        assertTrue(userMessage.getPayload().contains("\"formId\":\"brief_form\""));
+
+        AgentMessageDO assistantMessage = savedMessages.get(1);
+        assertEquals(AgentMessageRole.ASSISTANT, assistantMessage.getRole());
+        assertEquals(AgentMessageTypeConstants.INTERACTIVE_FORM, assistantMessage.getMessageType());
+        assertTrue(assistantMessage.getPayload().contains("\"formId\":\"followup_form\""));
+
+        assertEquals(AgentMessageTypeConstants.INTERACTIVE_FORM, response.getMessage().getMessageType());
+        assertTrue(response.getMessage().getPayload().toString().contains("\"formId\":\"followup_form\""));
+        assertEquals(AgentSceneType.DISCUSS, response.getCurrentScene());
+        assertEquals(AgentSceneType.DRAFT, response.getNextScene());
+        assertEquals(DraftReadiness.READY, response.getDraftReadiness());
+    }
+
+    @Test
+    void chatByWebSocketShouldPublishRuntimeEvents() {
+        AgentChatRequest request = new AgentChatRequest();
+        request.setSessionId(101);
+        request.setContent("帮我整理一个选题");
+
+        doAnswer(invocation -> {
+            @SuppressWarnings("unchecked")
+            java.util.function.Consumer<String> consumer = invocation.getArgument(1, java.util.function.Consumer.class);
+            consumer.accept("<agent_preview>先");
+            consumer.accept("看受众</agent_preview><agent_final>{\"messageType\":\"text\",\"content\":\"先看受众\",\"payload\":null}</agent_final>");
+            return new AiInvocationResult<>(
+                    AgentAssistantMessage.builder()
+                            .messageType(AgentMessageTypeConstants.TEXT)
+                            .content("先看受众")
+                            .build(),
+                    10,
+                    20,
+                    30,
+                    "claude-test");
+        }).when(modelTaskGateway).chat(any(ModelTaskContext.class), any(), any(StreamingControl.class));
+
+        ArgumentCaptor<Object> payloadCaptor = ArgumentCaptor.forClass(Object.class);
+
+        service.chatByWebSocket("u-1", request);
+
+        verify(messagePublisher, times(4)).sendToUser(anyString(), payloadCaptor.capture());
+        List<String> payloads = payloadCaptor.getAllValues().stream().map(String::valueOf).toList();
+
+        assertEquals(4, payloads.size());
+        Assertions.assertTrue(payloads.get(0).contains(AgentStreamEventConstants.MESSAGE_STARTED));
+        Assertions.assertTrue(payloads.get(0).contains("\"statusText\":\"正在思考...\""));
+        Assertions.assertTrue(payloads.get(1).contains(AgentStreamEventConstants.MESSAGE_DELTA));
+        Assertions.assertTrue(payloads.get(1).contains("\"delta\":\"先\""));
+        Assertions.assertTrue(payloads.get(2).contains(AgentStreamEventConstants.MESSAGE_DELTA));
+        Assertions.assertTrue(payloads.get(2).contains("\"delta\":\"看受众\""));
+        Assertions.assertTrue(payloads.get(3).contains(AgentStreamEventConstants.MESSAGE_COMPLETED));
+        Assertions.assertFalse(payloads.get(3).contains("\"finalMessage\""));
+        Assertions.assertFalse(payloads.get(3).contains("\"previewText\""));
+        Assertions.assertTrue(payloads.get(3).contains("\"previewMode\":\"tagged_preview\""));
+    }
+
+    @Test
+    void chatByWebSocketShouldStreamRawTextWhenEnvelopeIsMissing() {
+        AgentChatRequest request = new AgentChatRequest();
+        request.setSessionId(101);
+        request.setContent("帮我整理一个选题");
+
+        doAnswer(invocation -> {
+            @SuppressWarnings("unchecked")
+            java.util.function.Consumer<String> consumer = invocation.getArgument(1, java.util.function.Consumer.class);
+            consumer.accept("先");
+            consumer.accept("看受众");
+            return new AiInvocationResult<>(
+                    AgentAssistantMessage.builder()
+                            .messageType(AgentMessageTypeConstants.TEXT)
+                            .content("先看受众")
+                            .build(),
+                    10,
+                    20,
+                    30,
+                    "claude-test");
+        }).when(modelTaskGateway).chat(any(ModelTaskContext.class), any(), any(StreamingControl.class));
+
+        ArgumentCaptor<Object> payloadCaptor = ArgumentCaptor.forClass(Object.class);
+
+        service.chatByWebSocket("u-1", request);
+
+        verify(messagePublisher, times(4)).sendToUser(anyString(), payloadCaptor.capture());
+        List<String> payloads = payloadCaptor.getAllValues().stream().map(String::valueOf).toList();
+
+        assertEquals(4, payloads.size());
+        Assertions.assertTrue(payloads.get(1).contains("\"delta\":\"先\""));
+        Assertions.assertTrue(payloads.get(2).contains("\"delta\":\"看受众\""));
+        Assertions.assertFalse(payloads.get(3).contains("\"previewText\""));
+        Assertions.assertTrue(payloads.get(3).contains("\"previewMode\":\"raw_text\""));
+    }
+
+    @Test
+    void chatByWebSocketShouldStreamPreviewFromPartialFinalEnvelope() {
+        AgentChatRequest request = new AgentChatRequest();
+        request.setSessionId(101);
+        request.setContent("帮我整理一个选题");
+
+        doAnswer(invocation -> {
+            @SuppressWarnings("unchecked")
+            java.util.function.Consumer<String> consumer = invocation.getArgument(1, java.util.function.Consumer.class);
+            consumer.accept("<agent_final>{\"messageType\":\"text\",\"content\":\"先看");
+            consumer.accept("受众\",\"payload\":null}</agent_final>");
+            return new AiInvocationResult<>(
+                    AgentAssistantMessage.builder()
+                            .messageType(AgentMessageTypeConstants.TEXT)
+                            .content("先看受众")
+                            .build(),
+                    10,
+                    20,
+                    30,
+                    "claude-test");
+        }).when(modelTaskGateway).chat(any(ModelTaskContext.class), any(), any(StreamingControl.class));
+
+        ArgumentCaptor<Object> payloadCaptor = ArgumentCaptor.forClass(Object.class);
+
+        service.chatByWebSocket("u-1", request);
+
+        verify(messagePublisher, times(4)).sendToUser(anyString(), payloadCaptor.capture());
+        List<String> payloads = payloadCaptor.getAllValues().stream().map(String::valueOf).toList();
+
+        assertEquals(4, payloads.size());
+        Assertions.assertTrue(payloads.get(1).contains(AgentStreamEventConstants.MESSAGE_DELTA));
+        Assertions.assertTrue(payloads.get(1).contains("\"delta\":\"先看\""));
+        Assertions.assertTrue(payloads.get(2).contains(AgentStreamEventConstants.MESSAGE_DELTA));
+        Assertions.assertTrue(payloads.get(2).contains("\"delta\":\"受众\""));
+        Assertions.assertFalse(payloads.get(3).contains("\"previewText\""));
+        Assertions.assertTrue(payloads.get(3).contains("\"previewMode\":\"final_content\""));
+    }
+
+    @Test
+    void chatByWebSocketShouldStreamPreviewFromRawJsonContentField() {
+        AgentChatRequest request = new AgentChatRequest();
+        request.setSessionId(101);
+        request.setContent("帮我整理一个选题");
+
+        doAnswer(invocation -> {
+            @SuppressWarnings("unchecked")
+            java.util.function.Consumer<String> consumer = invocation.getArgument(1, java.util.function.Consumer.class);
+            consumer.accept("{\"messageType\":\"text\",\"content\":\"先看");
+            consumer.accept("受众\",\"payload\":null}");
+            return new AiInvocationResult<>(
+                    AgentAssistantMessage.builder()
+                            .messageType(AgentMessageTypeConstants.TEXT)
+                            .content("先看受众")
+                            .build(),
+                    10,
+                    20,
+                    30,
+                    "claude-test");
+        }).when(modelTaskGateway).chat(any(ModelTaskContext.class), any(), any(StreamingControl.class));
+
+        ArgumentCaptor<Object> payloadCaptor = ArgumentCaptor.forClass(Object.class);
+
+        service.chatByWebSocket("u-1", request);
+
+        verify(messagePublisher, times(4)).sendToUser(anyString(), payloadCaptor.capture());
+        List<String> payloads = payloadCaptor.getAllValues().stream().map(String::valueOf).toList();
+
+        assertEquals(4, payloads.size());
+        Assertions.assertTrue(payloads.get(1).contains(AgentStreamEventConstants.MESSAGE_DELTA));
+        Assertions.assertTrue(payloads.get(1).contains("\"delta\":\"先看\""));
+        Assertions.assertTrue(payloads.get(2).contains(AgentStreamEventConstants.MESSAGE_DELTA));
+        Assertions.assertTrue(payloads.get(2).contains("\"delta\":\"受众\""));
+        Assertions.assertFalse(payloads.get(3).contains("\"previewText\""));
+        Assertions.assertTrue(payloads.get(3).contains("\"previewMode\":\"json_content\""));
+    }
+
+    @Test
+    void cancelChatByWebSocketShouldPublishStoppedEventAndSkipDone() {
+        AgentChatRequest request = new AgentChatRequest();
+        request.setSessionId(101);
+        request.setContent("帮我整理一个选题");
+
+        doAnswer(invocation -> {
+            StreamingControl streamingControl = invocation.getArgument(2, StreamingControl.class);
+            java.util.function.Consumer<String> consumer = invocation.getArgument(1, java.util.function.Consumer.class);
+            consumer.accept("先");
+            service.cancelChatByWebSocket("u-1", request);
+            if (streamingControl.isCancelled()) {
+                throw new StreamingCancelledException();
+            }
+            return new AiInvocationResult<>(
+                    AgentAssistantMessage.builder()
+                            .messageType(AgentMessageTypeConstants.TEXT)
+                            .content("先看受众")
+                            .build(),
+                    10,
+                    20,
+                    30,
+                    "claude-test");
+        }).when(modelTaskGateway).chat(any(ModelTaskContext.class), any(), any(StreamingControl.class));
+
+        ArgumentCaptor<Object> payloadCaptor = ArgumentCaptor.forClass(Object.class);
+
+        service.chatByWebSocket("u-1", request);
+
+        verify(messagePublisher, times(3)).sendToUser(anyString(), payloadCaptor.capture());
+        List<String> payloads = payloadCaptor.getAllValues().stream().map(String::valueOf).toList();
+
+        assertEquals(3, payloads.size());
+        Assertions.assertTrue(payloads.get(0).contains(AgentStreamEventConstants.MESSAGE_STARTED));
+        Assertions.assertTrue(payloads.get(1).contains(AgentStreamEventConstants.MESSAGE_DELTA));
+        Assertions.assertTrue(payloads.get(2).contains(AgentStreamEventConstants.MESSAGE_STOPPED));
+        Assertions.assertTrue(payloads.stream().noneMatch(payload -> payload.contains(AgentStreamEventConstants.MESSAGE_COMPLETED)));
+    }
+
+    @Test
+    void chatShouldFallbackToPreviewWhenFinalTextIsShorterThanPreview() {
+        AgentChatRequest request = new AgentChatRequest();
+        request.setSessionId(101);
+        request.setContent("帮我整理一个选题");
+
+        doAnswer(invocation -> {
+            @SuppressWarnings("unchecked")
+            java.util.function.Consumer<String> consumer = invocation.getArgument(1, java.util.function.Consumer.class);
+            consumer.accept("<agent_preview>先看受众</agent_preview>");
+            return new AiInvocationResult<>(
+                    AgentAssistantMessage.builder()
+                            .messageType(AgentMessageTypeConstants.TEXT)
+                            .content("先看")
+                            .build(),
+                    10,
+                    20,
+                    30,
+                    "claude-test");
+        }).when(modelTaskGateway).chat(any(ModelTaskContext.class), any(), any(StreamingControl.class));
+
+        AgentChatResponse response = service.chat(request);
+
+        ArgumentCaptor<AgentMessageDO> captor = ArgumentCaptor.forClass(AgentMessageDO.class);
+        verify(agentMessageMapper, times(2)).insert(captor.capture());
+        List<AgentMessageDO> savedMessages = captor.getAllValues();
+        AgentMessageDO assistantMessage = savedMessages.get(1);
+
+        assertEquals("先看受众", assistantMessage.getContent());
+        assertEquals("先看受众", response.getReply());
+    }
+
+    private InteractionResponseRequest buildInteractionResponse() {
+        InteractionAnswerRequest audience = new InteractionAnswerRequest();
+        audience.setQuestionId("audience");
+        audience.setQuestionLabel("目标读者");
+        audience.setQuestionType("single_choice");
+        audience.setValue("Java 开发者");
+
+        InteractionAnswerRequest format = new InteractionAnswerRequest();
+        format.setQuestionId("format");
+        format.setQuestionLabel("内容形式");
+        format.setQuestionType("single_choice");
+        format.setValue("技术博客文章");
+
+        InteractionResponseRequest response = new InteractionResponseRequest();
+        response.setFormId("brief_form");
+        response.setTitle("补充基础信息");
+        response.setDescription("回答后我会继续完善文章建议");
+        response.setAnswers(List.of(audience, format));
+        return response;
+    }
+}

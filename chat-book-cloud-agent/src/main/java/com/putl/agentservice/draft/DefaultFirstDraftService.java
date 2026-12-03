@@ -1,0 +1,308 @@
+package com.putl.agentservice.draft;
+
+import com.putl.agentservice.notebook.WritingPlanService;
+import com.putl.agentservice.client.engine.stream.StreamingCancelledException;
+import com.putl.agentservice.client.engine.stream.StreamingControl;
+import com.putl.agentservice.constants.AgentStreamEventConstants;
+import com.putl.agentservice.mapper.entity.AgentSessionDO;
+import com.putl.agentservice.model.vo.WritingPlan;
+import com.putl.articleservice.api.dto.DraftDetailDTO;
+import fun.amireux.chat.book.framework.common.context.UserContext;
+import com.putl.agentservice.model.dto.GenerateDraftRequest;
+import com.putl.agentservice.model.vo.AiInvocationResult;
+import com.putl.agentservice.model.vo.ArticleDraftResult;
+import com.putl.agentservice.model.vo.DraftGenerateResponse;
+import com.putl.agentservice.model.vo.NotebookSummary;
+import com.putl.agentservice.model.vo.SceneDecision;
+import com.putl.agentservice.runtime.WritingAgentRuntime;
+import com.putl.agentservice.notebook.NotebookSummaryStore;
+import com.putl.agentservice.draft.FirstDraftService;
+import com.putl.articleservice.api.ArticleClient;
+import com.putl.articleservice.api.dto.CreateDraftRequest;
+import com.putl.articleservice.api.dto.CreateDraftResponse;
+import fun.amireux.chat.book.framework.common.pojo.CommonResult;
+import fun.amireux.chat.book.framework.websocket.domain.WebSocketResult;
+import fun.amireux.chat.book.framework.websocket.server.MessagePublisher;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.Executor;
+import java.util.function.Consumer;
+
+@Slf4j
+@Service
+public class DefaultFirstDraftService implements FirstDraftService {
+
+    private final WritingPlanService writingPlans;
+    private final WritingAgentRuntime runtime;
+    private final ArticleClient articleClient;
+    private final NotebookSummaryStore notebookSummaryStore;
+    private final MessagePublisher messagePublisher;
+    private final DraftGenerationRegistry activeDraftGenerationRegistry;
+    private final Executor agentChatStreamExecutor;
+
+    public DefaultFirstDraftService(WritingPlanService writingPlans,
+                                      WritingAgentRuntime runtime,
+                                      ArticleClient articleClient,
+                                      NotebookSummaryStore notebookSummaryStore,
+                                      MessagePublisher messagePublisher,
+                                      DraftGenerationRegistry activeDraftGenerationRegistry,
+                                      @Qualifier("agentChatStreamExecutor") Executor agentChatStreamExecutor) {
+        this.writingPlans = writingPlans;
+        this.runtime = runtime;
+        this.articleClient = articleClient;
+        this.notebookSummaryStore = notebookSummaryStore;
+        this.messagePublisher = messagePublisher;
+        this.activeDraftGenerationRegistry = activeDraftGenerationRegistry;
+        this.agentChatStreamExecutor = agentChatStreamExecutor;
+    }
+
+    @Override
+    public DraftGenerateResponse generateDraft(GenerateDraftRequest request) {
+        return doGenerateDraft(UserContext.getUserId(), request, StreamingControl.noop(), null, null);
+    }
+
+    @Override
+    public void generateDraftByWebSocket(String userId, GenerateDraftRequest request) {
+        DraftGenerationRegistry.DraftGenerationHandle handle = activeDraftGenerationRegistry.register(
+                userId,
+                request == null ? null : request.getSessionId());
+        agentChatStreamExecutor.execute(() -> doGenerateDraftByWebSocket(handle, request));
+    }
+
+    @Override
+    public void cancelDraftGenerationByWebSocket(String userId, GenerateDraftRequest request) {
+        Integer sessionId = request == null ? null : request.getSessionId();
+        DraftGenerationRegistry.DraftGenerationHandle handle = activeDraftGenerationRegistry.cancel(
+                userId,
+                sessionId,
+                "User requested stop");
+        log.info("Agent draft generation stop requested. sessionId={}, userId={}, activeTaskFound={}",
+                sessionId, userId, handle != null);
+        send(userId, AgentStreamEventConstants.ARTIFACT_STOPPED, payload(sessionId,
+                "statusText", "已停止生成，你可以直接接管正文"));
+    }
+
+    private void doGenerateDraftByWebSocket(DraftGenerationRegistry.DraftGenerationHandle handle,
+                                            GenerateDraftRequest request) {
+        Integer sessionId = request == null ? null : request.getSessionId();
+        Thread executionThread = Thread.currentThread();
+        handle.onCancel(executionThread::interrupt);
+        try {
+            log.info("Starting agent draft generation. sessionId={}, userId={}", sessionId, handle.getUserId());
+            sendIfActive(handle, AgentStreamEventConstants.ARTIFACT_STARTED, payload(sessionId, "statusText", "正在读取已确认的计划书..."));
+            sendIfActive(handle, AgentStreamEventConstants.ARTIFACT_STATUS, payload(sessionId, "statusText", "正在生成首稿内容..."));
+            DraftGenerateResponse response = doGenerateDraft(
+                    handle.getUserId(),
+                    request,
+                    handle,
+                    chunk -> {
+                        handle.throwIfCancelled();
+                        sendIfActive(handle, AgentStreamEventConstants.ARTIFACT_DELTA, payload(sessionId, "chunk", chunk));
+                    },
+                    () -> {
+                        handle.throwIfCancelled();
+                        sendIfActive(handle, AgentStreamEventConstants.ARTIFACT_STATUS, payload(sessionId, "statusText", "正在保存草稿..."));
+                    });
+            handle.throwIfCancelled();
+            sendIfActive(handle, AgentStreamEventConstants.ARTIFACT_COMPLETED, payload(sessionId,
+                    "finalArtifact", finalArtifactPayload(response),
+                    "planVersion", response.getPlanVersion(),
+                    "currentScene", response.getCurrentScene(),
+                    "nextScene", response.getNextScene(),
+                    "assistantAction", response.getAssistantAction(),
+                    "draftReadiness", response.getDraftReadiness()));
+            log.info("Completed agent draft generation. sessionId={}, userId={}, draftId={}, versionNo={}",
+                    sessionId, handle.getUserId(), response.getDraftId(), response.getVersionNo());
+        } catch (StreamingCancelledException ex) {
+            log.info("Agent draft generation cancelled. sessionId={}, userId={}, reason={}",
+                    sessionId, handle.getUserId(), defaultText(handle.getCancelReason(), "cancelled"));
+        } catch (Exception ex) {
+            if (handle.isCancelled()) {
+                log.info("Agent draft generation finished after cancellation. sessionId={}, userId={}, reason={}",
+                        sessionId, handle.getUserId(), defaultText(handle.getCancelReason(), ex.getMessage()));
+                return;
+            }
+            log.error("Agent draft generation failed. sessionId={}, userId={}, reason={}",
+                    sessionId, handle.getUserId(), ex.getMessage(), ex);
+            send(handle.getUserId(), AgentStreamEventConstants.ARTIFACT_FAILED, payload(sessionId,
+                    "message", defaultText(ex.getMessage(), "生成草稿失败，请稍后重试")));
+        } finally {
+            activeDraftGenerationRegistry.complete(handle);
+            Thread.interrupted();
+        }
+    }
+
+    private DraftGenerateResponse doGenerateDraft(String userId, GenerateDraftRequest request,
+                                                  StreamingControl streamingControl,
+                                                  Consumer<String> chunkConsumer,
+                                                  Runnable beforePersistHook) {
+        StreamingControl safeStreamingControl = streamingControl == null ? StreamingControl.noop() : streamingControl;
+        safeStreamingControl.throwIfCancelled();
+        AgentSessionDO session = writingPlans.requireOwnedSession(request == null ? null : request.getSessionId(), userId);
+        Integer planVersion = request.getPlanVersion();
+        WritingPlan plan = writingPlans.requireConfirmedPlan(session, planVersion);
+        if (session.getTargetDraftId() != null) {
+            return existingDraft(session.getId(), session.getTargetDraftId(), planVersion);
+        }
+        AiInvocationResult<ArticleDraftResult> result = runtime.generateDraft(plan, chunkConsumer, safeStreamingControl);
+        safeStreamingControl.throwIfCancelled();
+        ArticleDraftResult draftResult = requireDraftResult(result, request.getSessionId());
+
+        if (beforePersistHook != null) {
+            safeStreamingControl.throwIfCancelled();
+            beforePersistHook.run();
+        }
+
+        safeStreamingControl.throwIfCancelled();
+        WritingPlanService.DraftCommit committed = writingPlans.commitFirstDraft(session.getId(), userId, planVersion, () -> {
+            safeStreamingControl.throwIfCancelled();
+            return createDraft(session, planVersion, draftResult);
+        });
+        if (committed.created() == null || committed.created().isReused()) {
+            return existingDraft(session.getId(), committed.draftId(), planVersion);
+        }
+        SceneDecision sceneDecision = updateNotebookAfterDraftGeneration(session.getId());
+        return DraftGenerateResponse.builder()
+                .draftId(committed.draftId())
+                .versionNo(committed.created().getVersionNo())
+                .planVersion(planVersion)
+                .title(draftResult.getTitle())
+                .summary(draftResult.getSummary())
+                .content(draftResult.getContent())
+                .currentScene(sceneDecision.getCurrentScene())
+                .nextScene(sceneDecision.getNextScene())
+                .assistantAction(sceneDecision.getAssistantAction())
+                .draftReadiness(sceneDecision.getDraftReadiness())
+                .build();
+    }
+
+    private DraftGenerateResponse existingDraft(Integer sessionId, Integer draftId, Integer planVersion) {
+        CommonResult<DraftDetailDTO> result = articleClient.getDraftDetail(draftId);
+        if (result == null || !result.isSuccess() || result.getData() == null) {
+            throw new IllegalStateException("无法读取已生成的草稿，请稍后重试");
+        }
+        DraftDetailDTO draft = result.getData();
+        SceneDecision scene = runtime.draftSaved(notebookSummaryStore.getNotebook(sessionId));
+        return DraftGenerateResponse.builder()
+                .draftId(draftId)
+                .versionNo(draft.getCurrentVersionNo())
+                .planVersion(planVersion)
+                .title(draft.getTitle())
+                .summary(draft.getSummary())
+                .content(draft.getContent())
+                .currentScene(scene.getCurrentScene())
+                .nextScene(scene.getNextScene())
+                .assistantAction(scene.getAssistantAction())
+                .draftReadiness(scene.getDraftReadiness())
+                .build();
+    }
+
+    private CreateDraftResponse createDraft(AgentSessionDO session, Integer planVersion, ArticleDraftResult result) {
+        CreateDraftRequest createDraftRequest = new CreateDraftRequest();
+        createDraftRequest.setUserId(session.getUserId());
+        createDraftRequest.setSourceSessionId(session.getId());
+        createDraftRequest.setSourcePlanVersion(planVersion);
+        createDraftRequest.setTitle(result.getTitle());
+        createDraftRequest.setSummary(result.getSummary());
+        createDraftRequest.setContent(result.getContent());
+        createDraftRequest.setSourceType("CREATE");
+        createDraftRequest.setInstruction("根据已确认的计划书 v" + planVersion + " 生成首稿");
+
+        CommonResult<CreateDraftResponse> createDraftResult = articleClient.createDraft(createDraftRequest);
+        if (createDraftResult == null) {
+            throw new IllegalStateException("文章草稿服务未返回结果");
+        }
+        if (!createDraftResult.isSuccess() || createDraftResult.getData() == null) {
+            throw new IllegalStateException(defaultText(createDraftResult.getMsg(), "文章草稿保存失败"));
+        }
+        CreateDraftResponse response = createDraftResult.getData();
+        if (response.getDraftId() == null || response.getVersionNo() == null) {
+            throw new IllegalStateException("文章草稿服务返回了不完整的保存结果");
+        }
+        return response;
+    }
+
+    private ArticleDraftResult requireDraftResult(AiInvocationResult<ArticleDraftResult> result, Integer sessionId) {
+        if (result == null || result.getData() == null) {
+            throw new IllegalStateException("AI 未返回可用的草稿内容");
+        }
+        ArticleDraftResult draftResult = result.getData();
+        if (!StringUtils.hasText(draftResult.getTitle())
+                && !StringUtils.hasText(draftResult.getSummary())
+                && !StringUtils.hasText(draftResult.getContent())) {
+            throw new IllegalStateException("AI 返回的草稿内容为空");
+        }
+        log.info("AI draft generated. sessionId={}, model={}, tokenInput={}, tokenOutput={}, latencyMs={}",
+                sessionId,
+                defaultText(result.getModel(), "unknown"),
+                Objects.requireNonNullElse(result.getTokenInput(), 0),
+                Objects.requireNonNullElse(result.getTokenOutput(), 0),
+                Objects.requireNonNullElse(result.getLatencyMs(), 0));
+        return draftResult;
+    }
+
+    private SceneDecision updateNotebookAfterDraftGeneration(Integer sessionId) {
+        try {
+            NotebookSummary currentNotebook = notebookSummaryStore.getNotebook(sessionId);
+            SceneDecision sceneDecision = runtime.draftSaved(currentNotebook);
+            NotebookSummary updatedNotebook = runtime.updateNotebook(currentNotebook, sceneDecision, true);
+            notebookSummaryStore.saveNotebook(sessionId, updatedNotebook);
+            return runtime.completeTurn(sceneDecision, updatedNotebook, true);
+        } catch (Exception ex) {
+            log.warn("Failed to update notebook after draft generation. sessionId={}, reason={}", sessionId, ex.getMessage(), ex);
+            return runtime.draftSaved(NotebookSummary.builder().build());
+        }
+    }
+
+    private void send(String userId, String type, Map<String, Object> payload) {
+        if (!StringUtils.hasText(userId)) {
+            log.warn("Skipping WebSocket send because userId is blank. type={}, payload={}", type, payload);
+            return;
+        }
+        messagePublisher.sendToUser(userId, WebSocketResult.of(type, payload));
+    }
+
+    private void sendIfActive(DraftGenerationRegistry.DraftGenerationHandle handle,
+                              String type,
+                              Map<String, Object> payload) {
+        if (handle == null || handle.isCancelled() || !activeDraftGenerationRegistry.isCurrent(handle)) {
+            return;
+        }
+        send(handle.getUserId(), type, payload);
+    }
+
+    private Map<String, Object> payload(Integer sessionId, Object... keyValues) {
+        if (keyValues.length % 2 != 0) {
+            throw new IllegalArgumentException("payload keyValues length must be even");
+        }
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("sessionId", sessionId);
+        for (int i = 0; i < keyValues.length; i += 2) {
+            payload.put(String.valueOf(keyValues[i]), keyValues[i + 1]);
+        }
+        return payload;
+    }
+
+    private String defaultText(String value, String fallback) {
+        if (StringUtils.hasText(value)) {
+            return value;
+        }
+        return fallback;
+    }
+
+    private Map<String, Object> finalArtifactPayload(DraftGenerateResponse response) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("draftId", response == null ? null : response.getDraftId());
+        payload.put("versionNo", response == null ? null : response.getVersionNo());
+        payload.put("title", response == null ? "" : defaultText(response.getTitle(), ""));
+        payload.put("summary", response == null ? "" : defaultText(response.getSummary(), ""));
+        payload.put("content", response == null ? "" : defaultText(response.getContent(), ""));
+        return payload;
+    }
+}

@@ -1,0 +1,71 @@
+package com.putl.agentservice.client.engine;
+
+import com.putl.agentservice.enums.AgentSceneType;
+import com.putl.agentservice.mapper.entity.AgentMessageDO;
+import com.putl.agentservice.model.vo.NotebookSummary;
+import com.putl.agentservice.model.vo.WritingPlan;
+import com.putl.agentservice.model.vo.DraftRewriteTurn;
+import com.putl.agentservice.model.dto.AgentModelSelection;
+import lombok.Builder;
+import lombok.Getter;
+
+import java.util.List;
+
+/**
+ * AI文章执行上下文
+ * <p>封装AI任务执行所需的所有上下文信息，包括消息历史、笔记本摘要、场景类型等</p>
+ *
+ * @author ChatBook Cloud Team
+ * @since 1.0.0
+ */
+@Getter
+@Builder
+public class ModelTaskContext {
+
+    /**
+     * 历史消息列表，包含用户和助手的对话记录
+     */
+    private final List<AgentMessageDO> messages;
+
+    /**
+     * 笔记本摘要信息，提供相关背景知识
+     */
+    private final NotebookSummary notebookSummary;
+
+    /**
+     * 代理场景类型，决定使用哪种处理策略
+     */
+    private final AgentSceneType sceneType;
+
+    /**
+     * 指令内容，用于优化或特定任务
+     */
+    private final String instruction;
+
+    /**
+     * 当前文章标题
+     */
+    private final String currentTitle;
+
+    /**
+     * 当前文章摘要
+     */
+    private final String currentSummary;
+
+    /**
+     * 当前文章内容
+     */
+    private final String currentContent;
+
+    /** Runtime 生成的本轮模式和任务指令。 */
+    private final String runtimeInstructions;
+
+    /** 当前计划数据，首稿任务使用已确认快照。 */
+    private final WritingPlan writingPlan;
+
+    /** 复杂改写单轮所需的可用动作及观察。 */
+    private final DraftRewriteTurn draftEditTurn;
+
+    /** 本次聊天运行的厂商、模型和思考档位覆盖项，其他任务默认使用服务器配置。 */
+    private final AgentModelSelection modelSelection;
+}

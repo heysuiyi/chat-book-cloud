@@ -1,15 +1,15 @@
 package com.putl.agentservice.client.engine.provider;
 
-import com.putl.agentservice.client.engine.ArticleAiContext;
-import com.putl.agentservice.client.engine.ArticleAiTask;
+import com.putl.agentservice.client.engine.ModelTaskContext;
+import com.putl.agentservice.client.engine.ModelTask;
 import com.putl.agentservice.client.engine.catalog.ModelCatalogService;
-import com.putl.agentservice.client.engine.DefaultArticleAiExecutionEngine;
-import com.putl.agentservice.client.engine.request.ArticleAiRequest;
+import com.putl.agentservice.client.engine.DefaultModelTaskExecutor;
+import com.putl.agentservice.client.engine.request.ModelRequest;
 import com.putl.agentservice.client.engine.stream.StreamingControl;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.putl.agentservice.config.AgentModelProperties;
-import com.putl.agentservice.config.AnthropicConfig;
+import com.putl.agentservice.config.MessagesProviderConfiguration;
 import com.putl.agentservice.model.dto.AgentModelSelection;
 import com.putl.agentservice.model.vo.AiInvocationResult;
 import com.sun.net.httpserver.HttpExchange;
@@ -61,29 +61,29 @@ class ModelProviderContractTest {
     @Test
     void registersFourConcreteVendorAdaptersInSpring() {
         new ApplicationContextRunner()
-                .withUserConfiguration(AnthropicConfig.class, ArticleModelProviderFactory.class,
-                        OpenAiResponsesExecutor.class, DeepSeekExecutor.class)
+                .withUserConfiguration(MessagesProviderConfiguration.class, ModelProviderRegistry.class,
+                        OpenAiModelProvider.class, DeepSeekModelProvider.class)
                 .withBean(ObjectMapper.class, () -> new ObjectMapper())
                 .run(context -> {
-                    assertEquals(4, context.getBeansOfType(ArticleModelProvider.class).size());
-                    ArticleModelProviderFactory factory = context.getBean(ArticleModelProviderFactory.class);
-                    assertInstanceOf(MiniMaxExecutor.class, factory.resolve("minimax"));
-                    assertInstanceOf(DeepSeekExecutor.class, factory.resolve("deepseek"));
-                    assertInstanceOf(OpenAiResponsesExecutor.class, factory.resolve("openai"));
-                    assertInstanceOf(AnthropicExecutor.class, factory.resolve("anthropic"));
+                    assertEquals(4, context.getBeansOfType(ModelProvider.class).size());
+                    ModelProviderRegistry factory = context.getBean(ModelProviderRegistry.class);
+                    assertInstanceOf(MiniMaxModelProvider.class, factory.resolve("minimax"));
+                    assertInstanceOf(DeepSeekModelProvider.class, factory.resolve("deepseek"));
+                    assertInstanceOf(OpenAiModelProvider.class, factory.resolve("openai"));
+                    assertInstanceOf(AnthropicModelProvider.class, factory.resolve("anthropic"));
                 });
     }
 
     @Test
     void allProvidersUseTheirOwnCredentialsAndThinkingFormat() {
-        AnthropicConfig sdk = new AnthropicConfig();
+        MessagesProviderConfiguration sdk = new MessagesProviderConfiguration();
         var anthropic = sdk.anthropicClient(properties);
         var minimax = sdk.miniMaxClient(properties);
         try {
-            var factory = new ArticleModelProviderFactory(List.of(
+            var factory = new ModelProviderRegistry(List.of(
                     sdk.anthropicProvider(anthropic, properties), sdk.miniMaxProvider(minimax, properties),
-                    new OpenAiResponsesExecutor(properties, json), new DeepSeekExecutor(properties, json)));
-            var engine = new DefaultArticleAiExecutionEngine(factory, properties, new ModelCatalogService(properties, json));
+                    new OpenAiModelProvider(properties, json), new DeepSeekModelProvider(properties, json)));
+            var engine = new DefaultModelTaskExecutor(factory, properties, new ModelCatalogService(properties, json));
 
             assertEquals("visible", invoke(engine, "openai", "gpt-5.4", "high").getData());
             assertEquals("visible", invoke(engine, "deepseek", "deepseek-flash", "max").getData());
@@ -131,9 +131,9 @@ class ModelProviderContractTest {
 
     @Test
     void deepSeekStreamsVisibleTextAndUsageOnly() {
-        var executor = new DeepSeekExecutor(properties, json);
+        var executor = new DeepSeekModelProvider(properties, json);
         var chunks = new ArrayList<String>();
-        var response = executor.executeStream(ArticleAiRequest.builder().model("deepseek-flash")
+        var response = executor.executeStream(ModelRequest.builder().model("deepseek-flash")
                 .maxOutputTokens(100).addUserMessage("write").build(), chunks::add, StreamingControl.noop());
         assertEquals(List.of("visible", " ", "text"), chunks);
         assertEquals("visible text", response.getData());
@@ -143,14 +143,14 @@ class ModelProviderContractTest {
 
     @Test
     void openAiAndMessagesAdaptersStreamVisibleTextOnly() {
-        AnthropicConfig sdk = new AnthropicConfig();
+        MessagesProviderConfiguration sdk = new MessagesProviderConfiguration();
         var anthropic = sdk.anthropicClient(properties);
         var minimax = sdk.miniMaxClient(properties);
         try {
-            for (ArticleModelProvider provider : List.of(new OpenAiResponsesExecutor(properties, json),
+            for (ModelProvider provider : List.of(new OpenAiModelProvider(properties, json),
                     sdk.anthropicProvider(anthropic, properties), sdk.miniMaxProvider(minimax, properties))) {
                 var chunks = new ArrayList<String>();
-                var request = ArticleAiRequest.builder().model("fixture-model").maxOutputTokens(5000)
+                var request = ModelRequest.builder().model("fixture-model").maxOutputTokens(5000)
                         .effort("high", "adaptive").addUserMessage("write").build();
                 var result = provider.executeStream(request, chunks::add, StreamingControl.noop());
                 assertEquals(List.of("visible", " ", "text"), chunks, provider.id());
@@ -162,15 +162,15 @@ class ModelProviderContractTest {
         }
     }
 
-    private AiInvocationResult<String> invoke(DefaultArticleAiExecutionEngine engine, String id, String model, String effort) {
-        return engine.execute(new ArticleAiTask<String>() {
+    private AiInvocationResult<String> invoke(DefaultModelTaskExecutor engine, String id, String model, String effort) {
+        return engine.execute(new ModelTask<String>() {
             @Override public String taskCode() { return "fixture"; }
-            @Override public ArticleAiRequest createRequest(ArticleAiContext context) {
-                return ArticleAiRequest.builder().model("task-default").maxOutputTokens(5000)
+            @Override public ModelRequest createRequest(ModelTaskContext context) {
+                return ModelRequest.builder().model("task-default").maxOutputTokens(5000)
                         .systemPrompt("write clearly").addUserMessage("write").build();
             }
             @Override public String parseResponse(String rawText) { return rawText; }
-        }, ArticleAiContext.builder().modelSelection(new AgentModelSelection(id, model, effort)).build());
+        }, ModelTaskContext.builder().modelSelection(new AgentModelSelection(id, model, effort)).build());
     }
 
     private void respond(HttpExchange exchange) throws IOException {

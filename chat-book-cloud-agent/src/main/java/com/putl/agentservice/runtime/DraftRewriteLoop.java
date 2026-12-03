@@ -1,14 +1,14 @@
 package com.putl.agentservice.runtime;
 
-import com.putl.agentservice.client.engine.ArticleAiContext;
-import com.putl.agentservice.client.engine.ArticleAiExecutionEngine;
-import com.putl.agentservice.client.task.DraftEditReviewTask;
-import com.putl.agentservice.client.task.DraftEditStepTask;
+import com.putl.agentservice.client.engine.ModelTaskContext;
+import com.putl.agentservice.client.engine.ModelTaskExecutor;
+import com.putl.agentservice.client.task.DraftRewriteReviewTask;
+import com.putl.agentservice.client.task.DraftRewriteDecisionTask;
 import com.putl.agentservice.model.vo.ArticleDraftResult;
-import com.putl.agentservice.model.vo.DraftEditTurn;
-import com.putl.agentservice.model.vo.DraftEditTurn.Action;
-import com.putl.agentservice.model.vo.DraftEditTurn.Decision;
-import com.putl.agentservice.model.vo.DraftEditTurn.Review;
+import com.putl.agentservice.model.vo.DraftRewriteTurn;
+import com.putl.agentservice.model.vo.DraftRewriteTurn.Action;
+import com.putl.agentservice.model.vo.DraftRewriteTurn.Decision;
+import com.putl.agentservice.model.vo.DraftRewriteTurn.Review;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
@@ -23,11 +23,11 @@ public class DraftRewriteLoop {
 
     private static final int MAX_ACTIONS = 6;
 
-    private final ArticleAiExecutionEngine engine;
-    private final DraftEditStepTask decide;
-    private final DraftEditReviewTask review;
+    private final ModelTaskExecutor engine;
+    private final DraftRewriteDecisionTask decide;
+    private final DraftRewriteReviewTask review;
 
-    public DraftRewriteLoop(ArticleAiExecutionEngine engine, DraftEditStepTask decide, DraftEditReviewTask review) {
+    public DraftRewriteLoop(ModelTaskExecutor engine, DraftRewriteDecisionTask decide, DraftRewriteReviewTask review) {
         this.engine = engine;
         this.decide = decide;
         this.review = review;
@@ -44,21 +44,21 @@ public class DraftRewriteLoop {
      * @throws IllegalStateException 模型动作非法、请求失败或达到步数限制
      */
     public ArticleDraftResult rewrite(ArticleDraftResult original, int baseVersionNo, String instruction) {
-        DraftEditTurn turn = new DraftEditTurn(instruction, baseVersionNo, null, null, null, List.of(Action.READ_DRAFT));
+        DraftRewriteTurn turn = new DraftRewriteTurn(instruction, baseVersionNo, null, null, null, List.of(Action.READ_DRAFT));
         for (int step = 0; step < MAX_ACTIONS; step++) {
             Decision decision = engine.execute(decide, context(turn, "选择当前改写动作。")).getData();
             if (decision == null || decision.action() == null || !turn.allowedActions().contains(decision.action())) {
                 throw new IllegalStateException("模型返回了当前改写阶段不支持的动作");
             }
             switch (decision.action()) {
-                case READ_DRAFT -> turn = new DraftEditTurn(instruction, baseVersionNo, original, null, null,
+                case READ_DRAFT -> turn = new DraftRewriteTurn(instruction, baseVersionNo, original, null, null,
                         List.of(Action.REWRITE));
                 case REWRITE -> {
                     String invalid = invalidCandidate(decision.draft());
                     turn = invalid == null
-                            ? new DraftEditTurn(instruction, baseVersionNo, original, decision.draft(), null,
+                            ? new DraftRewriteTurn(instruction, baseVersionNo, original, decision.draft(), null,
                                 List.of(Action.VALIDATE))
-                            : new DraftEditTurn(instruction, baseVersionNo, original, null,
+                            : new DraftRewriteTurn(instruction, baseVersionNo, original, null,
                                 new Review(false, List.of(invalid)), List.of(Action.REWRITE));
                 }
                 case VALIDATE -> {
@@ -69,7 +69,7 @@ public class DraftRewriteLoop {
                     if (!observation.passed() && observation.issues().isEmpty()) {
                         observation = new Review(false, List.of("重新对照原稿和用户要求，补齐尚未完成的修改"));
                     }
-                    turn = new DraftEditTurn(instruction, baseVersionNo, original, turn.candidate(), observation,
+                    turn = new DraftRewriteTurn(instruction, baseVersionNo, original, turn.candidate(), observation,
                             List.of(observation.accepted() ? Action.FINISH : Action.REWRITE));
                 }
                 case FINISH -> {
@@ -96,8 +96,8 @@ public class DraftRewriteLoop {
         return null;
     }
 
-    private ArticleAiContext context(DraftEditTurn turn, String task) {
-        return ArticleAiContext.builder().draftEditTurn(turn)
+    private ModelTaskContext context(DraftRewriteTurn turn, String task) {
+        return ModelTaskContext.builder().draftEditTurn(turn)
                 .runtimeInstructions("当前为写作状态，草稿基准版本已冻结。本轮任务：" + task)
                 .build();
     }
