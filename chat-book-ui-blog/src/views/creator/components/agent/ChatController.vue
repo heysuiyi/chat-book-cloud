@@ -6,9 +6,8 @@
                     <h1 class="chat-title">AI 创作</h1>
                     <span class="scene-badge">{{ store.currentSceneLabel }}</span>
                 </div>
-                <div class="chat-actions">
+                <div v-if="store.hasMessages || store.generatingDraft" class="chat-actions">
                     <UiButton
-                        v-if="store.hasMessages || store.generatingDraft"
                         class="primary-action-btn"
                         type="primary"
                         :loading="store.generatingDraft"
@@ -17,7 +16,6 @@
                     >
                         {{ store.generateButtonLabel }}
                     </UiButton>
-                    <slot name="header-actions" />
                 </div>
             </div>
         </header>
@@ -85,13 +83,10 @@
                             maxlength="1200"
                             aria-label="创作消息"
                             :placeholder="inputPlaceholder"
-                            @keydown.ctrl.enter.prevent="handleSend"
+                            @keydown.enter="handleInputEnter"
                             :disabled="inputDisabled"
                         />
                         <div class="input-actions">
-                            <span class="input-shortcut" aria-hidden="true">
-                                <kbd>Ctrl</kbd><span>+</span><kbd>Enter</kbd>
-                            </span>
                             <UiButton
                                 v-if="store.chatting"
                                 class="interrupt-btn"
@@ -104,7 +99,6 @@
                             <UiButton
                                 class="send-btn"
                                 type="primary"
-                                aria-keyshortcuts="Control+Enter"
                                 :loading="store.creatingSession"
                                 :disabled="!canSend"
                                 @click="handleSend"
@@ -166,6 +160,23 @@ const handleSend = () => {
     inputValue.value = '';
 
     store.sendMessage(content);
+};
+
+const handleInputEnter = (event) => {
+    if (event.isComposing || event.keyCode === 229 || event.altKey || event.metaKey || event.shiftKey) return;
+
+    event.preventDefault();
+    if (!event.ctrlKey) {
+        handleSend();
+        return;
+    }
+
+    const textarea = event.currentTarget;
+    const { value, selectionStart, selectionEnd, maxLength } = textarea;
+    if (value.length - (selectionEnd - selectionStart) >= maxLength) return;
+
+    textarea.setRangeText('\n', selectionStart, selectionEnd, 'end');
+    inputValue.value = textarea.value;
 };
 
 const handleInterrupt = async () => {
@@ -536,27 +547,32 @@ onBeforeUnmount(() => {
     border-radius: 16px;
     background: var(--bg-color-white);
     box-shadow: var(--box-shadow-base);
-    transition: border-color 0.2s ease, box-shadow 0.2s ease;
+    transition: border-color 0.2s ease;
 }
 
-.is-empty .input-wrapper {
-    border-color: var(--chat-accent-border);
-    box-shadow: var(--box-shadow-hover);
-}
-
-.input-wrapper:focus-within {
+.input-wrapper:has(textarea:focus) {
     border-color: var(--color-primary);
-    box-shadow: 0 0 0 3px rgba(var(--color-primary-rgb), 0.14);
 }
 
 .input-wrapper :deep(.ui-textarea__inner) {
     max-height: 30dvh;
     padding: 4px;
+    border: 0;
     background: transparent;
     box-shadow: none;
     color: var(--text-color-primary);
     font-size: 14px;
     line-height: 1.6;
+}
+
+.input-wrapper :deep(.ui-textarea__inner:focus-visible) {
+    outline: none;
+}
+
+@media (forced-colors: active) {
+    .input-wrapper:has(textarea:focus) {
+        border-color: Highlight;
+    }
 }
 
 .input-wrapper :deep(.ui-textarea__inner::placeholder) {
@@ -569,22 +585,6 @@ onBeforeUnmount(() => {
     align-items: center;
     gap: 8px;
     margin-top: 5px;
-}
-
-.input-shortcut {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    margin-inline-end: auto;
-    color: var(--text-color-secondary);
-    font-size: 11px;
-}
-
-.input-shortcut kbd {
-    padding: 1px 5px;
-    border: 1px solid var(--border-color-base);
-    border-radius: 4px;
-    font: inherit;
 }
 
 .interrupt-btn,
@@ -624,12 +624,6 @@ onBeforeUnmount(() => {
 
     .chat-footer {
         padding-bottom: max(12px, env(safe-area-inset-bottom));
-    }
-}
-
-@media (pointer: coarse) {
-    .input-shortcut {
-        display: none;
     }
 }
 

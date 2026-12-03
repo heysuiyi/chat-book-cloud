@@ -189,6 +189,37 @@ describe('ChatController', () => {
         expect(wrapper.find('.rich-text-viewer').exists()).toBe(false);
     });
 
+    it('inserts a line break at the selection with Ctrl+Enter and sends with Enter', async () => {
+        const wrapper = mount(ChatController);
+        const input = wrapper.get('textarea');
+
+        await input.setValue('第一行，第二行');
+        input.element.setSelectionRange(3, 4);
+        await input.trigger('keydown', { key: 'Enter', ctrlKey: true });
+
+        expect(input.element.value).toBe('第一行\n第二行');
+        expect(input.element.selectionStart).toBe(4);
+        expect(mockStore.sendMessage).not.toHaveBeenCalled();
+
+        await input.trigger('keydown', { key: 'Enter' });
+
+        expect(mockStore.sendMessage).toHaveBeenCalledExactlyOnceWith('第一行\n第二行');
+        expect(input.element.value).toBe('');
+    });
+
+    it.each([{ isComposing: true }, { keyCode: 229 }])('lets the input method handle Enter (%o)', async (options) => {
+        const wrapper = mount(ChatController);
+        const input = wrapper.get('textarea');
+        await input.setValue('中文');
+
+        const event = new KeyboardEvent('keydown', { key: 'Enter', cancelable: true, ...options });
+        input.element.dispatchEvent(event);
+
+        expect(event.defaultPrevented).toBe(false);
+        expect(mockStore.sendMessage).not.toHaveBeenCalled();
+        expect(input.element.value).toBe('中文');
+    });
+
     it('keeps textarea editable while assistant is replying', () => {
         mockStore.chatting = true;
         mockStore.latestUserEditableMessage = '';

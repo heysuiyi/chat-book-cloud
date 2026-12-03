@@ -172,6 +172,10 @@ export function getUserArticlePage(pageNo, pageSize) {
     return request.post('/article/userArticlePage', { pageNo, pageSize });
 }
 
+export function getCreatorDashboard() {
+    return request.get('/article/creator/dashboard');
+}
+
 /**
  * 获取用户草稿箱文章列?
  * @param {number} pageNo

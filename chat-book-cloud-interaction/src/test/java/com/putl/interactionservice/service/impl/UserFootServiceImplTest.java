@@ -1,14 +1,19 @@
 package com.putl.interactionservice.service.impl;
 
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.putl.articleservice.api.ArticleClient;
 import com.putl.interactionservice.controller.vo.UserFootListVO;
 import com.putl.interactionservice.entity.ArticleStatDO;
+import com.putl.interactionservice.entity.UserFootDO;
 import com.putl.interactionservice.mapper.ArticleStatMapper;
 import com.putl.interactionservice.mapper.ReviewMapper;
 import com.putl.interactionservice.mapper.UserFootMapper;
 import com.putl.interactionservice.mapper.dto.ArticleCommentCountAggregate;
 import com.putl.interactionservice.mapper.dto.ArticleFootStatAggregate;
 import com.putl.interactionservice.service.HotArticleRankService;
+import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -49,6 +54,22 @@ class UserFootServiceImplTest {
     @BeforeEach
     void setUp() {
         ReflectionTestUtils.setField(userFootService, "baseMapper", userFootMapper);
+    }
+
+    @Test
+    void getsOnlyActiveArticleCollectionIdsForTheCurrentUser() {
+        TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), ""), UserFootDO.class);
+        given(userFootMapper.<Integer>selectObjs(any())).willAnswer(invocation -> {
+            LambdaQueryWrapper<UserFootDO> query = invocation.getArgument(0);
+            assertThat(query.getSqlSelect()).isEqualTo("document_id");
+            assertThat(query.getSqlSegment())
+                .contains("user_id =", "document_type =", "collection_stat =")
+                .doesNotContain("document_user_id");
+            assertThat(query.getParamNameValuePairs().values()).containsExactlyInAnyOrder(42, 1, 1);
+            return List.of(81, 93);
+        });
+
+        assertThat(userFootService.getCollectedArticleIds(42)).containsExactly(81, 93);
     }
 
     @Test

@@ -12,6 +12,7 @@ import java.util.List;
 public interface UserFootService extends IService<UserFootDO> {
     boolean addBrowse(Integer articleId, Integer userId);
     int updateCollection(Integer articleId, Integer userId);
+    List<Integer> getCollectedArticleIds(Integer userId);
     int updateComment(Integer articleId, Integer userId);
     void recordComment(Integer articleId, Integer userId);
     int updatePraise(Integer articleId, Integer userId);

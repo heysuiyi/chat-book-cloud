@@ -42,6 +42,11 @@ public class InteractionClientFallback implements FallbackFactory<InteractionCli
             }
 
             @Override
+            public CommonResult<List<Integer>> getCollectedArticleIds(String userId, String internalToken) {
+                return CommonResult.error(503, "收藏记录暂时无法加载");
+            }
+
+            @Override
             public CommonResult<Integer> updateComment(Integer articleId) {
                 log.warn("[InteractionClient] updateComment fallback, articleId: {}", articleId);
                 return CommonResult.error(500, "Interaction service unavailable");

@@ -34,34 +34,8 @@
                     <div v-else-if="!posts.length" class="activity-state" role="status">
                         {{ emptyMessage }}
                     </div>
-                    <ul v-else class="article-list" aria-label="文章列表">
-                        <li v-for="{ post, postBoard, cover, defaultCover } in articleRows" :key="post.id" class="article-row">
-                            <div class="article-summary">
-                                <h2 class="row-title">
-                                    <RouterLink :to="{ name: 'Article', params: { id: post.id } }">{{ post.title }}</RouterLink>
-                                </h2>
-                                <div class="row-meta">
-                                    <RouterLink v-if="postBoard" class="row-board"
-                                        :data-tone="postBoard.tone" :to="boardLocation(postBoard)">
-                                        {{ postBoard.title }}
-                                    </RouterLink>
-                                    <span v-if="post.userName" class="row-author">{{ post.userName }}</span>
-                                    <time v-if="post.createTime" :datetime="dateLabel(post.createTime)">{{ dateLabel(post.createTime) }}</time>
-                                </div>
-                            </div>
-                            <div v-if="post.viewCount != null || post.commentCount != null" class="row-stats">
-                                <span v-if="post.viewCount != null" :aria-label="post.viewCount + ' 次阅读'">
-                                    <UiIcon><View /></UiIcon>{{ post.viewCount }}
-                                </span>
-                                <span v-if="post.commentCount != null" :aria-label="post.commentCount + ' 条评论'">
-                                    <UiIcon><ChatDotRound /></UiIcon>{{ post.commentCount }}
-                                </span>
-                            </div>
-                            <img v-if="cover" :key="cover" class="row-cover row-cover-image" :src="cover" alt=""
-                                width="120" height="75" loading="lazy" decoding="async"
-                                @error="$event.currentTarget.hidden = true" />
-                            <span class="row-cover row-cover--default" :data-cover="defaultCover" aria-hidden="true"></span>
-                        </li>
+                    <ul v-else class="activity-list" aria-label="文章列表">
+                        <ArticleListCard v-for="post in posts" :key="post.id" :post="post" />
                     </ul>
                 </div>
 
@@ -77,12 +51,11 @@
 </template>
 
 <script setup>
-import { UiIcon } from '@/components/ui/primitives.js';
 import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { MessageCircleMore as ChatDotRound, Eye as View } from '@/components/ui/icons.js';
 import { CATEGORY_ENUM, CATEGORY_NAMES, CONTENT_TYPE_ENUM } from '@/constants';
-import { articleBoards, boardForCategory, boardLocation } from '@/views/article/_domain/boards.js';
+import { articleBoards } from '@/views/article/_domain/boards.js';
+import ArticleListCard from '@/views/article/components/ArticleListCard.vue';
 import ArticleSearchBar from './components/ArticleSearchBar.vue';
 import ArticleTagFilter from './components/ArticleTagFilter.vue';
 import { articlePageSize, useHomeLogic } from './_hooks/useHomeLogic.js';
@@ -141,19 +114,6 @@ const filters = computed(() => {
 });
 
 const { posts, total, loading, failed, retry } = useHomeLogic(filters);
-const defaultCovers = ['software', 'everyday', 'thinking', 'other'];
-const articleRows = computed(() => posts.value.map((post) => {
-    const postBoard = boardForCategory(post.category);
-    const boardCover = postBoard?.slug;
-    return {
-        post,
-        postBoard,
-        cover: typeof post.cover === 'string' ? post.cover.trim() : '',
-        defaultCover: boardCover && boardCover !== 'other'
-            ? boardCover
-            : defaultCovers[Number(post.id) % defaultCovers.length] ?? 'other'
-    };
-}));
 const pageCount = computed(() => Math.ceil(total.value / articlePageSize));
 
 watch(() => [route.path, keyword.value], () => { searchInput.value = keyword.value; }, { immediate: true });
@@ -176,32 +136,16 @@ function clearSearch() {
     searchInput.value = '';
     submitSearch();
 }
-
-const dateLabel = (value) => value.slice(0, 10);
 </script>
 
 <style scoped>
 .article-browser {
     --browse-surface: var(--bg-color-white);
-    --browse-hover: color-mix(in srgb, var(--color-primary) 4%, var(--browse-surface));
     --browse-inset: color-mix(in srgb, var(--text-color-primary) 6%, var(--workspace-content-surface));
     --browse-active: color-mix(in srgb, var(--color-primary) 10%, var(--browse-surface));
     color: var(--text-color-primary);
     font-family: "Inter", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
 }
-
-.article-list {
-    display: grid;
-    gap: 16px;
-    list-style: none;
-    padding: 0;
-    margin: 0;
-}
-
-[data-tone='blue'] { --board-color: #4f68ab; --board-ink: #354e8c; }
-[data-tone='green'] { --board-color: #54806a; --board-ink: #385d4b; }
-[data-tone='purple'] { --board-color: #8664a4; --board-ink: #694786; }
-[data-tone='neutral'] { --board-color: #77808d; --board-ink: var(--text-color-regular); }
 
 .browse-title {
     position: absolute;
@@ -304,67 +248,6 @@ const dateLabel = (value) => value.slice(0, 10);
 .filter-chip { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .filter-chip:hover, .quiet-button:hover { background: var(--browse-active); }
 
-.article-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 18px;
-    padding: 16px 18px;
-    border-radius: 12px;
-    background: var(--browse-surface);
-}
-
-.article-row:hover, .article-row:focus-within { background: var(--browse-hover); }
-.article-summary { min-width: 0; margin-inline-end: auto; }
-.row-title { margin: 0 0 6px; font-size: 16px; line-height: 1.5; font-weight: 650; overflow-wrap: anywhere; }
-.row-title a { color: inherit; text-decoration: none; }
-.row-title a:hover { color: var(--color-primary-hover, var(--color-primary)); }
-
-.row-meta, .row-stats, .row-stats span {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    color: var(--text-color-secondary);
-    font-size: 12px;
-}
-
-.row-meta { flex-wrap: wrap; }
-.row-board {
-    padding: 2px 7px;
-    border-radius: 5px;
-    background: color-mix(in srgb, var(--board-color) 12%, var(--browse-surface));
-    color: var(--board-ink);
-    font-weight: 600;
-}
-.row-board { text-decoration: none; overflow-wrap: anywhere; }
-.row-board:hover { text-decoration: underline; }
-.row-author { overflow-wrap: anywhere; }
-.row-stats { flex-shrink: 0; gap: 14px; font-variant-numeric: tabular-nums; }
-.row-stats span { gap: 5px; }
-.row-stats .ui-icon { font-size: 14px; }
-.row-cover {
-    display: block;
-    flex: none;
-    width: 120px;
-    height: auto;
-    aspect-ratio: 8 / 5;
-    border-radius: 8px;
-    background: var(--browse-inset);
-    object-fit: cover;
-}
-.row-cover--default {
-    background-image: url('@/assets/home/article-cover-atlas.jpg');
-    background-repeat: no-repeat;
-    /* Center-crop the 2:1 illustrations into the 8:5 thumbnail. */
-    background-size: 250% 200%;
-    background-position: 8.333% 0;
-}
-.row-cover--default[data-cover='everyday'] { background-position: 91.667% 0; }
-.row-cover--default[data-cover='thinking'] { background-position: 8.333% 100%; }
-.row-cover--default[data-cover='other'] { background-position: 91.667% 100%; }
-.row-cover-image[hidden],
-.row-cover-image:not([hidden]) + .row-cover--default { display: none; }
-
 .quiet-button { display: inline-block; }
 .pagination { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 18px; }
 
@@ -382,9 +265,5 @@ const dateLabel = (value) => value.slice(0, 10);
     .browse-search-area { min-height: 78px; margin-bottom: 12px; padding: 12px; }
     .browse-search-area::before,
     .browse-search-area::after { display: none; }
-    .article-list { gap: 12px; }
-    .article-row { gap: 12px; padding: 12px 11px; }
-    .row-stats { display: none; }
-    .row-cover { width: clamp(70px, 20vw, 88px); border-radius: 6px; }
 }
 </style>

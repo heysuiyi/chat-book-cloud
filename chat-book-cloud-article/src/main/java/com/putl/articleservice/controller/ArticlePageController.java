@@ -13,6 +13,7 @@ import com.putl.articleservice.service.ArticlePageService;
 import com.putl.articleservice.utils.PageResult;
 import fun.amireux.chat.book.framework.common.context.UserContext;
 import fun.amireux.chat.book.framework.common.pojo.CommonResult;
+import fun.amireux.chat.book.framework.common.pojo.ErrorType;
 import fun.amireux.chat.book.framework.mvc.security.annotation.RequireAdmin;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -80,8 +81,11 @@ public class ArticlePageController {
     @Operation(summary = "获取用户收藏文章列表")
     @PostMapping("/userCollectPage")
     public CommonResult<PageResult<ArticleListVO>> getUserCollectPage(@Valid @RequestBody PageRequestDTO request) {
-        Integer userId = Integer.valueOf(UserContext.getUserId());
-        return CommonResult.success(articlePageService.getUserCollectPage(request.getPageNo(), request.getPageSize(), userId));
+        String userId = UserContext.getUserId();
+        if (userId == null) {
+            return CommonResult.error(ErrorType.ERROR_401);
+        }
+        return CommonResult.success(articlePageService.getUserCollectPage(request.getPageNo(), request.getPageSize(), Integer.valueOf(userId)));
     }
 
     @Operation(summary = "获取用户发布的文章列表")

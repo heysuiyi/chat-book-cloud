@@ -3,26 +3,16 @@
         <Teleport to="#workspace-agent-sessions" defer>
             <SessionSidebar />
         </Teleport>
-        <ChatController>
-            <template #header-actions>
-                <UiButton class="new-session-action" plain aria-label="新建对话" @click="store.openFreshSession">
-                    <UiIcon aria-hidden="true"><Plus /></UiIcon>
-                    <span class="new-session-label">新建对话</span>
-                </UiButton>
-            </template>
-        </ChatController>
+        <ChatController />
     </div>
 </template>
 
 <script setup>
-import UiButton from '@/components/ui/UiButton.vue';
-import { UiIcon } from '@/components/ui/primitives.js';
 import { onBeforeUnmount, onMounted, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { useAgentStudioStore } from '@/store/agentStudio.js';
 import SessionSidebar from '@/views/creator/components/agent/SessionSidebar.vue';
 import ChatController from '@/views/creator/components/agent/ChatController.vue';
-import { Plus } from '@/components/ui/icons.js';
 
 const route = useRoute();
 const store = useAgentStudioStore();
@@ -64,22 +54,5 @@ onBeforeUnmount(() => {
     flex-direction: column;
     overflow: hidden;
     background: var(--bg-color-white);
-}
-
-.new-session-action {
-    gap: 6px;
-    margin: 0;
-    border-radius: 8px;
-}
-
-@media (max-width: 480px) {
-    .new-session-action {
-        width: 36px;
-        padding: 0;
-    }
-
-    .new-session-label {
-        display: none;
-    }
 }
 </style>

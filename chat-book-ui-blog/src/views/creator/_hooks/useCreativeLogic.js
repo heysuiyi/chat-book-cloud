@@ -1,7 +1,7 @@
 import { ref, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
 import { notify, confirmAction } from '@/utils/feedback.js';
-import { getUserArticlePage, deleteArticle } from '@/views/article/_domain/article.js';
+import { getUserArticlePage, deleteArticle, getCreatorDashboard } from '@/views/article/_domain/article.js';
 
 export function useCreativeLogic() {
     const router = useRouter();
@@ -12,6 +12,29 @@ export function useCreativeLogic() {
     const currentPage = ref(1);
     const loading = ref(false);
     const failed = ref(false);
+    const dashboard = ref(null);
+    const dashboardLoading = ref(true);
+    const dashboardFailed = ref(false);
+    let dashboardRequest = 0;
+
+    const fetchDashboard = async () => {
+        const requestId = ++dashboardRequest;
+        dashboardLoading.value = true;
+        dashboardFailed.value = false;
+        try {
+            const response = await getCreatorDashboard();
+            if (requestId !== dashboardRequest) return;
+            if (!response?.totals || !Array.isArray(response.dailyArticles) || response.dailyArticles.length < 30
+                || !Array.isArray(response.topArticles)) {
+                throw new Error('Invalid creator dashboard');
+            }
+            dashboard.value = response;
+        } catch {
+            if (requestId === dashboardRequest) dashboardFailed.value = true;
+        } finally {
+            if (requestId === dashboardRequest) dashboardLoading.value = false;
+        }
+    };
 
     const fetchArticles = async () => {
         loading.value = true;
@@ -35,10 +58,6 @@ export function useCreativeLogic() {
         fetchArticles();
     };
 
-    const handleOpenAgent = () => {
-        router.push('/creative/agent');
-    };
-
     const handleEdit = (article) => {
         router.push(`/text/${article.id}`);
     };
@@ -57,7 +76,10 @@ export function useCreativeLogic() {
 
             await deleteArticle(article.id);
             notify.success('文章删除成功');
+            const lastPage = Math.max(1, Math.ceil((totalArticles.value - 1) / pageSize.value));
+            currentPage.value = Math.min(currentPage.value, lastPage);
             fetchArticles();
+            fetchDashboard();
         } catch (e) {
             // Cancelled deletion
         }
@@ -65,6 +87,7 @@ export function useCreativeLogic() {
 
     onMounted(() => {
         fetchArticles();
+        fetchDashboard();
     });
 
     return {
@@ -76,7 +99,10 @@ export function useCreativeLogic() {
         failed,
         fetchArticles,
         handlePageChange,
-        handleOpenAgent,
+        dashboard,
+        dashboardLoading,
+        dashboardFailed,
+        fetchDashboard,
         handleEdit,
         handleDelete
     };

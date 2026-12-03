@@ -25,7 +25,7 @@ public class FeignClientsConfig {
     public RequestInterceptor requestInterceptor() {
         return template -> {
             String userId = UserContext.getUserId();
-            if (userId != null) {
+            if (userId != null && !template.headers().containsKey("X-User-Id")) {
                 // 传递用户ID
                 template.header("X-User-Id", userId);
                 // 传递用户名

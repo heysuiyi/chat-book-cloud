@@ -173,6 +173,8 @@ authentication:
       pattern: /api/article/userCollectPage
     - name: user-article-page-api
       pattern: /api/article/userArticlePage
+    - name: creator-dashboard-api
+      pattern: /api/article/creator/dashboard
     - name: user-draft-page-api
       pattern: /api/article/userDraftArticlePage
     - name: user-follow

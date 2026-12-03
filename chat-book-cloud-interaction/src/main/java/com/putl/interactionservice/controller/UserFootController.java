@@ -59,6 +59,16 @@ public class UserFootController {
         return CommonResult.success(collection);
     }
 
+    @Operation(summary = "获取当前用户收藏的文章 ID")
+    @GetMapping("/collectedArticleIds")
+    public CommonResult<List<Integer>> getCollectedArticleIds() {
+        String userId = UserContext.getUserId();
+        if (userId == null) {
+            return CommonResult.error(ErrorType.ERROR_401);
+        }
+        return CommonResult.success(userFootService.getCollectedArticleIds(Integer.parseInt(userId)));
+    }
+
     @Operation(summary = "更新评论记录")
     @PostMapping("/comment")
     public CommonResult<Integer> updateComment(@RequestParam Integer articleId) {

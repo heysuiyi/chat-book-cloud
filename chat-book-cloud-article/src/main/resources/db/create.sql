@@ -13,7 +13,8 @@ create table article
     creation_statement varchar(128) default ''           not null comment '创作声明，逗号分隔 PERSONAL_VIEW/NETWORK_SOURCE/AI_ASSISTED',
     status        tinyint      default 0                 not null comment '文章状态 0-草稿、1待审核、2已发布、-1删除',
     create_time   datetime     default CURRENT_TIMESTAMP not null comment '创建时间',
-    update_time   datetime     default CURRENT_TIMESTAMP not null comment '最后更新时间'
+    update_time   datetime     default CURRENT_TIMESTAMP not null comment '最后更新时间',
+    key idx_article_user_status_id (user_id, status, id)
 )
     comment '文章表' row_format = DYNAMIC;
 

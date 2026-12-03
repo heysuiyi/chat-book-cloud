@@ -35,6 +35,8 @@ import java.util.stream.Collectors;
 @Service
 @RequiredArgsConstructor
 public class UserFootServiceImpl extends ServiceImpl<UserFootMapper, UserFootDO> implements UserFootService {
+    private static final int ARTICLE_DOCUMENT_TYPE = 1;
+
     private final UserFootMapper userFootMapper;
     private final ArticleClient articleClient;
     private final ArticleStatMapper articleStatMapper;
@@ -116,6 +118,15 @@ public class UserFootServiceImpl extends ServiceImpl<UserFootMapper, UserFootDO>
         changeCollectCount(articleId, status == 1 ? 1 : -1);
         hotArticleRankService.recordCollection(articleId, status == 1);
         return status;
+    }
+
+    @Override
+    public List<Integer> getCollectedArticleIds(Integer userId) {
+        return userFootMapper.selectObjs(Wrappers.<UserFootDO>lambdaQuery()
+            .select(UserFootDO::getDocumentId)
+            .eq(UserFootDO::getUserId, userId)
+            .eq(UserFootDO::getDocumentType, ARTICLE_DOCUMENT_TYPE)
+            .eq(UserFootDO::getCollectionStat, 1));
     }
 
     @Override

@@ -13,6 +13,7 @@ import org.springframework.cloud.openfeign.FeignClient;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 
 import java.util.List;
@@ -28,6 +29,10 @@ public interface InteractionClient {
 
     @PostMapping("/interaction/foot/collection")
     CommonResult<Integer> updateCollection(@RequestParam("articleId") Integer articleId);
+
+    @GetMapping("/interaction/foot/collectedArticleIds")
+    CommonResult<List<Integer>> getCollectedArticleIds(@RequestHeader("X-User-Id") String userId,
+                                                      @RequestHeader("X-Internal-Token") String internalToken);
 
     @PostMapping("/interaction/foot/comment")
     CommonResult<Integer> updateComment(@RequestParam("articleId") Integer articleId);

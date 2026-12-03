@@ -6,6 +6,7 @@ import com.putl.articleservice.controller.dto.AdminArticlePageRequestDTO;
 import com.putl.articleservice.controller.dto.MultiFilterPageRequestDTO;
 import com.putl.articleservice.controller.vo.ArticleListVO;
 import com.putl.articleservice.enums.ArticleStatus;
+import com.putl.articleservice.exception.BusinessException;
 import com.putl.articleservice.mapper.entity.ArticleDO;
 import com.putl.articleservice.service.ArticlePageService;
 import com.putl.articleservice.service.AuthorTagService;
@@ -13,6 +14,7 @@ import com.putl.articleservice.service.SystemTagService;
 import com.putl.articleservice.utils.PageResult;
 import com.putl.interactionservice.api.InteractionClient;
 import fun.amireux.chat.book.framework.common.pojo.CommonResult;
+import fun.amireux.chat.book.framework.common.utils.InternalTokenUtil;
 import fun.amireux.chat.book.framework.redis.constant.RedisKeyConstants;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
@@ -65,6 +67,8 @@ public class ArticlePagePageServiceImpl extends BaseAbstractArticle implements A
 
     @Value("${spring.profiles.active:local}")
     private String env;
+    @Value("${authentication.internal-secret:chat-book-cloud-internal-secret-key-2026}")
+    private String internalSecret;
 
     /**
      * 获取最新文章列表，按照创建时间倒序排列。
@@ -466,11 +470,19 @@ public class ArticlePagePageServiceImpl extends BaseAbstractArticle implements A
      */
     @Override
     public PageResult<ArticleListVO> getUserCollectPage(Integer pageNo, Integer pageSize, Integer userId) {
-        List<Integer> articleIdList = new ArrayList<>();
+        String internalToken = InternalTokenUtil.generateSignature(userId + "::null", internalSecret);
+        CommonResult<List<Integer>> result = interactionClient.getCollectedArticleIds(userId.toString(), internalToken);
+        if (result == null || !result.isSuccess() || result.getData() == null) {
+            throw new BusinessException(503, "收藏记录暂时无法加载");
+        }
+        List<Integer> articleIdList = result.getData();
+        if (articleIdList.isEmpty()) {
+            return PageResult.empty();
+        }
         return toBean(pageNo, pageSize, Wrappers.<ArticleDO>lambdaQuery()
-                .eq(ArticleDO::getUserId, userId)
+                .eq(ArticleDO::getStatus, ArticleStatus.PUBLISHED)
                 .in(ArticleDO::getId, articleIdList)
-                .orderByDesc(ArticleDO::getCreateTime));
+                .orderByDesc(ArticleDO::getCreateTime, ArticleDO::getId));
     }
 
     /**
