@@ -175,6 +175,8 @@ authentication:
       pattern: /api/article/userArticlePage
     - name: creator-dashboard-api
       pattern: /api/article/creator/dashboard
+    - name: book-manuscript-api
+      pattern: /api/article/book/**
     - name: user-draft-page-api
       pattern: /api/article/userDraftArticlePage
     - name: user-follow

@@ -1,0 +1,20 @@
+# 三章样稿的版本和依赖验收
+
+样稿《消息队列实践》复用三篇已采用的草稿。表中的版本是测试用版本，实操时请使用工作台显示的草稿 ID 与当前版本。
+
+| 顺序 | 章节 ID | 标题与正文 | 已采用版本 | 声明的依赖 |
+| --- | --- | --- | --- | --- |
+| 1 | `overview` | 消息概览。说明消息生产、投递和消费。 | v1 | 无 |
+| 2 | `consumer` | 消费幂等。消费者按 `orderId` 去重。 | v2 | 术语 `idempotency-key` |
+| 3 | `retry` | 重试。重试沿用原 `orderId`。 | v3 | 术语 `idempotency-key`、`consumer` 的草稿 ID 与 v2 |
+
+术语 `idempotency-key` 的名称为「幂等键」，初始定义为「按 orderId 去重。」。用书稿检查接口得到该定义的指纹，将指纹填入第 2、3 章的术语引用。章节依赖同时记录草稿 ID 和版本，避免换成另一篇恰好同版号的草稿后仍视为有效。
+
+## 验收步骤
+
+1. 将三章按表中顺序检查并冻结，记录返回的 `editionId` 和 `sha256`。下载 Markdown，确认三章顺序、正文和术语表。以 UTF-8 文件执行 `sha256sum`，结果应与回执一致。
+2. 将共享变量改为 `eventId`，保留章节中的旧术语指纹。检查应给第 2、3 章报告 `TERM_CHANGED`，第 1 章保持通过。此时重新冻结应失败。作者复查后再记录新指纹。
+3. 通过现有草稿流程采用第 2 章的新版本，并把书稿清单中的该章版本更新到新值。第 3 章若仍引用旧版第 2 章，应收到 `CHAPTER_CHANGED`。只有审阅确认后才更新第 3 章的前置引用。
+4. 用第 1 步的 `editionId` 再下载，确认文件的 SHA-256 和字节与旧版本一致。第 2、3 步的最新状态仅影响新版本冻结。此样稿验证声明过的引用及版本，隐式术语一致性和跨章节证据复验留给整书检查。
+
+自动化验证覆盖三章样稿、同一术语影响两个章节、前置版本变化以及重启服务后重放旧稿。 [三章检查测试](../chat-book-cloud-article/src/test/java/com/putl/articleservice/service/BookManuscriptServiceTest.java) · [MySQL 持久化测试](../chat-book-cloud-article/src/test/java/com/putl/articleservice/service/impl/WritingPersistenceMysqlTest.java)

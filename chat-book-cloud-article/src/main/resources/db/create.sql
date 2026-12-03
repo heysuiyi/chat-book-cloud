@@ -203,6 +203,15 @@ CREATE TABLE IF NOT EXISTS article_draft_repair_run
     UNIQUE KEY uk_draft_repair_operation (draft_id, operation_id)
 ) ENGINE = InnoDB COMMENT '定点修复运行快照和已提交结果';
 
+CREATE TABLE IF NOT EXISTS article_book_edition
+(
+    id            char(36) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
+    user_id       int NOT NULL,
+    manifest_json longtext NOT NULL,
+    markdown      longtext NOT NULL,
+    create_time   datetime NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT '已冻结的书稿清单和 Markdown 导出';
+
 create table mcp_token
 (
     id             int auto_increment primary key,

@@ -69,3 +69,13 @@ FActScore 将长文本拆为可以单独核实的断言。FEVER 将有证据的�
 **验收结果。** 前端 `npm exec -- vitest run` 的 82 项测试通过，`npm run build` 成功。使用模拟 API 在无头 Chromium 的桌面和手机视口走完工作台实际路由上的审稿、修复、差异和采用。测试还覆盖了资料编辑后要求重新审稿、复验未通过时只显示预览，以及切换会话后忽略迟到的审稿响应。
 
 **下轮入口。** 复跑文章闭环测试，开始三章样稿的术语约定、章节依赖和版本化导出。具备实际模型与真实资料时，按标注样例的记录方式补测审稿覆盖率、复验准确性与成本。
+
+## 第 5 轮 三章书稿与版本化导出
+
+复跑 `4cf4c44` 的 82 项前端和 103 项后端测试，全部通过，包含 MySQL 8.0 的修复运行集成测试。DOC 的分层大纲与局部控制为章级计划提供参考。GNU make 把过期判断限定到声明过的前置条件。Reproducible Builds 将相同输入能产生相同字节作为可复现的定义。本轮用术语定义指纹和前置章的草稿版本明确影响范围，冻结时存档实际 UTF-8 导出结果。 [DOC](https://aclanthology.org/2023.acl-long.190/) · [GNU make](https://www.gnu.org/software/make/manual/html_node/Prerequisite-Types.html) · [Reproducible Builds](https://reproducible-builds.org/docs/definition/)
+
+[三章样稿](writing-harness-book-fixture.md) 验证共享变量改名后只标出引用旧术语的章节，采用新的前置章版本后标出仍引用旧版的后续章节，以及之后下载旧书稿仍能重现原始字节。书稿校验和冻结复用 Article 当前已采用的章稿，未采用的修订候选留给已有作者审阅流程。
+
+**验收结果。** 在 JDK 17 下运行 `mvn -pl chat-book-cloud-gateway,chat-book-cloud-agent,chat-book-cloud-article -am test`，共 108 项通过。MySQL 8.0 验证了旧库迁移、新库初始化、账户隔离、候选采用前后的依赖状态，以及重启服务后的逐字节重放。接口测试核对了鉴权、Markdown 内容类型和下载字节的 SHA-256。
+
+**下轮入口。** 复跑三章样稿、权限和重放测试，再做整书验收的首个切片，优先检查未声明的共享术语冲突、跨章来源可追溯性及较长书稿的导出。真实模型与人工标注语料上的准确率评估仍待执行。

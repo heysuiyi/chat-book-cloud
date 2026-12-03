@@ -120,6 +120,21 @@ flowchart LR
 
 例如写一本《面向后端开发者的消息队列实践》。全书约定贯穿案例使用订单事件，第 2 章给出事件字段，第 3 章用该字段讲消费者幂等，第 4 章在同一案例上讲重试。若作者把幂等标识从 `orderId` 改为 `eventId`，系统应列出引用该术语或示例的具体小节供复查。第 1 章只介绍消息队列的使用场景，可以继续沿用。导出时固定各章采用的版本及引用，以便复现同一稿件。
 
+### 书稿清单校验与冻结
+
+作者通过 Article 服务提交一份有序的书稿清单。每章固定 `draftId` 和 `versionNo`，使用已有草稿审阅与采用流程维护正文。共享术语以 `termId` 标识，名称与定义计算稳定指纹。已声明的引用携带审阅时的 `revision`。前置章节引用同时携带章节 ID、草稿 ID 和版本，并须在依赖章节之前出现。
+
+| 请求 | 行为 |
+| --- | --- |
+| `POST /api/article/book/check` | 接收 `bookId`、`title`、`glossary` 和有序的 `chapters`。返回 `ready`、当前 `termRevisions` 和分章问题，指出哪些草稿或引用需复查。 |
+| `POST /api/article/book/editions` | 校验同一份清单，读取作者当前采用版本与正文。通过后保存清单、渲染格式、SHA-256 与 UTF-8 Markdown，返回唯一的 `editionId`。 |
+| `GET /api/article/book/editions/{editionId}` | 由版本所有者读取已冻结的清单和指纹。 |
+| `GET /api/article/book/editions/{editionId}/markdown` | 下载该版本保存的 Markdown 字节。重复下载使用先前保存的内容。 |
+
+`glossary` 项包括 `termId`、`name` 和 `definition`。章节项包含 `chapterId`、`title`、`draftId`、`versionNo`，以及可选的 `terms` 和 `prerequisites`。`terms` 项使用 `termId` 和 `revision`，`prerequisites` 项使用 `chapterId`、`draftId` 和 `versionNo`。首次可先检查草稿 ID 与版本，读取 `termRevisions` 后声明已经审阅的引用。术语变化使直接引用旧指纹的章节进入待复查状态。采用新的前置章节版本后，引用旧版的后续章节进入待复查状态。
+
+已有 Article 数据库先执行书稿版本迁移。当前每次冻结形成一份作者私有的 Markdown 版本，并保存实际导出内容。清单由 API 调用方维护，章节状态依赖显式声明的引用和当前已采用正文。 [三章样稿](writing-harness-book-fixture.md) · [数据库迁移](../chat-book-cloud-article/src/main/resources/db/migrate-book-edition.sql) · [书稿接口](../chat-book-cloud-article/src/main/java/com/putl/articleservice/controller/BookManuscriptController.java)
+
 ## 按节首稿接入与评估
 
 已有草稿的审稿与修复闭环通过验收后，再把校验和返修步骤接到按节首稿生成流程。

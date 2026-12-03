@@ -2,14 +2,23 @@ package com.putl.articleservice.service.impl;
 
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.extension.spring.MybatisSqlSessionFactoryBean;
+import com.putl.articleservice.api.dto.CreateDraftRequest;
 import com.putl.articleservice.api.dto.CreateDraftVersionRequest;
 import com.putl.articleservice.api.dto.DraftRepairRunResult;
 import com.putl.articleservice.api.dto.DraftVersionAdoptRequest;
 import com.putl.articleservice.api.dto.FinishDraftRepairRequest;
 import com.putl.articleservice.api.dto.StartDraftRepairRequest;
+import com.putl.articleservice.mapper.ArticleBookEditionMapper;
 import com.putl.articleservice.mapper.ArticleDraftMapper;
 import com.putl.articleservice.mapper.ArticleDraftRepairRunMapper;
 import com.putl.articleservice.mapper.ArticleDraftVersionMapper;
+import com.putl.articleservice.model.book.BookManuscript;
+import com.putl.articleservice.model.book.BookManuscript.Chapter;
+import com.putl.articleservice.model.book.BookManuscript.ChapterReference;
+import com.putl.articleservice.model.book.BookManuscript.Term;
+import com.putl.articleservice.model.book.BookManuscript.TermReference;
+import com.putl.articleservice.model.book.BookManuscriptCheck.Code;
+import com.putl.articleservice.service.BookManuscriptService;
 import com.putl.articleservice.service.DraftService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
@@ -26,21 +35,23 @@ import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.transaction.annotation.EnableTransactionManagement;
 
 import java.sql.Statement;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @EnabledIfEnvironmentVariable(named = "WRITING_REPAIR_MYSQL_URL", matches = ".+")
-class DraftRepairMysqlTest {
+class WritingPersistenceMysqlTest {
 
     @Test
     void rollsBackAnIncompleteCommitAndReusesAConcurrentSuccessfulCommit() throws Exception {
-        var datasource = new DriverManagerDataSource(System.getenv("WRITING_REPAIR_MYSQL_URL"),
-                System.getenv("WRITING_REPAIR_MYSQL_USER"), System.getenv("WRITING_REPAIR_MYSQL_PASSWORD"));
+        var datasource = datasource();
         var migration = new ResourceDatabasePopulator(new ClassPathResource("db/migrate-draft-repair-run.sql"));
         migration.execute(datasource);
         migration.execute(datasource);
@@ -108,6 +119,76 @@ class DraftRepairMysqlTest {
         }
     }
 
+    @Test
+    void freezesThreeChaptersAndReplaysTheEditionAfterAnAdoption() throws Exception {
+        var datasource = datasource();
+        var migration = new ResourceDatabasePopulator(new ClassPathResource("db/migrate-book-edition.sql"));
+        migration.execute(datasource);
+        migration.execute(datasource);
+        String editionId;
+        byte[] firstDownload;
+        try (var context = serviceContext(datasource)) {
+            var drafts = context.getBean(DraftService.class);
+            var books = context.getBean(BookManuscriptService.class);
+            int intro = createChapter(drafts, "概览", "消息从生产者送到消费者。\n");
+            int consumer = createChapter(drafts, "幂等", "按 orderId 去重。\n");
+            int retry = createChapter(drafts, "重试", "失败后沿用原 orderId。📨\n");
+            var glossary = List.of(new Term("dedupe", "幂等键", "按 orderId 去重。"));
+            var overview = new Chapter("intro", "概览", intro, 1, null, null);
+            String termRevision = books.check(701, new BookManuscript("queue", "消息队列实践", glossary, List.of(overview)))
+                    .termRevisions().get("dedupe");
+            var termRefs = List.of(new TermReference("dedupe", termRevision));
+            var retryChapter = new Chapter("retry", "重试", retry, 1, termRefs,
+                    List.of(new ChapterReference("consumer", consumer, 1)));
+            var original = new BookManuscript("queue", "消息队列实践", glossary, List.of(overview,
+                    new Chapter("consumer", "幂等", consumer, 1, termRefs, null), retryChapter));
+
+            var published = books.freeze(701, original);
+            editionId = published.editionId();
+            firstDownload = books.download(701, editionId);
+            assertEquals(original, books.getEdition(701, editionId).manuscript());
+            assertThrows(IllegalArgumentException.class, () -> books.download(702, editionId));
+            assertEquals(List.of(Code.DRAFT_UNAVAILABLE, Code.DRAFT_UNAVAILABLE, Code.DRAFT_UNAVAILABLE),
+                    books.check(702, original).issues().stream().map(issue -> issue.code()).toList());
+
+            var candidate = new CreateDraftVersionRequest();
+            candidate.setDraftId(consumer);
+            candidate.setBaseVersionNo(1);
+            candidate.setSourceType("OPTIMIZE");
+            candidate.setTitle("幂等");
+            candidate.setContent("按 eventId 去重。\n");
+            int version = drafts.createDraftVersion(candidate).getVersionNo();
+            var amended = new BookManuscript("queue", "消息队列实践", glossary, List.of(overview,
+                    new Chapter("consumer", "幂等", consumer, version, termRefs, null), retryChapter));
+            assertTrue(books.check(701, original).ready());
+            assertEquals(Code.DRAFT_VERSION_CHANGED, books.check(701, amended).issues().get(0).code());
+            var adoption = new DraftVersionAdoptRequest();
+            adoption.setDraftId(consumer);
+            adoption.setBaseVersionNo(1);
+            adoption.setVersionNo(version);
+            drafts.adoptVersion(adoption);
+            assertEquals(List.of(Code.CHAPTER_CHANGED),
+                    books.check(701, amended).issues().stream().map(issue -> issue.code()).toList());
+        }
+        try (var restarted = serviceContext(datasource)) {
+            assertArrayEquals(firstDownload, restarted.getBean(BookManuscriptService.class).download(701, editionId));
+        }
+    }
+
+    private DriverManagerDataSource datasource() {
+        return new DriverManagerDataSource(System.getenv("WRITING_REPAIR_MYSQL_URL"),
+                System.getenv("WRITING_REPAIR_MYSQL_USER"), System.getenv("WRITING_REPAIR_MYSQL_PASSWORD"));
+    }
+
+    private int createChapter(DraftService drafts, String title, String content) {
+        var request = new CreateDraftRequest();
+        request.setUserId(701);
+        request.setTitle(title);
+        request.setContent(content);
+        request.setSourceType("CREATE");
+        return drafts.createDraft(request).getDraftId();
+    }
+
     private int candidateCount(JdbcTemplate sql, int draftId) {
         return sql.queryForObject("SELECT COUNT(*) FROM article_draft_version WHERE draft_id = ?", Integer.class, draftId);
     }
@@ -121,12 +202,15 @@ class DraftRepairMysqlTest {
         configuration.addMapper(ArticleDraftMapper.class);
         configuration.addMapper(ArticleDraftVersionMapper.class);
         configuration.addMapper(ArticleDraftRepairRunMapper.class);
+        configuration.addMapper(ArticleBookEditionMapper.class);
         var template = new SqlSessionTemplate(sessions);
         var context = new AnnotationConfigApplicationContext();
         context.register(Transactions.class);
         context.registerBean(DataSourceTransactionManager.class, () -> new DataSourceTransactionManager(datasource));
         context.registerBean(DraftService.class, () -> new DraftServiceImpl(template.getMapper(ArticleDraftMapper.class),
                 template.getMapper(ArticleDraftVersionMapper.class), template.getMapper(ArticleDraftRepairRunMapper.class)));
+        context.registerBean(BookManuscriptService.class, () -> new BookManuscriptService(
+                template.getMapper(ArticleDraftMapper.class), template.getMapper(ArticleBookEditionMapper.class)));
         context.refresh();
         return context;
     }
