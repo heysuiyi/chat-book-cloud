@@ -17,7 +17,6 @@ export { default as FileCheck } from '@lucide/vue/dist/esm/icons/file-check.mjs'
 export { default as FileText } from '@lucide/vue/dist/esm/icons/file-text.mjs';
 export { default as Files } from '@lucide/vue/dist/esm/icons/files.mjs';
 export { default as Folder } from '@lucide/vue/dist/esm/icons/folder.mjs';
-export { default as Headphones } from '@lucide/vue/dist/esm/icons/headphones.mjs';
 export { default as House } from '@lucide/vue/dist/esm/icons/house.mjs';
 export { default as ImageUp } from '@lucide/vue/dist/esm/icons/image-up.mjs';
 export { default as List } from '@lucide/vue/dist/esm/icons/list.mjs';
@@ -40,6 +39,7 @@ export { default as Search } from '@lucide/vue/dist/esm/icons/search.mjs';
 export { default as Send } from '@lucide/vue/dist/esm/icons/send.mjs';
 export { default as Star } from '@lucide/vue/dist/esm/icons/star.mjs';
 export { default as Tag } from '@lucide/vue/dist/esm/icons/tag.mjs';
+export { default as ThumbsUp } from '@lucide/vue/dist/esm/icons/thumbs-up.mjs';
 export { default as User } from '@lucide/vue/dist/esm/icons/user.mjs';
 export { default as UserRound } from '@lucide/vue/dist/esm/icons/user-round.mjs';
 export { default as WandSparkles } from '@lucide/vue/dist/esm/icons/wand-sparkles.mjs';

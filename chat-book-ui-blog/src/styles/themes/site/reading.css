@@ -36,6 +36,7 @@
     --article-paper-border: rgba(210, 191, 175, 0.7);
     --article-paper-shadow: 0 18px 40px rgba(68, 50, 38, 0.08), 0 2px 8px rgba(68, 50, 38, 0.04);
     --article-header-divider: rgba(196, 136, 101, 0.22);
+    --article-title-font: "Iowan Old Style", "Palatino Linotype", "Source Han Serif SC", "Songti SC", "SimSun", serif;
     --article-title-color: #241a15;
     --article-meta-color: #7a6d61;
     --article-meta-value: #5a453a;

@@ -58,9 +58,9 @@ const metaBadges = computed(() => {
 <style scoped>
 .article-board-link {
     display: inline-block;
-    margin-bottom: 16px;
+    margin-bottom: var(--space-3);
     padding: 4px 10px;
-    border-radius: 6px;
+    border-radius: var(--border-radius-base);
     background: color-mix(in srgb, var(--color-primary) 8%, transparent);
     color: var(--color-primary);
     text-decoration: none;
@@ -77,7 +77,7 @@ const metaBadges = computed(() => {
     display: flex;
     flex-wrap: wrap;
     gap: 10px;
-    margin: 14px 0 20px;
+    margin: 0 0 var(--space-4);
 }
 
 .article-badge {

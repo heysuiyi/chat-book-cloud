@@ -24,7 +24,7 @@
                 <button class="rail-utility" type="button" aria-label="全站搜索" title="全站搜索" @click="searchOpen = true">
                     <UiIcon><Search /></UiIcon>
                 </button>
-                <UiDropdown v-if="signedIn" placement="right-end" @command="accountAction">
+                <UiDropdown v-if="signedIn" class="rail-account" placement="right-end" @command="accountAction">
                     <button class="rail-utility" type="button" aria-label="账户菜单" title="账户菜单">
                         <UiAvatar :size="28" :src="profile?.photo">{{ profile?.username?.slice(0, 1) || '我' }}</UiAvatar>
                     </button>
@@ -262,6 +262,7 @@ async function accountAction(command) {
 .rail-link.is-selected { background: var(--workspace-selection); color: var(--color-primary-active); }
 .rail-utility { height: 36px; }
 .rail-bottom { margin-top: auto; }
+.rail-account :deep(.ui-dropdown__trigger) { flex: 1; }
 .rail-link:not(.is-selected):hover, .rail-utility:hover, .section-link:hover {
     background: var(--workspace-hover);
     color: var(--text-color-primary);
