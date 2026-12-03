@@ -4,9 +4,11 @@ import com.putl.agentservice.model.dto.AdoptDraftVersionRequest;
 import com.putl.agentservice.model.dto.ExtractSummaryRequest;
 import com.putl.agentservice.model.dto.GenerateDraftRequest;
 import com.putl.agentservice.model.dto.OptimizeDraftRequest;
+import com.putl.agentservice.model.dto.ReviewDraftRequest;
 import com.putl.agentservice.model.vo.ArticleSummaryResponse;
 import com.putl.agentservice.model.vo.DraftGenerateResponse;
 import com.putl.agentservice.model.vo.DraftOptimizeResponse;
+import com.putl.agentservice.model.vo.DraftReviewReport;
 import com.putl.agentservice.draft.FirstDraftService;
 import com.putl.agentservice.draft.DraftRevisionService;
 import fun.amireux.chat.book.framework.common.pojo.CommonResult;
@@ -41,6 +43,12 @@ public class DraftWorkflowController {
     @PostMapping("/optimize")
     public CommonResult<DraftOptimizeResponse> optimize(@RequestBody OptimizeDraftRequest request) {
         return CommonResult.success(draftRevisionService.optimizeDraft(request));
+    }
+
+    @Operation(summary = "根据指定版本和资料对草稿审稿")
+    @PostMapping("/review")
+    public CommonResult<DraftReviewReport> review(@RequestBody ReviewDraftRequest request) {
+        return CommonResult.success(draftRevisionService.reviewDraft(request));
     }
 
     @Operation(summary = "提取文章摘要")

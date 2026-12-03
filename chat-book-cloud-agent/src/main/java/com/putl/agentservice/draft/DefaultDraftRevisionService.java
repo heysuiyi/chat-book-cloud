@@ -7,12 +7,13 @@ import com.putl.agentservice.mapper.entity.AgentSessionDO;
 import com.putl.agentservice.model.dto.AdoptDraftVersionRequest;
 import com.putl.agentservice.model.dto.ExtractSummaryRequest;
 import com.putl.agentservice.model.dto.OptimizeDraftRequest;
+import com.putl.agentservice.model.dto.ReviewDraftRequest;
 import com.putl.agentservice.model.vo.AiInvocationResult;
 import com.putl.agentservice.model.vo.ArticleDraftResult;
 import com.putl.agentservice.model.vo.ArticleSummaryResponse;
 import com.putl.agentservice.model.vo.DraftOptimizeResponse;
+import com.putl.agentservice.model.vo.DraftReviewReport;
 import com.putl.agentservice.runtime.WritingAgentRuntime;
-import com.putl.agentservice.draft.DraftRevisionService;
 import com.putl.articleservice.api.ArticleClient;
 import com.putl.articleservice.api.dto.CreateDraftResponse;
 import com.putl.articleservice.api.dto.CreateDraftVersionRequest;
@@ -32,13 +33,16 @@ public class DefaultDraftRevisionService implements DraftRevisionService {
     private final ModelTaskGateway modelTaskGateway;
     private final WritingPlanService writingPlans;
     private final ArticleClient articleClient;
+    private final DraftEvidenceReview evidenceReview;
 
     public DefaultDraftRevisionService(WritingAgentRuntime runtime, ModelTaskGateway modelTaskGateway,
-                                        WritingPlanService writingPlans, ArticleClient articleClient) {
+                                        WritingPlanService writingPlans, ArticleClient articleClient,
+                                        DraftEvidenceReview evidenceReview) {
         this.runtime = runtime;
         this.modelTaskGateway = modelTaskGateway;
         this.writingPlans = writingPlans;
         this.articleClient = articleClient;
+        this.evidenceReview = evidenceReview;
     }
 
     @Override
@@ -47,10 +51,7 @@ public class DefaultDraftRevisionService implements DraftRevisionService {
                 || request.getEditMode() == null || !StringUtils.hasText(request.getInstruction())) {
             throw new IllegalArgumentException("请指定草稿基准版本、修改方式和修改要求");
         }
-        DraftDetailDTO draft = requireWritingDraft(request.getSessionId(), request.getDraftId());
-        if (!Objects.equals(draft.getCurrentVersionNo(), request.getBaseVersionNo())) {
-            throw new IllegalArgumentException("草稿基准版本已变化，请刷新后重新修改");
-        }
+        DraftDetailDTO draft = requireBaseDraft(request.getSessionId(), request.getDraftId(), request.getBaseVersionNo());
 
         ArticleDraftResult candidate = runtime.editDraft(draft, request.getInstruction().strip(), request.getEditMode());
 
@@ -81,6 +82,15 @@ public class DefaultDraftRevisionService implements DraftRevisionService {
     }
 
     @Override
+    public DraftReviewReport reviewDraft(ReviewDraftRequest request) {
+        if (request == null || request.baseVersionNo() == null || request.baseVersionNo() <= 0) {
+            throw new IllegalArgumentException("请指定审稿基准版本");
+        }
+        DraftDetailDTO draft = requireBaseDraft(request.sessionId(), request.draftId(), request.baseVersionNo());
+        return evidenceReview.review(draft, request.evidence());
+    }
+
+    @Override
     public ArticleSummaryResponse extractSummary(ExtractSummaryRequest request) {
         AiInvocationResult<ArticleSummaryResponse> summarized = modelTaskGateway.extractSummary(
                 request == null ? null : request.getTitle(),
@@ -106,6 +116,14 @@ public class DefaultDraftRevisionService implements DraftRevisionService {
         if (result == null || !result.isSuccess()) {
             throw new IllegalStateException(errorMessage(result, "候选草稿未应用，请刷新当前草稿后重试"));
         }
+    }
+
+    private DraftDetailDTO requireBaseDraft(Integer sessionId, Integer draftId, Integer baseVersionNo) {
+        DraftDetailDTO draft = requireWritingDraft(sessionId, draftId);
+        if (!Objects.equals(draft.getCurrentVersionNo(), baseVersionNo)) {
+            throw new IllegalArgumentException("草稿基准版本已变化，请刷新后重试");
+        }
+        return draft;
     }
 
     private DraftDetailDTO requireWritingDraft(Integer sessionId, Integer draftId) {

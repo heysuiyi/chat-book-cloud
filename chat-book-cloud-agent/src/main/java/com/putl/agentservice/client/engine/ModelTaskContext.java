@@ -6,6 +6,7 @@ import com.putl.agentservice.model.vo.NotebookSummary;
 import com.putl.agentservice.model.vo.WritingPlan;
 import com.putl.agentservice.model.vo.DraftRewriteTurn;
 import com.putl.agentservice.model.dto.AgentModelSelection;
+import com.putl.agentservice.model.dto.ReviewDraftRequest.Evidence;
 import lombok.Builder;
 import lombok.Getter;
 
@@ -63,8 +64,11 @@ public class ModelTaskContext {
     /** 当前计划数据，首稿任务使用已确认快照。 */
     private final WritingPlan writingPlan;
 
-    /** 复杂改写单轮所需的可用动作及观察。 */
+    /** 复杂改写的原稿、候选及校验意见。 */
     private final DraftRewriteTurn draftEditTurn;
+
+    /** 审稿请求携带的资料摘录快照。 */
+    private final List<Evidence> reviewEvidence;
 
     /** 本次聊天运行的厂商、模型和思考档位覆盖项，其他任务默认使用服务器配置。 */
     private final AgentModelSelection modelSelection;

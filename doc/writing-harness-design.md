@@ -32,6 +32,20 @@ Codex App Server 的线程、轮次、事件和审批为客户端提供了可追
 
 例如草稿声称“方案 A 将延迟降低 40%”，实际来源只给出一次 P95 测试。报告需要附上该来源的段落和测试条件，指出正文扩大了结论范围。定点修复时核对本段，并检查摘要或结论是否传播了同一说法。候选通过复验后，作者仍通过现有版本采用逻辑决定是否接收。
 
+### 草稿证据审查接口
+
+向 `POST /api/agent/draft/review` 提交 `sessionId`、`draftId`、`baseVersionNo` 和可选的 `evidence`。每条资料包含唯一的 `sourceId`、`version`、原文 `excerpt` 和可选的 `locator`。直接访问 Agent 服务时，路径去掉网关的 `/api` 前缀。接口检查会话归属、草稿关联和当前版本，并以读取到的 Markdown 正文和提供的资料快照审稿。
+
+报告返回稿件 ID、基准版本、规则版本和按正文顺序排列的审稿条目。每条包含正文原句、UTF-16 左闭右开区间 `[startOffset, endOffset)`、解释及带来源版本的逐字引文。
+
+| 状态 | 含义 |
+| --- | --- |
+| `SUPPORTED` | 引用的摘录支持完整断言。 |
+| `INSUFFICIENT` | 有相关摘录，但存在适用范围、数据口径或其他证据缺口，也可报告证据与断言冲突。 |
+| `MISSING` | 本次输入缺少相关证据，引文列表为空。 |
+
+服务端从基准正文计算位置，从原始资料补齐版本和定位信息。断言原句无法唯一定位、引用未知资料或引文无法逐字匹配时，整份报告返回错误，避免把无效坐标交给定点修复。空 `findings` 表示本次模型未报告断言。报告是基准版本的只读结果，可用于后续编辑，编辑前须核对版本。 [审稿入口](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/api/http/DraftWorkflowController.java) · [报告校验](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/draft/DraftEvidenceReview.java)
+
 ## 提示词 文章与整本书的执行粒度
 
 | 写作规模 | 模型收到什么 | 流程保存什么 | 完成条件 |
