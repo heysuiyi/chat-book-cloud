@@ -1,5 +1,7 @@
 .dashboard.c-creator-page .article-card {
-  margin-bottom: 0;
+  background: var(--bg-color-white);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 
 .dashboard.c-creator-page .article-title {
@@ -804,7 +806,7 @@
 }
 
 .editor-layout {
-  height: 100dvh;
+  height: var(--workspace-viewport-height, 100dvh);
   display: flex;
   flex-direction: column;
   overflow: hidden;

@@ -1,5 +1,6 @@
 <template>
-    <div class="dashboard c-creator-page u-animate-fade-in">
+    <div class="workspace-page">
+        <h1 class="activity-title">数据统计</h1>
         <section class="creator-agent-entry">
             <div class="creator-agent-entry__content">
                 <span class="creator-agent-entry__eyebrow">MVP 已就绪</span>
@@ -23,15 +24,16 @@
         </div> -->
 
         <!-- 文章列表卡片 -->
-        <div class="articles-container c-creator-scroll custom-scrollbar">
-            <div class="c-section-heading c-section-heading--decorated">
-                <h2 class="c-section-heading__title">近期文章</h2>
-                <div class="c-section-heading__decoration"></div>
-            </div>
+        <section aria-labelledby="recent-articles-title">
+            <h2 id="recent-articles-title" class="recent-articles-title">近期文章</h2>
 
-            <div class="article-list c-creator-list">
-                <div v-for="(article, index) in articles" :key="index" class="article-card c-creator-card u-animate-list-in"
-                    :style="{ animationDelay: `${index * 0.1}s` }">
+            <p v-if="loading" class="activity-state" role="status">正在加载文章…</p>
+            <div v-else-if="failed" class="activity-state" role="alert">
+                <p>文章加载失败</p>
+                <button class="activity-action" type="button" @click="fetchArticles">重试</button>
+            </div>
+            <div v-else-if="articles.length" class="article-list c-creator-list">
+                <div v-for="article in articles" :key="article.id" class="article-card c-creator-card">
                     <div class="article-main c-creator-card__main">
                         <h3 class="article-title c-creator-card__title">{{ article.title }}</h3>
                         <p class="article-summary c-creator-card__summary">{{ article.abstractText }}</p>
@@ -77,14 +79,13 @@
                     </div>
                 </div>
             </div>
+            <p v-else class="activity-state" role="status">暂无文章</p>
 
-            <div class="pagination-wrapper" v-if="totalArticles > 0">
-                <el-pagination background layout="prev, pager, next" :total="totalArticles" :page-size="pageSize"
-                    v-model:current-page="currentPage" @current-change="handlePageChange" />
+            <div class="activity-page-control" v-if="totalArticles > pageSize">
+                <el-pagination layout="prev, pager, next" :total="totalArticles" :page-size="pageSize"
+                    :current-page="currentPage" :disabled="loading" @update:current-page="handlePageChange" />
             </div>
-
-            <el-empty v-else description="暂无文章，快去创作吧" class="empty-state c-creator-empty"></el-empty>
-        </div>
+        </section>
     </div>
 </template>
 
@@ -97,6 +98,9 @@ const {
     totalArticles,
     pageSize,
     currentPage,
+    loading,
+    failed,
+    fetchArticles,
     handlePageChange,
     handleOpenAgent,
     handleEdit,
@@ -117,12 +121,8 @@ const {
     align-items: center;
     margin-bottom: 24px;
     padding: 28px 30px;
-    border: 1px solid rgba(255, 255, 255, 0.72);
-    border-radius: 26px;
-    background:
-        radial-gradient(circle at top right, rgba(209, 96, 61, 0.14), transparent 32%),
-        linear-gradient(135deg, rgba(255, 255, 255, 0.82), rgba(248, 250, 252, 0.86));
-    box-shadow: 0 24px 42px rgba(15, 23, 42, 0.06);
+    border-radius: 12px;
+    background: var(--activity-card);
 }
 
 .creator-agent-entry__eyebrow {
@@ -131,8 +131,8 @@ const {
     min-height: 28px;
     padding: 0 12px;
     border-radius: 999px;
-    background: rgba(22, 50, 79, 0.08);
-    color: #16324f;
+    background: var(--activity-tint);
+    color: var(--color-primary-active);
     font-size: 12px;
     font-weight: 700;
     letter-spacing: 0.12em;
@@ -141,7 +141,7 @@ const {
 
 .creator-agent-entry__title {
     margin: 14px 0 10px;
-    color: #13273f;
+    color: var(--text-color-primary);
     font-size: 28px;
     line-height: 1.15;
     letter-spacing: -0.04em;
@@ -150,7 +150,7 @@ const {
 .creator-agent-entry__text,
 .creator-agent-entry__hint {
     margin: 0;
-    color: rgba(19, 39, 63, 0.7);
+    color: var(--text-color-secondary);
     font-size: 14px;
     line-height: 1.8;
 }
@@ -164,11 +164,14 @@ const {
 
 .creator-agent-entry__button {
     min-width: 156px;
-    border: none;
-    border-radius: 999px;
-    background: linear-gradient(135deg, #d1603d, #c04e2b);
-    box-shadow: 0 14px 28px rgba(209, 96, 61, 0.22);
+    border-radius: 8px;
     font-weight: 600;
+}
+
+.recent-articles-title {
+    margin: 0 0 12px;
+    font-size: 17px;
+    font-weight: 650;
 }
 
 @media (max-width: 900px) {

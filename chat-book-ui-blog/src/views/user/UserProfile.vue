@@ -60,11 +60,6 @@
                                 </template>
                             </div>
                         </el-tab-pane>
-                        <el-tab-pane label="收藏" name="collections">
-                            <div class="c-user-profile__tab-empty">
-                                <el-empty description="开发中..." />
-                            </div>
-                        </el-tab-pane>
                         <el-tab-pane label="关于我" name="about">
                             <div class="c-user-profile__about">
                                 <h3 class="c-section-heading__title c-section-heading__title--md c-user-profile__about-title">详细介绍</h3>

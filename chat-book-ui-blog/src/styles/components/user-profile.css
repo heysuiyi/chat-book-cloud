@@ -123,10 +123,6 @@
     --empty-panel-bg: rgba(255, 255, 255, 0.5);
 }
 
-.c-user-profile__tab-empty {
-    padding: 40px 0;
-}
-
 .c-user-profile__about {
     padding: 10px;
 }

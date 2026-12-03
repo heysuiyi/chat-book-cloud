@@ -1,10 +1,7 @@
 <template>
-    <div class="app-layout" :class="{ 'app-layout--chat': route.meta.section === 'chat' }">
+    <div class="app-layout" :class="{ 'app-layout--conversations': ['chat', 'agent'].includes(route.meta.section) }">
         <WorkspaceNavigation ref="navigation" />
-        <div class="workspace-content" :class="{
-            'workspace-content--framed': route.meta.contentFrame,
-            'workspace-creative': route.meta.creativePage
-        }">
+        <div class="workspace-content">
             <div class="workspace-view">
                 <RouterView v-slot="{ Component }">
                     <component :is="Component" class="route-view" />
@@ -33,6 +30,8 @@ provide('workspaceMobilePanel', {
 .app-layout {
     --workspace-rail-width: 56px;
     --workspace-panel-width: 200px;
+    --workspace-frame-gap: 0px;
+    --workspace-viewport-height: calc(100dvh - 2 * var(--workspace-frame-gap));
     --workspace-start: var(--workspace-rail-width);
     --workspace-rail-surface: color-mix(in srgb, var(--text-color-primary) 7%, var(--bg-color-base));
     --workspace-panel-surface: color-mix(in srgb, var(--text-color-primary) 3%, var(--bg-color-base));
@@ -44,15 +43,17 @@ provide('workspaceMobilePanel', {
     background: var(--workspace-panel-surface);
 }
 
-.app-layout--chat { --workspace-panel-width: 256px; }
+.app-layout--conversations { --workspace-panel-width: 256px; }
 
 @media (min-width: 821px) {
+    .app-layout { --workspace-frame-gap: 12px; }
+
     .app-layout:has(.workspace-section-nav.is-open) {
         --workspace-start: calc(var(--workspace-rail-width) + var(--workspace-panel-width));
     }
 
-    .workspace-content--framed {
-        margin: 12px;
+    .workspace-content {
+        margin: var(--workspace-frame-gap);
         border-radius: 20px;
         overflow: clip;
     }
@@ -67,11 +68,6 @@ provide('workspaceMobilePanel', {
 
 .workspace-content {
     background: var(--workspace-content-surface);
-}
-
-.workspace-creative .workspace-view {
-    padding: 24px clamp(14px, 3vw, 40px);
-    background: var(--bg-color-base);
 }
 
 .route-view {
@@ -92,6 +88,6 @@ provide('workspaceMobilePanel', {
         --workspace-rail-width: 48px;
         --workspace-panel-width: 216px;
     }
-    .app-layout--chat { --workspace-panel-width: 252px; }
+    .app-layout--conversations { --workspace-panel-width: 252px; }
 }
 </style>

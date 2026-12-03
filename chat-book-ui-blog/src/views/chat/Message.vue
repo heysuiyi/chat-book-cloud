@@ -1,5 +1,5 @@
 <template>
-    <div class="workspace-activity">
+    <div class="workspace-page">
         <h1 class="activity-title">通知</h1>
         <p v-if="loading" class="activity-state" role="status">正在加载通知…</p>
         <div v-else-if="failed" class="activity-state" role="alert">

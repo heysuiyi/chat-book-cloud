@@ -84,8 +84,8 @@
   margin: 0 -3px;
   cursor: col-resize;
   position: sticky;
-  top: 0;
-  height: 100dvh;
+  top: var(--workspace-frame-gap, 0px);
+  height: var(--workspace-viewport-height, 100dvh);
   z-index: 100;
   display: flex;
   justify-content: center;
@@ -116,14 +116,13 @@
   flex-direction: column;
   gap: 8px;
   position: sticky;
-  top: 0;
-  height: 100dvh;
+  top: var(--workspace-frame-gap, 0px);
+  height: var(--workspace-viewport-height, 100dvh);
   overflow-y: auto;
   transition: width 0.25s ease;
 }
 
 .article-page .article-right.expanded-panel {
-  height: 100dvh;
   padding: 0 12px;
   min-width: 0;
 }
@@ -141,8 +140,8 @@
 
 .sidebar {
   position: sticky;
-  top: 0;
-  height: 100dvh;
+  top: var(--workspace-frame-gap, 0px);
+  height: var(--workspace-viewport-height, 100dvh);
   transition:
     width 0.3s ease,
     transform 0.3s ease,
@@ -1462,11 +1461,6 @@
   background: rgba(156, 163, 175, 0.8);
 }
 
-.dashboard .article-card {
-  margin-bottom: 24px;
-  animation: article-content-fade-in 0.5s ease-out;
-}
-
 .dashboard .loading {
   --feedback-loading-padding: 20px;
   --surface-padding: 20px;
@@ -1485,18 +1479,6 @@
   margin: 0;
 }
 
-@keyframes article-content-fade-in {
-  from {
-    opacity: 0;
-    transform: translateY(20px);
-  }
-
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
 @media (max-width: 1024px) {
   .article-page {
     display: block !important;
@@ -1508,8 +1490,8 @@
 
   .sidebar {
     position: fixed;
-    left: var(--workspace-start, 0px);
-    top: 0;
+    left: calc(var(--workspace-start, 0px) + var(--workspace-frame-gap, 0px));
+    top: var(--workspace-frame-gap, 0px);
     width: 60px;
     background-color: rgba(255, 255, 255, 0.8);
     backdrop-filter: blur(8px);
@@ -1589,9 +1571,9 @@
 
   .mobile-toolbar {
     position: fixed;
-    bottom: 0;
-    left: var(--workspace-start, 0px);
-    right: 0;
+    bottom: var(--workspace-frame-gap, 0px);
+    left: calc(var(--workspace-start, 0px) + var(--workspace-frame-gap, 0px));
+    right: var(--workspace-frame-gap, 0px);
     height: 60px;
     background: rgba(255, 255, 255, 0.95);
     backdrop-filter: blur(10px);

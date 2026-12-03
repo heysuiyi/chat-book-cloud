@@ -96,9 +96,9 @@ onUnmounted(destroyChat);
     --chat-card: var(--bg-color-white);
     --chat-tint: color-mix(in srgb, var(--color-primary) 10%, var(--chat-card));
     display: flex;
-    height: calc(100dvh - 24px);
+    height: var(--workspace-viewport-height, 100dvh);
     min-height: 0;
-    padding: 12px;
+    background: var(--chat-card);
     color: var(--text-color-primary);
 }
 
@@ -110,8 +110,6 @@ onUnmounted(destroyChat);
     flex-direction: column;
     min-width: 0;
     min-height: 0;
-    border-radius: 14px;
-    background: var(--chat-card);
 }
 
 .thread-heading {
@@ -119,7 +117,6 @@ onUnmounted(destroyChat);
     align-items: center;
     gap: 10px;
     padding: 12px 16px;
-    border-radius: 14px 14px 0 0;
     background: color-mix(in srgb, var(--chat-card) 55%, var(--workspace-content-surface));
 }
 .thread-heading h2 { min-width: 0; margin: 0; overflow-wrap: anywhere; font-size: 16px; font-weight: 650; }
@@ -186,10 +183,8 @@ onUnmounted(destroyChat);
 .chat-send:disabled { background: var(--chat-tint); color: var(--text-color-secondary); cursor: default; }
 
 @media (max-width: 820px) {
-    .chat-workspace { height: 100dvh; padding: 0; }
-    .chat-thread { border-radius: 0; }
     .chat-back { display: inline-grid; place-items: center; width: 36px; height: 36px; padding: 0; flex-shrink: 0; }
-    .thread-heading { padding-inline: 10px; border-radius: 0; }
+    .thread-heading { padding-inline: 10px; }
     .chat-composer { margin: 0 8px max(8px, env(safe-area-inset-bottom)); }
 }
 </style>

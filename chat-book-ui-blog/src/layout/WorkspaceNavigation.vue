@@ -46,19 +46,32 @@
 
         <aside v-if="panelTitle" v-show="panelOpen" id="workspace-section-nav" class="workspace-section-nav"
             :class="{ 'is-open': panelOpen }">
-            <nav :aria-label="panelTitle" class="section-nav" :class="{ 'section-nav--articles': section === 'articles' }">
+            <nav :aria-label="panelTitle" class="section-nav">
                 <h2 class="section-title">{{ panelTitle }}</h2>
+                <RouterLink v-if="section === 'articles'" class="section-link section-home-create"
+                    :to="{ name: 'Write' }" @click="closeMobilePanel">
+                    <el-icon aria-hidden="true"><EditPen /></el-icon>
+                    写文章
+                </RouterLink>
+                <ul v-if="menuLinks" class="section-links">
+                    <li v-for="item in menuLinks" :key="item.route">
+                        <RouterLink class="section-link" :to="{ name: item.route }"
+                            active-class="" exact-active-class="is-current" @click="closeMobilePanel">
+                            <span class="section-link-icon" aria-hidden="true">
+                                <el-icon><component :is="item.icon" /></el-icon>
+                            </span>
+                            {{ item.label }}
+                        </RouterLink>
+                    </li>
+                </ul>
+
                 <template v-if="section === 'articles'">
-                    <RouterLink class="section-link section-article-link section-article-archive" :to="{ name: 'Home' }"
-                        active-class="" exact-active-class="is-current">
-                        <span class="section-board-icon" aria-hidden="true"><el-icon><Collection /></el-icon></span>
-                        全部文章
-                    </RouterLink>
-                    <ul class="section-boards">
+                    <h3 id="workspace-board-title" class="section-board-title">文章分类</h3>
+                    <ul class="section-links" aria-labelledby="workspace-board-title">
                         <li v-for="board in articleBoards" :key="board.slug">
-                            <RouterLink class="section-link section-article-link" :to="boardLocation(board)"
-                                active-class="" exact-active-class="is-current">
-                                <span class="section-board-icon" :data-tone="board.tone" aria-hidden="true">
+                            <RouterLink class="section-link" :to="boardLocation(board)"
+                                active-class="" exact-active-class="is-current" @click="closeMobilePanel">
+                                <span class="section-link-icon" :data-tone="board.tone" aria-hidden="true">
                                     <el-icon><component :is="boardIcons[board.slug] || Folder" /></el-icon>
                                 </span>
                                 {{ board.title }}
@@ -67,16 +80,7 @@
                     </ul>
                 </template>
                 <div v-else-if="section === 'chat'" id="workspace-chat-conversations"></div>
-                <template v-else>
-                    <RouterLink class="section-link section-create" :to="{ name: 'Write' }" active-class="" exact-active-class="is-current">
-                        <el-icon><Plus /></el-icon> 写文章
-                    </RouterLink>
-                    <RouterLink v-for="item in creationLinks" :key="item.route" class="section-link"
-                        :to="{ name: item.route }" active-class="" exact-active-class="is-current"
-                        :class="{ 'is-current': item.route === 'AgentStudio' && route.name === 'AgentStudio' }">
-                        <el-icon><component :is="item.icon" /></el-icon>{{ item.label }}
-                    </RouterLink>
-                </template>
+                <div v-else-if="section === 'agent'" id="workspace-agent-sessions"></div>
             </nav>
         </aside>
 
@@ -94,32 +98,38 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router';
 import {
     Bell, Box, ChatDotRound, Clock, Collection, Compass, DataAnalysis, Document, DocumentCopy, EditPen,
-    Expand, Fold, Folder, MagicStick, Monitor, Plus, Search, User
+    Expand, Fold, Folder, House, MagicStick, Monitor, Search, Star, User
 } from '@element-plus/icons-vue';
 import { articleBoards, boardLocation } from '@/views/article/_domain/boards.js';
 import { getUserBySelf } from '@/views/user/_domain/user.js';
 import { getAccessToken, logoutAndRevoke } from '@/utils/token.js';
 
 const sections = [
-    { id: 'articles', label: '文章', route: 'Home', icon: Document, panel: '文章分类' },
+    { id: 'articles', label: '首页', route: 'Home', icon: House, panel: '首页导航' },
     { id: 'chat', label: '聊天', route: 'Chat', icon: ChatDotRound, panel: '会话列表' },
-    { id: 'notifications', label: '通知', route: 'Message', icon: Bell },
-    { id: 'history', label: '历史', route: 'History', icon: Clock },
-    { id: 'create', label: '创作', route: 'CreativeHome', icon: EditPen, panel: '创作中心' }
+    { id: 'create', label: '创作中心', route: 'CreativeHome', icon: EditPen, panel: '创作中心' },
+    { id: 'agent', label: 'AI 创作', route: 'AgentStudio', icon: MagicStick, panel: '创作会话' }
 ];
 
 const logoUrl = import.meta.env.BASE_URL + 'favicon.svg';
 const boardIcons = { software: Monitor, everyday: Box, thinking: Compass };
+const homeLinks = [
+    { route: 'Home', label: '全部文章', icon: Collection },
+    { route: 'Drafts', label: '我的草稿', icon: DocumentCopy },
+    { route: 'Favorites', label: '我的收藏', icon: Star },
+    { route: 'Message', label: '通知', icon: Bell },
+    { route: 'History', label: '浏览历史', icon: Clock }
+];
 const creationLinks = [
     { route: 'CreativeHome', label: '数据统计', icon: DataAnalysis },
-    { route: 'Content', label: '内容管理', icon: Document },
-    { route: 'Drafts', label: '草稿箱', icon: DocumentCopy },
-    { route: 'AgentStudio', label: 'AI 创作', icon: MagicStick }
+    { route: 'Content', label: '内容管理', icon: Document }
 ];
+const sectionLinks = { articles: homeLinks, create: creationLinks };
 
 const route = useRoute();
 const router = useRouter();
 const section = computed(() => route.meta.section);
+const menuLinks = computed(() => sectionLinks[section.value]);
 const panelTitle = computed(() => sections.find((item) => item.id === section.value)?.panel);
 const compactQuery = window.matchMedia('(max-width: 820px)');
 const compact = ref(compactQuery.matches);
@@ -131,9 +141,10 @@ const searchOpen = ref(false);
 const keyword = ref('');
 const signedIn = ref(Boolean(getAccessToken()));
 const profile = ref(null);
-watch(() => route.path, () => {
-    mobileOpen.value = compact.value && section.value === 'chat';
-    if (!compact.value && section.value === 'chat') desktopOpen.value = true;
+watch([() => route.path, section], ([, current], [, previous]) => {
+    const enteringConversations = current !== previous && (current === 'chat' || current === 'agent');
+    mobileOpen.value = compact.value && enteringConversations;
+    if (!compact.value && enteringConversations) desktopOpen.value = true;
 }, { immediate: true });
 
 function resizeNavigation(event) {
@@ -265,72 +276,73 @@ async function accountAction(command) {
     overscroll-behavior: contain;
 }
 
-.section-nav { padding: 23px 12px; }
-.section-title { margin: 0 8px 19px; font-size: 17px; font-weight: 700; }
+.section-nav { padding: 24px 14px; }
+.section-title { margin: 0 8px 15px; color: var(--text-color-regular); font-size: 15px; font-weight: 700; }
 .section-link {
     display: flex;
     align-items: center;
     gap: 10px;
-    min-height: 36px;
-    margin-block: 3px;
-    padding: 7px 9px;
-    color: var(--text-color-regular);
-    border-radius: 7px;
-    font-size: 13px;
-    text-decoration: none;
-}
-.section-link.is-current { background: var(--workspace-selection); color: var(--text-color-primary); font-weight: 650; }
-.section-link .el-icon { flex: 0 0 15px; font-size: 15px; text-align: center; color: var(--text-color-secondary); }
-.section-nav--articles { padding: 24px 14px; }
-.section-nav--articles .section-title {
-    margin: 0 8px 15px;
-    color: var(--text-color-regular);
-    font-size: 15px;
-}
-.section-boards {
-    display: grid;
-    gap: 3px;
-    margin: 12px 0 0;
-    list-style: none;
-}
-.section-article-link {
     min-height: 44px;
-    margin: 0;
     padding: 6px 8px;
+    color: var(--text-color-regular);
     border-radius: 10px;
     font-size: 14px;
     line-height: 1.35;
+    text-decoration: none;
 }
-.section-article-archive {
-    background: color-mix(in srgb, var(--bg-color-white) 57%, var(--workspace-panel-surface));
-    font-weight: 600;
+.section-link.is-current { background: var(--workspace-selection); color: var(--color-primary-active); font-weight: 650; }
+.section-link .el-icon { flex: 0 0 15px; font-size: 15px; text-align: center; color: var(--text-color-secondary); }
+.section-home-create {
+    justify-content: center;
+    min-height: 42px;
+    margin-bottom: 12px;
+    background: var(--color-primary);
+    color: #fff;
+    font-weight: 650;
 }
-.section-article-link.is-current {
-    color: var(--color-primary-active);
+.section-home-create .el-icon { color: inherit; }
+.section-home-create:hover {
+    background: color-mix(in srgb, var(--color-primary) 88%, #000);
+    color: #fff;
 }
-.section-board-icon {
-    --board-icon-color: var(--text-color-secondary);
+.section-board-title {
+    margin: 14px 0 5px;
+    padding: 12px 8px 0;
+    border-top: 1px solid color-mix(in srgb, var(--text-color-primary) 12%, transparent);
+    color: var(--text-color-secondary);
+    font-size: 12px;
+    font-weight: 650;
+}
+.section-links {
+    display: grid;
+    gap: 3px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+.section-link-icon {
+    --section-icon-color: var(--text-color-secondary);
     flex: 0 0 28px;
     height: 28px;
     display: grid;
     place-items: center;
     border-radius: 7px;
-    background: color-mix(in srgb, var(--board-icon-color) 12%, var(--workspace-panel-surface));
-    color: var(--board-icon-color);
+    background: color-mix(in srgb, var(--section-icon-color) 12%, var(--workspace-panel-surface));
+    color: var(--section-icon-color);
 }
-.section-board-icon .el-icon { color: inherit; }
-.section-board-icon[data-tone='blue'] { --board-icon-color: #405e9c; }
-.section-board-icon[data-tone='green'] { --board-icon-color: #3e6d56; }
-.section-board-icon[data-tone='purple'] { --board-icon-color: #71508e; }
-.section-article-link.is-current .section-board-icon {
-    --board-icon-color: var(--color-primary-active);
+.section-link-icon .el-icon { color: inherit; }
+.section-link-icon[data-tone='blue'] { --section-icon-color: #405e9c; }
+.section-link-icon[data-tone='green'] { --section-icon-color: #3e6d56; }
+.section-link-icon[data-tone='purple'] { --section-icon-color: #71508e; }
+.section-link.is-current .section-link-icon {
+    --section-icon-color: var(--color-primary-active);
     background: color-mix(in srgb, var(--color-primary) 17%, var(--bg-color-white));
 }
-.section-create { background: var(--workspace-hover); margin-bottom: 12px; }
 .workspace-search { display: flex; gap: 8px; }
 .workspace-backdrop { display: none; }
 
 .workspace-navigation :is(a, button):focus-visible { outline: 2px solid var(--color-primary); outline-offset: -2px; }
+.workspace-navigation .section-home-create:focus-visible { outline-color: #fff; outline-offset: -4px; }
 
 @media (max-width: 820px) {
     .workspace-section-nav {

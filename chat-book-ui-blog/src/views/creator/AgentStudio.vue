@@ -1,5 +1,8 @@
 <template>
     <div class="workspace-layout u-animate-fade-in">
+        <Teleport to="#workspace-agent-sessions" defer>
+            <SessionSidebar />
+        </Teleport>
         <CreativeHeader class="workspace-header">
             <template #actions>
                 <div class="header-actions">
@@ -14,7 +17,6 @@
         </CreativeHeader>
 
         <div class="workspace-body">
-            <SessionSidebar />
             <ChatController />
         </div>
     </div>
@@ -63,7 +65,7 @@ onBeforeUnmount(() => {
 <style scoped>
 .workspace-layout {
     width: 100%;
-    height: 100dvh;
+    height: var(--workspace-viewport-height, 100dvh);
     display: flex;
     flex-direction: column;
     overflow: hidden;

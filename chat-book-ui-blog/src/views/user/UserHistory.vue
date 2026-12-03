@@ -1,5 +1,5 @@
 <template>
-    <div class="workspace-activity">
+    <div class="workspace-page">
         <h1 class="activity-title">浏览历史</h1>
 
         <ul v-if="posts.length" class="activity-list" aria-label="最近浏览的文章">

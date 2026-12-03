@@ -1,35 +1,52 @@
 <template>
-    <div class="dashboard">
-        <!-- 文章列表卡片 -->
-        <div class="articles-container" @scroll="handleScroll">
-            <div v-if="loading" class="loading c-loading-state c-glass-panel">
-                <el-skeleton :rows="5" animated />
-            </div>
-            <div v-for="(article, index) in articles" :key="index" class="article-card">
-                <ArticleImgCard :post="article" />
-            </div>
-            <div v-if="noMoreArticles" class="no-more c-status-note c-status-note--lines">没有了</div>
-            <div v-if="articles.length === 0" class="no-more c-status-note c-status-note--lines">这里空空如也</div>
+    <div class="workspace-page">
+        <h1 class="activity-title">内容管理</h1>
+        <ul v-if="articles.length" class="activity-list" aria-label="已发布文章">
+            <li v-for="article in articles" :key="article.id" class="activity-card activity-card--managed">
+                <span class="activity-icon" aria-hidden="true"><el-icon><Document /></el-icon></span>
+                <div>
+                    <RouterLink class="activity-card-title managed-article-title"
+                        :to="{ name: 'Article', params: { id: article.id } }">{{ article.title }}</RouterLink>
+                    <p v-if="article.abstractText" class="activity-meta">{{ article.abstractText }}</p>
+                    <p class="activity-meta">
+                        <span v-if="article.userName">{{ article.userName }}</span>
+                        <span v-if="article.createTime">发布于 {{ article.createTime.slice(0, 10) }}</span>
+                        <span v-if="article.viewCount != null">{{ article.viewCount }} 阅读</span>
+                        <span v-if="article.commentCount != null">{{ article.commentCount }} 评论</span>
+                        <span v-if="article.collectCount != null">{{ article.collectCount }} 收藏</span>
+                        <span v-if="article.praiseCount != null">{{ article.praiseCount }} 点赞</span>
+                    </p>
+                </div>
+                <div class="activity-card-actions">
+                    <RouterLink class="activity-action" :to="{ name: 'Edit', params: { id: article.id } }">编辑</RouterLink>
+                </div>
+            </li>
+        </ul>
+        <p v-if="loading" class="activity-state" role="status">正在加载文章…</p>
+        <div v-else-if="failed" class="activity-state" role="alert">
+            <p>文章加载失败</p>
+            <button class="activity-action" type="button" @click="fetchArticles">重试</button>
+        </div>
+        <p v-else-if="!articles.length" class="activity-state" role="status">暂无已发布文章</p>
+        <div v-else-if="!noMoreArticles" class="activity-page-control">
+            <button class="activity-action" type="button" @click="fetchArticles">加载更多</button>
         </div>
     </div>
 </template>
 
-
 <script setup>
 import { onMounted } from 'vue';
-import ArticleImgCard from '@/views/article/components/ArticleImgCard.vue';
+import { Document } from '@element-plus/icons-vue';
 import { useContentLogic } from './_hooks/useContentLogic.js';
 
-const {
-    articles,
-    loading,
-    noMoreArticles,
-    fetchArticles,
-    handleScroll
-} = useContentLogic();
-
-// 初始化时获取文章列表
-onMounted(() => {
-    fetchArticles();
-});
+const { articles, loading, failed, noMoreArticles, fetchArticles } = useContentLogic();
+onMounted(fetchArticles);
 </script>
+
+<style scoped>
+.managed-article-title {
+    color: inherit;
+    text-decoration: none;
+}
+.managed-article-title:hover { color: var(--color-primary-hover); }
+</style>

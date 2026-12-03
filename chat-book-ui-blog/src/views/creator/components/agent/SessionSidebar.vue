@@ -1,128 +1,111 @@
 <template>
-    <div
-        class="session-sidebar"
-        :class="{ 'is-collapsed': isCollapsed }"
-    >
-        <div class="sidebar-header">
-            <h3 v-if="!isCollapsed" class="sidebar-title">创作历史</h3>
-            <el-button
-                class="collapse-btn"
-                circle
-                text
-                @click="toggleCollapse"
+    <div class="session-sidebar">
+        <el-button
+            class="new-session-btn"
+            type="primary"
+            round
+            @click="handleNewSession"
+        >
+            <el-icon><Plus /></el-icon>
+            <span>新灵感对话</span>
+        </el-button>
+
+        <div class="search-shell">
+            <el-input
+                v-model="searchKeyword"
+                class="search-input"
+                clearable
+                placeholder="搜索历史会话标题"
+                @input="handleSearchInput"
+                @clear="handleSearchClear"
             >
-                <el-icon><Fold v-if="!isCollapsed" /><Expand v-else /></el-icon>
-            </el-button>
+                <template #prefix>
+                    <el-icon><Search /></el-icon>
+                </template>
+            </el-input>
         </div>
 
-        <div v-if="!isCollapsed" class="sidebar-body">
-            <el-button
-                class="new-session-btn"
-                type="primary"
-                round
-                @click="handleNewSession"
+        <div v-if="activeSessionRecord" class="session-section">
+            <div class="section-label">当前会话</div>
+            <button
+                type="button"
+                class="session-item is-active"
+                @click="handleSelectSession(activeSessionRecord.id)"
             >
-                <el-icon><Plus /></el-icon>
-                <span>新灵感对话</span>
-            </el-button>
+                <el-icon class="session-icon"><ChatDotRound /></el-icon>
+                <div class="session-info">
+                    <div class="session-headline">
+                        <span class="session-name" :title="activeSessionRecord.title">
+                            {{ activeSessionRecord.title }}
+                        </span>
+                        <span class="session-badge">当前</span>
+                    </div>
+                    <span class="session-meta">
+                        {{ resolveSceneLabel(activeSessionRecord.sceneType) }}
+                        <span v-if="activeSessionRecord.targetDraftId" class="session-separator">·</span>
+                        <span v-if="activeSessionRecord.targetDraftId">已生成草稿</span>
+                    </span>
+                </div>
+            </button>
+        </div>
 
-            <div class="search-shell">
-                <el-input
-                    v-model="searchKeyword"
-                    class="search-input"
-                    clearable
-                    placeholder="搜索历史会话标题"
-                    @input="handleSearchInput"
-                    @clear="handleSearchClear"
-                >
-                    <template #prefix>
-                        <el-icon><Search /></el-icon>
-                    </template>
-                </el-input>
+        <div class="session-section history-section">
+            <div class="section-label">历史会话</div>
+
+            <div v-if="store.sessionHistoryLoading" class="session-skeleton-list">
+                <div v-for="index in 5" :key="index" class="session-skeleton">
+                    <span class="session-skeleton__title"></span>
+                    <span class="session-skeleton__meta"></span>
+                </div>
             </div>
 
-            <div v-if="activeSessionRecord" class="session-section">
-                <div class="section-label">当前会话</div>
+            <div v-else-if="historySessions.length" class="session-list custom-scrollbar">
                 <button
+                    v-for="item in historySessions"
+                    :key="item.id"
                     type="button"
-                    class="session-item is-active"
-                    @click="handleSelectSession(activeSessionRecord.id)"
+                    class="session-item session-item--history"
+                    @click="handleSelectSession(item.id)"
                 >
                     <el-icon class="session-icon"><ChatDotRound /></el-icon>
                     <div class="session-info">
                         <div class="session-headline">
-                            <span class="session-name" :title="activeSessionRecord.title">
-                                {{ activeSessionRecord.title }}
-                            </span>
-                            <span class="session-badge">当前</span>
+                            <span class="session-name" :title="item.title">{{ item.title }}</span>
+                            <span class="session-time">{{ formatSessionTime(item.updateTime) }}</span>
                         </div>
                         <span class="session-meta">
-                            {{ resolveSceneLabel(activeSessionRecord.sceneType) }}
-                            <span v-if="activeSessionRecord.targetDraftId" class="session-separator">·</span>
-                            <span v-if="activeSessionRecord.targetDraftId">已生成草稿</span>
+                            {{ resolveSceneLabel(item.sceneType) }}
+                            <span class="session-separator">·</span>
+                            <span>{{ item.targetDraftId ? '已生成草稿' : '继续对话' }}</span>
                         </span>
                     </div>
                 </button>
             </div>
 
-            <div class="session-section history-section">
-                <div class="section-label">历史会话</div>
-
-                <div v-if="store.sessionHistoryLoading" class="session-skeleton-list">
-                    <div v-for="index in 5" :key="index" class="session-skeleton">
-                        <span class="session-skeleton__title"></span>
-                        <span class="session-skeleton__meta"></span>
-                    </div>
-                </div>
-
-                <div v-else-if="historySessions.length" class="session-list custom-scrollbar">
-                    <button
-                        v-for="item in historySessions"
-                        :key="item.id"
-                        type="button"
-                        class="session-item session-item--history"
-                        @click="handleSelectSession(item.id)"
-                    >
-                        <el-icon class="session-icon"><ChatDotRound /></el-icon>
-                        <div class="session-info">
-                            <div class="session-headline">
-                                <span class="session-name" :title="item.title">{{ item.title }}</span>
-                                <span class="session-time">{{ formatSessionTime(item.updateTime) }}</span>
-                            </div>
-                            <span class="session-meta">
-                                {{ resolveSceneLabel(item.sceneType) }}
-                                <span class="session-separator">·</span>
-                                <span>{{ item.targetDraftId ? '已生成草稿' : '继续对话' }}</span>
-                            </span>
-                        </div>
-                    </button>
-                </div>
-
-                <div v-else class="empty-hint">
-                    {{ searchKeyword.trim() ? '没有匹配的历史会话。' : '还没有历史会话，先开始一段新对话。' }}
-                </div>
-
-                <el-button
-                    v-if="store.hasMoreSessionHistory && !store.sessionHistoryLoading"
-                    class="load-more-btn"
-                    text
-                    :loading="store.sessionHistoryLoadingMore"
-                    @click="store.loadMoreSessionHistory"
-                >
-                    加载更多
-                </el-button>
+            <div v-else class="empty-hint">
+                {{ searchKeyword.trim() ? '没有匹配的历史会话。' : '还没有历史会话，先开始一段新对话。' }}
             </div>
+
+            <el-button
+                v-if="store.hasMoreSessionHistory && !store.sessionHistoryLoading"
+                class="load-more-btn"
+                text
+                :loading="store.sessionHistoryLoadingMore"
+                @click="store.loadMoreSessionHistory"
+            >
+                加载更多
+            </el-button>
         </div>
     </div>
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, inject, onBeforeUnmount, ref, watch } from 'vue';
 import { useAgentStudioStore } from '@/store/agentStudio.js';
-import { Fold, Expand, Plus, ChatDotRound, Search } from '@element-plus/icons-vue';
+import { Plus, ChatDotRound, Search } from '@element-plus/icons-vue';
 
 const store = useAgentStudioStore();
-const isCollapsed = ref(false);
+const mobilePanel = inject('workspaceMobilePanel');
 const searchKeyword = ref('');
 let searchTimer = null;
 
@@ -151,10 +134,6 @@ const historySessions = computed(() => store.sessionHistory.filter((item) => ite
 watch(() => store.sessionHistoryKeyword, (nextKeyword) => {
     searchKeyword.value = nextKeyword ?? '';
 }, { immediate: true });
-
-const toggleCollapse = () => {
-    isCollapsed.value = !isCollapsed.value;
-};
 
 const resolveSceneLabel = (sceneType) => sceneLabelMap[String(sceneType || '').toUpperCase()] || sceneLabelMap.DISCUSS;
 
@@ -196,10 +175,12 @@ const handleSearchClear = async () => {
 };
 
 const handleNewSession = async () => {
+    mobilePanel?.close();
     await store.openFreshSession();
 };
 
 const handleSelectSession = async (targetSessionId) => {
+    mobilePanel?.close();
     await store.openSessionHistory(targetSessionId);
 };
 
@@ -210,69 +191,8 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .session-sidebar {
-    width: 300px;
-    height: 100%;
-    background:
-        radial-gradient(circle at top left, rgba(var(--color-primary-rgb), 0.12), transparent 28%),
-        linear-gradient(180deg, var(--bg-color-glass), var(--bg-color-white));
-    backdrop-filter: blur(20px);
-    -webkit-backdrop-filter: blur(20px);
-    border-right: 1px solid var(--border-color-light);
     display: flex;
     flex-direction: column;
-    transition: width 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-    will-change: width;
-    overflow: hidden;
-    flex-shrink: 0;
-}
-
-.session-sidebar.is-collapsed {
-    width: 64px;
-}
-
-.sidebar-header {
-    height: 60px;
-    padding: 0 16px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    border-bottom: 1px solid var(--border-color-light);
-}
-
-.sidebar-title {
-    margin: 0;
-    font-size: 15px;
-    font-weight: 700;
-    color: var(--text-color-primary);
-    white-space: nowrap;
-    letter-spacing: 0.02em;
-}
-
-.collapse-btn {
-    color: var(--text-color-secondary);
-    margin-left: auto;
-}
-
-.collapse-btn:hover {
-    color: var(--color-primary);
-    background: var(--bg-color-hover);
-}
-
-.session-sidebar.is-collapsed .sidebar-header {
-    justify-content: center;
-    padding: 0;
-}
-
-.session-sidebar.is-collapsed .collapse-btn {
-    margin: 0;
-}
-
-.sidebar-body {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    padding: 16px;
-    overflow-y: auto;
 }
 
 .new-session-btn {

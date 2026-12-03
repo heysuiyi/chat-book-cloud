@@ -38,21 +38,13 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 24px;
-    border: 1px solid var(--border-color-glass);
-    border-radius: var(--border-radius-xl, 16px);
-    background: var(--bg-color-glass);
-    backdrop-filter: blur(var(--blur-base, 12px));
-    -webkit-backdrop-filter: blur(var(--blur-base, 12px));
-    box-shadow: var(--box-shadow-base);
-    transition: var(--transition-base);
+    padding: 16px 18px;
+    border-radius: 12px;
+    background: var(--activity-card, var(--bg-color-white));
 }
 
 .c-creator-card:hover {
-    transform: translateY(-2px);
-    background: var(--bg-color-white);
-    box-shadow: var(--box-shadow-hover);
-    border-color: var(--color-primary-light);
+    background: var(--activity-hover, var(--bg-color-white));
 }
 
 .c-creator-card__main {

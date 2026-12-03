@@ -1,5 +1,5 @@
 import { ref, watch } from 'vue';
-import { getFilteredArticles, getHotPage, getLatestArticles } from '@/views/article/_domain/article.js';
+import { getFilteredArticles, getHotPage, getLatestArticles, getUserCollectPage } from '@/views/article/_domain/article.js';
 
 export const articlePageSize = 15;
 
@@ -10,7 +10,7 @@ export function useHomeLogic(filters) {
     const failed = ref(false);
     const retryCount = ref(0);
 
-    watch([filters, retryCount], async ([{ page, sort, criteria, valid }], _, onCleanup) => {
+    watch([filters, retryCount], async ([{ page, sort, criteria, valid, favorites }], _, onCleanup) => {
         posts.value = [];
         total.value = 0;
         failed.value = false;
@@ -21,9 +21,15 @@ export function useHomeLogic(filters) {
         onCleanup(() => { current = false; });
 
         try {
-            const result = Object.keys(criteria).length
-                ? await getFilteredArticles({ pageNo: page, pageSize: articlePageSize, ...criteria })
-                : await (sort === 'hot' ? getHotPage : getLatestArticles)(page, articlePageSize);
+            let result;
+            if (favorites) {
+                result = await getUserCollectPage(page, articlePageSize);
+            } else if (Object.keys(criteria).length) {
+                result = await getFilteredArticles({ pageNo: page, pageSize: articlePageSize, ...criteria });
+            } else {
+                const loadPage = sort === 'hot' ? getHotPage : getLatestArticles;
+                result = await loadPage(page, articlePageSize);
+            }
 
             if (!current) return;
             if (!Array.isArray(result?.list)) {

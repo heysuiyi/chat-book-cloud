@@ -10,15 +10,23 @@ export function useCreativeLogic() {
     const totalArticles = ref(0);
     const pageSize = ref(10);
     const currentPage = ref(1);
+    const loading = ref(false);
+    const failed = ref(false);
 
     const fetchArticles = async () => {
+        loading.value = true;
+        failed.value = false;
         try {
             const response = await getUserArticlePage(currentPage.value, pageSize.value);
-            if (response === null) return;
+            if (!Array.isArray(response?.list)) {
+                throw new Error('Invalid article page');
+            }
             articles.value = response.list;
-            totalArticles.value = parseInt(response.total);
-        } catch (error) {
-            console.error('Failed to fetch articles:', error);
+            totalArticles.value = Number(response.total ?? response.list.length);
+        } catch {
+            failed.value = true;
+        } finally {
+            loading.value = false;
         }
     };
 
@@ -64,6 +72,9 @@ export function useCreativeLogic() {
         totalArticles,
         pageSize,
         currentPage,
+        loading,
+        failed,
+        fetchArticles,
         handlePageChange,
         handleOpenAgent,
         handleEdit,

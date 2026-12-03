@@ -1,8 +1,8 @@
 import { createWebHistory, createRouter } from 'vue-router';
 
-const articleBrowserMeta = { articleBrowser: true, section: 'articles', contentFrame: true };
-const creativeMeta = { requiresAuth: true, section: 'create', creativePage: true };
-const workspaceMeta = { requiresAuth: true, section: 'create', showFooter: false };
+const articleBrowserMeta = { articleBrowser: true, section: 'articles' };
+const creativeMeta = { requiresAuth: true, section: 'create' };
+const editorMeta = { requiresAuth: true, section: 'articles', showFooter: false };
 
 const routes = [
     {
@@ -76,16 +76,22 @@ const routes = [
                 meta: { section: 'articles' }
             },
             {
+                path: 'favorites',
+                name: 'Favorites',
+                component: () => import('@/views/home/Home.vue'),
+                meta: { ...articleBrowserMeta, requiresAuth: true }
+            },
+            {
                 path: 'message',
                 name: 'Message',
                 component: () => import('@/views/chat/Message.vue'),
-                meta: { requiresAuth: true, section: 'notifications', contentFrame: true }
+                meta: { requiresAuth: true, section: 'articles' }
             },
             {
                 path: 'history',
                 name: 'History',
                 component: () => import('@/views/user/UserHistory.vue'),
-                meta: { requiresAuth: true, section: 'history', contentFrame: true }
+                meta: { requiresAuth: true, section: 'articles' }
             },
             {
                 path: 'profile',
@@ -103,7 +109,7 @@ const routes = [
                 path: 'chat',
                 name: 'Chat',
                 component: () => import('@/views/chat/Chat.vue'),
-                meta: { requiresAuth: true, section: 'chat', contentFrame: true, showFooter: false }
+                meta: { requiresAuth: true, section: 'chat', showFooter: false }
             },
             // ----- Search Layout Routes -----
             {
@@ -128,26 +134,26 @@ const routes = [
                 path: 'creative/drafts',
                 name: 'Drafts',
                 component: () => import('@/views/creator/DraftBox.vue'),
-                meta: creativeMeta
+                meta: { ...creativeMeta, section: 'articles' }
             },
             {
                 path: 'creative/agent/:sessionId?',
                 name: 'AgentStudio',
                 component: () => import('@/views/creator/AgentStudio.vue'),
-                meta: workspaceMeta
+                meta: { requiresAuth: true, section: 'agent', showFooter: false }
             },
             // ----- Less Layout Routes -----
             {
                 path: 'text',
                 name: 'Write',
                 component: () => import('@/views/creator/Text.vue'),
-                meta: workspaceMeta
+                meta: editorMeta
             },
             {
                 path: 'text/:id',
                 name: 'Edit',
                 component: () => import('@/views/creator/Text.vue'),
-                meta: workspaceMeta
+                meta: editorMeta
             }
         ]
     },

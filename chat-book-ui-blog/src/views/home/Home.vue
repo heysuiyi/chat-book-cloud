@@ -1,10 +1,10 @@
 <template>
     <div class="article-browser">
-        <div class="browse-layout">
+        <div class="workspace-page">
             <section class="browse-main" aria-labelledby="browse-title">
-                <h1 id="browse-title" class="browse-title">{{ title }}</h1>
+                <h1 id="browse-title" :class="isFavorites ? 'activity-title' : 'browse-title'">{{ title }}</h1>
 
-                <template v-if="filters.valid">
+                <template v-if="filters.valid && !isFavorites">
                     <div class="browse-search-area">
                         <ArticleSearchBar v-model="searchInput" class="browse-search"
                             :placeholder="board ? '搜索此分类' : '搜索文章'" @search="submitSearch" />
@@ -22,20 +22,20 @@
                 </template>
 
                 <div class="result-surface" :aria-busy="loading">
-                    <div v-if="loading" class="result-state" role="status">正在加载文章…</div>
-                    <div v-else-if="failed" class="result-state" role="alert">
-                        <p>文章加载失败</p>
-                        <button class="quiet-button" type="button" @click="retry">重试</button>
+                    <div v-if="loading" class="activity-state" role="status">{{ isFavorites ? '正在加载收藏…' : '正在加载文章…' }}</div>
+                    <div v-else-if="failed" class="activity-state" role="alert">
+                        <p>{{ isFavorites ? '收藏加载失败' : '文章加载失败' }}</p>
+                        <button class="activity-action" type="button" @click="retry">重试</button>
                     </div>
-                    <div v-else-if="!filters.valid" class="result-state">
+                    <div v-else-if="!filters.valid" class="activity-state">
                         <p>没有找到这个分类</p>
-                        <RouterLink class="quiet-button" :to="{ name: 'Home' }">查看全部文章</RouterLink>
+                        <RouterLink class="activity-action" :to="{ name: 'Home' }">查看全部文章</RouterLink>
                     </div>
-                    <div v-else-if="!posts.length" class="result-state" role="status">
-                        {{ tag || keyword ? '没有找到匹配的文章' : '这里还没有文章' }}
+                    <div v-else-if="!posts.length" class="activity-state" role="status">
+                        {{ emptyMessage }}
                     </div>
                     <ul v-else class="article-list" aria-label="文章列表">
-                        <li v-for="{ post, postBoard } in articleRows" :key="post.id" class="article-row">
+                        <li v-for="{ post, postBoard, cover } in articleRows" :key="post.id" class="article-row">
                             <div class="article-summary">
                                 <h2 class="row-title">
                                     <RouterLink :to="{ name: 'Article', params: { id: post.id } }">{{ post.title }}</RouterLink>
@@ -57,6 +57,9 @@
                                     <el-icon><ChatDotRound /></el-icon>{{ post.commentCount }}
                                 </span>
                             </div>
+                            <img v-if="cover" :key="cover" class="row-cover" :src="cover" alt=""
+                                width="120" height="75" loading="lazy" decoding="async"
+                                @error="$event.currentTarget.hidden = true" />
                         </li>
                     </ul>
                 </div>
@@ -95,6 +98,7 @@ const legacyCategories = {
 const legacyTypes = { Learn: CONTENT_TYPE_ENUM.LEARN, Practice: CONTENT_TYPE_ENUM.PRACTICE };
 
 const isBoardRoute = computed(() => route.name === 'CategoryArticles');
+const isFavorites = computed(() => route.name === 'Favorites');
 const board = computed(() => articleBoards.find((item) => item.slug === route.params.slug));
 const tag = computed(() => typeof route.query.tag === 'string' ? route.query.tag : '');
 const keyword = computed(() => typeof route.query.q === 'string' ? route.query.q.trim().slice(0, 100) : '');
@@ -104,12 +108,17 @@ const page = computed(() => {
     return Number.isSafeInteger(number) && number > 0 && number <= 100000 ? number : 1;
 });
 const title = computed(() => {
+    if (isFavorites.value) return '我的收藏';
     if (board.value) return board.value.title;
     if (isBoardRoute.value) return '文章分类';
     if (legacyCategories[route.name] != null) return CATEGORY_NAMES[legacyCategories[route.name]];
     if (route.name === 'Learn') return '学习';
     if (route.name === 'Practice') return '实战';
     return '全部文章';
+});
+const emptyMessage = computed(() => {
+    if (isFavorites.value) return '还没有收藏文章';
+    return tag.value || keyword.value ? '没有找到匹配的文章' : '这里还没有文章';
 });
 
 const filters = computed(() => {
@@ -123,13 +132,18 @@ const filters = computed(() => {
     return {
         page: page.value,
         sort: canShowHot.value && route.query.sort === 'hot' ? 'hot' : 'latest',
+        favorites: isFavorites.value,
         criteria,
         valid: !isBoardRoute.value || Boolean(board.value)
     };
 });
 
 const { posts, total, loading, failed, retry } = useHomeLogic(filters);
-const articleRows = computed(() => posts.value.map((post) => ({ post, postBoard: boardForCategory(post.category) })));
+const articleRows = computed(() => posts.value.map((post) => ({
+    post,
+    postBoard: boardForCategory(post.category),
+    cover: typeof post.cover === 'string' ? post.cover.trim() : ''
+})));
 const pageCount = computed(() => Math.ceil(total.value / articlePageSize));
 
 watch(() => [route.path, keyword.value], () => { searchInput.value = keyword.value; }, { immediate: true });
@@ -164,12 +178,6 @@ const dateLabel = (value) => value.slice(0, 10);
     --browse-active: color-mix(in srgb, var(--color-primary) 10%, var(--browse-surface));
     color: var(--text-color-primary);
     font-family: "Inter", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
-}
-
-.browse-layout {
-    width: clamp(min(100%, 1120px), 76%, 1520px);
-    margin-inline: auto;
-    padding: 36px clamp(18px, 2.4vw, 32px) 64px;
 }
 
 .article-list {
@@ -281,7 +289,7 @@ const dateLabel = (value) => value.slice(0, 10);
     font-weight: 650;
 }
 
-.pagination, .result-state { font-size: 13px; color: var(--text-color-secondary); }
+.pagination { font-size: 13px; color: var(--text-color-secondary); }
 .filter-chip, .quiet-button { background: var(--browse-inset); overflow-wrap: anywhere; }
 .filter-chip { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .filter-chip:hover, .quiet-button:hover { background: var(--browse-active); }
@@ -297,7 +305,7 @@ const dateLabel = (value) => value.slice(0, 10);
 }
 
 .article-row:hover, .article-row:focus-within { background: var(--browse-hover); }
-.article-summary { min-width: 0; }
+.article-summary { min-width: 0; margin-inline-end: auto; }
 .row-title { margin: 0 0 6px; font-size: 16px; line-height: 1.5; font-weight: 650; overflow-wrap: anywhere; }
 .row-title a { color: inherit; text-decoration: none; }
 .row-title a:hover { color: var(--color-primary-hover, var(--color-primary)); }
@@ -324,15 +332,18 @@ const dateLabel = (value) => value.slice(0, 10);
 .row-stats { flex-shrink: 0; gap: 14px; font-variant-numeric: tabular-nums; }
 .row-stats span { gap: 5px; }
 .row-stats .el-icon { font-size: 14px; }
-
-.result-state {
-    min-height: 138px;
-    padding: 42px 14px;
-    border-radius: 12px;
-    background: var(--browse-surface);
-    text-align: center;
+.row-cover {
+    display: block;
+    flex: none;
+    width: 120px;
+    height: auto;
+    aspect-ratio: 8 / 5;
+    border-radius: 8px;
+    background: var(--browse-inset);
+    object-fit: cover;
 }
-.result-state p { margin: 0 0 12px; }
+.row-cover[hidden] { display: none; }
+
 .quiet-button { display: inline-block; }
 .pagination { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 18px; }
 
@@ -347,12 +358,12 @@ const dateLabel = (value) => value.slice(0, 10);
 }
 
 @media (max-width: 820px) {
-    .browse-layout { padding: 26px 14px 48px; }
     .browse-search-area { min-height: 78px; margin-bottom: 12px; padding: 12px; }
     .browse-search-area::before,
     .browse-search-area::after { display: none; }
     .article-list { gap: 12px; }
-    .article-row { padding: 12px 11px; }
+    .article-row { gap: 12px; padding: 12px 11px; }
     .row-stats { display: none; }
+    .row-cover { width: clamp(70px, 20vw, 88px); border-radius: 6px; }
 }
 </style>

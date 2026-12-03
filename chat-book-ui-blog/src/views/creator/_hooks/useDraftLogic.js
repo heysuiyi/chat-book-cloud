@@ -10,15 +10,28 @@ export function useDraftLogic() {
     const totalDrafts = ref(0);
     const pageSize = ref(10);
     const currentPage = ref(1);
+    const loading = ref(false);
+    const failed = ref(false);
 
     const fetchDrafts = async () => {
+        loading.value = true;
+        failed.value = false;
         try {
             const response = await getUserDraftArticlePage(currentPage.value, pageSize.value);
-            if (response === null) return;
+            if (!Array.isArray(response?.list)) {
+                throw new Error('Invalid draft page');
+            }
             drafts.value = response.list;
-            totalDrafts.value = parseInt(response.total);
-        } catch (error) {
-            console.error('Failed to fetch drafts:', error);
+            totalDrafts.value = Number(response.total ?? response.list.length);
+            const pageCount = Math.max(1, Math.ceil(totalDrafts.value / pageSize.value));
+            if (!drafts.value.length && currentPage.value > pageCount) {
+                currentPage.value = pageCount;
+                await fetchDrafts();
+            }
+        } catch {
+            failed.value = true;
+        } finally {
+            loading.value = false;
         }
     };
 
@@ -60,6 +73,9 @@ export function useDraftLogic() {
         totalDrafts,
         pageSize,
         currentPage,
+        loading,
+        failed,
+        fetchDrafts,
         handlePageChange,
         handleEdit,
         handleDelete
