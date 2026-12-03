@@ -12,4 +12,6 @@ public interface AgentSessionService {
     AgentSessionDetailResponse getSessionDetail(Integer sessionId);
 
     AgentSessionPageResponse getSessionPage(Integer pageNo, Integer pageSize, String keyword);
+
+    void deleteSession(Integer sessionId);
 }

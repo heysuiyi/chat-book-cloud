@@ -27,7 +27,12 @@ import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
 @Component
-public class CodexResponsesExecutor {
+public class CodexResponsesExecutor implements ArticleModelProvider {
+
+    @Override
+    public String id() {
+        return "openai";
+    }
 
     private final AnthropicProperties properties;
     private final ObjectMapper objectMapper;
@@ -41,6 +46,7 @@ public class CodexResponsesExecutor {
                 .build();
     }
 
+    @Override
     public AiInvocationResult<String> execute(ArticleAiRequest request) {
         Instant startedAt = Instant.now();
         try {
@@ -64,6 +70,7 @@ public class CodexResponsesExecutor {
         }
     }
 
+    @Override
     public AiInvocationResult<String> executeStream(ArticleAiRequest request,
                                                     Consumer<String> chunkConsumer,
                                                     StreamingControl streamingControl) {

@@ -32,6 +32,10 @@ export function createAgentSession(params) {
     return request.post('/agent/session/create', params);
 }
 
+export function deleteAgentSession(sessionId) {
+    return request.delete('/agent/session/delete', { params: { sessionId } });
+}
+
 export function getAgentSessionDetail(sessionId) {
     return request.get('/agent/session/detail', {
         params: { sessionId }

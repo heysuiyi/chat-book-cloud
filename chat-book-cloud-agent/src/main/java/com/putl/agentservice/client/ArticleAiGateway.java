@@ -13,8 +13,8 @@ import java.util.List;
 import java.util.function.Consumer;
 
 /**
- * AI 文章助手网关接口
- * <p>负责与 AI 模型交互，提供对话、草稿生成、草稿优化、笔记本摘要等功能</p>
+ * 文章模型任务契约。调用方提供当前业务上下文，网关选择任务模板，
+ * 通过单步执行引擎返回已解析的结果。会话、草稿和记事本的持久化由调用方负责。
  */
 public interface ArticleAiGateway {
 
@@ -45,6 +45,20 @@ public interface ArticleAiGateway {
                 chunkConsumer, StreamingControl.noop());
     }
 
+    /**
+     * 执行指定场景的聊天任务，可把响应增量交给调用方预览。
+     *
+     * @param messages 按时间排序的本轮消息窗口
+     * @param notebookSummary 当前记事本摘要
+     * @param sceneType Runtime 选择的本轮场景
+     * @param currentTitle 草稿标题，无草稿时为空
+     * @param currentSummary 草稿摘要，无草稿时为空
+     * @param currentContent 草稿正文，无草稿时为空
+     * @param chunkConsumer 增量回调，为空时使用同步请求
+     * @param streamingControl 本轮请求的取消信号
+     * @return 完整的助手消息及调用统计
+     * @throws RuntimeException 请求失败、任务取消或响应解析失败
+     */
     AiInvocationResult<AgentAssistantMessage> chat(List<AgentMessageDO> messages,
                                                    NotebookSummary notebookSummary,
                                                    AgentSceneType sceneType,
@@ -77,6 +91,16 @@ public interface ArticleAiGateway {
         return generateDraft(messages, notebookSummary, chunkConsumer, StreamingControl.noop());
     }
 
+    /**
+     * 根据会话材料和记事本生成初稿。
+     *
+     * @param messages 按时间排序的会话材料
+     * @param notebookSummary 当前记事本摘要
+     * @param chunkConsumer 增量回调，为空时使用同步请求
+     * @param streamingControl 本轮请求的取消信号
+     * @return 待调用方校验并保存的草稿结果及调用统计
+     * @throws RuntimeException 请求失败、任务取消或响应解析失败
+     */
     AiInvocationResult<ArticleDraftResult> generateDraft(List<AgentMessageDO> messages,
                                                          NotebookSummary notebookSummary,
                                                          Consumer<String> chunkConsumer,

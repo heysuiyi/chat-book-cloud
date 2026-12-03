@@ -20,7 +20,12 @@ import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
 @Component
-public class AnthropicExecutor {
+public class AnthropicExecutor implements ArticleModelProvider {
+
+    @Override
+    public String id() {
+        return "anthropic";
+    }
 
     private final AnthropicClient anthropicClient;
     private final AnthropicRequestFactory requestFactory;
@@ -41,6 +46,7 @@ public class AnthropicExecutor {
      * @param params 请求参数
      * @return AI 调用结果，包含响应文本、token 消耗和延迟
      */
+    @Override
     public AiInvocationResult<String> execute(ArticleAiRequest request) {
         MessageCreateParams params = requestFactory.toParams(request);
         Instant startedAt = Instant.now();
@@ -65,6 +71,7 @@ public class AnthropicExecutor {
         return executeStream(request, chunkConsumer, StreamingControl.noop());
     }
 
+    @Override
     public AiInvocationResult<String> executeStream(ArticleAiRequest request,
                                                     Consumer<String> chunkConsumer,
                                                     StreamingControl streamingControl) {

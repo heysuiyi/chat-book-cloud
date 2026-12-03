@@ -114,6 +114,7 @@ public class AgentSessionServiceImpl implements AgentSessionService {
                 new Page<>(normalizedPageNo, normalizedPageSize),
                 Wrappers.<AgentSessionDO>lambdaQuery()
                         .eq(AgentSessionDO::getUserId, currentUserId())
+                        .ne(AgentSessionDO::getStatus, AgentSessionStatus.DELETED)
                         .like(StringUtils.hasText(normalizedKeyword), AgentSessionDO::getTitle, normalizedKeyword)
                         .orderByDesc(AgentSessionDO::getUpdateTime)
                         .orderByDesc(AgentSessionDO::getId));
@@ -125,6 +126,20 @@ public class AgentSessionServiceImpl implements AgentSessionService {
                 .list(list)
                 .total(page.getTotal())
                 .build();
+    }
+
+    @Override
+    public void deleteSession(Integer sessionId) {
+        Integer userId = currentUserId();
+        if (sessionId == null || sessionId <= 0 || userId <= 0) {
+            throw new IllegalArgumentException("会话不存在或无权限访问");
+        }
+        agentSessionMapper.update(
+                AgentSessionDO.builder().status(AgentSessionStatus.DELETED).build(),
+                Wrappers.<AgentSessionDO>lambdaUpdate()
+                        .eq(AgentSessionDO::getId, sessionId)
+                        .eq(AgentSessionDO::getUserId, userId)
+                        .ne(AgentSessionDO::getStatus, AgentSessionStatus.DELETED));
     }
 
     private Integer currentUserId() {
@@ -139,6 +154,7 @@ public class AgentSessionServiceImpl implements AgentSessionService {
         AgentSessionDO session = agentSessionMapper.selectOne(Wrappers.<AgentSessionDO>lambdaQuery()
                 .eq(AgentSessionDO::getId, sessionId)
                 .eq(AgentSessionDO::getUserId, currentUserId())
+                .ne(AgentSessionDO::getStatus, AgentSessionStatus.DELETED)
                 .last("limit 1"));
         if (session == null) {
             throw new IllegalArgumentException("会话不存在或无权限访问");

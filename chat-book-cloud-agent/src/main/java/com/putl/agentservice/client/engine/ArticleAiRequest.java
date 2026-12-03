@@ -7,6 +7,10 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 
+/**
+ * 单次文本模型调用的只读请求。模型标识由任务配置提供，
+ * 系统提示词与按顺序发送的消息由任务构造。厂商适配器负责把这些字段编码为实际 API 请求。
+ */
 @Getter
 public class ArticleAiRequest {
 

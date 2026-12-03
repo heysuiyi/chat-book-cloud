@@ -1,10 +1,10 @@
 package com.putl.agentservice.service.impl;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
-import com.putl.agentservice.client.ArticleAiGateway;
 import com.putl.agentservice.client.engine.StreamingCancelledException;
 import com.putl.agentservice.client.engine.StreamingControl;
 import com.putl.agentservice.constants.AgentStreamEventConstants;
+import com.putl.agentservice.enums.AgentSessionStatus;
 import com.putl.agentservice.mapper.AgentMessageMapper;
 import com.putl.agentservice.mapper.AgentSessionMapper;
 import com.putl.agentservice.mapper.entity.AgentMessageDO;
@@ -15,6 +15,7 @@ import com.putl.agentservice.model.vo.ArticleDraftResult;
 import com.putl.agentservice.model.vo.DraftGenerateResponse;
 import com.putl.agentservice.model.vo.NotebookSummary;
 import com.putl.agentservice.model.vo.SceneDecision;
+import com.putl.agentservice.runtime.ArticleAgentRuntime;
 import com.putl.agentservice.service.AgentNotebookCacheService;
 import com.putl.agentservice.service.DraftGenerationService;
 import com.putl.articleservice.api.ArticleClient;
@@ -41,31 +42,28 @@ public class DraftGenerationServiceImpl implements DraftGenerationService {
 
     private final AgentSessionMapper agentSessionMapper;
     private final AgentMessageMapper agentMessageMapper;
-    private final ArticleAiGateway articleAiGateway;
+    private final ArticleAgentRuntime runtime;
     private final ArticleClient articleClient;
     private final AgentNotebookCacheService agentNotebookCacheService;
     private final MessagePublisher messagePublisher;
     private final ActiveDraftGenerationRegistry activeDraftGenerationRegistry;
-    private final AgentSceneRouter agentSceneRouter;
     private final Executor agentChatStreamExecutor;
 
     public DraftGenerationServiceImpl(AgentSessionMapper agentSessionMapper,
                                       AgentMessageMapper agentMessageMapper,
-                                      ArticleAiGateway articleAiGateway,
+                                      ArticleAgentRuntime runtime,
                                       ArticleClient articleClient,
                                       AgentNotebookCacheService agentNotebookCacheService,
                                       MessagePublisher messagePublisher,
                                       ActiveDraftGenerationRegistry activeDraftGenerationRegistry,
-                                      AgentSceneRouter agentSceneRouter,
                                       @Qualifier("agentChatStreamExecutor") Executor agentChatStreamExecutor) {
         this.agentSessionMapper = agentSessionMapper;
         this.agentMessageMapper = agentMessageMapper;
-        this.articleAiGateway = articleAiGateway;
+        this.runtime = runtime;
         this.articleClient = articleClient;
         this.agentNotebookCacheService = agentNotebookCacheService;
         this.messagePublisher = messagePublisher;
         this.activeDraftGenerationRegistry = activeDraftGenerationRegistry;
-        this.agentSceneRouter = agentSceneRouter;
         this.agentChatStreamExecutor = agentChatStreamExecutor;
     }
 
@@ -154,7 +152,7 @@ public class DraftGenerationServiceImpl implements DraftGenerationService {
                 .eq(AgentMessageDO::getSessionId, request.getSessionId())
                 .orderByAsc(AgentMessageDO::getId));
         NotebookSummary notebook = agentNotebookCacheService.getNotebook(session.getId());
-        AiInvocationResult<ArticleDraftResult> result = articleAiGateway.generateDraft(
+        AiInvocationResult<ArticleDraftResult> result = runtime.generateDraft(
                 messages,
                 notebook,
                 chunkConsumer,
@@ -188,7 +186,7 @@ public class DraftGenerationServiceImpl implements DraftGenerationService {
             throw new IllegalArgumentException("会话不存在或已失效");
         }
         AgentSessionDO session = agentSessionMapper.selectById(request.getSessionId());
-        if (session == null) {
+        if (session == null || session.getStatus() == AgentSessionStatus.DELETED) {
             throw new IllegalArgumentException("会话不存在或已失效");
         }
         return session;
@@ -244,13 +242,13 @@ public class DraftGenerationServiceImpl implements DraftGenerationService {
     private SceneDecision updateNotebookAfterDraftGeneration(Integer sessionId) {
         try {
             NotebookSummary currentNotebook = agentNotebookCacheService.getNotebook(sessionId);
-            SceneDecision sceneDecision = agentSceneRouter.draftGeneratedDecision(currentNotebook);
-            NotebookSummary updatedNotebook = agentSceneRouter.applyDecision(currentNotebook, sceneDecision, true);
+            SceneDecision sceneDecision = runtime.draftSaved(currentNotebook);
+            NotebookSummary updatedNotebook = runtime.updateNotebook(currentNotebook, sceneDecision, true);
             agentNotebookCacheService.saveNotebook(sessionId, updatedNotebook);
-            return agentSceneRouter.finalizeDecision(sceneDecision, updatedNotebook, true);
+            return runtime.completeTurn(sceneDecision, updatedNotebook, true);
         } catch (Exception ex) {
             log.warn("Failed to update notebook after draft generation. sessionId={}, reason={}", sessionId, ex.getMessage(), ex);
-            return agentSceneRouter.draftGeneratedDecision(NotebookSummary.builder().build());
+            return runtime.draftSaved(NotebookSummary.builder().build());
         }
     }
 

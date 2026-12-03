@@ -1,12 +1,10 @@
 package com.putl.agentservice.client.engine;
 
 /**
- * AI文章任务接口
- * <p>定义了AI任务的基本行为规范，包括请求创建、响应解析等核心功能</p>
+ * 单个文章任务的提示词构造和结果解析契约。
+ * Runtime 决定采用哪个任务，执行引擎使用本契约连接任务与模型供应商。
  *
- * @param <T> 任务返回结果的类型
- * @author ChatBook Cloud Team
- * @since 1.0.0
+ * @param <T> 最终业务结果类型
  */
 public interface ArticleAiTask<T> {
 
@@ -18,18 +16,20 @@ public interface ArticleAiTask<T> {
     String taskCode();
 
     /**
-     * 根据上下文创建AI请求
+     * 将本轮任务上下文转换为一次模型请求。任务负责填充系统提示词和消息，
+     * 请求所需的网络凭证由厂商适配器提供。
      *
-     * @param context AI执行上下文，包含所需的所有信息
-     * @return 构建好的AI请求对象
+     * @param context 调用方准备的本轮上下文
+     * @return 包含模型和提示词的请求
      */
     ArticleAiRequest createRequest(ArticleAiContext context);
 
     /**
-     * 解析AI原始响应文本为结构化数据
+     * 解析一次请求的完整响应。任务可以提供业务降级策略，
+     * 无法恢复的解析错误应交给调用方处理。
      *
-     * @param rawText AI返回的原始文本内容
-     * @return 解析后的结构化结果
+     * @param rawText 单次模型请求返回的完整原始文本
+     * @return 解析后的业务结果
      */
     T parseResponse(String rawText);
 

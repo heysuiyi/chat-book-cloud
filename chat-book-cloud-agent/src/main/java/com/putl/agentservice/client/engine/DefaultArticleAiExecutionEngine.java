@@ -1,27 +1,22 @@
 package com.putl.agentservice.client.engine;
 
-import com.putl.agentservice.config.CodexProviderCondition;
+import com.putl.agentservice.config.AnthropicProperties;
 import com.putl.agentservice.model.vo.AiInvocationResult;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.context.annotation.Conditional;
 import org.springframework.stereotype.Component;
 
 import java.util.function.Consumer;
 
-@Slf4j
+/**
+ * 执行一次文章任务，衔接任务策略和厂商适配器。
+ * 任务负责构造请求与解析结果，适配器负责单次模型调用。
+ */
 @Component
-@Conditional(CodexProviderCondition.class)
-public class CodexArticleAiExecutionEngine implements ArticleAiExecutionEngine {
+public class DefaultArticleAiExecutionEngine implements ArticleAiExecutionEngine {
 
-    private final CodexResponsesExecutor codexResponsesExecutor;
+    private final ArticleModelProvider provider;
 
-    public CodexArticleAiExecutionEngine(CodexResponsesExecutor codexResponsesExecutor) {
-        this.codexResponsesExecutor = codexResponsesExecutor;
-    }
-
-    @Override
-    public <T> AiInvocationResult<T> execute(ArticleAiTask<T> task, ArticleAiContext context) {
-        return execute(task, context, null, StreamingControl.noop());
+    public DefaultArticleAiExecutionEngine(ArticleModelProviderFactory factory, AnthropicProperties properties) {
+        this.provider = factory.resolve(properties.getProvider());
     }
 
     @Override
@@ -32,13 +27,15 @@ public class CodexArticleAiExecutionEngine implements ArticleAiExecutionEngine {
         if (chunkConsumer != null && !task.supportsStreaming()) {
             throw new IllegalArgumentException("Task does not support streaming: " + task.taskCode());
         }
+        StreamingControl control = streamingControl == null ? StreamingControl.noop() : streamingControl;
+        control.throwIfCancelled();
         ArticleAiRequest request = task.createRequest(context);
         AiInvocationResult<String> raw = chunkConsumer == null
-                ? codexResponsesExecutor.execute(request)
-                : codexResponsesExecutor.executeStream(request, chunkConsumer, streamingControl);
-        T parsed = task.parseResponse(raw.getData());
+                ? provider.execute(request)
+                : provider.executeStream(request, chunkConsumer, control);
+        control.throwIfCancelled();
         return new AiInvocationResult<>(
-                parsed,
+                task.parseResponse(raw.getData()),
                 raw.getTokenInput(),
                 raw.getTokenOutput(),
                 raw.getLatencyMs(),

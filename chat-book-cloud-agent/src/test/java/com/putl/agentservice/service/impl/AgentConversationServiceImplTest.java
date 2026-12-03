@@ -1,6 +1,7 @@
 package com.putl.agentservice.service.impl;
 
 import com.putl.agentservice.client.ArticleAiGateway;
+import com.putl.agentservice.runtime.ArticleAgentRuntime;
 import com.putl.agentservice.client.engine.StreamingCancelledException;
 import com.putl.agentservice.client.engine.StreamingControl;
 import com.putl.agentservice.config.AgentChatProperties;
@@ -96,11 +97,10 @@ class AgentConversationServiceImplTest {
         service = new AgentConversationServiceImpl(
                 agentMessageMapper,
                 agentSessionMapper,
-                articleAiGateway,
+                new ArticleAgentRuntime(agentSceneRouter, articleAiGateway),
                 agentConversationWindowService,
                 agentNotebookCacheService,
                 agentNotebookService,
-                agentSceneRouter,
                 articleClient,
                 agentChatProperties,
                 new ActiveChatStreamingRegistry(),

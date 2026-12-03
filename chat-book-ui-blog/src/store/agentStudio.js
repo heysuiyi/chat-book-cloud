@@ -12,6 +12,7 @@ import {
     adoptAgentDraftVersion,
     buildStreamingDraftPreview,
     createAgentSession,
+    deleteAgentSession,
     getAgentSessionDetail,
     getAgentSessionPage,
     normalizeAssistantAction,
@@ -144,6 +145,10 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
     const session = ref(null);
     const sessionId = ref(null);
     const sessionTitle = ref(DEFAULT_SESSION_TITLE);
+    const sessionHeading = computed(() => {
+        const title = sessionTitle.value.trim();
+        return loadingSession.value || title === DEFAULT_SESSION_TITLE ? '' : title;
+    });
     const messages = ref([]);
     const notebook = ref(null);
     const currentScene = ref(AGENT_SCENE_TYPE.DISCUSS);
@@ -159,6 +164,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
     const sessionHistoryKeyword = ref('');
     const sessionHistoryPageNo = ref(0);
     const sessionHistoryPageSize = ref(DEFAULT_HISTORY_PAGE_SIZE);
+    const deletingSessionId = ref(null);
     
     // Draft states
     const draft = ref(null);
@@ -915,9 +921,30 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         await fetchSessionHistory();
     };
 
+    const removeSession = async (targetSessionId) => {
+        if (deletingSessionId.value || loadingSession.value) return;
+        if (targetSessionId === sessionId.value && (chatting.value || generatingDraft.value)) {
+            notify.warning('请先结束当前生成，再删除会话');
+            return;
+        }
+
+        deletingSessionId.value = targetSessionId;
+        try {
+            await deleteAgentSession(targetSessionId);
+            sessionHistory.value = sessionHistory.value.filter((item) => item.id !== targetSessionId);
+            if (Number(router.currentRoute.value.params.sessionId) === targetSessionId) {
+                await router.replace({ name: 'AgentStudio' });
+            }
+            await refreshSessionHistory();
+            notify.success('会话已删除');
+        } finally {
+            deletingSessionId.value = null;
+        }
+    };
+
     const openSessionHistory = async (target) => {
         const targetSessionId = Number(target?.id ?? target);
-        if (!targetSessionId || targetSessionId === sessionId.value) {
+        if (!targetSessionId || targetSessionId === sessionId.value || targetSessionId === deletingSessionId.value) {
             return;
         }
         if (chatting.value || generatingDraft.value) {
@@ -972,7 +999,8 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
 
         creatingSession.value = true;
         try {
-            const title = sessionTitle.value?.trim() || seedMessage.trim().slice(0, 20) || DEFAULT_SESSION_TITLE;
+            const seedTitle = Array.from(seedMessage.trim().replace(/\s+/g, ' ')).slice(0, 20).join('');
+            const title = sessionHeading.value || seedTitle || DEFAULT_SESSION_TITLE;
             const response = await createAgentSession({
                 sceneType: AGENT_SCENE_TYPE.DISCUSS,
                 title
@@ -1031,7 +1059,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
     };
 
     const sendMessage = async (content) => {
-        if (!content) return;
+        if (!content || (deletingSessionId.value && deletingSessionId.value === sessionId.value)) return;
         if (hasPendingInteractiveForm.value) {
             notify.warning('请先完成当前问题卡片');
             return;
@@ -1041,6 +1069,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         try {
             const currentSessionId = await ensureSession(content);
             const service = await ensureSocketReady();
+            if (currentSessionId !== sessionId.value || deletingSessionId.value === currentSessionId) return;
     
             messages.value.push(normalizeMessage({
                 id: `user-${Date.now()}`,
@@ -1110,6 +1139,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             notify.warning('请先开始一段主题讨论');
             return;
         }
+        if (deletingSessionId.value === sessionId.value) return;
         if (hasPendingInteractiveForm.value) {
             notify.warning('请先完成当前问题卡片，再生成初稿');
             return;
@@ -1300,6 +1330,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         session,
         sessionId,
         sessionTitle,
+        sessionHeading,
         messages,
         notebook,
         currentScene,
@@ -1310,6 +1341,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         sessionHistory,
         sessionHistoryLoading,
         sessionHistoryLoadingMore,
+        deletingSessionId,
         sessionHistoryTotal,
         sessionHistoryKeyword,
         visibleMessages,
@@ -1346,6 +1378,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         fetchSessionHistory,
         refreshSessionHistory,
         loadMoreSessionHistory,
+        removeSession,
         openSessionHistory,
         hydrateSession,
         ensureSession,

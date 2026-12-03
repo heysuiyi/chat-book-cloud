@@ -2,6 +2,7 @@ package com.putl.agentservice.service.impl;
 
 import com.putl.agentservice.client.engine.StreamingCancelledException;
 import com.putl.agentservice.client.ArticleAiGateway;
+import com.putl.agentservice.runtime.ArticleAgentRuntime;
 import com.putl.agentservice.constants.AgentStreamEventConstants;
 import com.putl.agentservice.enums.AgentAssistantAction;
 import com.putl.agentservice.enums.AgentSceneType;
@@ -77,12 +78,11 @@ class DraftGenerationServiceImplTest {
         service = new DraftGenerationServiceImpl(
                 agentSessionMapper,
                 agentMessageMapper,
-                articleAiGateway,
+                new ArticleAgentRuntime(agentSceneRouter, articleAiGateway),
                 articleClient,
                 agentNotebookCacheService,
                 messagePublisher,
                 activeDraftGenerationRegistry,
-                agentSceneRouter,
                 directExecutor);
 
         when(agentSessionMapper.selectById(anyInt())).thenReturn(AgentSessionDO.builder()

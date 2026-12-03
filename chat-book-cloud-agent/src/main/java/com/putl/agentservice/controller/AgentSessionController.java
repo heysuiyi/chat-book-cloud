@@ -12,6 +12,7 @@ import fun.amireux.chat.book.framework.common.pojo.CommonResult;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.http.MediaType;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -56,6 +57,13 @@ public class AgentSessionController {
     @GetMapping("/detail")
     public CommonResult<AgentSessionDetailResponse> detail(@RequestParam("sessionId") Integer sessionId) {
         return CommonResult.success(agentSessionService.getSessionDetail(sessionId));
+    }
+
+    @Operation(summary = "删除会话")
+    @DeleteMapping("/delete")
+    public CommonResult<Boolean> delete(@RequestParam("sessionId") Integer sessionId) {
+        agentSessionService.deleteSession(sessionId);
+        return CommonResult.success(true);
     }
 
     @Operation(summary = "分页查询历史会话")

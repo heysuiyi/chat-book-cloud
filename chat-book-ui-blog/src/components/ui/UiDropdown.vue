@@ -20,7 +20,7 @@ const root = ref(null);
 const trigger = ref(null);
 const menu = ref(null);
 const open = ref(false);
-const position = ref({ visibility: 'hidden' });
+const position = ref({});
 let triggerButton;
 
 onMounted(() => {
@@ -62,7 +62,10 @@ function updatePosition() {
     const gap = 4;
     const rightAligned = props.placement === 'right-end';
     const left = rightAligned ? anchor.right + gap : props.placement === 'bottom-end' ? anchor.right - width : anchor.left;
-    const top = rightAligned ? anchor.bottom - height : anchor.bottom + gap;
+    const fitsAbove = anchor.top >= height + 2 * gap;
+    const openAbove = props.placement === 'top-start' && fitsAbove;
+    let top = rightAligned ? anchor.bottom - height : anchor.bottom + gap;
+    if (openAbove) top = anchor.top - height - gap;
     position.value = {
         left: `${Math.max(gap, Math.min(left, window.innerWidth - width - gap))}px`,
         top: `${Math.max(gap, Math.min(top, window.innerHeight - height - gap))}px`,
@@ -84,14 +87,10 @@ function move(event) {
 
 async function openMenu(focusItem) {
     if (open.value && !focusItem) return;
-    position.value = { visibility: 'hidden' };
     open.value = true;
     await nextTick();
     updatePosition();
-    if (focusItem) {
-        await nextTick();
-        if (open.value) items()[0]?.focus();
-    }
+    if (focusItem && open.value) items()[0]?.focus({ preventScroll: true });
 }
 
 function toggle(event) {
