@@ -35,7 +35,7 @@
                         {{ emptyMessage }}
                     </div>
                     <ul v-else class="article-list" aria-label="文章列表">
-                        <li v-for="{ post, postBoard, cover } in articleRows" :key="post.id" class="article-row">
+                        <li v-for="{ post, postBoard, cover, defaultCover } in articleRows" :key="post.id" class="article-row">
                             <div class="article-summary">
                                 <h2 class="row-title">
                                     <RouterLink :to="{ name: 'Article', params: { id: post.id } }">{{ post.title }}</RouterLink>
@@ -57,9 +57,10 @@
                                     <el-icon><ChatDotRound /></el-icon>{{ post.commentCount }}
                                 </span>
                             </div>
-                            <img v-if="cover" :key="cover" class="row-cover" :src="cover" alt=""
+                            <img v-if="cover" :key="cover" class="row-cover row-cover-image" :src="cover" alt=""
                                 width="120" height="75" loading="lazy" decoding="async"
                                 @error="$event.currentTarget.hidden = true" />
+                            <span class="row-cover row-cover--default" :data-cover="defaultCover" aria-hidden="true"></span>
                         </li>
                     </ul>
                 </div>
@@ -139,11 +140,19 @@ const filters = computed(() => {
 });
 
 const { posts, total, loading, failed, retry } = useHomeLogic(filters);
-const articleRows = computed(() => posts.value.map((post) => ({
-    post,
-    postBoard: boardForCategory(post.category),
-    cover: typeof post.cover === 'string' ? post.cover.trim() : ''
-})));
+const defaultCovers = ['software', 'everyday', 'thinking', 'other'];
+const articleRows = computed(() => posts.value.map((post) => {
+    const postBoard = boardForCategory(post.category);
+    const boardCover = postBoard?.slug;
+    return {
+        post,
+        postBoard,
+        cover: typeof post.cover === 'string' ? post.cover.trim() : '',
+        defaultCover: boardCover && boardCover !== 'other'
+            ? boardCover
+            : defaultCovers[Number(post.id) % defaultCovers.length] ?? 'other'
+    };
+}));
 const pageCount = computed(() => Math.ceil(total.value / articlePageSize));
 
 watch(() => [route.path, keyword.value], () => { searchInput.value = keyword.value; }, { immediate: true });
@@ -342,7 +351,18 @@ const dateLabel = (value) => value.slice(0, 10);
     background: var(--browse-inset);
     object-fit: cover;
 }
-.row-cover[hidden] { display: none; }
+.row-cover--default {
+    background-image: url('@/assets/home/article-cover-atlas.jpg');
+    background-repeat: no-repeat;
+    /* Center-crop the 2:1 illustrations into the 8:5 thumbnail. */
+    background-size: 250% 200%;
+    background-position: 8.333% 0;
+}
+.row-cover--default[data-cover='everyday'] { background-position: 91.667% 0; }
+.row-cover--default[data-cover='thinking'] { background-position: 8.333% 100%; }
+.row-cover--default[data-cover='other'] { background-position: 91.667% 100%; }
+.row-cover-image[hidden],
+.row-cover-image:not([hidden]) + .row-cover--default { display: none; }
 
 .quiet-button { display: inline-block; }
 .pagination { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 18px; }
