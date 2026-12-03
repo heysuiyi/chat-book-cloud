@@ -61,10 +61,11 @@ describe('Agent model and thinking control', () => {
         await useAgentModelsStore(pinia).ensureProviders();
         await picker.get('.model-trigger').trigger('click');
         await flushPromises();
-        expect(picker.get('.model-trigger-label').text()).toBe('Claude Sonnet 4.6');
-        expect(picker.get('.model-trigger-effort').text()).toBe('默认');
+        expect(picker.get('.model-trigger-label').text()).toBe('选择模型');
+        expect(picker.get('.model-heading').text()).toContain('Claude Sonnet 4.6');
+        expect(picker.get('.model-heading-effort').text()).toBe('默认');
         await picker.get('input[type="range"]').setValue('1');
-        expect(picker.get('.model-trigger-effort').text()).toBe('低');
+        expect(picker.get('.model-heading-effort').text()).toBe('低');
         expect(useAgentModelsStore(pinia).requestSelection.modelId).toBe('claude-sonnet-4-6');
     });
 

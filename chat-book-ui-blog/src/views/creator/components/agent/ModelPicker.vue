@@ -2,8 +2,9 @@
     <div ref="root" class="model-control" @keydown.esc.stop.prevent="back">
         <button ref="trigger" type="button" class="model-trigger" aria-haspopup="dialog"
             :aria-expanded="Boolean(panel)" aria-label="模型和思考强度" :title="triggerTitle" @click="toggle">
-            <span class="model-trigger-label">{{ modelName }}</span>
-            <span v-if="store.supportedEfforts.length" class="model-trigger-effort">{{ effortLabel(store.activeEffort) }}</span>
+            <Zap v-if="!panel" :size="14" fill="currentColor" aria-hidden="true" />
+            <span class="model-trigger-label">{{ panel === 'effort' ? '选择模型' : modelName }}</span>
+            <span v-if="panel !== 'effort' && store.supportedEfforts.length" class="model-trigger-effort">{{ effortLabel(store.activeEffort) }}</span>
         </button>
         <section v-if="panel" class="model-popover" role="dialog" :aria-label="panel === 'effort' ? '思考强度' : '选择模型'">
             <template v-if="panel === 'effort'">
@@ -37,7 +38,7 @@
                 </div>
                 <div class="model-list">
                     <button type="button" class="model-item" :aria-pressed="!store.selection" @click="choose()">
-                        <span>使用默认模型</span><Check v-if="!store.selection" :size="16" aria-hidden="true" />
+                        <span class="default-choice">默认<small>使用服务端默认模型</small></span><Check v-if="!store.selection" :size="16" aria-hidden="true" />
                     </button>
                     <div v-for="provider in store.providers" :key="provider.id">
                         <p class="provider-label">{{ provider.label }}<span v-if="!provider.configured"> · 未配置密钥</span></p>
@@ -157,8 +158,8 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', closeOutside))
 .muted, .provider-label { color: var(--text-secondary, #65717a); }
 .model-popover {
     position: absolute; right: 0; bottom: calc(100% + .55rem); z-index: 20;
-    width: min(18rem, 76vw); padding: .65rem; box-sizing: border-box;
-    border: 1px solid var(--border-color, #d8e3e2); border-radius: .72rem;
+    width: min(320px, 80vw); padding: 12px 15px; box-sizing: border-box;
+    border: 1px solid var(--border-color, #d8e3e2); border-radius: 18px;
     background: var(--bg-color-white, #fff); box-shadow: 0 8px 30px #22363820; color: var(--text-color, #283340);
 }
 .model-heading, .model-item { display: flex; width: 100%; align-items: center; gap: .4rem; }
@@ -174,12 +175,12 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', closeOutside))
 .model-heading:hover, .model-item:hover, .model-item[aria-pressed="true"], .back-button:hover { background: var(--bg-color-hover, #edf5f4); }
 .model-item:disabled { opacity: .5; cursor: default; }
 .effort-slider {
-    --effort-thumb-size: 24px;
+    --effort-thumb-size: 34px;
     --effort-thumb-radius: calc(var(--effort-thumb-size) / 2);
     position: relative; display: grid; align-items: center; margin-top: .2rem;
 }
 .effort-track {
-    position: relative; grid-area: 1 / 1; height: 22px; overflow: hidden; border-radius: 999px;
+    position: relative; grid-area: 1 / 1; height: 28px; overflow: hidden; border-radius: 999px;
     background: var(--bg-color-hover, #edf5f4);
     box-shadow: inset 0 0 0 1px var(--border-color, #d8e3e2);
     pointer-events: none;
@@ -187,7 +188,10 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', closeOutside))
 .effort-track::before {
     content: ''; position: absolute; inset: 0 auto 0 0;
     width: calc(var(--effort-thumb-radius) + (100% - var(--effort-thumb-size)) * var(--effort-progress));
-    background: var(--primary-color, #147e79);
+    background-color: #9874dc;
+    background-image: radial-gradient(circle at 8px 7px, #ffffff80 1px, transparent 1.5px),
+        radial-gradient(circle at 22px 20px, #ffffff90 1.3px, transparent 1.8px);
+    background-size: 41px 28px, 57px 28px;
 }
 .effort-ticks {
     position: absolute; inset: 0 var(--effort-thumb-radius);
@@ -198,7 +202,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', closeOutside))
     background: var(--text-color, #283340); opacity: .4;
 }
 .effort-input {
-    appearance: none; grid-area: 1 / 1; position: relative; width: 100%; min-width: 0; height: 32px;
+    appearance: none; grid-area: 1 / 1; position: relative; width: 100%; min-width: 0; height: 38px;
     margin: 0; padding: 0; border: 0; border-radius: 999px; background: transparent; cursor: pointer;
 }
 .effort-input::-webkit-slider-thumb {
@@ -213,4 +217,12 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', closeOutside))
 .list-heading { display: flex; align-items: center; gap: .4rem; }
 .model-list { max-height: min(46vh, 20rem); overflow-y: auto; margin-block: .25rem; }
 .provider-label, .muted { font-size: .78rem; margin: .55rem .5rem .3rem; }
+.model-trigger { gap: 5px; border-radius: 999px; padding-inline: 8px; }
+.model-trigger[aria-expanded="true"] { background: var(--bg-color-hover, #edf5f4); }
+.model-heading-icon { color: #9874dc; fill: currentColor; }
+.model-item { min-height: 36px; border-radius: 10px; }
+.default-choice { display: grid; gap: 2px; }
+.default-choice small { color: var(--text-color-secondary, #65717a); }
+.effort-input:hover::-webkit-slider-thumb { border-color: #9874dc; }
+.effort-input:hover::-moz-range-thumb { border-color: #9874dc; }
 </style>
