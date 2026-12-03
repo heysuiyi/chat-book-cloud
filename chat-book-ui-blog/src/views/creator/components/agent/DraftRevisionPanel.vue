@@ -1,6 +1,6 @@
 <template>
     <details v-if="store.writingNotebook?.mode === 'WRITING' && store.draft?.draftId" class="draft-revision">
-        <summary>修改草稿 <span>当前 v{{ store.draft.versionNo }}</span></summary>
+        <summary>审稿与修改草稿 <span>当前 v{{ store.draft.versionNo }}</span></summary>
         <div class="revision-body">
             <form @submit.prevent="submit('POLISH')">
                 <label for="revision-instruction">修改要求</label>
@@ -15,16 +15,17 @@
                 </div>
             </form>
             <p v-if="store.optimizingDraft" role="status">正在生成候选版本…</p>
+            <DraftEvidenceReviewPanel />
             <section v-if="store.candidateDraft" class="candidate">
                 <h3>{{ store.candidateDraft.title }}</h3>
                 <p>候选 v{{ store.candidateDraft.versionNo }} · 基于 v{{ store.candidateDraft.baseVersionNo }}</p>
                 <p v-if="store.candidateDraft.summary">{{ store.candidateDraft.summary }}</p>
                 <RichTextViewer :html="candidateHtml" variant="article" />
                 <div class="revision-actions">
-                    <UiButton size="small" :disabled="store.adoptingCandidate" @click="store.rejectCandidateVersion">
+                    <UiButton size="small" :disabled="store.revisingDraft" @click="store.rejectCandidateVersion">
                         放弃候选
                     </UiButton>
-                    <UiButton size="small" type="primary" :loading="store.adoptingCandidate" :disabled="store.optimizingDraft"
+                    <UiButton size="small" type="primary" :loading="store.adoptingCandidate" :disabled="store.revisingDraft"
                         @click="store.adoptCandidateVersion">采用候选</UiButton>
                 </div>
             </section>
@@ -36,13 +37,14 @@
 import { computed, ref } from 'vue';
 import UiButton from '@/components/ui/UiButton.vue';
 import RichTextViewer from '@/components/common/rich-text/RichTextViewer.vue';
+import DraftEvidenceReviewPanel from './DraftEvidenceReviewPanel.vue';
 import { buildRichTextHtml } from '@/components/common/rich-text/content-pipeline.js';
 import { useAgentStudioStore } from '@/store/agentStudio.js';
 
 const store = useAgentStudioStore();
 const instruction = ref('');
 const canSubmit = computed(() => instruction.value.trim() && store.draft?.versionNo
-    && !store.optimizingDraft && !store.adoptingCandidate);
+    && !store.revisingDraft);
 const candidateHtml = computed(() => buildRichTextHtml(store.candidateDraft?.content || '', 'markdown'));
 
 function submit(editMode) {

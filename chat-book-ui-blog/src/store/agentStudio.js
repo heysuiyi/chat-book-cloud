@@ -21,6 +21,8 @@ import {
     normalizeDraftReadiness,
     normalizeSceneType,
     optimizeAgentDraft,
+    repairAgentDraft,
+    reviewAgentDraft,
     saveAgentGenerationIntent,
     saveAgentDraftImport
 } from '@/views/creator/_domain/agent.js';
@@ -174,6 +176,11 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
     // Draft states
     const draft = ref(null);
     const candidateDraft = ref(null);
+    const draftReview = ref(null);
+    const draftRepair = ref(null);
+    const draftReviewPhase = ref(null);
+    const draftReviewError = ref('');
+    const revisingDraft = computed(() => optimizingDraft.value || adoptingCandidate.value || !!draftReviewPhase.value);
     const chatRun = ref(createRunRuntime({ runKind: AGENT_RUN_KIND.CHAT }));
     const draftRun = ref(createRunRuntime({ runKind: AGENT_RUN_KIND.DRAFT }));
     const chatPreviewSettled = ref(false);
@@ -747,7 +754,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         socketService.on(AGENT_RUNTIME_EVENT.ARTIFACT_COMPLETED, (payload = {}) => {
             console.log('[Agent Studio] Artifact generation completed:', { draftId: payload.finalArtifact?.draftId, versionNo: payload.finalArtifact?.versionNo });
             draft.value = normalizeAgentDraft(payload.finalArtifact || {});
-            candidateDraft.value = null;
+            resetDraftRevision();
             draftRun.value = completeArtifactRun(draftRun.value, {
                 sessionId: payload.sessionId ?? sessionId.value,
                 artifactPreview: draftRun.value.artifactPreview,
@@ -867,6 +874,10 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         optimizingDraft.value = false;
         adoptingCandidate.value = false;
         candidateDraft.value = null;
+        draftReview.value = null;
+        draftRepair.value = null;
+        draftReviewPhase.value = null;
+        draftReviewError.value = '';
     };
 
     // Actions
@@ -1212,7 +1223,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             notify.warning('请先打开写作状态下的草稿');
             return;
         }
-        if (!instruction?.trim() || optimizingDraft.value || adoptingCandidate.value) return;
+        if (!instruction?.trim() || revisingDraft.value) return;
 
         const revision = Symbol();
         draftRevisionRequest = revision;
@@ -1242,6 +1253,61 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         }
     };
 
+    const runDraftReview = async ({ evidence, target, replacement }) => {
+        const editingSession = sessionId.value;
+        const base = draft.value;
+        if (!editingSession || !base?.draftId || !base.versionNo || !base.content
+            || writingNotebook.value?.mode !== 'WRITING' || revisingDraft.value) return;
+
+        const repairing = Boolean(target);
+        const snapshot = draftReview.value;
+        if (repairing && (snapshot?.report.draftId !== base.draftId || snapshot.report.baseVersionNo !== base.versionNo
+            || !snapshot.report.findings.includes(target) || !replacement?.trim() || replacement === target.claim
+            || !['MISSING', 'INSUFFICIENT'].includes(target.status)
+            || base.content.slice(target.startOffset, target.endOffset) !== target.claim)) {
+            draftReviewError.value = '修复位置或基准版本已变化，请重新审稿。';
+            return;
+        }
+
+        const revision = Symbol();
+        draftRevisionRequest = revision;
+        draftReviewPhase.value = repairing ? 'repairing' : 'reviewing';
+        draftReviewError.value = '';
+        const stillActive = () => draftRevisionRequest === revision && sessionId.value === editingSession && draft.value === base;
+        const payload = { sessionId: editingSession, draftId: base.draftId, baseVersionNo: base.versionNo };
+        try {
+            const sources = repairing ? snapshot.evidence : evidence.map(source => ({ ...source }));
+            const response = repairing
+                ? await repairAgentDraft({ ...payload, target, replacement, evidence: sources,
+                    evidenceFingerprint: snapshot.report.evidenceFingerprint })
+                : await reviewAgentDraft({ ...payload, evidence: sources });
+            if (!stillActive()) return;
+            if (response?.draftId !== base.draftId || response.baseVersionNo !== base.versionNo) {
+                throw new Error('返回结果与当前草稿版本不符，请重新审稿。');
+            }
+
+            if (repairing) {
+                draftRepair.value = response;
+                if (response.status === 'VERIFIED' && response.candidateVersionNo) {
+                    candidateDraft.value = normalizeAgentDraft({ ...response, title: base.title, summary: base.summary });
+                }
+            } else {
+                draftReview.value = { report: response, evidence: sources };
+                draftRepair.value = null;
+            }
+        } catch (error) {
+            if (stillActive()) draftReviewError.value = error?.message || '处理失败，请稍后重试。';
+        } finally {
+            if (draftRevisionRequest === revision) {
+                draftRevisionRequest = null;
+                draftReviewPhase.value = null;
+            }
+        }
+    };
+
+    const reviewCurrentDraft = (evidence = []) => runDraftReview({ evidence });
+    const repairDraftFinding = (target, replacement) => runDraftReview({ target, replacement });
+
     const adoptCandidateVersion = async () => {
         const editingSession = sessionId.value;
         const candidate = candidateDraft.value;
@@ -1250,7 +1316,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             notify.warning('候选的基准版本已变化，请重新修改');
             return;
         }
-        if (adoptingCandidate.value || optimizingDraft.value) return;
+        if (revisingDraft.value) return;
 
         const revision = Symbol();
         draftRevisionRequest = revision;
@@ -1280,6 +1346,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
     };
     
     const rejectCandidateVersion = () => {
+        if (revisingDraft.value) return;
         candidateDraft.value = null; // Reverts UI to active draft
         notify.info('已撤销候选版本');
     };
@@ -1391,6 +1458,11 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         visibleMessages,
         draft,
         candidateDraft,
+        draftReview,
+        draftRepair,
+        draftReviewPhase,
+        draftReviewError,
+        revisingDraft,
         streamingDraftPreview,
         draftStreamingStatusText,
         
@@ -1431,6 +1503,8 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         submitInteractiveForm,
         createDraftFromSession,
         optimizeCurrentDraft,
+        reviewCurrentDraft,
+        repairDraftFinding,
         adoptCandidateVersion,
         rejectCandidateVersion,
         importDraftToEditor

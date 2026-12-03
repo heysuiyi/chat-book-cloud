@@ -68,6 +68,12 @@ Article 服务在 `article_draft_repair_run` 保存操作 ID、基准版本及�
 
 已有 Article 数据库先执行修复运行迁移，再更新服务。新库按项目 `create.sql` 初始化。当前恢复通过重发原请求触发。 [数据库迁移](../chat-book-cloud-article/src/main/resources/db/migrate-draft-repair-run.sql) · [事务实现](../chat-book-cloud-article/src/main/java/com/putl/articleservice/service/impl/DraftServiceImpl.java)
 
+### 创作工作台中的审稿和采用
+
+已有草稿在 AI 创作会话的「审稿与修改草稿」中展示。作者可添加资料名称、版本、原文与来源位置，或直接审查正文以定位待补证断言。界面展示基准版本、正文行号、原句、结论和证据引文。审稿后编辑资料会停用原报告的修复按钮，重新审稿后可选择断言及提交替换内容。
+
+复验沿用原报告的资料快照与指纹，展示替换前后、相关断言及待补证问题。只有持有可采用版本号的通过结果才进入已有候选采用流程。采用后显示当前版本，旧基准报告随即退出可编辑状态。切换会话会清空这些工作台状态，后台持久化的修复结果可由相同 API 请求重放。 [证据审稿面板](../chat-book-ui-blog/src/views/creator/components/agent/DraftEvidenceReviewPanel.vue) · [标注样例](writing-harness-review-fixture.md)
+
 ## 提示词 文章与整本书的执行粒度
 
 | 写作规模 | 模型收到什么 | 流程保存什么 | 完成条件 |

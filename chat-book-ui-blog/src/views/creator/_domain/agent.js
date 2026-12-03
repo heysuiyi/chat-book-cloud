@@ -91,6 +91,14 @@ export function optimizeAgentDraft(params) {
     });
 }
 
+export function reviewAgentDraft(params) {
+    return request.post('/agent/draft/review', params, { timeout: 120000 });
+}
+
+export function repairAgentDraft(params) {
+    return request.post('/agent/draft/review/repair', params, { timeout: 120000 });
+}
+
 /** 明确提交显示给用户的候选版本与其基准。 */
 export function adoptAgentDraftVersion(params) {
     return request.post('/agent/draft/version/adopt', params);

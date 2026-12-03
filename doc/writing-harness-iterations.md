@@ -59,3 +59,13 @@ FActScore 将长文本拆为可以单独核实的断言。FEVER 将有证据的�
 **验收结果。** 在 JDK 17 下运行 `mvn -pl chat-book-cloud-agent,chat-book-cloud-article -am test`，共 103 项通过。临时 MySQL 8.0 库从上一轮 Article 表结构迁移，并执行了两次迁移验证可重试。真实数据库测试通过注入检查点写入失败验证候选回滚，重建服务后从未完成的运行恢复，并发完成时只保存一个候选。采用后仍可重放已保存的历史结果。MySQL 测试可通过 `WRITING_REPAIR_MYSQL_URL`、`WRITING_REPAIR_MYSQL_USER` 和 `WRITING_REPAIR_MYSQL_PASSWORD` 在独立的 Article 测试库启用。
 
 **下轮入口。** 继续文章闭环验收。将审稿、修复差异、待补证与作者采用状态接入现有创作界面，并准备人工标注样本评估审稿和复验质量。通过后开始三章样稿和书级依赖验证。
+
+## 第 4 轮续 文章审稿界面
+
+在 `ba02a08` 上复跑后端测试，共 103 项通过，包含独立 MySQL 8.0 库中的中断恢复、并发去重与事务回滚。本次在原有草稿修改面板内接入证据审稿、定点替换、复验差异和作者采用。前端使用以 UTF-16 编码单元计数的字符串区间校验原句，和审稿接口约定一致。异步进度用 `role="status"` 宣告，错误与复验状态可直接阅读。 [MDN 字符串编码](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Numbers_and_strings#strings) · [W3C 状态消息](https://www.w3.org/WAI/WCAG22/Techniques/aria/ARIA22.html)
+
+[人工标注样例](writing-harness-review-fixture.md) 包含证据充分、证据不足、来源缺失，以及相关结论仍待修复时保留预览的预期结果。测试样例为合成数据，不能据此推断真实语料上的漏报率和误报率。
+
+**验收结果。** 前端 `npm exec -- vitest run` 的 82 项测试通过，`npm run build` 成功。使用模拟 API 在无头 Chromium 的桌面和手机视口走完工作台实际路由上的审稿、修复、差异和采用。测试还覆盖了资料编辑后要求重新审稿、复验未通过时只显示预览，以及切换会话后忽略迟到的审稿响应。
+
+**下轮入口。** 复跑文章闭环测试，开始三章样稿的术语约定、章节依赖和版本化导出。具备实际模型与真实资料时，按标注样例的记录方式补测审稿覆盖率、复验准确性与成本。
