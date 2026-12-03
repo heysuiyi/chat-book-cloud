@@ -1,5 +1,5 @@
 import { ref, computed } from 'vue';
-import { ElMessage } from 'element-plus';
+import { notify } from '@/utils/feedback.js';
 import { getByArticleId, saveReview, flattenCommentChildren } from "@/views/article/_domain/interaction.js";
 import { checkLogin } from "@/utils/http.js";
 
@@ -67,7 +67,7 @@ export function useSidebarComment(articleIdRef) {
         if (!checkLogin()) return;
 
         if (!content || content.trim() === '') {
-            ElMessage.warning('请输入评论内容');
+            notify.warning('请输入评论内容');
             return;
         }
 
@@ -80,7 +80,7 @@ export function useSidebarComment(articleIdRef) {
                 content: content,
             });
 
-            ElMessage.success('发布成功');
+            notify.success('发布成功');
 
             if (parentId === 0) {
                 mainCommentContent.value = '';

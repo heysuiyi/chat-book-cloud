@@ -2,96 +2,96 @@
   <div class="tiptap-toolbar" v-if="editor">
     <!-- Group 0: TOC Toggle -->
     <div class="toolbar-group">
-      <el-tooltip :content="tocVisible ? '隐藏大纲' : '显示大纲'" placement="bottom" :show-after="500">
+      <UiTooltip :content="tocVisible ? '隐藏大纲' : '显示大纲'" placement="bottom">
         <button class="toolbar-btn" :class="{ 'is-active': tocVisible }" @click="$emit('toggle-toc')">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path :d="icons.toc" /></svg>
         </button>
-      </el-tooltip>
+      </UiTooltip>
     </div>
 
     <div class="divider"></div>
 
     <!-- Group 1: History -->
     <div class="toolbar-group">
-      <el-tooltip content="撤销 (Ctrl+Z)" placement="bottom" :show-after="500">
+      <UiTooltip content="撤销 (Ctrl+Z)" placement="bottom">
         <button class="toolbar-btn" @click="editor.chain().focus().undo().run()" :disabled="!editor.can().undo()">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path :d="icons.undo" /></svg>
         </button>
-      </el-tooltip>
-      <el-tooltip content="重做 (Ctrl+Shift+Z)" placement="bottom" :show-after="500">
+      </UiTooltip>
+      <UiTooltip content="重做 (Ctrl+Shift+Z)" placement="bottom">
         <button class="toolbar-btn" @click="editor.chain().focus().redo().run()" :disabled="!editor.can().redo()">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path :d="icons.redo" /></svg>
         </button>
-      </el-tooltip>
-      <el-tooltip content="清除格式" placement="bottom" :show-after="500">
+      </UiTooltip>
+      <UiTooltip content="清除格式" placement="bottom">
         <button class="toolbar-btn" @click="editor.chain().focus().unsetAllMarks().clearNodes().run()">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path :d="icons.clear" /></svg>
         </button>
-      </el-tooltip>
+      </UiTooltip>
     </div>
 
     <div class="divider"></div>
 
     <!-- Group 2: Headings & Font -->
     <div class="toolbar-group">
-      <el-dropdown trigger="click" @command="handleHeading">
+      <UiDropdown @command="handleHeading">
         <button class="toolbar-btn dropdown-btn" :class="{ 'is-active': editor.isActive('heading') }">
           <span class="btn-text">{{ currentHeadingLabel }}</span>
-          <el-icon class="el-icon--right"><ArrowDown /></el-icon>
+          <UiIcon class="ui-icon--right"><ArrowDown /></UiIcon>
         </button>
         <template #dropdown>
-          <el-dropdown-menu>
-            <el-dropdown-item command="p" :class="{ 'is-active': editor.isActive('paragraph') }">正文 (Paragraph)</el-dropdown-item>
-            <el-dropdown-item command="1" :class="{ 'is-active': editor.isActive('heading', { level: 1 }) }"><h1>标题 1</h1></el-dropdown-item>
-            <el-dropdown-item command="2" :class="{ 'is-active': editor.isActive('heading', { level: 2 }) }"><h2>标题 2</h2></el-dropdown-item>
-            <el-dropdown-item command="3" :class="{ 'is-active': editor.isActive('heading', { level: 3 }) }"><h3>标题 3</h3></el-dropdown-item>
-            <el-dropdown-item command="4" :class="{ 'is-active': editor.isActive('heading', { level: 4 }) }"><h4>标题 4</h4></el-dropdown-item>
-            <el-dropdown-item command="5" :class="{ 'is-active': editor.isActive('heading', { level: 5 }) }"><h5>标题 5</h5></el-dropdown-item>
-            <el-dropdown-item command="6" :class="{ 'is-active': editor.isActive('heading', { level: 6 }) }"><h6>标题 6</h6></el-dropdown-item>
-          </el-dropdown-menu>
+          <div class="ui-dropdown-menu">
+            <UiDropdownItem command="p" :class="{ 'is-active': editor.isActive('paragraph') }">正文 (Paragraph)</UiDropdownItem>
+            <UiDropdownItem command="1" :class="{ 'is-active': editor.isActive('heading', { level: 1 }) }"><h1>标题 1</h1></UiDropdownItem>
+            <UiDropdownItem command="2" :class="{ 'is-active': editor.isActive('heading', { level: 2 }) }"><h2>标题 2</h2></UiDropdownItem>
+            <UiDropdownItem command="3" :class="{ 'is-active': editor.isActive('heading', { level: 3 }) }"><h3>标题 3</h3></UiDropdownItem>
+            <UiDropdownItem command="4" :class="{ 'is-active': editor.isActive('heading', { level: 4 }) }"><h4>标题 4</h4></UiDropdownItem>
+            <UiDropdownItem command="5" :class="{ 'is-active': editor.isActive('heading', { level: 5 }) }"><h5>标题 5</h5></UiDropdownItem>
+            <UiDropdownItem command="6" :class="{ 'is-active': editor.isActive('heading', { level: 6 }) }"><h6>标题 6</h6></UiDropdownItem>
+          </div>
         </template>
-      </el-dropdown>
+      </UiDropdown>
     </div>
 
     <div class="divider"></div>
 
     <!-- Group 3: Text Style -->
     <div class="toolbar-group">
-      <el-tooltip content="加粗 (Ctrl+B)" placement="bottom" :show-after="500">
+      <UiTooltip content="加粗 (Ctrl+B)" placement="bottom">
         <button class="toolbar-btn" :class="{ 'is-active': editor.isActive('bold') }" @click="editor.chain().focus().toggleBold().run()">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path :d="icons.bold" /></svg>
         </button>
-      </el-tooltip>
-      <el-tooltip content="斜体 (Ctrl+I)" placement="bottom" :show-after="500">
+      </UiTooltip>
+      <UiTooltip content="斜体 (Ctrl+I)" placement="bottom">
         <button class="toolbar-btn" :class="{ 'is-active': editor.isActive('italic') }" @click="editor.chain().focus().toggleItalic().run()">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path :d="icons.italic" /></svg>
         </button>
-      </el-tooltip>
-      <el-tooltip content="下划线(Ctrl+U)" placement="bottom" :show-after="500">
+      </UiTooltip>
+      <UiTooltip content="下划线(Ctrl+U)" placement="bottom">
         <button class="toolbar-btn" :class="{ 'is-active': editor.isActive('underline') }" @click="editor.chain().focus().toggleUnderline().run()">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path :d="icons.underline" /></svg>
         </button>
-      </el-tooltip>
-      <el-tooltip content="删除线" placement="bottom" :show-after="500">
+      </UiTooltip>
+      <UiTooltip content="删除线" placement="bottom">
         <button class="toolbar-btn" :class="{ 'is-active': editor.isActive('strike') }" @click="editor.chain().focus().toggleStrike().run()">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path :d="icons.strike" /></svg>
         </button>
-      </el-tooltip>
+      </UiTooltip>
       
       <!-- Color Pickers -->
       <div class="color-picker-wrapper">
-        <el-tooltip content="字体颜色" placement="bottom" :show-after="500">
+        <UiTooltip content="字体颜色" placement="bottom">
           <div class="color-btn">
-             <el-color-picker v-model="textColor" show-alpha size="small" @change="setTextColor" />
+             <UiColorPicker v-model="textColor" label="字体颜色" show-alpha @change="setTextColor" />
           </div>
-        </el-tooltip>
+        </UiTooltip>
       </div>
       <div class="color-picker-wrapper">
-        <el-tooltip content="背景高亮" placement="bottom" :show-after="500">
+        <UiTooltip content="背景高亮" placement="bottom">
            <div class="color-btn">
-             <el-color-picker v-model="highlightColor" show-alpha size="small" @change="setHighlightColor" />
+             <UiColorPicker v-model="highlightColor" label="背景高亮" show-alpha @change="setHighlightColor" />
            </div>
-        </el-tooltip>
+        </UiTooltip>
       </div>
     </div>
 
@@ -99,83 +99,83 @@
 
     <!-- Group 4: Alignment & Lists -->
     <div class="toolbar-group">
-       <el-dropdown trigger="click" @command="handleAlign">
+       <UiDropdown @command="handleAlign">
         <button class="toolbar-btn dropdown-btn">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path :d="currentAlignIcon" /></svg>
-          <el-icon class="el-icon--right"><ArrowDown /></el-icon>
+          <UiIcon class="ui-icon--right"><ArrowDown /></UiIcon>
         </button>
         <template #dropdown>
-          <el-dropdown-menu>
-            <el-dropdown-item command="left" :class="{ 'is-active': editor.isActive({ textAlign: 'left' }) }">
+          <div class="ui-dropdown-menu">
+            <UiDropdownItem command="left" :class="{ 'is-active': editor.isActive({ textAlign: 'left' }) }">
                <div class="flex-row">
                  <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path :d="icons.alignLeft" /></svg> 左对齐               </div>
-            </el-dropdown-item>
-            <el-dropdown-item command="center" :class="{ 'is-active': editor.isActive({ textAlign: 'center' }) }">
+            </UiDropdownItem>
+            <UiDropdownItem command="center" :class="{ 'is-active': editor.isActive({ textAlign: 'center' }) }">
                <div class="flex-row">
                  <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path :d="icons.alignCenter" /></svg> 居中对齐
                </div>
-            </el-dropdown-item>
-            <el-dropdown-item command="right" :class="{ 'is-active': editor.isActive({ textAlign: 'right' }) }">
+            </UiDropdownItem>
+            <UiDropdownItem command="right" :class="{ 'is-active': editor.isActive({ textAlign: 'right' }) }">
                <div class="flex-row">
                  <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path :d="icons.alignRight" /></svg> 右对齐               </div>
-            </el-dropdown-item>
-            <el-dropdown-item command="justify" :class="{ 'is-active': editor.isActive({ textAlign: 'justify' }) }">
+            </UiDropdownItem>
+            <UiDropdownItem command="justify" :class="{ 'is-active': editor.isActive({ textAlign: 'justify' }) }">
                <div class="flex-row">
                  <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path :d="icons.alignJustify" /></svg> 两端对齐
                </div>
-            </el-dropdown-item>
-          </el-dropdown-menu>
+            </UiDropdownItem>
+          </div>
         </template>
-      </el-dropdown>
+      </UiDropdown>
 
-      <el-tooltip content="无序列表" placement="bottom" :show-after="500">
+      <UiTooltip content="无序列表" placement="bottom">
         <button class="toolbar-btn" :class="{ 'is-active': editor.isActive('bulletList') }" @click="editor.chain().focus().toggleBulletList().run()">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path :d="icons.bulletList" /></svg>
         </button>
-      </el-tooltip>
-      <el-tooltip content="有序列表" placement="bottom" :show-after="500">
+      </UiTooltip>
+      <UiTooltip content="有序列表" placement="bottom">
         <button class="toolbar-btn" :class="{ 'is-active': editor.isActive('orderedList') }" @click="editor.chain().focus().toggleOrderedList().run()">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path :d="icons.orderedList" /></svg>
         </button>
-      </el-tooltip>
-      <el-tooltip content="任务列表" placement="bottom" :show-after="500">
+      </UiTooltip>
+      <UiTooltip content="任务列表" placement="bottom">
         <button class="toolbar-btn" :class="{ 'is-active': editor.isActive('taskList') }" @click="editor.chain().focus().toggleTaskList().run()">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path :d="icons.taskList" /></svg>
         </button>
-      </el-tooltip>
+      </UiTooltip>
     </div>
 
     <div class="divider"></div>
 
     <!-- Group 5: Insert -->
     <div class="toolbar-group">
-      <el-tooltip content="引用" placement="bottom" :show-after="500">
+      <UiTooltip content="引用" placement="bottom">
         <button class="toolbar-btn" :class="{ 'is-active': editor.isActive('blockquote') }" @click="editor.chain().focus().toggleBlockquote().run()">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path :d="icons.blockquote" /></svg>
         </button>
-      </el-tooltip>
-      <el-tooltip content="代码块" placement="bottom" :show-after="500">
+      </UiTooltip>
+      <UiTooltip content="代码块" placement="bottom">
         <button class="toolbar-btn" :class="{ 'is-active': editor.isActive('codeBlock') }" @click="editor.chain().focus().toggleCodeBlock().run()">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path :d="icons.codeBlock" /></svg>
         </button>
-      </el-tooltip>
-      <el-tooltip content="分割线" placement="bottom" :show-after="500">
+      </UiTooltip>
+      <UiTooltip content="分割线" placement="bottom">
         <button class="toolbar-btn" @click="editor.chain().focus().setHorizontalRule().run()">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path :d="icons.horizontalRule" /></svg>
         </button>
-      </el-tooltip>
-      <el-tooltip content="插入图片" placement="bottom" :show-after="500">
+      </UiTooltip>
+      <UiTooltip content="插入图片" placement="bottom">
         <button class="toolbar-btn" @click="triggerImageUpload">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path :d="icons.image" /></svg>
         </button>
-      </el-tooltip>
+      </UiTooltip>
       <input type="file" ref="fileInput" style="display: none" accept="image/*" @change="handleImageUpload">
     </div>
 
     <div class="divider"></div>
 
     <div class="toolbar-group">
-      <el-tooltip :content="spellcheckTooltip" placement="bottom" :show-after="500">
+      <UiTooltip :content="spellcheckTooltip" placement="bottom">
         <button
           class="toolbar-btn toolbar-toggle-btn"
           :class="{ 'is-active': spellcheckEnabled }"
@@ -183,16 +183,20 @@
           <span class="toolbar-token">ABC</span>
           <span class="btn-text">拼写</span>
         </button>
-      </el-tooltip>
+      </UiTooltip>
     </div>
   </div>
 </template>
 
 <script setup>
+import UiColorPicker from '@/components/ui/UiColorPicker.vue';
+import UiDropdown from '@/components/ui/UiDropdown.vue';
+import UiDropdownItem from '@/components/ui/UiDropdownItem.vue';
+import { UiIcon, UiTooltip } from '@/components/ui/primitives.js';
 import { ref, computed, watch } from 'vue';
-import { ElMessage } from 'element-plus';
+import { notify } from '@/utils/feedback.js';
 import { uploadFile } from '@/views/article/_domain/article.js';
-import { ArrowDown } from '@element-plus/icons-vue';
+import { ArrowDown } from '@/components/ui/icons.js';
 import { icons } from './icons.js';
 
 const props = defineProps({
@@ -282,22 +286,22 @@ const handleImageUpload = async (event) => {
   if (!file) return;
 
   if (file.size > 10 * 1024 * 1024) {
-    ElMessage.error('图片大小不能超过 10MB');
+    notify.error('图片大小不能超过 10MB');
     return;
   }
 
   try {
-    ElMessage.info('正在上传图片...');
+    notify.info('正在上传图片...');
     const res = await uploadFile(file);
     if (res && res.url) {
       props.editor.chain().focus().setImage({ src: res.url }).run();
-      ElMessage.success('图片上传成功');
+      notify.success('图片上传成功');
     } else {
-      ElMessage.error('图片上传失败');
+      notify.error('图片上传失败');
     }
   } catch (error) {
     console.error('Upload error:', error);
-    ElMessage.error('图片上传出错');
+    notify.error('图片上传出错');
   } finally {
     event.target.value = '';
   }

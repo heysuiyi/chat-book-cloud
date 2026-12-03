@@ -1,4 +1,4 @@
-import { ElMessage } from 'element-plus';
+import { notify } from '@/utils/feedback.js';
 
 /**
  * 格式化 WebSocket URL
@@ -162,7 +162,7 @@ export default class SocketService {
         } else {
             console.error('WebSocket reconnection failed: Max attempts reached.');
             // Optional: Notify user
-            ElMessage.error('网络连接已断开，请刷新页面重试');
+            notify.error('网络连接已断开，请刷新页面重试');
         }
     }
 

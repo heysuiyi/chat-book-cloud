@@ -17,7 +17,7 @@
 
 <script setup>
 import { computed } from 'vue';
-import { ChatLineRound, List, Pointer, Service, Star, UserFilled } from '@element-plus/icons-vue';
+import { MessageCircle as ChatLineRound, List, MousePointer2 as Pointer, Headphones as Service, Star, UserRound as UserFilled } from '@/components/ui/icons.js';
 import { PANEL_TYPE } from '../_utils/config.js';
 
 const props = defineProps({

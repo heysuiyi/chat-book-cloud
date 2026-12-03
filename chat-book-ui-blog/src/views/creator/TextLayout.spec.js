@@ -51,42 +51,11 @@ vi.mock('@/views/creator/_domain/agent.js', () => ({
     extractArticleSummary: vi.fn(() => Promise.resolve({ summary: 'AI 摘要' }))
 }));
 
-// Mock Element Plus and Tiptap dependencies to prevent mount errors
-vi.mock('element-plus', () => {
-    const ElMessage = vi.fn();
-    ElMessage.success = vi.fn();
-    ElMessage.warning = vi.fn();
-    ElMessage.error = vi.fn();
-
-    return {
-    ElMessage,
-    ElMessageBox: { confirm: vi.fn() },
-    ElDialog: { template: '<div><slot></slot><slot name="footer"></slot></div>' },
-    ElForm: { template: '<div><slot></slot></div>' },
-    ElFormItem: { template: '<div><slot></slot></div>' },
-    ElSelect: { template: '<select><slot></slot></select>' },
-    ElOption: { template: '<option></option>' },
-    ElInput: { template: '<input />' },
-    ElCheckboxGroup: { template: '<div><slot></slot></div>' },
-    ElCheckbox: { template: '<label><slot></slot></label>' },
-    ElRadioGroup: { template: '<div><slot></slot></div>' },
-    ElRadio: { template: '<label><slot></slot></label>' },
-    ElTag: { template: '<span><slot></slot></span>' },
-    ElUpload: { template: '<div><slot></slot></div>' },
-    ElButton: { template: '<button><slot></slot></button>' },
-    ElIcon: { template: '<i><slot></slot></i>' },
-    ElText: { template: '<span><slot></slot></span>' }
-    };
-});
-
-vi.mock('@element-plus/icons-vue', () => ({
-    Plus: { template: '<svg></svg>' },
-    Close: { template: '<svg></svg>' },
-    Setting: { template: '<svg></svg>' },
-    DocumentChecked: { template: '<svg></svg>' },
-    Promotion: { template: '<svg></svg>' },
-    MagicStick: { template: '<svg></svg>' }
+vi.mock('@/utils/feedback.js', () => ({
+    confirmAction: vi.fn(),
+    notify: { success: vi.fn(), warning: vi.fn(), error: vi.fn() }
 }));
+vi.mock('@/components/ui/UiOverlay.vue', () => ({ default: { template: '<div><slot /></div>' } }));
 
 vi.mock('@tiptap/vue-3', () => ({
     useEditor: () => ({

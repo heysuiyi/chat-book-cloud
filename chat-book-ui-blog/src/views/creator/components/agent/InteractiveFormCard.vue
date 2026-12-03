@@ -81,7 +81,7 @@
                     </button>
                 </div>
 
-                <el-input
+                <UiInput
                     v-if="currentQuestion.type === 'text_input'"
                     v-model="textAnswer"
                     type="textarea"
@@ -125,6 +125,7 @@
 </template>
 
 <script setup>
+import UiInput from '@/components/ui/UiInput.vue';
 import { computed, ref, watch } from 'vue';
 import {
     buildAnswerRecord,
@@ -476,7 +477,7 @@ function handleEdit() {
     margin-top: 4px;
 }
 
-.interactive-card__textarea :deep(.el-textarea__inner) {
+.interactive-card__textarea :deep(.ui-textarea__inner) {
     border-radius: 14px;
     border-color: rgba(19, 39, 63, 0.12);
     box-shadow: none;

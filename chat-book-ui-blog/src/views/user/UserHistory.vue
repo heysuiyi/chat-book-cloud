@@ -5,7 +5,7 @@
         <ul v-if="posts.length" class="activity-list" aria-label="最近浏览的文章">
             <li v-for="{ post, board } in rows" :key="post.id">
                 <RouterLink class="activity-card" :to="{ name: 'Article', params: { id: post.id } }">
-                    <span class="activity-icon" aria-hidden="true"><el-icon><Document /></el-icon></span>
+                    <span class="activity-icon" aria-hidden="true"><UiIcon><Document /></UiIcon></span>
                     <span>
                         <span class="activity-card-title">{{ post.title }}</span>
                         <span v-if="board || post.userName || post.createTime" class="activity-meta">
@@ -14,7 +14,7 @@
                             <time v-if="post.createTime" :datetime="post.createTime.slice(0, 10)">发布于 {{ post.createTime.slice(0, 10) }}</time>
                         </span>
                     </span>
-                    <el-icon class="activity-arrow" aria-hidden="true"><ArrowRight /></el-icon>
+                    <UiIcon class="activity-arrow" aria-hidden="true"><ArrowRight /></UiIcon>
                 </RouterLink>
             </li>
         </ul>
@@ -32,8 +32,9 @@
 </template>
 
 <script setup>
+import { UiIcon } from '@/components/ui/primitives.js';
 import { computed, onMounted, onUnmounted, ref } from 'vue';
-import { ArrowRight, Document } from '@element-plus/icons-vue';
+import { ArrowRight, FileText as Document } from '@/components/ui/icons.js';
 import { getHistory } from '@/views/article/_domain/interaction.js';
 import { boardForCategory } from '@/views/article/_domain/boards.js';
 

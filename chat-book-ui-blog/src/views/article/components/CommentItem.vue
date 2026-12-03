@@ -1,7 +1,7 @@
 <template>
   <div class="comment-thread-item">
     <div class="comment-thread-avatar">
-      <el-avatar :size="40" :src="comment.headerImg" />
+      <UiAvatar :size="40" :src="comment.headerImg" />
     </div>
     <div class="comment-thread-details">
       <div class="comment-thread-header">
@@ -11,10 +11,10 @@
       <div class="comment-thread-message">
         <p>{{ comment.content }}</p>
         <div class="comment-thread-actions">
-          <el-button type="text" @click="toggleComment(comment)">
+          <UiButton type="text" @click="toggleComment(comment)">
             {{ comment.expanded ? '收起' : '展开' }}
-          </el-button>
-          <el-button type="text" @click="replyToComment(comment)">回复</el-button>
+          </UiButton>
+          <UiButton type="text" @click="replyToComment(comment)">回复</UiButton>
         </div>
       </div>
     </div>
@@ -31,6 +31,8 @@
 </template>
 
 <script setup>
+import UiAvatar from '@/components/ui/UiAvatar.vue';
+import UiButton from '@/components/ui/UiButton.vue';
 const props = defineProps({
   comment: {
     type: Object,

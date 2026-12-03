@@ -3,14 +3,14 @@
         <h3 class="c-panel-title c-panel-title--compact c-user-card__title">作者介绍</h3>
         <div class="c-user-card__identity">
             <div class="c-user-card__avatar-ring">
-                <el-avatar :size="80" :src="userInfo.photo" alt="Author Avatar"></el-avatar>
+                <UiAvatar :size="80" :src="userInfo.photo" alt="Author Avatar"></UiAvatar>
             </div>
             <div>
                 <p class="c-user-card__name">{{ userInfo.username || '作者' }}</p>
                 <p class="c-user-card__meta">已加入707 年</p>
                 <div class="c-user-card__actions">
-                    <el-button type="primary" class="c-user-card__action--primary">关注作者</el-button>
-                    <el-button class="c-user-card__action--secondary">查看教程</el-button>
+                    <UiButton type="primary" class="c-user-card__action--primary">关注作者</UiButton>
+                    <UiButton class="c-user-card__action--secondary">查看教程</UiButton>
                 </div>
             </div>
         </div>
@@ -36,6 +36,8 @@
 </template>
 
 <script setup>
+import UiAvatar from '@/components/ui/UiAvatar.vue';
+import UiButton from '@/components/ui/UiButton.vue';
 import {onMounted, ref, watch} from "vue";
 import {getUserById} from "@/views/user/_domain/user.js";
 

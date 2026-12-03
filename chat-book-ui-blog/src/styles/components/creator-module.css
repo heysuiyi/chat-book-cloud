@@ -8,7 +8,7 @@
   cursor: pointer;
 }
 
-.dashboard.c-creator-page .card-actions .el-button {
+.dashboard.c-creator-page .card-actions .ui-button {
   margin: 0;
 }
 
@@ -254,21 +254,6 @@
   --icon-trigger-hover-bg: rgba(79, 70, 229, 0.08);
 }
 
-.creator-user-dropdown.el-popper {
-  padding: 8px;
-  border: none;
-  border-radius: 24px;
-  background: rgba(255, 255, 255, 0.8);
-  box-shadow: 0 28px 64px rgba(15, 23, 42, 0.18);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-}
-
-.creator-user-dropdown.el-popper .el-popper__arrow::before {
-  border: 1px solid rgba(255, 255, 255, 0.68);
-  background: rgba(255, 255, 255, 0.92);
-}
-
 .creator-user-dropdown .profile-dropdown-menu {
   min-width: 340px;
   padding: 0;
@@ -343,11 +328,6 @@
 .creator-user-dropdown .profile-action-item:not(.is-disabled):hover {
   background: rgba(79, 70, 229, 0.08);
   color: var(--color-primary);
-}
-
-.creator-user-dropdown .profile-action-item.el-dropdown-menu__item--divided {
-  margin-top: 8px;
-  border-top-color: rgba(148, 163, 184, 0.16);
 }
 
 .creator-user-dropdown .logout-item:not(.is-disabled):hover {
@@ -470,7 +450,7 @@
   height: 28px;
 }
 
-.tiptap-toolbar .el-color-picker__trigger {
+.tiptap-toolbar .ui-color-picker__trigger {
   width: 24px;
   height: 24px;
   padding: 2px;
@@ -523,16 +503,10 @@
 
 .publish-form-content .modern-select,
 .publish-form-content .modern-textarea {
-  --el-border-radius-base: 12px;
-  --el-border-color: transparent;
-  --el-border-color-hover: transparent;
-  --el-input-border-color: transparent;
-  --el-input-hover-border-color: transparent;
-  --el-input-focus-border-color: transparent;
-  --el-input-bg-color: var(--bg-color-secondary, #f5f5f5);
-  --el-fill-color-blank: var(--bg-color-secondary, #f5f5f5);
-  --el-fill-color-light: var(--bg-color-hover, #ebebeb);
-  --el-text-color-placeholder: var(--text-color-placeholder, #9ca3af);
+  --control-radius: var(--border-radius-large);
+  --control-border: transparent;
+  --control-bg: var(--bg-color-secondary);
+  --control-placeholder: var(--text-color-placeholder);
   transition: all 0.25s cubic-bezier(0.2, 0, 0, 1);
 }
 
@@ -540,8 +514,7 @@
 .publish-form-content .modern-select:focus-within,
 .publish-form-content .modern-textarea:hover,
 .publish-form-content .modern-textarea:focus-within {
-  --el-input-bg-color: var(--bg-color-hover, #ebebeb);
-  --el-fill-color-blank: var(--bg-color-hover, #ebebeb);
+  --control-bg: var(--bg-color-hover);
 }
 
 .publish-form-content .modern-uploader {

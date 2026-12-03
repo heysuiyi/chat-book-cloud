@@ -8,9 +8,9 @@
 
         <div v-if="article.title" class="article-header-meta">
             <div class="author-strip">
-                <el-avatar :size="36" :src="article.authorAvatar" class="author-avatar">
+                <UiAvatar :size="36" :src="article.authorAvatar" class="author-avatar">
                     {{ (article.userName || '作').slice(0, 1) }}
-                </el-avatar>
+                </UiAvatar>
                 <div class="author-copy">
                     <span class="author-name">{{ article.userName || '作者' }}</span>
                     <div class="article-meta">
@@ -24,6 +24,7 @@
 </template>
 
 <script setup>
+import UiAvatar from '@/components/ui/UiAvatar.vue';
 import { computed } from 'vue';
 import { ARTICLE_TYPE_NAMES, CREATION_STATEMENT_NAMES } from '@/constants';
 import { boardForCategory, boardLocation } from '../_domain/boards.js';

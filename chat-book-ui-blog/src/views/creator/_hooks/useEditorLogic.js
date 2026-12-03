@@ -1,6 +1,6 @@
 import { computed, onBeforeUnmount, onMounted, ref, unref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { ElMessage, ElMessageBox } from 'element-plus';
+import { notify, confirmAction } from '@/utils/feedback.js';
 import { useEditor } from '@tiptap/vue-3';
 
 import { publishArticle, saveDraftArticle } from '@/views/article/_domain/article.js';
@@ -347,7 +347,7 @@ export function useEditorLogic() {
             router.replace(`/text/${articleId.value}`);
         }
         if (message) {
-            ElMessage.success(message);
+            notify.success(message);
         }
     };
 
@@ -395,7 +395,7 @@ export function useEditorLogic() {
         } catch (error) {
             console.error('HTTP 降级保存失败:', error);
             saveState.value = SAVE_STATE_ENUM.ERROR;
-            ElMessage.error('保存失败，请重试');
+            notify.error('保存失败，请重试');
         } finally {
             isSaving.value = false;
         }
@@ -403,7 +403,7 @@ export function useEditorLogic() {
 
     const submitPublish = async () => {
         if (!hasMeaningfulContent(articleId.value, title.value, html.value)) {
-            ElMessage.warning('文章内容不能为空');
+            notify.warning('文章内容不能为空');
             return;
         }
         isSaving.value = true;
@@ -435,7 +435,7 @@ export function useEditorLogic() {
         } catch (error) {
             console.error('HTTP 发布失败:', error);
             saveState.value = SAVE_STATE_ENUM.ERROR;
-            ElMessage.error('发布失败，请重试');
+            notify.error('发布失败，请重试');
         } finally {
             isSaving.value = false;
         }
@@ -462,12 +462,12 @@ export function useEditorLogic() {
     };
 
     const confirmPublish = () => {
-        if (!title.value) return ElMessage.warning('请输入标题');
+        if (!title.value) return notify.warning('请输入标题');
         if (!publishForm.value.authorTags || publishForm.value.authorTags.length === 0) {
-            return ElMessage.warning('请至少填写一个作者标签');
+            return notify.warning('请至少填写一个作者标签');
         }
         if (!publishForm.value.articleType) {
-            return ElMessage.warning('请选择文章类型');
+            return notify.warning('请选择文章类型');
         }
         publishDialogVisible.value = false;
         submitPublish();
@@ -476,7 +476,7 @@ export function useEditorLogic() {
     const handleExtractSummary = async () => {
         const contentSource = extractTextSummarySource(html.value);
         if (!contentSource) {
-            ElMessage.warning('请先输入正文内容');
+            notify.warning('请先输入正文内容');
             return;
         }
 
@@ -488,13 +488,13 @@ export function useEditorLogic() {
             });
             publishForm.value.abstractText = result?.summary || '';
             if (publishForm.value.abstractText) {
-                ElMessage.success('AI 摘要已提取');
+                notify.success('AI 摘要已提取');
             } else {
-                ElMessage.warning('未提取到可用摘要，请手动补充');
+                notify.warning('未提取到可用摘要，请手动补充');
             }
         } catch (error) {
             console.error('提取摘要失败:', error);
-            ElMessage.error('AI 摘要提取失败，请稍后重试');
+            notify.error('AI 摘要提取失败，请稍后重试');
         } finally {
             summaryGenerating.value = false;
         }
@@ -543,7 +543,7 @@ export function useEditorLogic() {
                 const localDraft = loadDraft(userId.value, articleId.value);
                 if (localDraft && isDraftNewer(localDraft, data.updatedAt)) {
                     try {
-                        await ElMessageBox.confirm('检测到本地草稿比服务器更新，是否恢复本地版本？', '发现较新草稿', {
+                        await confirmAction('检测到本地草稿比服务器更新，是否恢复本地版本？', '发现较新草稿', {
                             confirmButtonText: '恢复本地',
                             cancelButtonText: '使用服务器版本',
                             distinguishCancelAndClose: true
@@ -659,7 +659,7 @@ export function useEditorLogic() {
 
             markContentDirty();
             finalizeAgentGeneration('初稿已生成，可继续编辑');
-            ElMessage.success('初稿已生成，可继续编辑');
+            notify.success('初稿已生成，可继续编辑');
         });
 
         agentSocketService.on(AGENT_RUNTIME_EVENT.ARTIFACT_FAILED, (payload = {}) => {
@@ -670,7 +670,7 @@ export function useEditorLogic() {
             agentDraftRun.value = failArtifactRun(agentDraftRun.value, payload.message || '初稿生成失败，请稍后重试');
             disconnectAgentWebSocket();
             clearAgentGenerationIntent();
-            ElMessage.error(payload.message || '初稿生成失败，请稍后重试');
+            notify.error(payload.message || '初稿生成失败，请稍后重试');
         });
 
         agentSocketService.on(AGENT_RUNTIME_EVENT.ARTIFACT_STOPPED, (payload = {}) => {
@@ -686,7 +686,7 @@ export function useEditorLogic() {
             flushRemainingMarkdown({ force: true });
             agentDraftRun.value = failArtifactRun(agentDraftRun.value, '生成连接已断开，已保留当前内容');
             clearAgentGenerationIntent();
-            ElMessage.error('生成连接已断开，已保留当前内容');
+            notify.error('生成连接已断开，已保留当前内容');
         });
 
         agentSocketService.onError((error) => {
@@ -761,7 +761,7 @@ export function useEditorLogic() {
             agentDraftRun.value = failArtifactRun(agentDraftRun.value, '初稿生成启动失败，请稍后重试');
             disconnectAgentWebSocket();
             clearAgentGenerationIntent();
-            ElMessage.error('初稿生成启动失败，请稍后重试');
+            notify.error('初稿生成启动失败，请稍后重试');
         }
     };
 
@@ -814,7 +814,7 @@ export function useEditorLogic() {
 
     const confirmNavigation = async () => {
         if (!hasUnsavedChanges.value) return true;
-        const action = await ElMessageBox.confirm('您有未保存的修改，是否保存草稿？', '提示', {
+        const action = await confirmAction('您有未保存的修改，是否保存草稿？', '提示', {
             confirmButtonText: '保存并离开',
             cancelButtonText: '直接离开',
             type: 'warning',
@@ -855,7 +855,7 @@ export function useEditorLogic() {
             if (importedDraft && hasMeaningfulContent(articleId.value, importedDraft.title, importedDraft.content)) {
                 applyImportedDraft(importedDraft);
                 clearAgentDraftImport();
-                ElMessage.success('已导入 Agent 草稿，请继续润色并保存');
+                notify.success('已导入 Agent 草稿，请继续润色并保存');
                 return;
             }
         }
@@ -864,7 +864,7 @@ export function useEditorLogic() {
             const draft = loadDraft(userId.value, 'new');
             if (draft && hasMeaningfulContent(articleId.value, draft.title, draft.content)) {
                 try {
-                    await ElMessageBox.confirm('检测到未同步的本地草稿，是否恢复？', '恢复草稿', {
+                    await confirmAction('检测到未同步的本地草稿，是否恢复？', '恢复草稿', {
                         confirmButtonText: '恢复草稿',
                         cancelButtonText: '放弃',
                         distinguishCancelAndClose: true

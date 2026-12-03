@@ -5,12 +5,12 @@
         </div>
 
         <div class="input-section c-sidebar-panel__section">
-            <el-input v-model="mainCommentContent" type="textarea" :rows="3"
+            <UiInput v-model="mainCommentContent" type="textarea" :rows="3"
                 placeholder="请输入您的评论... (Enter 发送，Shift+Enter 换行)" class="b-textarea" resize="none"
                 @keydown="handleKeydown($event, true)" />
             <div class="input-actions">
-                <el-button type="primary" size="small" :loading="submitting" @click="handleMainSubmit"
-                    :disabled="!mainCommentContent.trim()">发布评论</el-button>
+                <UiButton type="primary" size="small" :loading="submitting" @click="handleMainSubmit"
+                    :disabled="!mainCommentContent.trim()">发布评论</UiButton>
             </div>
         </div>
 
@@ -19,7 +19,7 @@
                 <div v-for="(comment, index) in comments" :key="comment.id || index" class="comment-item">
                     <div class="comment-main">
                         <div class="avatar-col">
-                            <el-avatar :size="32" :src="comment.headerImg || defaultAvatar" shape="square" />
+                            <UiAvatar :size="32" :src="comment.headerImg" shape="square" />
                         </div>
                         <div class="content-col">
                             <div class="info-row">
@@ -30,26 +30,26 @@
                                 {{ comment.content }}
                             </div>
                             <div class="action-row">
-                                <el-link :underline="false" type="info" @click="toggleReply(comment.id)">
+                                <button type="button" class="ui-link" @click="toggleReply(comment.id)">
                                     {{ activeReplyId === comment.id ? '取消回复' : '回复' }}
-                                </el-link>
-                                <el-divider direction="vertical"
-                                    v-if="comment.children && comment.children.length > 0" />
-                                <el-link v-if="comment.children && comment.children.length > 0" :underline="false"
-                                    type="primary" @click="toggleExpand(comment)">
+                                </button>
+                                <span v-if="comment.children && comment.children.length > 0"
+                                    class="ui-divider ui-divider--vertical" aria-hidden="true"></span>
+                                <button v-if="comment.children && comment.children.length > 0" type="button"
+                                    class="ui-link" @click="toggleExpand(comment)">
                                     {{ comment.expanded ? '收起' : `查看回复 (${comment.children.length})` }}
-                                </el-link>
+                                </button>
                             </div>
 
                             <!-- Inline Reply Box -->
                             <div v-if="activeReplyId === comment.id" class="inline-reply-box">
-                                <el-input v-model="replyContent" size="small"
+                                <UiInput v-model="replyContent" size="small"
                                     :placeholder="`回复 ${comment.username}... (Enter 发送)`" ref="replyInputRef"
                                     @keydown="handleKeydown($event)">
                                     <template #append>
-                                        <el-button :loading="submitting" @click="submitReply">发送</el-button>
+                                        <UiButton :loading="submitting" @click="submitReply">发送</UiButton>
                                     </template>
-                                </el-input>
+                                </UiInput>
                             </div>
 
                             <!-- Sub Comments -->
@@ -63,21 +63,21 @@
                                     <span class="sub-content">：{{ subComment.content }}</span>
                                     <div class="sub-meta">
                                         <span class="sub-time">{{ formatRelativeTime(subComment.createTime) }}</span>
-                                        <el-link :underline="false" type="info" class="sub-action"
+                                        <button type="button" class="ui-link sub-action"
                                             @click="toggleReply(subComment.id)">
                                             {{ activeReplyId === subComment.id ? '取消' : '回复' }}
-                                        </el-link>
+                                        </button>
                                     </div>
 
                                     <!-- Sub Comment Inline Reply -->
                                     <div v-if="activeReplyId === subComment.id" class="inline-reply-box sub-reply-box">
-                                        <el-input v-model="replyContent" size="small"
+                                        <UiInput v-model="replyContent" size="small"
                                             :placeholder="`回复 ${subComment.username}... (Enter 发送)`"
                                             @keydown="handleKeydown($event)">
                                             <template #append>
-                                                <el-button :loading="submitting" @click="submitReply">发送</el-button>
+                                                <UiButton :loading="submitting" @click="submitReply">发送</UiButton>
                                             </template>
-                                        </el-input>
+                                        </UiInput>
                                     </div>
                                 </div>
                             </div>
@@ -94,8 +94,11 @@
 </template>
 
 <script setup>
+import UiAvatar from '@/components/ui/UiAvatar.vue';
+import UiButton from '@/components/ui/UiButton.vue';
+import UiInput from '@/components/ui/UiInput.vue';
 import { onMounted, toRef } from 'vue';
-import { ElAvatar, ElInput, ElButton, ElEmpty, ElMessage, ElLink, ElDivider } from 'element-plus';
+import { notify } from '@/utils/feedback.js';
 import { useSidebarComment } from '../_hooks/useSidebarComment.js';
 
 const props = defineProps({
@@ -105,7 +108,6 @@ const props = defineProps({
     }
 });
 
-const defaultAvatar = 'https://cube.elemecdn.com/3/7c/3ea6beec64369c2642b92c6726f1epng.png';
 const selfPhoto = localStorage.getItem('avatar');
 
 const articleIdRef = toRef(props, 'articleId');

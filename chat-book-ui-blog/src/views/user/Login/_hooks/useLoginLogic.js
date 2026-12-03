@@ -1,5 +1,5 @@
 import { ref, reactive } from 'vue';
-import { ElMessage } from "element-plus";
+import { notify } from '@/utils/feedback.js';
 import { captcha, login, signUp, loginByEmailCode } from "@/views/user/_domain/user.js";
 import { setTokens } from "@/utils/token.js";
 
@@ -36,13 +36,13 @@ export function useLoginLogic() {
 
   const handleSignUp = async () => {
     if (!signupForm.captcha) {
-      ElMessage.warning('请填写验证码');
+      notify.warning('请填写验证码');
       return;
     }
     try {
       const data = await signUp(signupForm);
       setTokens(data);
-      ElMessage.success('注册成功');
+      notify.success('注册成功');
       window.location.href = '/';
       return true;
     } catch (e) {
@@ -55,7 +55,7 @@ export function useLoginLogic() {
     try {
       const data = await login(signInForm);
       setTokens(data);
-      ElMessage.success('登录成功');
+      notify.success('登录成功');
       window.location.href = '/';
       return true;
     } catch (e) {
@@ -66,7 +66,7 @@ export function useLoginLogic() {
 
   const handleEmailSignIn = async () => {
     if (!signInForm.captcha) {
-      ElMessage.warning('请填写验证码');
+      notify.warning('请填写验证码');
       return;
     }
     try {
@@ -75,7 +75,7 @@ export function useLoginLogic() {
         captcha: signInForm.captcha
       });
       setTokens(data);
-      ElMessage.success('登录成功');
+      notify.success('登录成功');
       window.location.href = '/';
       return true;
     } catch (e) {
@@ -86,13 +86,13 @@ export function useLoginLogic() {
 
   const getCode = async () => {
     if (signupForm.email === '') {
-      ElMessage.warning('请填写邮箱');
+      notify.warning('请填写邮箱');
       return;
     }
     try {
       const params = await captcha(signupForm.email);
       if (params) {
-        ElMessage.success('验证码发送成功');
+        notify.success('验证码发送成功');
       }
       startCountdown(120);
     } catch (e) {
@@ -102,13 +102,13 @@ export function useLoginLogic() {
 
   const getEmailCode = async () => {
     if (signInForm.email === '') {
-      ElMessage.warning('请填写邮箱');
+      notify.warning('请填写邮箱');
       return;
     }
     try {
       const params = await captcha(signInForm.email);
       if (params) {
-        ElMessage.success('验证码发送成功');
+        notify.success('验证码发送成功');
       }
       startCountdown(120);
     } catch (e) {

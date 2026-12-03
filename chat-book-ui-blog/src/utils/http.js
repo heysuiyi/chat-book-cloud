@@ -1,6 +1,6 @@
 import axios from 'axios';
 import router from "@/router/index.js";
-import { ElMessage, ElNotification } from "element-plus";
+import { notify } from '@/utils/feedback.js';
 import { API_CONFIG } from "@/config/index.js";
 import { HTTP_STATUS } from "@/constants/index.js";
 import NProgress from 'nprogress';
@@ -113,7 +113,7 @@ function handleError(code, msg) {
     if (code === HTTP_STATUS.UNAUTHORIZED || code === 401) {
         if (!window.isUnauthorizedNotifying) {
             window.isUnauthorizedNotifying = true;
-            ElNotification.error({
+            notify.error({
                 title: '登录失效',
                 message: '正在尝试刷新登录状态...',
                 duration: 2000,
@@ -123,7 +123,7 @@ function handleError(code, msg) {
         return;
     }
 
-    ElMessage({
+    notify({
         message: displayMsg,
         type: 'error',
         duration: 3 * 1000
@@ -239,7 +239,7 @@ service.interceptors.response.use(
 export function checkLogin() {
     const token = getAccessToken();
     if (!token) {
-        ElMessage.warning('请先登录');
+        notify.warning('请先登录');
         router.push('/login');
         return false;
     }

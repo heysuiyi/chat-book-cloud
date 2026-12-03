@@ -91,7 +91,7 @@ a.activity-card:hover { background: var(--activity-hover); }
 .activity-action:hover { background: color-mix(in srgb, var(--color-primary) 15%, var(--activity-card)); }
 .activity-page-control { display: flex; justify-content: center; margin-top: 18px; }
 .activity-card-actions { display: flex; align-items: center; gap: 6px; }
-.activity-card-actions .el-button + .el-button { margin-left: 0; }
+.activity-card-actions .ui-button + .ui-button { margin-left: 0; }
 .activity-more { align-self: center; margin-top: 16px; }
 .activity-sentinel { height: 1px; }
 .activity-category {

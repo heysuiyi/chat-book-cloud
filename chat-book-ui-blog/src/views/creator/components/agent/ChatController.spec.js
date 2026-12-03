@@ -95,10 +95,10 @@ describe('ChatController', () => {
         const wrapper = mount(ChatController, {
             global: {
                 stubs: {
-                    'el-button': { template: '<button><slot /></button>' },
-                    'el-input': { template: '<textarea />' },
-                    'el-icon': { template: '<i><slot /></i>' },
-                    'el-skeleton': { template: '<div class="skeleton"></div>' }
+                    'UiButton': { template: '<button><slot /></button>' },
+                    'UiInput': { template: '<textarea />' },
+                    'UiIcon': { template: '<i><slot /></i>' },
+                    'UiSkeleton': { template: '<div class="skeleton"></div>' }
                 }
             }
         });
@@ -120,10 +120,10 @@ describe('ChatController', () => {
         const wrapper = mount(ChatController, {
             global: {
                 stubs: {
-                    'el-button': { template: '<button><slot /></button>' },
-                    'el-input': { template: '<textarea />' },
-                    'el-icon': { template: '<i><slot /></i>' },
-                    'el-skeleton': { template: '<div class="skeleton"></div>' }
+                    'UiButton': { template: '<button><slot /></button>' },
+                    'UiInput': { template: '<textarea />' },
+                    'UiIcon': { template: '<i><slot /></i>' },
+                    'UiSkeleton': { template: '<div class="skeleton"></div>' }
                 }
             }
         });
@@ -148,10 +148,10 @@ describe('ChatController', () => {
         const wrapper = mount(ChatController, {
             global: {
                 stubs: {
-                    'el-button': { template: '<button><slot /></button>' },
-                    'el-input': { template: '<textarea />' },
-                    'el-icon': { template: '<i><slot /></i>' },
-                    'el-skeleton': { template: '<div class="skeleton"></div>' }
+                    'UiButton': { template: '<button><slot /></button>' },
+                    'UiInput': { template: '<textarea />' },
+                    'UiIcon': { template: '<i><slot /></i>' },
+                    'UiSkeleton': { template: '<div class="skeleton"></div>' }
                 }
             }
         });
@@ -176,10 +176,10 @@ describe('ChatController', () => {
         const wrapper = mount(ChatController, {
             global: {
                 stubs: {
-                    'el-button': { template: '<button><slot /></button>' },
-                    'el-input': { template: '<textarea />' },
-                    'el-icon': { template: '<i><slot /></i>' },
-                    'el-skeleton': { template: '<div class="skeleton"></div>' }
+                    'UiButton': { template: '<button><slot /></button>' },
+                    'UiInput': { template: '<textarea />' },
+                    'UiIcon': { template: '<i><slot /></i>' },
+                    'UiSkeleton': { template: '<div class="skeleton"></div>' }
                 }
             }
         });
@@ -197,13 +197,13 @@ describe('ChatController', () => {
         const wrapper = mount(ChatController, {
             global: {
                 stubs: {
-                    'el-button': { template: '<button><slot /></button>' },
-                    'el-input': {
+                    'UiButton': { template: '<button><slot /></button>' },
+                    'UiInput': {
                         props: ['modelValue', 'disabled'],
                         template: '<textarea class="chat-input" :disabled="disabled"></textarea>'
                     },
-                    'el-icon': { template: '<i><slot /></i>' },
-                    'el-skeleton': { template: '<div class="skeleton"></div>' }
+                    'UiIcon': { template: '<i><slot /></i>' },
+                    'UiSkeleton': { template: '<div class="skeleton"></div>' }
                 }
             }
         });
@@ -219,17 +219,17 @@ describe('ChatController', () => {
         const wrapper = mount(ChatController, {
             global: {
                 stubs: {
-                    'el-button': {
+                    'UiButton': {
                         props: ['text', 'loading', 'disabled'],
                         template: '<button :disabled="disabled" @click="$emit(\'click\')"><slot /></button>'
                     },
-                    'el-input': {
+                    'UiInput': {
                         props: ['modelValue', 'disabled'],
                         emits: ['update:modelValue'],
                         template: '<textarea class="chat-input" :disabled="disabled" :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)"></textarea>'
                     },
-                    'el-icon': { template: '<i><slot /></i>' },
-                    'el-skeleton': { template: '<div class="skeleton"></div>' }
+                    'UiIcon': { template: '<i><slot /></i>' },
+                    'UiSkeleton': { template: '<div class="skeleton"></div>' }
                 }
             }
         });

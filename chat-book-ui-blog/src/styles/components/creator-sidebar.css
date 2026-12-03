@@ -27,7 +27,7 @@
     box-shadow: var(--creator-nav-cta-hover-shadow, 0 6px 14px rgba(37, 99, 235, 0.4));
 }
 
-.c-creator-nav__cta .el-icon {
+.c-creator-nav__cta .ui-icon {
     margin-right: 8px;
 }
 

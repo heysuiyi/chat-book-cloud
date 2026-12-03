@@ -5,12 +5,11 @@
         <div v-if="variant === 'text-only'" class="card-geometric-bg"></div>
 
         <div v-if="showCover" class="card-cover-wrapper" :class="{ 'ratio-80': ['large-image', 'image'].includes(variant) }">
-            <el-image :src="finalCover" lazy fit="cover" class="cover-image">
+            <UiImage :src="finalCover" lazy fit="cover" class="cover-image">
                 <template #placeholder>
-                    <el-skeleton-item variant="image" class="w-full h-full skeleton-img"
-                        style="width: 100%; height: 100%; position: absolute; inset: 0;" />
+                    <span class="ui-skeleton-item w-full h-full skeleton-img" style="width: 100%; height: 100%; position: absolute; inset: 0;" ></span>
                 </template>
-            </el-image>
+            </UiImage>
             <div class="card-overlay" v-if="['feature', 'large-image', 'image'].includes(variant)"></div>
             <div class="category-badge" v-if="variant === 'feature'">{{ getCategoryName(post.category) }}</div>
         </div>
@@ -32,19 +31,19 @@
 
             <div class="post-footer" :class="{ 'footer-glow': ['large-image', 'image'].includes(variant) }">
                 <div class="user-info">
-                    <el-avatar class="user-avatar" :src="post.authorAvatar || defaultAvatar" :size="20" />
+                    <UiAvatar class="user-avatar" :src="post.authorAvatar" :size="20" />
                     <span class="author-name">{{ post.userName }}</span>
                 </div>
                 <div class="meta-stats">
                     <!-- Feature, Large Image, Image, and Bento Secondary hide time for clean style -->
                     <span class="meta-item time" v-if="!['large-image', 'feature', 'image', 'bento-secondary'].includes(variant)">{{
                         post.createTime?.substring(0, 10) }}</span>
-                    <span class="meta-item"><el-icon>
+                    <span class="meta-item"><UiIcon>
                             <View />
-                        </el-icon> {{ post.viewCount || 0 }}</span>
-                    <span class="meta-item"><el-icon>
+                        </UiIcon> {{ post.viewCount || 0 }}</span>
+                    <span class="meta-item"><UiIcon>
                             <Star />
-                        </el-icon> {{ post.praiseCount || 0 }}</span>
+                        </UiIcon> {{ post.praiseCount || 0 }}</span>
                 </div>
             </div>
 
@@ -56,8 +55,10 @@
 </template>
 
 <script setup>
-import { ChatDotSquare, Star, View } from "@element-plus/icons-vue";
-import { ElAvatar, ElImage, ElSkeletonItem, ElIcon } from "element-plus";
+import UiAvatar from '@/components/ui/UiAvatar.vue';
+import UiImage from '@/components/ui/UiImage.vue';
+import { UiIcon } from '@/components/ui/primitives.js';
+import { MessageSquareMore as ChatDotSquare, Star, Eye as View } from '@/components/ui/icons.js';
 import { getCategoryName } from "@/utils/category.js";
 import { computed } from 'vue';
 
@@ -73,7 +74,6 @@ const props = defineProps({
 });
 
 const defaultCover = 'https://img.shetu66.com/2023/06/26/1687770031227597.png';
-const defaultAvatar = 'https://cube.elemecdn.com/3/7c/3ea6beec64369c2642b92c6726f1epng.png';
 
 const finalCover = computed(() => {
     if (props.post.cover) return props.post.cover;

@@ -39,7 +39,7 @@ const formMessage = {
 
 const global = {
     stubs: {
-        ElInput: {
+        UiInput: {
             props: ['modelValue'],
             emits: ['update:modelValue'],
             template: '<textarea :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)"></textarea>'

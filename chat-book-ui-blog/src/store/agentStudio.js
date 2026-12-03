@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
-import { ElMessage } from 'element-plus';
+import { notify } from '@/utils/feedback.js';
 
 import { API_CONFIG } from '@/config/index.js';
 import { getAccessToken } from '@/utils/token.js';
@@ -670,7 +670,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             console.error('[Agent Studio] Message failed:', payload.message);
             interruptingChat.value = false;
             discardStreamingMessage(payload.message || '发送失败,请稍后重试');
-            ElMessage.error(payload.message || '发送失败,请稍后重试');
+            notify.error(payload.message || '发送失败,请稍后重试');
         });
 
         socketService.on(AGENT_RUNTIME_EVENT.MESSAGE_STOPPED, (payload = {}) => {
@@ -760,14 +760,14 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
                 removeWhenFiltered: true
             });
         
-            ElMessage.success('首稿已生成,可以继续优化或导入编辑器');
+            notify.success('首稿已生成,可以继续优化或导入编辑器');
         });
 
         socketService.on(AGENT_RUNTIME_EVENT.ARTIFACT_FAILED, (payload = {}) => {
             console.error('[Agent Studio] Artifact generation failed:', payload.message);
             draftRun.value = failArtifactRun(draftRun.value, payload.message || '生成草稿失败,请稍后重试');
             resetDraftStreamingState({ resetRuntime: false });
-            ElMessage.error(payload.message || '生成草稿失败,请稍后重试');
+            notify.error(payload.message || '生成草稿失败,请稍后重试');
         });
 
         socketService.onClose(() => {
@@ -776,12 +776,12 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             if (closingSocket) return;
             if (chatting.value) {
                 discardStreamingMessage();
-                ElMessage.error('Agent 连接已断开,请重试');
+                notify.error('Agent 连接已断开,请重试');
             }
             if (generatingDraft.value) {
                 draftRun.value = failArtifactRun(draftRun.value, 'Agent 连接已断开,首稿生成已中断');
                 resetDraftStreamingState({ resetRuntime: false });
-                ElMessage.error('Agent 连接已断开,首稿生成已中断');
+                notify.error('Agent 连接已断开,首稿生成已中断');
             }
         });
 
@@ -890,7 +890,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             sessionHistoryPageNo.value = nextPageNo;
         } catch (error) {
             console.error('Failed to fetch agent session history:', error);
-            ElMessage.error('查询历史会话失败，请稍后重试');
+            notify.error('查询历史会话失败，请稍后重试');
         } finally {
             if (requestSerial === sessionHistoryRequestSerial) {
                 if (reset) {
@@ -921,7 +921,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             return;
         }
         if (chatting.value || generatingDraft.value) {
-            ElMessage.warning('当前流程尚未完成，请稍后再切换会话');
+            notify.warning('当前流程尚未完成，请稍后再切换会话');
             return;
         }
         await router.push({
@@ -961,7 +961,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             }, detail.notebook ?? null);
         } catch (error) {
             console.error('Failed to hydrate agent session:', error);
-            ElMessage.error('恢复会话失败，请稍后重试');
+            notify.error('恢复会话失败，请稍后重试');
         } finally {
             loadingSession.value = false;
         }
@@ -1022,7 +1022,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
 
     const openFreshSession = async () => {
         if (chatting.value || generatingDraft.value) {
-            ElMessage.warning('当前生成流程尚未完成，请稍后再新建会话');
+            notify.warning('当前生成流程尚未完成，请稍后再新建会话');
             return;
         }
         resetStudioState();
@@ -1033,7 +1033,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
     const sendMessage = async (content) => {
         if (!content) return;
         if (hasPendingInteractiveForm.value) {
-            ElMessage.warning('请先完成当前问题卡片');
+            notify.warning('请先完成当前问题卡片');
             return;
         }
     
@@ -1075,7 +1075,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         } catch (error) {
             console.error('[Agent Studio] Failed to send agent message:', error);
             discardStreamingMessage();
-            ElMessage.error('发送失败,请稍后重试');
+            notify.error('发送失败,请稍后重试');
         }
     };
 
@@ -1100,26 +1100,26 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         } catch (error) {
             interruptingChat.value = false;
             console.error('[Agent Studio] Failed to interrupt agent message:', error);
-            ElMessage.error('停止回复失败,请稍后重试');
+            notify.error('停止回复失败,请稍后重试');
             return false;
         }
     };
 
     const createDraftFromSession = async () => {
         if (!sessionId.value) {
-            ElMessage.warning('请先开始一段主题讨论');
+            notify.warning('请先开始一段主题讨论');
             return;
         }
         if (hasPendingInteractiveForm.value) {
-            ElMessage.warning('请先完成当前问题卡片，再生成初稿');
+            notify.warning('请先完成当前问题卡片，再生成初稿');
             return;
         }
         if (chatting.value) {
-            ElMessage.warning('当前回复尚未完成，请稍后再生成初稿');
+            notify.warning('当前回复尚未完成，请稍后再生成初稿');
             return;
         }
         if (!isDraftReady.value && currentScene.value !== AGENT_SCENE_TYPE.EDIT) {
-            ElMessage.warning('当前材料还没有准备到首稿阶段，建议先继续讨论或学习补齐关键信息');
+            notify.warning('当前材料还没有准备到首稿阶段，建议先继续讨论或学习补齐关键信息');
             return;
         }
 
@@ -1139,13 +1139,13 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             console.error('Failed to open editor for agent draft generation:', error);
             draftRun.value = failArtifactRun(draftRun.value, '打开编辑器失败，请稍后重试');
             resetDraftStreamingState({ resetRuntime: false });
-            ElMessage.error('打开编辑器失败，请稍后重试');
+            notify.error('打开编辑器失败，请稍后重试');
         }
     };
 
     const optimizeCurrentDraft = async (instruction) => {
         if (!draft.value?.draftId) {
-            ElMessage.warning('请先生成首稿');
+            notify.warning('请先生成首稿');
             return;
         }
         if (!instruction || !instruction.trim()) return;
@@ -1179,10 +1179,10 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
                 content: '✅ 候选版本已生成，正显示在画布中。您可以点击画布顶部的确认或撤销按钮。'
             }));
             
-            ElMessage.success('候选版本已生成');
+            notify.success('候选版本已生成');
         } catch (error) {
             console.error('Failed to optimize agent draft:', error);
-            ElMessage.error('生成候选版本失败，请稍后重试');
+            notify.error('生成候选版本失败，请稍后重试');
         } finally {
             optimizingDraft.value = false;
         }
@@ -1190,7 +1190,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
 
     const adoptCandidateVersion = async () => {
         if (!draft.value?.draftId || !candidateDraft.value?.versionNo) {
-            ElMessage.warning('当前没有候选草稿可应用');
+            notify.warning('当前没有候选草稿可应用');
             return;
         }
         adoptingCandidate.value = true;
@@ -1201,10 +1201,10 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             });
             draft.value = { ...candidateDraft.value };
             candidateDraft.value = null;
-            ElMessage.success('已应用新版本');
+            notify.success('已应用新版本');
         } catch (error) {
             console.error('Failed to adopt candidate version:', error);
-            ElMessage.error('应用候选版本失败，请稍后重试');
+            notify.error('应用候选版本失败，请稍后重试');
         } finally {
             adoptingCandidate.value = false;
         }
@@ -1212,13 +1212,13 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
     
     const rejectCandidateVersion = () => {
         candidateDraft.value = null; // Reverts UI to active draft
-        ElMessage.info('已撤销候选版本');
+        notify.info('已撤销候选版本');
     };
 
     const importDraftToEditor = async () => {
         const finalDraft = candidateDraft.value || draft.value;
         if (!finalDraft?.content) {
-            ElMessage.warning('请先生成一个草稿版本');
+            notify.warning('请先生成一个草稿版本');
             return;
         }
         saveAgentDraftImport(finalDraft);
@@ -1227,17 +1227,17 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
 
     const submitInteractiveForm = async (message, answersMap = {}) => {
         if (!message?.payload?.formId) {
-            ElMessage.error('当前问题卡片数据无效');
+            notify.error('当前问题卡片数据无效');
             return;
         }
         if (chatting.value) {
-            ElMessage.warning('当前回复尚未完成,请稍后重试');
+            notify.warning('当前回复尚未完成,请稍后重试');
             return;
         }
     
         const interactionResponse = buildInteractionResponsePayload(message.payload, answersMap);
         if (!interactionResponse?.answers?.length) {
-            ElMessage.warning('请至少完成一个问题');
+            notify.warning('请至少完成一个问题');
             return;
         }
     
@@ -1284,7 +1284,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
                 messages.value.splice(optimisticIndex, 1);
             }
             discardStreamingMessage();
-            ElMessage.error('提交失败,请稍后重试');
+            notify.error('提交失败,请稍后重试');
         }
     };
 

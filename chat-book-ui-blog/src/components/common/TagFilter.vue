@@ -1,36 +1,40 @@
 <template>
     <div class="tag-filter">
-        <el-dropdown @command="handleTagSelect" trigger="click">
-            <el-button type="primary" plain>
-                作者标签筛选 <el-icon><ArrowDown /></el-icon>
-            </el-button>
+        <UiDropdown @command="handleTagSelect">
+            <UiButton type="primary" plain>
+                作者标签筛选 <UiIcon><ArrowDown /></UiIcon>
+            </UiButton>
             <template #dropdown>
-                <el-dropdown-menu>
+                <div class="ui-dropdown-menu">
                     <div class="tag-group">
                         <div class="tag-group-title">热门作者标签</div>
-                        <el-dropdown-item
+                        <UiDropdownItem
                             v-for="tag in hotTags"
                             :key="tag.id || tag.name"
                             :command="tag.name"
                         >
                             <span class="tag-option-name">{{ tag.name }}</span>
                             <span v-if="tag.articleCount" class="tag-option-count">{{ tag.articleCount }}</span>
-                        </el-dropdown-item>
+                        </UiDropdownItem>
                     </div>
-                </el-dropdown-menu>
+                </div>
             </template>
-        </el-dropdown>
+        </UiDropdown>
         <div v-if="selectedTagName" class="selected-tag">
-            <el-tag closable effect="dark" @close="clearTagFilter">
+            <UiTag closable effect="dark" @close="clearTagFilter">
                 {{ selectedTagName }}
-            </el-tag>
+            </UiTag>
         </div>
     </div>
 </template>
 
 <script setup>
+import UiButton from '@/components/ui/UiButton.vue';
+import UiDropdown from '@/components/ui/UiDropdown.vue';
+import UiDropdownItem from '@/components/ui/UiDropdownItem.vue';
+import { UiIcon, UiTag } from '@/components/ui/primitives.js';
 import { onMounted, ref } from 'vue'
-import { ArrowDown } from '@element-plus/icons-vue'
+import { ArrowDown } from '@/components/ui/icons.js';
 import { getHotAuthorTags } from '@/views/article/_domain/tag.js'
 
 const emit = defineEmits(['tag-change'])

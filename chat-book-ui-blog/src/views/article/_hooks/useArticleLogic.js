@@ -1,5 +1,5 @@
 import { onScopeDispose, ref } from 'vue';
-import { ElMessage } from 'element-plus';
+import { notify } from '@/utils/feedback.js';
 import { queryArticle } from "@/views/article/_domain/article.js";
 import { addBrowse, updateCollection, updatePraise } from "@/views/article/_domain/interaction.js";
 import { checkLogin } from "@/utils/http.js";
@@ -117,9 +117,9 @@ export function useArticleLogic(articleIdRef) {
     const currentId = typeof articleIdRef === 'object' ? articleIdRef.value : articleIdRef;
     const res = await updateCollection(currentId);
     if (res === 0) {
-      ElMessage.warning('取消收藏');
+      notify.warning('取消收藏');
     } else {
-      ElMessage.success('收藏成功');
+      notify.success('收藏成功');
     }
     collectStat.value = res;
   };
@@ -140,7 +140,7 @@ export function useArticleLogic(articleIdRef) {
         : await followUser(authorId);
 
       if (message) {
-        ElMessage.success(message);
+        notify.success(message);
       }
 
       await loadAuthorContext(authorId);

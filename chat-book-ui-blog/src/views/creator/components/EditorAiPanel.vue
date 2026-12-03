@@ -5,9 +5,9 @@
                 <span class="ai-sidebar-title c-editor-panel__title">AI 编辑助手</span>
                 <p class="editor-ai-panel__subtitle">选中一段内容后，直接在对话框里描述你想怎么改；也可以只讨论文章观点和信息缺口。</p>
             </div>
-            <el-icon class="close-icon c-editor-panel__close" @click="$emit('close')">
+            <UiIcon class="close-icon c-editor-panel__close" @click="$emit('close')">
                 <Close />
-            </el-icon>
+            </UiIcon>
         </div>
 
         <div class="ai-sidebar-body c-editor-panel__body">
@@ -54,9 +54,9 @@
                             v-if="message.role === 'assistant' && message.canApply && !message.applied"
                             class="editor-ai-panel__message-actions"
                         >
-                            <el-button size="small" type="primary" plain @click="handleApplyMessage(message.id)">
+                            <UiButton size="small" type="primary" plain @click="handleApplyMessage(message.id)">
                                 应用到正文
-                            </el-button>
+                            </UiButton>
                         </div>
                         <p
                             v-if="message.applied"
@@ -89,7 +89,7 @@
                     </button>
                 </div>
 
-                <el-input
+                <UiInput
                     v-model="inputValue"
                     type="textarea"
                     resize="none"
@@ -104,14 +104,14 @@
                     <p class="editor-ai-panel__footer-text">
                         {{ footerText }}
                     </p>
-                    <el-button
+                    <UiButton
                         type="primary"
                         :loading="requesting"
                         :disabled="disabled || !hasEditor || !inputValue.trim()"
                         @click="handleSendMessage"
                     >
                         发送消息
-                    </el-button>
+                    </UiButton>
                 </div>
             </section>
         </div>
@@ -119,9 +119,12 @@
 </template>
 
 <script setup>
+import UiButton from '@/components/ui/UiButton.vue';
+import UiInput from '@/components/ui/UiInput.vue';
+import { UiIcon } from '@/components/ui/primitives.js';
 import { computed, nextTick, onBeforeUnmount, ref, unref, watch } from 'vue';
-import { ElMessage } from 'element-plus';
-import { Close } from '@element-plus/icons-vue';
+import { notify } from '@/utils/feedback.js';
+import { X as Close } from '@/components/ui/icons.js';
 
 import { buildRichTextEditorHtml } from '@/components/common/rich-text/content-pipeline.js';
 import { assistEditorContent } from '@/views/creator/_domain/agent.js';
@@ -412,7 +415,7 @@ const handleApplyMessage = (messageId) => {
                 ? '选区已经变化，请重新选中对应内容后重新发起这次修改。'
                 : '这次候选修改没能成功应用到正文，请再试一次。'
         };
-        ElMessage.warning(messages.value[messageIndex].applyError);
+        notify.warning(messages.value[messageIndex].applyError);
         return;
     }
 
@@ -421,7 +424,7 @@ const handleApplyMessage = (messageId) => {
         applied: true,
         applyError: ''
     };
-    ElMessage.success('已应用到正文');
+    notify.success('已应用到正文');
 };
 
 const runAssist = async ({ mode, instruction, target }) => {
@@ -429,19 +432,19 @@ const runAssist = async ({ mode, instruction, target }) => {
         return;
     }
     if (!hasEditor.value) {
-        ElMessage.warning('编辑器还没有准备好，请稍后再试');
+        notify.warning('编辑器还没有准备好，请稍后再试');
         return;
     }
 
     const selectionSnapshot = { ...selectionState.value };
     if (target === APPLY_TARGET.REPLACE_SELECTION && !selectionSnapshot.hasSelection) {
-        ElMessage.warning('请先选中一段正文，再执行替换改写');
+        notify.warning('请先选中一段正文，再执行替换改写');
         return;
     }
 
     const fullContent = getEditorPlainText().trim();
     if (!fullContent && mode === 'EDIT' && !selectionSnapshot.hasSelection) {
-        ElMessage.warning('请先输入一些正文，再让 AI 帮你改写');
+        notify.warning('请先输入一些正文，再让 AI 帮你改写');
         return;
     }
 
@@ -483,7 +486,7 @@ const runAssist = async ({ mode, instruction, target }) => {
         ));
         inputValue.value = '';
         if (resultMarkdown) {
-            ElMessage.success('AI 已生成候选修改');
+            notify.success('AI 已生成候选修改');
         }
     } catch (error) {
         console.error('Failed to assist editor content:', error);
@@ -491,7 +494,7 @@ const runAssist = async ({ mode, instruction, target }) => {
             'assistant',
             error?.message || '这次生成失败了，请换一种说法再试一次。'
         ));
-        ElMessage.error(error?.message || 'AI 编辑失败，请稍后重试');
+        notify.error(error?.message || 'AI 编辑失败，请稍后重试');
     } finally {
         requesting.value = false;
         await scrollMessagesToBottom();

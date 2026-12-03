@@ -90,7 +90,7 @@
     gap: 12px;
 }
 
-.c-user-card__actions .el-button {
+.c-user-card__actions .ui-button {
     border-radius: var(--border-radius-large);
     padding: 10px 20px;
     font-size: 0.8125rem;

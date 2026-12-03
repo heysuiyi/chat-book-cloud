@@ -3,7 +3,7 @@
         <h1 class="activity-title">内容管理</h1>
         <ul v-if="articles.length" class="activity-list" aria-label="已发布文章">
             <li v-for="article in articles" :key="article.id" class="activity-card activity-card--managed">
-                <span class="activity-icon" aria-hidden="true"><el-icon><Document /></el-icon></span>
+                <span class="activity-icon" aria-hidden="true"><UiIcon><Document /></UiIcon></span>
                 <div>
                     <RouterLink class="activity-card-title managed-article-title"
                         :to="{ name: 'Article', params: { id: article.id } }">{{ article.title }}</RouterLink>
@@ -35,8 +35,9 @@
 </template>
 
 <script setup>
+import { UiIcon } from '@/components/ui/primitives.js';
 import { onMounted } from 'vue';
-import { Document } from '@element-plus/icons-vue';
+import { FileText as Document } from '@/components/ui/icons.js';
 import { useContentLogic } from './_hooks/useContentLogic.js';
 
 const { articles, loading, failed, noMoreArticles, fetchArticles } = useContentLogic();

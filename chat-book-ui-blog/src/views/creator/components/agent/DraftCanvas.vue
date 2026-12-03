@@ -4,7 +4,7 @@
         <div class="canvas-state empty-state u-animate-fade-in" v-if="store.draftStatus === 'empty'">
             <div class="empty-content">
                 <div class="empty-icon-wrapper">
-                    <el-icon class="empty-icon"><EditPen /></el-icon>
+                    <UiIcon class="empty-icon"><EditPen /></UiIcon>
                 </div>
                 <h2 class="empty-title">嗨！今天想写点什么？</h2>
                 <p class="empty-subtitle">可以从右侧对话框输入想法，或者尝试下方快捷指令：</p>
@@ -56,7 +56,7 @@
                     </div>
                 </div>
                 <div class="skeleton-body">
-                    <el-skeleton :rows="14" animated />
+                    <UiSkeleton :rows="14" animated />
                 </div>
             </div>
         </div>
@@ -67,12 +67,12 @@
                 <!-- Meta Toolbar floating on top of paper if there is a pending candidate -->
                 <div class="floating-toolbar" v-if="store.candidateDraft">
                     <div class="floating-toolbar-info">
-                        <el-icon><RefreshRight /></el-icon>
+                        <UiIcon><RefreshRight /></UiIcon>
                         <span>预览优化版本 V{{ store.candidateDraft.versionNo }}</span>
                     </div>
                     <div class="floating-toolbar-actions">
-                        <el-button size="small" @click="store.rejectCandidateVersion">撤销</el-button>
-                        <el-button type="primary" size="small" @click="store.adoptCandidateVersion">确认应用</el-button>
+                        <UiButton size="small" @click="store.rejectCandidateVersion">撤销</UiButton>
+                        <UiButton type="primary" size="small" @click="store.adoptCandidateVersion">确认应用</UiButton>
                     </div>
                 </div>
 
@@ -93,10 +93,12 @@
 </template>
 
 <script setup>
+import UiButton from '@/components/ui/UiButton.vue';
+import { UiIcon, UiSkeleton } from '@/components/ui/primitives.js';
 import { useAgentStudioStore } from '@/store/agentStudio.js';
 import { buildRichTextHtml } from '@/components/common/rich-text/content-pipeline.js';
 import RichTextViewer from '@/components/common/rich-text/RichTextViewer.vue';
-import { EditPen, RefreshRight } from '@element-plus/icons-vue';
+import { PenLine as EditPen, RefreshCw as RefreshRight } from '@/components/ui/icons.js';
 
 const store = useAgentStudioStore();
 

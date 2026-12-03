@@ -1,6 +1,6 @@
 <template>
     <button class="conversation-link" type="button" :aria-pressed="active">
-        <el-avatar class="conversation-avatar" :size="40" :src="friend.photo">{{ friend.username?.slice(0, 1) }}</el-avatar>
+        <UiAvatar class="conversation-avatar" :size="40" :src="friend.photo">{{ friend.username?.slice(0, 1) }}</UiAvatar>
         <span class="conversation-copy">
             <span class="conversation-name">{{ friend.username }}</span>
             <span class="conversation-preview">{{ friend.lastChat || '暂无消息' }}</span>
@@ -15,6 +15,7 @@
 </template>
 
 <script setup>
+import UiAvatar from '@/components/ui/UiAvatar.vue';
 import { computed } from 'vue';
 import { formatConversationTime, parseMessageTime } from '../Chat/_utils/messageTime.js';
 

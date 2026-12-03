@@ -1,6 +1,6 @@
 import { ref, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
-import { ElMessage, ElMessageBox } from 'element-plus';
+import { notify, confirmAction } from '@/utils/feedback.js';
 import { getUserArticlePage, deleteArticle } from '@/views/article/_domain/article.js';
 
 export function useCreativeLogic() {
@@ -45,7 +45,7 @@ export function useCreativeLogic() {
 
     const handleDelete = async (article) => {
         try {
-            await ElMessageBox.confirm(
+            await confirmAction(
                 `确定要删除文章“${article.title}”吗？`,
                 '删除确认',
                 {
@@ -56,7 +56,7 @@ export function useCreativeLogic() {
             );
 
             await deleteArticle(article.id);
-            ElMessage.success('文章删除成功');
+            notify.success('文章删除成功');
             fetchArticles();
         } catch (e) {
             // Cancelled deletion

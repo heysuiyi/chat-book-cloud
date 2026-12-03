@@ -35,6 +35,25 @@
     --border-radius-xl: 16px;
     --border-radius-round: 9999px;
 
+    /* Shared control and typography tokens */
+    --font-family-base: 'Inter', system-ui, -apple-system, sans-serif;
+    --font-size-small: 12px;
+    --font-size-base: 14px;
+    --font-size-large: 16px;
+    --space-1: 4px;
+    --space-2: 8px;
+    --space-3: 12px;
+    --space-4: 16px;
+    --space-6: 24px;
+    --control-height-small: 30px;
+    --control-height: 36px;
+    --control-height-large: 44px;
+    --on-accent-color: #fff;
+    --focus-ring-width: 2px;
+    --backdrop-color: rgb(15 23 42 / 45%);
+    --z-index-popover: 140;
+    --z-index-feedback: 160;
+
     /* Shadows - Deep & Subtle */
     --box-shadow-base: 0 4px 6px -1px rgba(0, 0, 0, 0.05), 0 2px 4px -1px rgba(0, 0, 0, 0.03);
     --box-shadow-hover: 0 10px 15px -3px rgba(0, 0, 0, 0.08), 0 4px 6px -2px rgba(0, 0, 0, 0.04);

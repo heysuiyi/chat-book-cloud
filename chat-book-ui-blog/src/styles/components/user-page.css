@@ -108,7 +108,7 @@
     height: 100px;
 }
 
-.c-user-edit-avatar__upload .el-upload {
+.c-user-edit-avatar__upload .ui-upload {
     position: relative;
     overflow: hidden;
     width: 100px;
@@ -120,12 +120,12 @@
     transition: var(--transition-base);
 }
 
-.c-user-edit-avatar__upload .el-upload:hover {
+.c-user-edit-avatar__upload .ui-upload:hover {
     transform: scale(1.05);
     box-shadow: var(--box-shadow-hover);
 }
 
-.c-user-edit-avatar__upload .el-upload:hover .c-user-edit-avatar__overlay {
+.c-user-edit-avatar__upload .ui-upload:hover .c-user-edit-avatar__overlay {
     opacity: 1;
 }
 

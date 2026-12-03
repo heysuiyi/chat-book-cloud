@@ -1,6 +1,6 @@
 <template>
     <form class="article-search c-search-shell" role="search" @submit.prevent="$emit('search')">
-        <el-icon aria-hidden="true"><Search /></el-icon>
+        <UiIcon aria-hidden="true"><Search /></UiIcon>
         <input v-model="keyword" class="c-search-shell__input" type="search" maxlength="100"
             aria-label="搜索文章" :placeholder="placeholder" />
         <button class="c-search-shell__button" type="submit">搜索</button>
@@ -8,7 +8,8 @@
 </template>
 
 <script setup>
-import { Search } from '@element-plus/icons-vue';
+import { UiIcon } from '@/components/ui/primitives.js';
+import { Search } from '@/components/ui/icons.js';
 
 defineProps({ placeholder: { type: String, default: '搜索文章' } });
 defineEmits(['search']);
@@ -32,7 +33,7 @@ const keyword = defineModel({ type: String, required: true });
     padding: 4px 4px 4px 15px;
 }
 
-.article-search > .el-icon {
+.article-search > .ui-icon {
     flex-shrink: 0;
     color: var(--text-color-secondary);
     font-size: 19px;

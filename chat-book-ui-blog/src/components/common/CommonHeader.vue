@@ -1,14 +1,14 @@
 <template>
-    <el-menu class="el-menu" mode="horizontal" :ellipsis="false" router>
+    <nav class="ui-menu ui-menu--horizontal" aria-label="主导航">
         <div class="logo" @click="router.push('/')">
             <img :src="logoUrl" alt="Logo">
         </div>
 
         <div class="nav-links" v-if="!isMobile">
             <template v-for="(item, index) in menusLife" :key="index">
-                <el-menu-item :index="item.url">
-                    <span slot="title">{{ item.name }}</span>
-                </el-menu-item>
+                <RouterLink class="ui-menu-item" :to="item.url">
+                    <span>{{ item.name }}</span>
+                </RouterLink>
             </template>
         </div>
 
@@ -24,46 +24,46 @@
         <div class="right-actions">
             <!-- Mobile Search Icon -->
             <div class="mobile-search-trigger c-icon-trigger" v-if="isMobile && showSearch" @click="showMobileSearch = !showMobileSearch">
-                <el-icon :size="20"><Search /></el-icon>
+                <UiIcon :size="20"><Search /></UiIcon>
             </div>
 
             <div class="user-info" v-if="user.id && !isMobile">
-                <el-dropdown trigger="click">
-                    <span class="user-avatar-trigger">
-                        <el-avatar class="user-avatar" :size="36" :src="user.photo"></el-avatar>
-                    </span>
+                <UiDropdown>
+                    <button type="button" class="user-avatar-trigger" aria-label="账户菜单">
+                        <UiAvatar class="user-avatar" :size="36" :src="user.photo"></UiAvatar>
+                    </button>
                     <template #dropdown>
                         <div class="dropdown-content c-dropdown-panel">
                             <UserCard :user="user" />
-                            <el-dropdown-item class="centered-item" @click="router.push('/profile')">
+                            <UiDropdownItem class="centered-item" @click="router.push('/profile')">
                                 个人信息
-                            </el-dropdown-item>
-                            <el-dropdown-item @click="handleCommand('logout')">
+                            </UiDropdownItem>
+                            <UiDropdownItem @click="handleCommand('logout')">
                                 退出登录
-                            </el-dropdown-item>
+                            </UiDropdownItem>
                         </div>
                     </template>
-                </el-dropdown>
+                </UiDropdown>
             </div>
             <div class="user-info" v-else-if="!isMobile && !user.id">
-                <el-button type="primary" link @click="router.push('/login')">登录 / 注册</el-button>
+                <UiButton type="primary" link @click="router.push('/login')">登录 / 注册</UiButton>
             </div>
 
             <div class="nav-links right-nav" v-if="!isMobile">
                 <template v-for="(item, index) in menusRight" :key="index">
-                    <el-menu-item :index="item.url">
-                        <span slot="title">{{ item.name }}</span>
-                    </el-menu-item>
+                    <RouterLink class="ui-menu-item" :to="item.url">
+                        <span>{{ item.name }}</span>
+                    </RouterLink>
                 </template>
             </div>
 
             <div class="action-btn" v-if="!isMobile">
-                <el-button type="primary" icon="Plus" @click="router.push('/text')">创作</el-button>
+                <UiButton type="primary" @click="router.push('/text')"><UiIcon><Plus /></UiIcon>创作</UiButton>
             </div>
 
             <!-- Mobile Hamburger Icon -->
             <div class="mobile-menu-trigger c-icon-trigger" v-if="isMobile" @click="showMobileMenu = true">
-                <el-icon :size="24"><Menu /></el-icon>
+                <UiIcon :size="24"><Menu /></UiIcon>
             </div>
         </div>
 
@@ -71,23 +71,23 @@
         <transition name="fade">
             <div class="mobile-search-bar" v-if="isMobile && showMobileSearch">
                 <input type="text" v-model="keyValue" placeholder="搜索..." @keyup.enter="handleSearchMobile" />
-                <el-button type="primary" size="small" @click="handleSearchMobile">搜索</el-button>
+                <UiButton type="primary" size="small" @click="handleSearchMobile">搜索</UiButton>
             </div>
         </transition>
 
         <!-- Mobile Drawer Menu -->
-        <el-drawer
+        <UiOverlay
             v-if="isMobile"
             v-model="showMobileMenu"
             title="导航菜单"
             direction="ltr"
             size="260px"
             class="mobile-nav-drawer"
-            :append-to-body="true"
+
         >
-            <el-menu mode="vertical" :default-active="route?.path" router>
+            <nav class="ui-menu ui-menu--vertical" aria-label="主导航">
                 <div v-if="user.id" class="c-drawer-user-profile">
-                    <el-avatar :size="40" :src="user.photo"></el-avatar>
+                    <UiAvatar :size="40" :src="user.photo"></UiAvatar>
                     <div class="c-drawer-user-info">
                         <span class="c-drawer-username">{{ user.name || user.username || '用户' }}</span>
                         <span class="c-drawer-welcome">欢迎回来</span>
@@ -95,43 +95,48 @@
                 </div>
 
                 <template v-for="(item, index) in menusLife" :key="'life-'+index">
-                    <el-menu-item :index="item.url" @click="showMobileMenu = false">
-                        <el-icon class="mobile-menu-item-icon"><component :is="item.icon" /></el-icon>
-                        <span slot="title">{{ item.name }}</span>
-                    </el-menu-item>
+                    <RouterLink class="ui-menu-item" :to="item.url" @click="showMobileMenu = false">
+                        <UiIcon class="mobile-menu-item-icon"><component :is="item.icon" /></UiIcon>
+                        <span>{{ item.name }}</span>
+                    </RouterLink>
                 </template>
                 
-                <el-divider v-if="user.id" style="margin: 12px 0;" />
+                <hr class="ui-divider" v-if="user.id" style="margin: 12px 0;" />
                 
                 <template v-if="user.id" v-for="(item, index) in menusRight" :key="'right-'+index">
-                    <el-menu-item :index="item.url" @click="showMobileMenu = false">
-                        <el-icon class="mobile-menu-item-icon"><component :is="item.icon" /></el-icon>
-                        <span slot="title">{{ item.name }}</span>
-                    </el-menu-item>
+                    <RouterLink class="ui-menu-item" :to="item.url" @click="showMobileMenu = false">
+                        <UiIcon class="mobile-menu-item-icon"><component :is="item.icon" /></UiIcon>
+                        <span>{{ item.name }}</span>
+                    </RouterLink>
                 </template>
 
-                <el-menu-item v-if="user.id" index="/text" @click="showMobileMenu = false">
-                    <el-icon class="mobile-menu-item-icon"><Edit /></el-icon>
-                    <span slot="title">创作中心</span>
-                </el-menu-item>
-                <el-menu-item v-if="!user.id" index="/login" @click="showMobileMenu = false">
-                    <el-icon class="mobile-menu-item-icon"><User /></el-icon>
-                    <span slot="title">登录 / 注册</span>
-                </el-menu-item>
-                <el-menu-item v-if="user.id" index="/profile" @click="showMobileMenu = false">
-                    <el-icon class="mobile-menu-item-icon"><User /></el-icon>
-                    <span slot="title">个人信息</span>
-                </el-menu-item>
-            </el-menu>
-        </el-drawer>
-    </el-menu>
+                <RouterLink class="ui-menu-item" v-if="user.id" to="/text" @click="showMobileMenu = false">
+                    <UiIcon class="mobile-menu-item-icon"><Edit /></UiIcon>
+                    <span>创作中心</span>
+                </RouterLink>
+                <RouterLink class="ui-menu-item" v-if="!user.id" to="/login" @click="showMobileMenu = false">
+                    <UiIcon class="mobile-menu-item-icon"><User /></UiIcon>
+                    <span>登录 / 注册</span>
+                </RouterLink>
+                <RouterLink class="ui-menu-item" v-if="user.id" to="/profile" @click="showMobileMenu = false">
+                    <UiIcon class="mobile-menu-item-icon"><User /></UiIcon>
+                    <span>个人信息</span>
+                </RouterLink>
+            </nav>
+        </UiOverlay>
+    </nav>
 </template>
 
 <script setup>
+import UiAvatar from '@/components/ui/UiAvatar.vue';
+import UiButton from '@/components/ui/UiButton.vue';
+import UiDropdown from '@/components/ui/UiDropdown.vue';
+import UiDropdownItem from '@/components/ui/UiDropdownItem.vue';
+import UiOverlay from '@/components/ui/UiOverlay.vue';
+import { UiIcon } from '@/components/ui/primitives.js';
 import { markRaw, onMounted, onUnmounted, reactive, ref } from "vue";
-import { HomeFilled, Monitor, Promotion, Reading, Connection, PriceTag, ChatDotRound, Bell, Clock, Edit, Menu, Search, User, Plus } from "@element-plus/icons-vue";
+import { House as HomeFilled, Monitor, Send as Promotion, BookOpenText as Reading, Network as Connection, Tag as PriceTag, MessageCircleMore as ChatDotRound, Bell, Clock, Pencil as Edit, Menu, Search, User, Plus } from '@/components/ui/icons.js';
 import router from "@/router/index.js";
-import { useRoute } from "vue-router";
 import UserCard from "@/views/user/components/UserCard.vue";
 import { getUserBySelf } from "@/views/user/_domain/user.js";
 import { logoutAndRevoke } from "@/utils/token.js";
@@ -145,7 +150,6 @@ const props = defineProps({
 });
 
 const keyValue = ref('')
-const route = useRoute();
 
 const handleSearch = async () => {
     const key = keyValue.value
@@ -227,8 +231,8 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-.el-menu--horizontal {
-    --el-menu-horizontal-height: var(--header-height);
+.ui-menu--horizontal {
+
     border-bottom: 1px solid var(--app-header-border);
     display: flex;
     align-items: center;
@@ -243,7 +247,7 @@ onUnmounted(() => {
     transition: var(--transition-base);
 }
 
-.el-menu--horizontal:hover {
+.ui-menu--horizontal:hover {
     background: var(--app-header-bg-hover);
 }
 
@@ -353,7 +357,7 @@ onUnmounted(() => {
 }
 
 @media (max-width: 768px) {
-    .el-menu--horizontal {
+    .ui-menu--horizontal {
         padding: 0 16px;
     }
 

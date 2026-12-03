@@ -1,45 +1,45 @@
 <template>
     <div class="post-card c-article-card-shell">
         <div class="post-picture" @click='openArticle(post.id)'>
-            <el-image :src="post.cover" fit="cover" />
+            <UiImage :src="post.cover" fit="cover" />
         </div>
         <div class="post-context">
             <div class="post-header" @click="openArticle(post.id)">
                 <h4 class="post-title">{{ post.title }}</h4>
             </div>
             <div class="post-summary" @click="openArticle(post.id)">
-                <el-text truncated>{{ post.abstractText }}</el-text>
+                <span class="ui-text--truncate">{{ post.abstractText }}</span>
             </div>
             <div class="post-footer">
                 <div class="post-meta" @click="openArticle(post.id)">
-                    <el-avatar class="userInfo-avatar" :src="post.authorAvatar" size="small" />
+                    <UiAvatar class="userInfo-avatar" :src="post.authorAvatar" size="small" />
                     <div class="meta-details">
-                        <el-text class="userInfo"><b>{{ post.userName }}</b></el-text>
-                        <el-text class="userInfo">{{ post.createTime }}</el-text>
-                        <el-text class="userInfo">
-                            <el-icon class="el-icon-img">
+                        <span class="userInfo"><b>{{ post.userName }}</b></span>
+                        <span class="userInfo">{{ post.createTime }}</span>
+                        <span class="userInfo">
+                            <UiIcon class="ui-icon-img">
                                 <View />
-                            </el-icon>
+                            </UiIcon>
                             {{ post.viewCount }}
-                        </el-text>
-                        <el-text class="userInfo">
-                            <el-icon class="el-icon-img">
+                        </span>
+                        <span class="userInfo">
+                            <UiIcon class="ui-icon-img">
                                 <ChatDotSquare />
-                            </el-icon>
+                            </UiIcon>
                             {{ post.commentCount }}
-                        </el-text>
-                        <el-text class="userInfo">
-                            <el-icon class="el-icon-img">
+                        </span>
+                        <span class="userInfo">
+                            <UiIcon class="ui-icon-img">
                                 <Star />
-                            </el-icon>
+                            </UiIcon>
                             {{ post.collectCount }}
-                        </el-text>
-                        <el-text class="userInfo">
-                            <el-icon class="el-icon-img">
+                        </span>
+                        <span class="userInfo">
+                            <UiIcon class="ui-icon-img">
                                 <Pointer />
-                            </el-icon>
+                            </UiIcon>
                             {{ post.praiseCount }}
-                        </el-text>
+                        </span>
                     </div>
                 </div>
                 <div class="post-controls c-article-card-actions">
@@ -53,8 +53,10 @@
 
 
 <script setup>
-import { ChatDotSquare, Pointer, Star, View } from "@element-plus/icons-vue";
-import { ElAvatar } from "element-plus";
+import UiAvatar from '@/components/ui/UiAvatar.vue';
+import UiImage from '@/components/ui/UiImage.vue';
+import { UiIcon } from '@/components/ui/primitives.js';
+import { MessageSquareMore as ChatDotSquare, MousePointer2 as Pointer, Star, Eye as View } from '@/components/ui/icons.js';
 import router from "@/router/index.js";
 
 defineProps({

@@ -31,16 +31,17 @@
             </aside>
         </div>
 
-        <el-drawer v-if="isCompact" v-model="showRightPanel" :title="activePanelTitle" direction="btt" size="70dvh"
-            class="mobile-panel-drawer" :append-to-body="true" :lock-scroll="activePanel !== PANEL_TYPE.DEFAULT"
+        <UiOverlay v-if="isCompact" v-model="showRightPanel" :title="activePanelTitle" direction="btt" size="70dvh"
+            class="mobile-panel-drawer" :lock-scroll="activePanel !== PANEL_TYPE.DEFAULT"
             destroy-on-close>
             <component :is="activePanelComponent" :key="activePanelKey" v-bind="activePanelProps"
                 @select="showRightPanel = false" />
-        </el-drawer>
+        </UiOverlay>
     </div>
 </template>
 
 <script setup>
+import UiOverlay from '@/components/ui/UiOverlay.vue';
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRoute } from "vue-router";
 import RichTextViewer from "@/components/common/rich-text/RichTextViewer.vue";

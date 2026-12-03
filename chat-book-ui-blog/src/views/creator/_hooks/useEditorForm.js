@@ -1,5 +1,5 @@
 import { ref } from 'vue';
-import { ElMessage } from 'element-plus';
+import { notify } from '@/utils/feedback.js';
 import { uploadFile } from '@/views/article/_domain/article.js';
 import { isValidCoverFile } from '../_domain/editor.js';
 import { ARTICLE_TYPE_ENUM } from '@/constants';
@@ -40,19 +40,19 @@ export function useEditorForm() {
             const res = await uploadFile(option.file);
             if (res && res.url) {
                 publishForm.value.cover = res.url;
-                ElMessage.success('上传成功');
+                notify.success('上传成功');
             } else {
-                ElMessage.error('上传失败');
+                notify.error('上传失败');
             }
         } catch (e) {
             console.error(e);
-            ElMessage.error('上传出错');
+            notify.error('上传出错');
         }
     };
 
     const beforeCoverUpload = (rawFile) => {
         if (!isValidCoverFile(rawFile)) {
-            ElMessage.error('Avatar picture must be JPG/PNG format and size < 2MB!');
+            notify.error('Avatar picture must be JPG/PNG format and size < 2MB!');
             return false;
         }
         return true;

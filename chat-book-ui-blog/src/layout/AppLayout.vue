@@ -1,5 +1,5 @@
 <template>
-    <div class="app-layout" :class="{ 'app-layout--conversations': ['chat', 'agent'].includes(route.meta.section) }">
+    <div class="app-layout">
         <WorkspaceNavigation ref="navigation" />
         <div class="workspace-content">
             <div class="workspace-view">
@@ -29,7 +29,7 @@ provide('workspaceMobilePanel', {
 <style scoped>
 .app-layout {
     --workspace-rail-width: 56px;
-    --workspace-panel-width: 200px;
+    --workspace-panel-width: 256px;
     --workspace-frame-gap: 0px;
     --workspace-viewport-height: calc(100dvh - 2 * var(--workspace-frame-gap));
     --workspace-start: var(--workspace-rail-width);
@@ -42,8 +42,6 @@ provide('workspaceMobilePanel', {
     min-height: 100dvh;
     background: var(--workspace-panel-surface);
 }
-
-.app-layout--conversations { --workspace-panel-width: 256px; }
 
 @media (min-width: 821px) {
     .app-layout { --workspace-frame-gap: 12px; }
@@ -86,8 +84,7 @@ provide('workspaceMobilePanel', {
 @media (max-width: 820px) {
     .app-layout {
         --workspace-rail-width: 48px;
-        --workspace-panel-width: 216px;
+        --workspace-panel-width: 252px;
     }
-    .app-layout--conversations { --workspace-panel-width: 252px; }
 }
 </style>

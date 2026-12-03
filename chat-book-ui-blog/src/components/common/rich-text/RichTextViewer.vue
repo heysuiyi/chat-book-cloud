@@ -15,7 +15,7 @@
 <script setup>
 import { computed } from 'vue';
 import 'highlight.js/styles/github.css';
-import { ElMessage } from 'element-plus';
+import { notify } from '@/utils/feedback.js';
 import '@/styles/themes/article/light.css';
 import '@/styles/themes/article/reading.css';
 
@@ -102,7 +102,7 @@ const handleCopy = async (event) => {
         const copied = await copyCodeText(codeBlock.textContent || '');
 
         if (!copied) {
-            ElMessage.error('当前环境不支持复制');
+            notify.error('当前环境不支持复制');
             return;
         }
 
@@ -114,10 +114,10 @@ const handleCopy = async (event) => {
             target.classList.remove('copied');
         }, 1600);
 
-        ElMessage.success('复制代码成功');
+        notify.success('复制代码成功');
     } catch (error) {
         console.error('Failed to copy code block:', error);
-        ElMessage.error('复制失败');
+        notify.error('复制失败');
     }
 };
 </script>

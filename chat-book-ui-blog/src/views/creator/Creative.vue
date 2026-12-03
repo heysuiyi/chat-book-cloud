@@ -11,9 +11,9 @@
             </div>
 
             <div class="creator-agent-entry__actions">
-                <el-button class="creator-agent-entry__button" type="primary" @click="handleOpenAgent">
+                <UiButton class="creator-agent-entry__button" type="primary" @click="handleOpenAgent">
                     开始思考共创
-                </el-button>
+                </UiButton>
                 <span class="creator-agent-entry__hint">适合先讨论主题、结构和读者定位，再落成稿</span>
             </div>
         </section>
@@ -44,45 +44,45 @@
 
                     <div class="article-stats c-creator-card__stats">
                         <div class="stat-item c-creator-card__stat" title="阅读量">
-                            <el-icon class="stat-icon c-creator-card__stat-icon">
+                            <UiIcon class="stat-icon c-creator-card__stat-icon">
                                 <View />
-                            </el-icon>
+                            </UiIcon>
                             <span class="stat-value c-creator-card__stat-value">{{ formatNumber(article.viewCount) }}</span>
                             <span class="stat-label c-creator-card__stat-label">阅读</span>
                         </div>
                         <div class="stat-item c-creator-card__stat" title="评论量">
-                            <el-icon class="stat-icon c-creator-card__stat-icon">
+                            <UiIcon class="stat-icon c-creator-card__stat-icon">
                                 <ChatDotSquare />
-                            </el-icon>
+                            </UiIcon>
                             <span class="stat-value c-creator-card__stat-value">{{ formatNumber(article.commentCount) }}</span>
                             <span class="stat-label c-creator-card__stat-label">评论</span>
                         </div>
                         <div class="stat-item c-creator-card__stat" title="点赞数">
-                            <el-icon class="stat-icon c-creator-card__stat-icon">
+                            <UiIcon class="stat-icon c-creator-card__stat-icon">
                                 <Star />
-                            </el-icon>
+                            </UiIcon>
                             <span class="stat-value c-creator-card__stat-value">{{ formatNumber(article.praiseCount) }}</span>
                             <span class="stat-label c-creator-card__stat-label">点赞</span>
                         </div>
                         <div class="stat-item c-creator-card__stat" title="收藏数">
-                            <el-icon class="stat-icon c-creator-card__stat-icon">
+                            <UiIcon class="stat-icon c-creator-card__stat-icon">
                                 <Collection />
-                            </el-icon>
+                            </UiIcon>
                             <span class="stat-value c-creator-card__stat-value">{{ formatNumber(article.collectCount) }}</span>
                             <span class="stat-label c-creator-card__stat-label">收藏</span>
                         </div>
                     </div>
 
                     <div class="card-actions c-creator-card__actions">
-                        <el-button link type="primary" @click="handleEdit(article)">编辑</el-button>
-                        <el-button link type="danger" @click="handleDelete(article)">删除</el-button>
+                        <UiButton link type="primary" @click="handleEdit(article)">编辑</UiButton>
+                        <UiButton link type="danger" @click="handleDelete(article)">删除</UiButton>
                     </div>
                 </div>
             </div>
             <p v-else class="activity-state" role="status">暂无文章</p>
 
             <div class="activity-page-control" v-if="totalArticles > pageSize">
-                <el-pagination layout="prev, pager, next" :total="totalArticles" :page-size="pageSize"
+                <UiPagination :total="totalArticles" :page-size="pageSize"
                     :current-page="currentPage" :disabled="loading" @update:current-page="handlePageChange" />
             </div>
         </section>
@@ -90,8 +90,11 @@
 </template>
 
 <script setup>
+import UiButton from '@/components/ui/UiButton.vue';
+import UiPagination from '@/components/ui/UiPagination.vue';
+import { UiIcon } from '@/components/ui/primitives.js';
 import { useCreativeLogic, useCreativeFormatter } from './_hooks/useCreativeLogic.js';
-import { View, ChatDotSquare, Star, Collection } from '@element-plus/icons-vue';
+import { Eye as View, MessageSquareMore as ChatDotSquare, Star, BookOpen as Collection } from '@/components/ui/icons.js';
 
 const {
     articles,

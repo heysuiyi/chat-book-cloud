@@ -1,6 +1,6 @@
 import { ref, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
-import { ElMessage, ElMessageBox } from 'element-plus';
+import { notify, confirmAction } from '@/utils/feedback.js';
 import { getUserDraftArticlePage, deleteArticle } from '@/views/article/_domain/article.js';
 
 export function useDraftLogic() {
@@ -46,7 +46,7 @@ export function useDraftLogic() {
 
     const handleDelete = async (draft) => {
         try {
-            await ElMessageBox.confirm(
+            await confirmAction(
                 `确定要删除草稿"${draft.title || '无标题'}" 吗？`,
                 '删除确认',
                 {
@@ -57,7 +57,7 @@ export function useDraftLogic() {
             );
 
             await deleteArticle(draft.id);
-            ElMessage.success('草稿删除成功');
+            notify.success('草稿删除成功');
             fetchDrafts();
         } catch (e) {
             // Cancelled deletion

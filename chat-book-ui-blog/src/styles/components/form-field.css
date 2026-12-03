@@ -1,11 +1,11 @@
-.c-form-field .el-form-item__label {
+.c-form-field .ui-form-item__label {
     font-weight: var(--form-field-label-weight);
     color: var(--form-field-label-color);
     padding-bottom: var(--form-field-label-padding);
 }
 
-.c-form-field .el-input__wrapper,
-.c-form-field .el-textarea__inner {
+.c-form-field .ui-input__wrapper,
+.c-form-field .ui-textarea__inner {
     background-color: var(--form-field-bg);
     box-shadow: var(--form-field-shadow);
     border: var(--form-field-border);
@@ -14,14 +14,14 @@
     transition: var(--form-field-transition);
 }
 
-.c-form-field .el-input__wrapper:hover,
-.c-form-field .el-textarea__inner:hover {
+.c-form-field .ui-input__wrapper:hover,
+.c-form-field .ui-textarea__inner:hover {
     background-color: var(--form-field-hover-bg);
     border-color: var(--form-field-hover-border);
 }
 
-.c-form-field .el-input__wrapper.is-focus,
-.c-form-field .el-textarea__inner:focus {
+.c-form-field .ui-input__wrapper:focus-within,
+.c-form-field .ui-textarea__inner:focus {
     background-color: var(--form-field-focus-bg);
     box-shadow: var(--form-field-focus-ring);
     border-color: var(--form-field-focus-border);

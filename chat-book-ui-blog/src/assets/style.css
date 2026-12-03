@@ -5,7 +5,7 @@
 }
 
 body {
-    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    font-family: var(--font-family-base);
     color: var(--text-color-primary);
     background-color: var(--bg-color-base);
     -webkit-font-smoothing: antialiased;

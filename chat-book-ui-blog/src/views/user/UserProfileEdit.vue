@@ -8,33 +8,34 @@
                     <h2 class="c-page-header__title">编辑个人资料</h2>
                     <p class="c-page-header__subtitle c-user-page__header-note">完善您的个人信息，展示独特的自己</p>
                 </div>
-                <el-button class="c-user-page__back-link" link @click="$router.back()">
-                    <el-icon>
+                <UiButton class="c-user-page__back-link" link @click="$router.back()">
+                    <UiIcon>
                         <ArrowLeft />
-                    </el-icon> 返回个人主页
-                </el-button>
+                    </UiIcon> 返回个人主页
+                </UiButton>
             </div>
 
-            <div class="c-user-profile-edit__content" v-loading="loading">
-                <el-form :model="form" label-position="top">
+            <div class="c-user-profile-edit__content" :aria-busy="loading">
+                <p v-if="loading" class="ui-empty" role="status">正在加载资料…</p>
+                <form v-else @submit.prevent="onSubmit">
                     <div class="c-user-profile-edit__section">
                         <div class="c-user-edit-avatar">
                             <div class="c-user-edit-avatar__frame">
-                                <el-upload class="c-user-edit-avatar__upload" action="#" :show-file-list="false"
+                                <UiUpload class="c-user-edit-avatar__upload"
                                     :http-request="handleUpload" :before-upload="beforeAvatarUpload">
                                     <div class="c-user-edit-avatar__overlay">
-                                        <el-icon>
+                                        <UiIcon>
                                             <Camera />
-                                        </el-icon>
+                                        </UiIcon>
                                         <span class="c-user-edit-avatar__overlay-text">更换头像</span>
                                     </div>
                                     <img v-if="form.photo" :src="form.photo" alt="用户头像预览" class="c-user-edit-avatar__image" />
                                     <div v-else class="c-user-edit-avatar__placeholder">
-                                        <el-icon>
+                                        <UiIcon>
                                             <User />
-                                        </el-icon>
+                                        </UiIcon>
                                     </div>
-                                </el-upload>
+                                </UiUpload>
                             </div>
                             <div>
                                 <h3 class="c-user-edit-avatar__copy-title">头像设置</h3>
@@ -44,34 +45,40 @@
                     </div>
 
                     <div class="c-user-profile-edit__form-grid">
-                        <el-form-item label="用户名" class="c-form-field">
-                            <el-input v-model="form.username" placeholder="请输入用户名" size="large" />
-                        </el-form-item>
+                        <div class="ui-form-item c-form-field">
+                            <label class="ui-form-item__label" for="profile-username">用户名</label>
+                            <UiInput id="profile-username" v-model="form.username" placeholder="请输入用户名" size="large" />
+                        </div>
 
-                        <el-form-item label="个人简介" class="c-form-field">
-                            <el-input v-model="form.profile" type="textarea" :rows="4" placeholder="写一句话介绍一下自己.."
+                        <div class="ui-form-item c-form-field">
+                            <label class="ui-form-item__label" for="profile-bio">个人简介</label>
+                            <UiInput id="profile-bio" v-model="form.profile" type="textarea" :rows="4" placeholder="写一句话介绍一下自己.."
                                 resize="none" />
-                        </el-form-item>
+                        </div>
                     </div>
 
                     <div class="c-form-actions c-user-profile-edit__actions">
-                        <el-button class="c-form-submit c-user-profile-edit__action" type="primary" @click="onSubmit" :loading="submitting"
+                        <UiButton class="c-form-submit c-user-profile-edit__action" type="primary" native-type="submit" :loading="submitting"
                             size="large">
                             保存修改
-                        </el-button>
-                        <el-button class="c-form-secondary c-user-profile-edit__action" @click="$router.back()" size="large">取消</el-button>
+                        </UiButton>
+                        <UiButton class="c-form-secondary c-user-profile-edit__action" @click="$router.back()" size="large">取消</UiButton>
                     </div>
-                </el-form>
+                </form>
             </div>
         </div>
     </div>
 </template>
 
 <script setup>
+import UiButton from '@/components/ui/UiButton.vue';
+import UiInput from '@/components/ui/UiInput.vue';
+import UiUpload from '@/components/ui/UiUpload.vue';
+import { UiIcon } from '@/components/ui/primitives.js';
 import { ref, onMounted } from 'vue';
 import { getUserBySelf, updateUser, uploadAvatar } from "@/views/user/_domain/user.js";
-import { ElMessage } from 'element-plus';
-import { Camera, User, ArrowLeft } from '@element-plus/icons-vue';
+import { notify } from '@/utils/feedback.js';
+import { Camera, User, ArrowLeft } from '@/components/ui/icons.js';
 import router from "@/router/index.js";
 
 const loading = ref(false);
@@ -95,7 +102,7 @@ const fetchUserData = async () => {
         }
     } catch (error) {
         console.error('获取用户信息失败', error);
-        ElMessage.error('获取用户信息失败');
+        notify.error('获取用户信息失败');
     } finally {
         loading.value = false;
     }
@@ -108,22 +115,22 @@ const handleUpload = async (options) => {
         // Img 对象包含 url 字段
         if (res && res.url) {
             form.value.photo = res.url;
-            ElMessage.success('头像上传成功');
+            notify.success('头像上传成功');
         } else if (res && res.data && res.data.url) {
             // 兼容一下可能的数据结构差异
             form.value.photo = res.data.url;
-            ElMessage.success('头像上传成功');
+            notify.success('头像上传成功');
         } else {
             // 按照 utils/http.js 的拦截器逻辑，如果 code=200，直接返回 res.data
             // FileController 返回 ImageResult.success(new Img(...))
             // ImageResult 应该也是 CommonResult 的一种变体或者类似结构
             // 如果拦截器已经解包了 data，那 res 就是 Img 对象
             form.value.photo = res.url;
-            ElMessage.success('头像上传成功');
+            notify.success('头像上传成功');
         }
     } catch (error) {
         console.error('上传失败', error);
-        ElMessage.error('头像上传失败');
+        notify.error('头像上传失败');
     }
 };
 
@@ -132,11 +139,11 @@ const beforeAvatarUpload = (rawFile) => {
     const isLt10M = rawFile.size / 1024 / 1024 < 10;
 
     if (!isImage) {
-        ElMessage.error('头像必须是 JPG/PNG/GIF 格式!');
+        notify.error('头像必须是 JPG/PNG/GIF 格式!');
         return false;
     }
     if (!isLt10M) {
-        ElMessage.error('头像大小不能超过 10MB!');
+        notify.error('头像大小不能超过 10MB!');
         return false;
     }
     return true;
@@ -144,7 +151,7 @@ const beforeAvatarUpload = (rawFile) => {
 
 const onSubmit = async () => {
     if (!form.value.username) {
-        ElMessage.warning('用户名不能为空');
+        notify.warning('用户名不能为空');
         return;
     }
 
@@ -155,13 +162,13 @@ const onSubmit = async () => {
             photo: form.value.photo,
             profile: form.value.profile
         });
-        ElMessage.success('保存成功');
+        notify.success('保存成功');
         setTimeout(() => {
             router.push('/profile');
         }, 1000);
     } catch (error) {
         console.error('保存失败', error);
-        ElMessage.error('保存失败');
+        notify.error('保存失败');
     } finally {
         submitting.value = false;
     }

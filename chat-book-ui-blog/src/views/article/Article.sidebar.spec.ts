@@ -5,7 +5,6 @@ import { enableAutoUnmount, mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createRouter, createWebHistory } from 'vue-router';
 import { ref } from 'vue';
-import ElementPlus from 'element-plus';
 import Article from './Article.vue';
 
 enableAutoUnmount(afterEach);
@@ -68,7 +67,7 @@ const buildLogicMock = () => ({
 
 const mountArticle = () => mount(Article, {
     global: {
-        plugins: [router, ElementPlus],
+        plugins: [router],
         stubs: {
             RichTextViewer: true,
             RelatedCard: true,

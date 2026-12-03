@@ -1,8 +1,8 @@
 <template>
     <div class="thread-message" :class="{ 'thread-message--self': message.sender === 'self', 'thread-message--grouped': grouped }">
-        <el-avatar v-if="!grouped" class="message-avatar" :size="32" :src="message.avatar" aria-hidden="true">
+        <UiAvatar v-if="!grouped" class="message-avatar" :size="32" :src="message.avatar" aria-hidden="true">
             {{ message.sender === 'self' ? '我' : message.name?.slice(0, 1) }}
-        </el-avatar>
+        </UiAvatar>
         <div class="message-content">
             <span class="visually-hidden">{{ message.sender === 'self' ? '我' : message.name }}</span>
             <p class="thread-bubble">{{ message.content }}</p>
@@ -12,6 +12,7 @@
 </template>
 
 <script setup>
+import UiAvatar from '@/components/ui/UiAvatar.vue';
 defineProps({
     message: { type: Object, required: true },
     grouped: Boolean,

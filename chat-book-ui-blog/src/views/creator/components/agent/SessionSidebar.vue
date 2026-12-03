@@ -1,17 +1,17 @@
 <template>
     <div class="session-sidebar">
-        <el-button
+        <UiButton
             class="new-session-btn"
             type="primary"
             round
             @click="handleNewSession"
         >
-            <el-icon><Plus /></el-icon>
+            <UiIcon><Plus /></UiIcon>
             <span>新灵感对话</span>
-        </el-button>
+        </UiButton>
 
         <div class="search-shell">
-            <el-input
+            <UiInput
                 v-model="searchKeyword"
                 class="search-input"
                 clearable
@@ -20,9 +20,9 @@
                 @clear="handleSearchClear"
             >
                 <template #prefix>
-                    <el-icon><Search /></el-icon>
+                    <UiIcon><Search /></UiIcon>
                 </template>
-            </el-input>
+            </UiInput>
         </div>
 
         <div v-if="activeSessionRecord" class="session-section">
@@ -32,7 +32,7 @@
                 class="session-item is-active"
                 @click="handleSelectSession(activeSessionRecord.id)"
             >
-                <el-icon class="session-icon"><ChatDotRound /></el-icon>
+                <UiIcon class="session-icon"><ChatDotRound /></UiIcon>
                 <div class="session-info">
                     <div class="session-headline">
                         <span class="session-name" :title="activeSessionRecord.title">
@@ -67,7 +67,7 @@
                     class="session-item session-item--history"
                     @click="handleSelectSession(item.id)"
                 >
-                    <el-icon class="session-icon"><ChatDotRound /></el-icon>
+                    <UiIcon class="session-icon"><ChatDotRound /></UiIcon>
                     <div class="session-info">
                         <div class="session-headline">
                             <span class="session-name" :title="item.title">{{ item.title }}</span>
@@ -86,7 +86,7 @@
                 {{ searchKeyword.trim() ? '没有匹配的历史会话。' : '还没有历史会话，先开始一段新对话。' }}
             </div>
 
-            <el-button
+            <UiButton
                 v-if="store.hasMoreSessionHistory && !store.sessionHistoryLoading"
                 class="load-more-btn"
                 text
@@ -94,15 +94,18 @@
                 @click="store.loadMoreSessionHistory"
             >
                 加载更多
-            </el-button>
+            </UiButton>
         </div>
     </div>
 </template>
 
 <script setup>
+import UiButton from '@/components/ui/UiButton.vue';
+import UiInput from '@/components/ui/UiInput.vue';
+import { UiIcon } from '@/components/ui/primitives.js';
 import { computed, inject, onBeforeUnmount, ref, watch } from 'vue';
 import { useAgentStudioStore } from '@/store/agentStudio.js';
-import { Plus, ChatDotRound, Search } from '@element-plus/icons-vue';
+import { Plus, MessageCircleMore as ChatDotRound, Search } from '@/components/ui/icons.js';
 
 const store = useAgentStudioStore();
 const mobilePanel = inject('workspaceMobilePanel');
@@ -213,14 +216,14 @@ onBeforeUnmount(() => {
     margin-bottom: 18px;
 }
 
-.search-input :deep(.el-input__wrapper) {
+.search-input :deep(.ui-input__wrapper) {
     border-radius: 16px;
     background: var(--bg-color-white);
     box-shadow: 0 0 0 1px var(--border-color-base);
     padding: 0 12px;
 }
 
-.search-input :deep(.el-input__wrapper.is-focus) {
+.search-input :deep(.ui-input__wrapper:focus-within) {
     box-shadow:
         0 0 0 1px var(--color-primary),
         0 10px 18px rgba(var(--color-primary-rgb), 0.08);

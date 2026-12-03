@@ -7,9 +7,7 @@
                 </div>
                 <div class="c-glass-panel c-user-profile__hero">
                     <div class="c-user-profile__avatar-shell">
-                        <el-avatar :size="100" :src="user.photo" class="c-user-profile__avatar">
-                            <img :src="DEFAULT_AVATAR" alt="默认头像" />
-                        </el-avatar>
+                        <UiAvatar :size="100" :src="user.photo" class="c-user-profile__avatar" />
                     </div>
                     <div class="c-user-profile__identity">
                         <h2 class="c-user-card__name c-user-card__name--hero">{{ user.username || '用户' }}</h2>
@@ -32,17 +30,17 @@
                         </div>
                     </div>
                     <div class="c-user-profile__actions">
-                        <el-button type="primary" class="c-user-profile__edit-button" @click="$router.push('/profile/edit')">
+                        <UiButton type="primary" class="c-user-profile__edit-button" @click="$router.push('/profile/edit')">
                             编辑资料
-                        </el-button>
+                        </UiButton>
                     </div>
                 </div>
             </div>
 
             <div class="c-user-profile__content">
                 <div class="c-glass-panel c-user-profile__main">
-                    <el-tabs v-model="activeTab" class="c-user-profile__tabs">
-                        <el-tab-pane label="我的文章" name="articles">
+                    <UiTabs v-model="activeTab" :tabs="profileTabs" class="c-user-profile__tabs">
+                        <template #articles>
                             <div class="c-user-profile__article-list">
                                 <div v-if="loading" class="c-loading-state c-user-profile__loading">
                                     <div class="c-spinner"></div>
@@ -55,20 +53,20 @@
                                         </div>
                                     </transition-group>
                                     <div v-if="posts.length === 0" class="c-empty-panel c-user-profile__empty">
-                                        <el-empty description="暂无文章" />
+                                        <p class="ui-empty">暂无文章</p>
                                     </div>
                                 </template>
                             </div>
-                        </el-tab-pane>
-                        <el-tab-pane label="关于我" name="about">
+                        </template>
+                        <template #about>
                             <div class="c-user-profile__about">
                                 <h3 class="c-section-heading__title c-section-heading__title--md c-user-profile__about-title">详细介绍</h3>
                                 <div class="c-user-profile__about-copy">
                                     <p>{{ user.profile || '暂无详细介绍' }}</p>
                                 </div>
                             </div>
-                        </el-tab-pane>
-                    </el-tabs>
+                        </template>
+                    </UiTabs>
                 </div>
 
                 <div class="c-user-profile__aside">
@@ -77,9 +75,9 @@
                         <div class="c-user-achievement-list">
                             <div class="c-user-achievement">
                                 <div class="c-user-achievement__icon c-user-achievement__icon--star">
-                                    <el-icon>
+                                    <UiIcon>
                                         <Star />
-                                    </el-icon>
+                                    </UiIcon>
                                 </div>
                                 <div class="c-user-achievement__content">
                                     <span class="c-user-achievement__value">{{ user.praiseCount || 0 }}</span>
@@ -88,9 +86,9 @@
                             </div>
                             <div class="c-user-achievement">
                                 <div class="c-user-achievement__icon c-user-achievement__icon--view">
-                                    <el-icon>
+                                    <UiIcon>
                                         <View />
-                                    </el-icon>
+                                    </UiIcon>
                                 </div>
                                 <div class="c-user-achievement__content">
                                     <span class="c-user-achievement__value">{{ user.viewCount || 0 }}</span>
@@ -133,13 +131,18 @@
 </template>
 
 <script setup>
+import UiAvatar from '@/components/ui/UiAvatar.vue';
+import UiButton from '@/components/ui/UiButton.vue';
+import UiTabs from '@/components/ui/UiTabs.vue';
+import { UiIcon } from '@/components/ui/primitives.js';
 import { onMounted } from 'vue';
 import ArticleCard from "@/views/article/components/ArticleCard.vue";
-import { Star, View } from "@element-plus/icons-vue";
+import { Star, Eye as View } from '@/components/ui/icons.js';
 import router from "@/router/index.js";
-import { DEFAULT_AVATAR } from "@/constants/index.js";
 import { useProfileLogic } from "./Profile/_hooks/useProfileLogic.js";
 import { DEFAULT_SITE_THEME, useSiteTheme } from '@/composables/useSiteTheme.js';
+
+const profileTabs = [{ name: 'articles', label: '我的文章' }, { name: 'about', label: '关于我' }];
 
 const openArticle = (id) => {
     router.push({ name: 'Article', params: { id } });

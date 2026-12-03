@@ -1,19 +1,19 @@
 <template>
     <div class="c-user-metric-grid">
         <div class="c-user-metric-card">
-            <el-text class="c-user-metric-card__label">总阅读量</el-text>
+            <span class="c-user-metric-card__label">总阅读量</span>
             <p class="c-user-metric-card__value">{{ totalViews }}</p>
         </div>
         <div class="c-user-metric-card">
-            <el-text class="c-user-metric-card__label">粉丝数</el-text>
+            <span class="c-user-metric-card__label">粉丝数</span>
             <p class="c-user-metric-card__value">{{ followers }}</p>
         </div>
         <div class="c-user-metric-card">
-            <el-text class="c-user-metric-card__label">收藏数</el-text>
+            <span class="c-user-metric-card__label">收藏数</span>
             <p class="c-user-metric-card__value">{{ totalFavorites }}</p>
         </div>
         <div class="c-user-metric-card">
-            <el-text class="c-user-metric-card__label">热度</el-text>
+            <span class="c-user-metric-card__label">热度</span>
             <p class="c-user-metric-card__value">{{ hot }}</p>
         </div>
     </div>

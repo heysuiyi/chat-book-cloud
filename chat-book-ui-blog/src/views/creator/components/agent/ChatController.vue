@@ -7,7 +7,7 @@
                     <span class="scene-badge">{{ store.currentSceneLabel }}</span>
                 </div>
                 <div class="chat-actions">
-                    <el-button
+                    <UiButton
                         v-if="store.hasMessages || store.generatingDraft"
                         class="primary-action-btn"
                         type="primary"
@@ -16,7 +16,7 @@
                         @click="store.createDraftFromSession"
                     >
                         {{ store.generateButtonLabel }}
-                    </el-button>
+                    </UiButton>
                     <slot name="header-actions" />
                 </div>
             </div>
@@ -26,11 +26,11 @@
             <div class="chat-body custom-scrollbar" ref="chatBodyRef" @scroll="handleChatScroll">
                 <div v-if="store.loadingSession" class="chat-column chat-loading" role="status">
                     <p>{{ store.sessionStatusLabel }}</p>
-                    <el-skeleton :rows="6" animated />
+                    <UiSkeleton :rows="6" animated />
                 </div>
 
                 <section v-else-if="showWelcome" class="chat-column chat-welcome" aria-labelledby="chat-welcome-title">
-                    <span class="welcome-icon" aria-hidden="true"><el-icon><EditPen /></el-icon></span>
+                    <span class="welcome-icon" aria-hidden="true"><UiIcon><EditPen /></UiIcon></span>
                     <h2 id="chat-welcome-title">今天想写点什么？</h2>
                     <p>从一个主题、问题或观点开始，和 AI 一起梳理思路、补充证据，找到值得写的方向。</p>
                 </section>
@@ -50,7 +50,7 @@
                         :class="`msg-${msg.role}`"
                     >
                         <span v-if="msg.role === 'assistant'" class="assistant-icon" aria-label="AI 助手" role="img">
-                            <el-icon aria-hidden="true"><EditPen /></el-icon>
+                            <UiIcon aria-hidden="true"><EditPen /></UiIcon>
                         </span>
                         <InteractiveFormCard
                             v-if="msg.role === 'assistant' && msg.messageType === 'interactive_form'"
@@ -77,7 +77,7 @@
             <footer class="chat-footer">
                 <div class="chat-column">
                     <div class="input-wrapper">
-                        <el-input
+                        <UiInput
                             v-model="inputValue"
                             type="textarea"
                             resize="none"
@@ -92,7 +92,7 @@
                             <span class="input-shortcut" aria-hidden="true">
                                 <kbd>Ctrl</kbd><span>+</span><kbd>Enter</kbd>
                             </span>
-                            <el-button
+                            <UiButton
                                 v-if="store.chatting"
                                 class="interrupt-btn"
                                 text
@@ -100,8 +100,8 @@
                                 @click="handleInterrupt"
                             >
                                 打断回复
-                            </el-button>
-                            <el-button
+                            </UiButton>
+                            <UiButton
                                 class="send-btn"
                                 type="primary"
                                 aria-keyshortcuts="Control+Enter"
@@ -110,8 +110,8 @@
                                 @click="handleSend"
                             >
                                 <span>发送</span>
-                                <el-icon aria-hidden="true"><Position /></el-icon>
-                            </el-button>
+                                <UiIcon aria-hidden="true"><Position /></UiIcon>
+                            </UiButton>
                         </div>
                     </div>
                     <p v-if="footerHint" class="footer-hint" role="status">{{ footerHint }}</p>
@@ -122,13 +122,16 @@
 </template>
 
 <script setup>
+import UiButton from '@/components/ui/UiButton.vue';
+import UiInput from '@/components/ui/UiInput.vue';
+import { UiIcon, UiSkeleton } from '@/components/ui/primitives.js';
 import { computed, ref, watch, nextTick, onBeforeUnmount } from 'vue';
 import { useAgentStudioStore } from '@/store/agentStudio.js';
 import { buildRichTextHtml } from '@/components/common/rich-text/content-pipeline.js';
 import RichTextViewer from '@/components/common/rich-text/RichTextViewer.vue';
 import InteractiveFormCard from '@/views/creator/components/agent/InteractiveFormCard.vue';
 import StreamingMessageRenderer from '@/views/creator/components/agent/StreamingMessageRenderer.vue';
-import { EditPen, Position } from '@element-plus/icons-vue';
+import { PenLine as EditPen, Send as Position } from '@/components/ui/icons.js';
 
 const store = useAgentStudioStore();
 const inputValue = ref('');
@@ -310,18 +313,18 @@ onBeforeUnmount(() => {
 
 .primary-action-btn,
 .send-btn {
-    --el-button-bg-color: var(--color-primary);
-    --el-button-border-color: var(--color-primary);
-    --el-button-hover-bg-color: var(--color-primary-hover);
-    --el-button-hover-border-color: var(--color-primary-hover);
-    --el-button-active-bg-color: var(--color-primary-active);
-    --el-button-active-border-color: var(--color-primary-active);
+    --control-bg: var(--color-primary);
+    --control-border: var(--color-primary);
+    --control-hover-bg: var(--color-primary-hover);
+    --control-hover-border: var(--color-primary-hover);
+    --control-active-bg: var(--color-primary-active);
+    --control-active-border: var(--color-primary-active);
 }
 
 .primary-action-btn:disabled {
-    --el-button-disabled-bg-color: var(--bg-color-base);
-    --el-button-disabled-border-color: var(--border-color-base);
-    --el-button-disabled-text-color: var(--text-color-secondary);
+    --control-disabled-bg: var(--bg-color-base);
+    --control-disabled-border: var(--border-color-base);
+    --control-disabled-color: var(--text-color-secondary);
 }
 
 .chat-main {
@@ -546,7 +549,7 @@ onBeforeUnmount(() => {
     box-shadow: 0 0 0 3px rgba(var(--color-primary-rgb), 0.14);
 }
 
-.input-wrapper :deep(.el-textarea__inner) {
+.input-wrapper :deep(.ui-textarea__inner) {
     max-height: 30dvh;
     padding: 4px;
     background: transparent;
@@ -556,7 +559,7 @@ onBeforeUnmount(() => {
     line-height: 1.6;
 }
 
-.input-wrapper :deep(.el-textarea__inner::placeholder) {
+.input-wrapper :deep(.ui-textarea__inner::placeholder) {
     color: var(--text-color-secondary);
 }
 
@@ -593,7 +596,7 @@ onBeforeUnmount(() => {
     border-radius: 8px;
 }
 
-.send-btn .el-icon {
+.send-btn .ui-icon {
     margin-inline-start: 5px;
 }
 

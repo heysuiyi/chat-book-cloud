@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { flushPromises } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ElMessage } from 'element-plus';
+import { notify } from '@/utils/feedback.js';
 import { getChatHistory, getConversationPreviews, markAsRead } from '@/views/chat/_domain/chat.js';
 import { getFriendList } from '@/views/user/_domain/user.js';
 import { useChatLogic } from './useChatLogic.js';
@@ -23,7 +23,7 @@ vi.mock('@/utils/websocket.js', () => ({
         sendWithAck(...args) { return transport.sendWithAck(...args); }
     }
 }));
-vi.mock('element-plus', () => ({ ElMessage: { error: vi.fn() } }));
+vi.mock('@/utils/feedback.js', () => ({ notify: { error: vi.fn() } }));
 vi.mock('@/views/chat/_domain/chat.js', () => ({
     getChatHistory: vi.fn(),
     getConversationPreviews: vi.fn(),
@@ -61,7 +61,7 @@ describe('friend conversations', () => {
         expect(chat.messages.value).toEqual([]);
         await rejected;
         expect(chat.newMessage.value).toBe(' hello ');
-        expect(ElMessage.error).toHaveBeenCalledWith('好友关系已解除');
+        expect(notify.error).toHaveBeenCalledWith('好友关系已解除');
 
         transport.sendWithAck.mockResolvedValueOnce({
             code: 200,

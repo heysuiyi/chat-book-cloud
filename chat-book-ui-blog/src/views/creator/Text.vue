@@ -3,23 +3,25 @@
         <CreativeHeader class="site-header">
             <template #actions>
                 <div class="editor-header-actions">
-                    <el-button
+                    <UiButton
                         class="editor-header-btn editor-header-btn--secondary"
+                        aria-label="保存草稿"
                         :class="{ 'mobile-icon-btn': layoutState.isMobile }"
                         :loading="isSaving"
                         @click="saveContent"
                     >
-                        <el-icon v-if="layoutState.isMobile"><DocumentChecked /></el-icon>
+                        <UiIcon v-if="layoutState.isMobile"><DocumentChecked /></UiIcon>
                         <span v-else>保存草稿</span>
-                    </el-button>
-                    <el-button
+                    </UiButton>
+                    <UiButton
                         class="editor-header-btn editor-header-btn--accent"
+                        aria-label="发布文章"
                         :class="{ 'mobile-icon-btn': layoutState.isMobile }"
                         @click="publishContent"
                     >
-                        <el-icon v-if="layoutState.isMobile"><Promotion /></el-icon>
+                        <UiIcon v-if="layoutState.isMobile"><Promotion /></UiIcon>
                         <span v-else>发布文章</span>
-                    </el-button>
+                    </UiButton>
                 </div>
             </template>
         </CreativeHeader>
@@ -38,14 +40,14 @@
                 <div class="toolbar-meta">
                     <div class="status-bar">
                         <div class="status-indicator" :class="{ 'saving': saveState === 'saving' || aiGenerating }"></div>
-                        <el-text class="status-text">{{ statusText }}</el-text>
+                        <span class="status-text">{{ statusText }}</span>
                     </div>
                     <div class="word-count-chip">
                         <span class="word-count-label">字数</span>
                         <span class="word-count-value">{{ wordCount }}</span>
                     </div>
                 </div>
-                <el-button
+                <UiButton
                     v-if="!layoutState.isMobile"
                     @click="toggleRight"
                     size="small"
@@ -57,7 +59,7 @@
                     <span class="sidebar-toggle-btn__status" :class="{ 'is-active': layoutState.rightOpen }">
                         {{ layoutState.rightOpen ? '已展开' : '打开' }}
                     </span>
-                </el-button>
+                </UiButton>
             </div>
         </div>
 
@@ -78,18 +80,17 @@
                 <ArticleToc v-if="editor" :editor="editor" />
             </div>
 
-            <el-drawer
+            <UiOverlay
                 v-if="layoutState.isMobile"
                 v-model="layoutState.leftOpen"
                 title="文档大纲"
                 direction="ltr"
                 size="70%"
-                :append-to-body="true"
             >
                 <div @click="setTimeout(() => layoutState.leftOpen = false, 100)">
                     <ArticleToc v-if="editor" :editor="editor" />
                 </div>
-            </el-drawer>
+            </UiOverlay>
 
             <div
                 v-if="!layoutState.isMobile"
@@ -128,9 +129,9 @@
                                 >
                                     回到底部继续跟随
                                 </button>
-                                <el-button v-if="aiGenerating" class="stop-generation-btn" @click="handleStopGeneration">
+                                <UiButton v-if="aiGenerating" class="stop-generation-btn" @click="handleStopGeneration">
                                     停止生成
-                                </el-button>
+                                </UiButton>
                             </div>
                         </div>
 
@@ -194,13 +195,12 @@
                 />
             </div>
 
-            <el-drawer
+            <UiOverlay
                 v-if="layoutState.isMobile"
                 v-model="layoutState.rightOpen"
                 title="AI 智能助手"
                 direction="btt"
                 size="80vh"
-                :append-to-body="true"
             >
                 <EditorAiPanel
                     :editor="editor"
@@ -209,12 +209,12 @@
                     :disabled="aiGenerating"
                     @close="toggleRight"
                 />
-            </el-drawer>
+            </UiOverlay>
         </div>
 
         <div v-if="layoutState.isMobile" class="mobile-fab-container">
             <button class="mobile-ai-fab" @click="toggleRight">
-                <el-icon><MagicStick /></el-icon>
+                <UiIcon><MagicStick /></UiIcon>
             </button>
         </div>
 
@@ -235,6 +235,9 @@
 </template>
 
 <script setup>
+import UiButton from '@/components/ui/UiButton.vue';
+import UiOverlay from '@/components/ui/UiOverlay.vue';
+import { UiIcon } from '@/components/ui/primitives.js';
 import { nextTick, ref, watch } from 'vue';
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRouter } from 'vue-router';
 import { useEditorLogic } from './_hooks/useEditorLogic.js';
@@ -246,8 +249,8 @@ import PublishDialog from '@/views/creator/components/PublishDialog.vue';
 import ArticleToc from '@/views/article/components/ArticleToc.vue';
 import RichTextEditor from '@/components/common/rich-text/RichTextEditor.vue';
 import { useSiteTheme } from '@/composables/useSiteTheme.js';
-import { ElMessageBox } from 'element-plus';
-import { DocumentChecked, Promotion, MagicStick } from '@element-plus/icons-vue';
+import { confirmAction } from '@/utils/feedback.js';
+import { FileCheck as DocumentChecked, Send as Promotion, WandSparkles as MagicStick } from '@/components/ui/icons.js';
 
 const containerRef = ref(null);
 const scrollAreaRef = ref(null);
@@ -359,7 +362,7 @@ const publishContent = async () => {
 onBeforeRouteLeave(async (to) => {
     if (!hasUnsavedChanges.value) return true;
 
-    await ElMessageBox.confirm(
+    await confirmAction(
         '您有未保存的修改，是否保存草稿？',
         '离开页面',
         {
@@ -393,7 +396,7 @@ onBeforeRouteUpdate(async (to, from) => {
     if (to.params.id !== from.params.id) {
         if (!hasUnsavedChanges.value) return true;
 
-        await ElMessageBox.confirm(
+        await confirmAction(
             '您有未保存的修改，是否保存草稿？',
             '离开页面',
             {

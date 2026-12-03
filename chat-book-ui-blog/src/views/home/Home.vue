@@ -51,10 +51,10 @@
                             </div>
                             <div v-if="post.viewCount != null || post.commentCount != null" class="row-stats">
                                 <span v-if="post.viewCount != null" :aria-label="post.viewCount + ' 次阅读'">
-                                    <el-icon><View /></el-icon>{{ post.viewCount }}
+                                    <UiIcon><View /></UiIcon>{{ post.viewCount }}
                                 </span>
                                 <span v-if="post.commentCount != null" :aria-label="post.commentCount + ' 条评论'">
-                                    <el-icon><ChatDotRound /></el-icon>{{ post.commentCount }}
+                                    <UiIcon><ChatDotRound /></UiIcon>{{ post.commentCount }}
                                 </span>
                             </div>
                             <img v-if="cover" :key="cover" class="row-cover row-cover-image" :src="cover" alt=""
@@ -77,9 +77,10 @@
 </template>
 
 <script setup>
+import { UiIcon } from '@/components/ui/primitives.js';
 import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { ChatDotRound, View } from '@element-plus/icons-vue';
+import { MessageCircleMore as ChatDotRound, Eye as View } from '@/components/ui/icons.js';
 import { CATEGORY_ENUM, CATEGORY_NAMES, CONTENT_TYPE_ENUM } from '@/constants';
 import { articleBoards, boardForCategory, boardLocation } from '@/views/article/_domain/boards.js';
 import ArticleSearchBar from './components/ArticleSearchBar.vue';
@@ -340,7 +341,7 @@ const dateLabel = (value) => value.slice(0, 10);
 .row-author { overflow-wrap: anywhere; }
 .row-stats { flex-shrink: 0; gap: 14px; font-variant-numeric: tabular-nums; }
 .row-stats span { gap: 5px; }
-.row-stats .el-icon { font-size: 14px; }
+.row-stats .ui-icon { font-size: 14px; }
 .row-cover {
     display: block;
     flex: none;

@@ -1,27 +1,30 @@
 <template>
     <div class="c-creator-nav">
         <div class="c-creator-nav__header">
-            <el-button class="c-creator-nav__cta" type="primary" @click="router.push('/text')">
-                <el-icon><EditPen /></el-icon> 发布文章
-            </el-button>
+            <UiButton class="c-creator-nav__cta" type="primary" @click="router.push('/text')">
+                <UiIcon><EditPen /></UiIcon> 发布文章
+            </UiButton>
         </div>
-        <el-menu :default-active="activeMenu" class="c-creator-nav__menu" router @select="$emit('close')">
+        <nav class="c-creator-nav__menu ui-menu" aria-label="创作中心">
             <template v-for="(item, index) in menus" :key="index">
-                <el-menu-item :index="item.url" v-if="!item.children" class="c-creator-nav__item">
-                    <el-icon class="c-creator-nav__icon">
+                <RouterLink class="ui-menu-item c-creator-nav__item" :class="{ 'is-active': activeMenu === item.url }"
+                    :to="item.url" v-if="!item.children" @click="$emit('close')">
+                    <UiIcon class="c-creator-nav__icon">
                         <component :is="item.icon"/>
-                    </el-icon>
-                    <span slot="title">{{ item.name }}</span>
-                </el-menu-item>
+                    </UiIcon>
+                    <span>{{ item.name }}</span>
+                </RouterLink>
             </template>
-        </el-menu>
+        </nav>
     </div>
 </template>
 
 <script setup>
+import UiButton from '@/components/ui/UiButton.vue';
+import { UiIcon } from '@/components/ui/primitives.js';
 import {computed, markRaw, reactive} from 'vue';
 import {useRoute} from 'vue-router';
-import {HomeFilled, Monitor, EditPen, DocumentCopy, MagicStick} from "@element-plus/icons-vue";
+import { House as HomeFilled, Monitor, PenLine as EditPen, Files as DocumentCopy, WandSparkles as MagicStick } from '@/components/ui/icons.js';
 import router from "@/router/index.js";
 
 const route = useRoute();

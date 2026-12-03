@@ -5,22 +5,24 @@
         </Teleport>
         <ChatController>
             <template #header-actions>
-                <el-button class="new-session-action" plain aria-label="新建对话" @click="store.openFreshSession">
-                    <el-icon aria-hidden="true"><Plus /></el-icon>
+                <UiButton class="new-session-action" plain aria-label="新建对话" @click="store.openFreshSession">
+                    <UiIcon aria-hidden="true"><Plus /></UiIcon>
                     <span class="new-session-label">新建对话</span>
-                </el-button>
+                </UiButton>
             </template>
         </ChatController>
     </div>
 </template>
 
 <script setup>
+import UiButton from '@/components/ui/UiButton.vue';
+import { UiIcon } from '@/components/ui/primitives.js';
 import { onBeforeUnmount, onMounted, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { useAgentStudioStore } from '@/store/agentStudio.js';
 import SessionSidebar from '@/views/creator/components/agent/SessionSidebar.vue';
 import ChatController from '@/views/creator/components/agent/ChatController.vue';
-import { Plus } from '@element-plus/icons-vue';
+import { Plus } from '@/components/ui/icons.js';
 
 const route = useRoute();
 const store = useAgentStudioStore();

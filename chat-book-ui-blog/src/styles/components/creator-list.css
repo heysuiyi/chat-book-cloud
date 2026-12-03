@@ -100,7 +100,7 @@
     padding-left: 24px;
 }
 
-.c-creator-card__actions .el-button {
+.c-creator-card__actions .ui-button {
     margin: 0;
     min-width: 88px;
 }

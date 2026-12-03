@@ -9,7 +9,7 @@
                 <RouterLink v-for="item in sections" :key="item.id" class="rail-link" :to="{ name: item.route }"
                     active-class="" exact-active-class="" :class="{ 'is-selected': section === item.id }"
                     :aria-label="item.label" :title="item.label">
-                    <el-icon aria-hidden="true"><component :is="item.icon" /></el-icon>
+                    <UiIcon aria-hidden="true"><component :is="item.icon" /></UiIcon>
                 </RouterLink>
             </nav>
 
@@ -17,26 +17,26 @@
                 :aria-label="panelOpen ? '收起二级导航' : '展开二级导航'"
                 :title="panelOpen ? '收起二级导航' : '展开二级导航'"
                 :aria-expanded="panelOpen" aria-controls="workspace-section-nav" @click="togglePanel">
-                <el-icon><component :is="panelOpen ? Fold : Expand" /></el-icon>
+                <UiIcon><component :is="panelOpen ? Fold : Expand" /></UiIcon>
             </button>
 
             <div class="rail-bottom">
                 <button class="rail-utility" type="button" aria-label="全站搜索" title="全站搜索" @click="searchOpen = true">
-                    <el-icon><Search /></el-icon>
+                    <UiIcon><Search /></UiIcon>
                 </button>
-                <el-dropdown v-if="signedIn" placement="right-end" trigger="click" @command="accountAction">
+                <UiDropdown v-if="signedIn" placement="right-end" @command="accountAction">
                     <button class="rail-utility" type="button" aria-label="账户菜单" title="账户菜单">
-                        <el-avatar :size="28" :src="profile?.photo">{{ profile?.username?.slice(0, 1) || '我' }}</el-avatar>
+                        <UiAvatar :size="28" :src="profile?.photo">{{ profile?.username?.slice(0, 1) || '我' }}</UiAvatar>
                     </button>
                     <template #dropdown>
-                        <el-dropdown-menu>
-                            <el-dropdown-item command="Profile">个人信息</el-dropdown-item>
-                            <el-dropdown-item command="logout">退出登录</el-dropdown-item>
-                        </el-dropdown-menu>
+                        <div class="ui-dropdown-menu">
+                            <UiDropdownItem command="Profile">个人信息</UiDropdownItem>
+                            <UiDropdownItem command="logout">退出登录</UiDropdownItem>
+                        </div>
                     </template>
-                </el-dropdown>
+                </UiDropdown>
                 <RouterLink v-else class="rail-utility" :to="{ name: 'Login' }" aria-label="登录或注册" title="登录 / 注册">
-                    <el-icon><User /></el-icon>
+                    <UiIcon><User /></UiIcon>
                 </RouterLink>
             </div>
         </div>
@@ -50,7 +50,7 @@
                 <h2 class="section-title">{{ panelTitle }}</h2>
                 <RouterLink v-if="section === 'articles'" class="section-link section-home-create"
                     :to="{ name: 'Write' }" @click="closeMobilePanel">
-                    <el-icon aria-hidden="true"><EditPen /></el-icon>
+                    <UiIcon aria-hidden="true"><EditPen /></UiIcon>
                     写文章
                 </RouterLink>
                 <ul v-if="menuLinks" class="section-links">
@@ -58,7 +58,7 @@
                         <RouterLink class="section-link" :to="{ name: item.route }"
                             active-class="" exact-active-class="is-current" @click="closeMobilePanel">
                             <span class="section-link-icon" aria-hidden="true">
-                                <el-icon><component :is="item.icon" /></el-icon>
+                                <UiIcon><component :is="item.icon" /></UiIcon>
                             </span>
                             {{ item.label }}
                         </RouterLink>
@@ -72,7 +72,7 @@
                             <RouterLink class="section-link" :to="boardLocation(board)"
                                 active-class="" exact-active-class="is-current" @click="closeMobilePanel">
                                 <span class="section-link-icon" :data-tone="board.tone" aria-hidden="true">
-                                    <el-icon><component :is="boardIcons[board.slug] || Folder" /></el-icon>
+                                    <UiIcon><component :is="boardIcons[board.slug] || Folder" /></UiIcon>
                                 </span>
                                 {{ board.title }}
                             </RouterLink>
@@ -84,22 +84,26 @@
             </nav>
         </aside>
 
-        <el-dialog v-model="searchOpen" title="搜索文章" width="min(440px, calc(100vw - 32px))" append-to-body>
+        <UiOverlay v-model="searchOpen" title="搜索文章" width="min(440px, calc(100vw - 32px))">
             <form class="workspace-search" role="search" @submit.prevent="search">
-                <el-input v-model="keyword" maxlength="100" aria-label="文章关键词" placeholder="输入关键词" autofocus />
-                <el-button type="primary" native-type="submit">搜索</el-button>
+                <UiInput v-model="keyword" maxlength="100" aria-label="文章关键词" placeholder="输入关键词" autofocus />
+                <UiButton type="primary" native-type="submit">搜索</UiButton>
             </form>
-        </el-dialog>
+        </UiOverlay>
     </div>
 </template>
 
 <script setup>
+import UiAvatar from '@/components/ui/UiAvatar.vue';
+import UiButton from '@/components/ui/UiButton.vue';
+import UiDropdown from '@/components/ui/UiDropdown.vue';
+import UiDropdownItem from '@/components/ui/UiDropdownItem.vue';
+import UiInput from '@/components/ui/UiInput.vue';
+import UiOverlay from '@/components/ui/UiOverlay.vue';
+import { UiIcon } from '@/components/ui/primitives.js';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import {
-    Bell, Box, ChatDotRound, Clock, Collection, Compass, DataAnalysis, Document, DocumentCopy, EditPen,
-    Expand, Fold, Folder, House, MagicStick, Monitor, Search, Star, User
-} from '@element-plus/icons-vue';
+import { Bell, Box, MessageCircleMore as ChatDotRound, Clock, BookOpen as Collection, Compass, ChartNoAxesCombined as DataAnalysis, FileText as Document, Files as DocumentCopy, PenLine as EditPen, PanelLeftOpen as Expand, PanelLeftClose as Fold, Folder, House, WandSparkles as MagicStick, Monitor, Search, Star, User } from '@/components/ui/icons.js';
 import { articleBoards, boardLocation } from '@/views/article/_domain/boards.js';
 import { getUserBySelf } from '@/views/user/_domain/user.js';
 import { getAccessToken, logoutAndRevoke } from '@/utils/token.js';
@@ -256,12 +260,6 @@ async function accountAction(command) {
 .rail-link, .rail-utility { font-size: 20px; }
 .rail-link { height: 46px; }
 .rail-link.is-selected { background: var(--workspace-selection); color: var(--color-primary-active); }
-.rail-link :deep(svg path), .rail-utility :deep(svg path) {
-    stroke: currentColor;
-    stroke-width: 0.3px;
-    stroke-linejoin: round;
-    vector-effect: non-scaling-stroke;
-}
 .rail-utility { height: 36px; }
 .rail-bottom { margin-top: auto; }
 .rail-link:not(.is-selected):hover, .rail-utility:hover, .section-link:hover {
@@ -291,7 +289,7 @@ async function accountAction(command) {
     text-decoration: none;
 }
 .section-link.is-current { background: var(--workspace-selection); color: var(--color-primary-active); font-weight: 650; }
-.section-link .el-icon { flex: 0 0 15px; font-size: 15px; text-align: center; color: var(--text-color-secondary); }
+.section-link .ui-icon { flex: 0 0 15px; font-size: 15px; text-align: center; color: var(--text-color-secondary); }
 .section-home-create {
     justify-content: center;
     min-height: 42px;
@@ -300,7 +298,7 @@ async function accountAction(command) {
     color: #fff;
     font-weight: 650;
 }
-.section-home-create .el-icon { color: inherit; }
+.section-home-create .ui-icon { color: inherit; }
 .section-home-create:hover {
     background: color-mix(in srgb, var(--color-primary) 88%, #000);
     color: #fff;
@@ -330,7 +328,7 @@ async function accountAction(command) {
     background: color-mix(in srgb, var(--section-icon-color) 12%, var(--workspace-panel-surface));
     color: var(--section-icon-color);
 }
-.section-link-icon .el-icon { color: inherit; }
+.section-link-icon .ui-icon { color: inherit; }
 .section-link-icon[data-tone='blue'] { --section-icon-color: #405e9c; }
 .section-link-icon[data-tone='green'] { --section-icon-color: #3e6d56; }
 .section-link-icon[data-tone='purple'] { --section-icon-color: #71508e; }

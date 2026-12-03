@@ -1,6 +1,6 @@
 <template>
     <component :is="message.articleId ? RouterLink : 'div'" class="activity-card" v-bind="destination">
-        <span class="activity-icon" aria-hidden="true"><el-icon><component :is="action.icon" /></el-icon></span>
+        <span class="activity-icon" aria-hidden="true"><UiIcon><component :is="action.icon" /></UiIcon></span>
         <span>
             <span class="activity-card-title">{{ message.articleTitle || '文章标题不可用' }}</span>
             <span class="activity-meta">
@@ -8,14 +8,15 @@
                 <time v-if="message.createTime" :datetime="message.createTime.replace(' ', 'T')">{{ message.createTime.slice(0, 16) }}</time>
             </span>
         </span>
-        <el-icon v-if="message.articleId" class="activity-arrow" aria-hidden="true"><ArrowRight /></el-icon>
+        <UiIcon v-if="message.articleId" class="activity-arrow" aria-hidden="true"><ArrowRight /></UiIcon>
     </component>
 </template>
 
 <script setup>
+import { UiIcon } from '@/components/ui/primitives.js';
 import { computed } from 'vue';
 import { RouterLink } from 'vue-router';
-import { ArrowRight, Bell, ChatDotRound, CollectionTag, Star, View } from '@element-plus/icons-vue';
+import { ArrowRight, Bell, MessageCircleMore as ChatDotRound, Bookmark as CollectionTag, Star, Eye as View } from '@/components/ui/icons.js';
 
 const props = defineProps({ message: { type: Object, required: true } });
 const actions = {

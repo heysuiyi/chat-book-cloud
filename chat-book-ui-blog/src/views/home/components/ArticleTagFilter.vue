@@ -1,14 +1,11 @@
 <template>
-    <el-select :model-value="modelValue" class="article-tag-filter" aria-label="按标签筛选"
-        placeholder="标签" filterable remote remote-show-suffix clearable
-        :reserve-keyword="false" :remote-method="loadOptions" :loading="loading"
-        placement="bottom-end" no-data-text="没有匹配的标签"
-        @visible-change="handleVisibility" @update:model-value="$emit('update:modelValue', $event)">
-        <el-option v-for="tag in options" :key="tag.name" :label="tag.name" :value="tag.name" />
-    </el-select>
+    <UiSelect :model-value="modelValue" :options="options" class="article-tag-filter" aria-label="按标签筛选"
+        placeholder="标签" searchable clearable :loading="loading" no-data-text="没有匹配的标签"
+        @search="loadOptions" @visible-change="handleVisibility" @update:model-value="$emit('update:modelValue', $event)" />
 </template>
 
 <script setup>
+import UiSelect from '@/components/ui/UiSelect.vue';
 import { ref } from 'vue';
 import { getHotAuthorTags, searchAuthorTags } from '@/views/article/_domain/tag.js';
 
@@ -25,7 +22,7 @@ async function loadOptions(query = '') {
     loading.value = true;
     try {
         const result = keyword ? await searchAuthorTags(keyword, 20) : await getHotAuthorTags(20);
-        if (version === requestVersion) options.value = Array.isArray(result) ? result : [];
+        if (version === requestVersion) options.value = Array.isArray(result) ? result.map(tag => ({ value: tag.name, label: tag.name })) : [];
     } catch {
         if (version === requestVersion) options.value = [];
     } finally {
@@ -48,16 +45,16 @@ function handleVisibility(visible) {
     width: 150px;
     flex-shrink: 0;
     margin-left: auto;
-    --el-fill-color-blank: var(--browse-inset);
+    --control-bg: var(--browse-inset);
 }
 
-.article-tag-filter :deep(.el-select__wrapper) {
+.article-tag-filter :deep(.ui-select__wrapper) {
     min-height: 36px;
     border-radius: 9px;
     box-shadow: none;
 }
 
-.article-tag-filter :deep(.el-select__wrapper.is-focused) {
+.article-tag-filter :deep(.ui-select__wrapper.is-focused) {
     outline: 2px solid var(--color-primary);
     outline-offset: -2px;
 }

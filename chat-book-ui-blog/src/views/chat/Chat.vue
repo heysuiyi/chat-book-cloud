@@ -3,7 +3,7 @@
         <Teleport to="#workspace-chat-conversations" defer>
             <div v-if="friends.length" class="conversation-search">
                 <label class="conversation-search__field">
-                    <el-icon aria-hidden="true"><Search /></el-icon>
+                    <UiIcon aria-hidden="true"><Search /></UiIcon>
                     <input v-model="query" type="search" aria-label="搜索好友" placeholder="搜索好友"
                         @keydown.esc="clearSearch" />
                 </label>
@@ -28,11 +28,11 @@
             <header class="thread-heading">
                 <button v-if="selectedFriend" class="chat-button chat-back" type="button" aria-label="返回会话列表"
                     @click="returnToConversations">
-                    <el-icon aria-hidden="true"><ArrowLeft /></el-icon>
+                    <UiIcon aria-hidden="true"><ArrowLeft /></UiIcon>
                 </button>
-                <el-avatar v-if="selectedFriend" class="thread-avatar" :size="42" :src="selectedFriend.photo">
+                <UiAvatar v-if="selectedFriend" class="thread-avatar" :size="42" :src="selectedFriend.photo">
                     {{ selectedFriend.username?.slice(0, 1) }}
-                </el-avatar>
+                </UiAvatar>
                 <h1 ref="threadTitle" tabindex="-1" :title="selectedFriend?.username">{{ selectedFriend?.username || '好友聊天' }}</h1>
                 <span class="connection-status" :class="{ 'is-connected': connected }" role="status">
                     {{ connected ? '已连接' : '连接未就绪' }}
@@ -49,14 +49,14 @@
                             @click="selectFriend(selectedFriend)">重试</button>
                     </div>
                     <div v-else-if="!messages.length" class="thread-empty thread-empty--conversation">
-                        <span class="thread-empty__icon" aria-hidden="true"><el-icon><ChatRound /></el-icon></span>
+                        <span class="thread-empty__icon" aria-hidden="true"><UiIcon><ChatRound /></UiIcon></span>
                         <h2>还没有聊天记录</h2>
                         <p>给 {{ selectedFriend.username }} 发一条消息吧。</p>
                     </div>
                     <div v-if="messages.length" class="chat-message-stream">
                         <button v-if="hasOlder" class="chat-button chat-button--quiet older-messages" type="button"
                             :disabled="olderLoading" @click="loadOlderMessages">
-                            <el-icon aria-hidden="true"><ArrowUp /></el-icon>
+                            <UiIcon aria-hidden="true"><ArrowUp /></UiIcon>
                             {{ olderLoading ? '正在加载…' : '加载更早的消息' }}
                         </button>
                         <template v-for="{ message, day, clock, grouped } in timeline" :key="message.id">
@@ -68,12 +68,12 @@
                     </div>
                 </div>
                 <button v-if="awayFromLatest" class="chat-button jump-to-latest" type="button" @click="jumpToLatest">
-                    <el-icon aria-hidden="true"><ArrowDown /></el-icon> 回到最新
+                    <UiIcon aria-hidden="true"><ArrowDown /></UiIcon> 回到最新
                 </button>
             </div>
 
             <div v-else class="thread-empty">
-                <span class="thread-empty__icon" aria-hidden="true"><el-icon><ChatDotRound /></el-icon></span>
+                <span class="thread-empty__icon" aria-hidden="true"><UiIcon><ChatDotRound /></UiIcon></span>
                 <h2>选择好友开始聊天</h2>
                 <p>从会话列表打开你想继续的对话。</p>
                 <button class="chat-button chat-button--quiet thread-empty__open" type="button" @click="returnToConversations">
@@ -91,7 +91,7 @@
                         <button class="chat-button chat-send" type="submit"
                             :disabled="!connected || sending || !newMessage.trim()">
                             <span>{{ sending ? '发送中…' : '发送' }}</span>
-                            <el-icon aria-hidden="true"><Promotion /></el-icon>
+                            <UiIcon aria-hidden="true"><Promotion /></UiIcon>
                         </button>
                     </div>
                 </form>
@@ -101,8 +101,10 @@
 </template>
 
 <script setup>
+import UiAvatar from '@/components/ui/UiAvatar.vue';
+import { UiIcon } from '@/components/ui/primitives.js';
 import { computed, inject, nextTick, onMounted, onUnmounted, ref } from 'vue';
-import { ArrowDown, ArrowLeft, ArrowUp, ChatDotRound, ChatRound, Promotion, Search } from '@element-plus/icons-vue';
+import { ArrowDown, ArrowLeft, ArrowUp, MessageCircleMore as ChatDotRound, MessageCircle as ChatRound, Send as Promotion, Search } from '@/components/ui/icons.js';
 import ChatUserCard from './components/ChatUserCard.vue';
 import ChatMessage from './components/ChatMsgCard.vue';
 import { useChatLogic } from './Chat/_hooks/useChatLogic.js';

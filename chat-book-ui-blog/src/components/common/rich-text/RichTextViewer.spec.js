@@ -3,12 +3,12 @@
  */
 import { mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ElMessage } from 'element-plus';
+import { notify } from '@/utils/feedback.js';
 
 import RichTextViewer from './RichTextViewer.vue';
 
-vi.mock('element-plus', () => ({
-    ElMessage: {
+vi.mock('@/utils/feedback.js', () => ({
+    notify: {
         error: vi.fn(),
         success: vi.fn()
     }
@@ -96,7 +96,7 @@ describe('RichTextViewer', () => {
         expect(writeText).toHaveBeenCalledWith('const value = 1;');
         expect(button.text()).toBe('已复制');
         expect(button.classes()).toContain('copied');
-        expect(ElMessage.success).toHaveBeenCalledWith('复制代码成功');
+        expect(notify.success).toHaveBeenCalledWith('复制代码成功');
     });
 
     it('falls back to execCommand when the Clipboard API write fails', async () => {
@@ -121,6 +121,6 @@ describe('RichTextViewer', () => {
         expect(writeText).toHaveBeenCalledWith('const value = 1;');
         expect(execCommand).toHaveBeenCalledWith('copy');
         expect(button.text()).toBe('已复制');
-        expect(ElMessage.success).toHaveBeenCalledWith('复制代码成功');
+        expect(notify.success).toHaveBeenCalledWith('复制代码成功');
     });
 });

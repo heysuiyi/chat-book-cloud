@@ -1,5 +1,5 @@
 import { computed, nextTick, ref } from 'vue';
-import { ElMessage } from 'element-plus';
+import { notify } from '@/utils/feedback.js';
 import { API_CONFIG } from '@/config/index.js';
 import { getChatHistory, getConversationPreviews, markAsRead } from '@/views/chat/_domain/chat.js';
 import { getFriendList } from '@/views/user/_domain/user.js';
@@ -236,7 +236,7 @@ export function useChatLogic() {
         socket.onClose(() => { connected.value = false; });
         socket.on('CHAT', handleIncoming);
         socket.on('chat', handleIncoming);
-        socket.on('ERROR', data => ElMessage.error(data));
+        socket.on('ERROR', data => notify.error(data));
         document.addEventListener('visibilitychange', markVisibleMessages);
         socket.connect();
         loadFriends();
@@ -248,7 +248,7 @@ export function useChatLogic() {
         const friend = selectedFriend.value;
         if (!friend || !content || sending.value) return;
         if (!socket?.isConnected()) {
-            ElMessage.error('连接未就绪，请稍后重试');
+            notify.error('连接未就绪，请稍后重试');
             return;
         }
         sending.value = true;
@@ -257,7 +257,7 @@ export function useChatLogic() {
                 { timeoutMs: 10000 });
             if (disposed) return;
             if (result?.code !== 200) {
-                ElMessage.error(result?.msg || '消息发送失败');
+                notify.error(result?.msg || '消息发送失败');
                 loadFriends();
                 return;
             }
@@ -267,7 +267,7 @@ export function useChatLogic() {
             refreshPreviews();
         } catch {
             if (!disposed) {
-                ElMessage.error('未收到发送确认，请查看聊天记录后再试');
+                notify.error('未收到发送确认，请查看聊天记录后再试');
                 if (selectedFriend.value?.userId === friend.userId) selectFriend(selectedFriend.value, true);
             }
         } finally {
