@@ -34,11 +34,12 @@ export const themeTokenLayers = [
 ] as const;
 
 export const themeOptions = [
-  { value: "linear", label: "Linear", subtitle: "Default console baseline" },
-  { value: "glassmorphism", label: "Glass", subtitle: "Lightweight frosted glass" },
-  { value: "charcoal", label: "Charcoal", subtitle: "Dark industrial texture" },
-  { value: "playful", label: "Playful", subtitle: "Playful rounded accent" },
-  { value: "minimal", label: "Minimal", subtitle: "Soft business minimal" },
+  { value: "linear", label: "冷色现代", subtitle: "冷灰底色与靛蓝强调色" },
+  { value: "reading", label: "暖纸阅读", subtitle: "暖白纸面与陶土强调色" },
+  { value: "glassmorphism", label: "玻璃", subtitle: "轻透的面板与背景" },
+  { value: "charcoal", label: "深色", subtitle: "深灰背景与高对比文字" },
+  { value: "playful", label: "活力", subtitle: "明亮的配色与圆角" },
+  { value: "minimal", label: "极简", subtitle: "黑白灰配色与细边框" },
 ] as const;
 
 export type ThemeOption = (typeof themeOptions)[number];

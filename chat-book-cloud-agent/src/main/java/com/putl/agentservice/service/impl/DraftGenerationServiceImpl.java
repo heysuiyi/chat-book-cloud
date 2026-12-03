@@ -1,7 +1,7 @@
 package com.putl.agentservice.service.impl;
 
-import com.putl.agentservice.client.engine.StreamingCancelledException;
-import com.putl.agentservice.client.engine.StreamingControl;
+import com.putl.agentservice.client.engine.stream.StreamingCancelledException;
+import com.putl.agentservice.client.engine.stream.StreamingControl;
 import com.putl.agentservice.constants.AgentStreamEventConstants;
 import com.putl.agentservice.mapper.entity.AgentSessionDO;
 import com.putl.agentservice.model.vo.WritingPlan;

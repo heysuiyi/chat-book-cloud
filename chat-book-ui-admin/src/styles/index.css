@@ -2,4 +2,5 @@
 @import "../theme/styles/index.css";
 @import "./base.css";
 @import "./components.css";
+@import "./workspace.css";
 @config "../../tailwind.config.ts";

@@ -1,3 +1,5 @@
+SET NAMES utf8mb4;
+
 create table user
 (
     id          int auto_increment

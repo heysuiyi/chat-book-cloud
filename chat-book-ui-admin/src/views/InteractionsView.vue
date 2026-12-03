@@ -1,176 +1,106 @@
 <template>
   <section class="page-shell">
-    <div class="page-hero compact">
-      <p class="eyebrow">Comment Governance</p>
-      <h1>评论治理中心</h1>
-      <p class="hero-copy">
-        全站评论统一治理入口，支持分页检索、异常评论统计、屏蔽、删除与恢复操作。
-      </p>
-    </div>
-
-    <div class="metric-grid compact-grid">
-      <article class="metric-card">
-        <p class="metric-label">正常评论</p>
-        <h2>{{ stats?.normalCount ?? 0 }}</h2>
-        <p class="metric-detail">状态为正常的评论总量</p>
-      </article>
-      <article class="metric-card">
-        <p class="metric-label">已屏蔽</p>
-        <h2>{{ stats?.hiddenCount ?? 0 }}</h2>
-        <p class="metric-detail">被管理员屏蔽的评论总量</p>
-      </article>
-      <article class="metric-card">
-        <p class="metric-label">已删除</p>
-        <h2>{{ stats?.deletedCount ?? 0 }}</h2>
-        <p class="metric-detail">已删除的评论总量</p>
-      </article>
+    <div class="workspace-intro">
+      <h1>巡查评论</h1>
     </div>
 
     <section class="panel">
-      <div class="panel-header">
-        <div>
-          <p class="section-kicker">Filters</p>
-          <h3>评论筛选与检索</h3>
+      <nav class="workspace-statuses" aria-label="按评论状态查看">
+        <RouterLink
+          v-for="option in statusOptions"
+          :key="option.label"
+          :to="{ path: '/interactions', query: { ...route.query, page: undefined, status: option.status } }"
+          :aria-current="(route.query.status ?? undefined) === option.status ? 'true' : undefined"
+        >
+          {{ option.label }}
+          <template v-if="stats && 'metric' in option"> · {{ stats[option.metric] }}</template>
+        </RouterLink>
+      </nav>
+
+      <form class="workspace-filters" @submit.prevent="applyFilters">
+        <div class="toolbar-grid">
+          <label class="field">
+            <span>关键词</span>
+            <input v-model="filter.keyword" placeholder="搜索评论内容" />
+          </label>
+          <label class="field">
+            <span>文章 ID</span>
+            <input v-model="filter.articleIdInput" placeholder="输入文章 ID" type="number" min="1" />
+          </label>
+          <label class="field">
+            <span>用户 ID</span>
+            <input v-model="filter.userIdInput" placeholder="输入用户 ID" type="number" min="1" />
+          </label>
         </div>
-      </div>
-      <div class="toolbar-grid">
-        <label class="field">
-          <span>关键词</span>
-          <input v-model="filter.keyword" placeholder="搜索评论内容" @keydown.enter="applyFilters" />
-        </label>
-        <label class="field">
-          <span>状态</span>
-          <select v-model="filter.status">
-            <option :value="null">全部状态</option>
-            <option :value="0">正常</option>
-            <option :value="1">已删除</option>
-            <option :value="2">已屏蔽</option>
-          </select>
-        </label>
-        <label class="field">
-          <span>文章 ID</span>
-          <input v-model="filter.articleIdInput" placeholder="输入文章 ID" type="number" @keydown.enter="applyFilters" />
-        </label>
-        <label class="field">
-          <span>用户 ID</span>
-          <input v-model="filter.userIdInput" placeholder="输入用户 ID" type="number" @keydown.enter="applyFilters" />
-        </label>
-      </div>
-      <div class="inline-actions" style="margin-top: 1rem;">
-        <button class="panel-action-button primary" type="button" @click="applyFilters">搜索</button>
-        <button class="panel-action-button" type="button" @click="resetFilters">重置</button>
-      </div>
+        <div class="inline-actions">
+          <button class="panel-action-button primary" type="submit">搜索</button>
+          <button class="panel-action-button" type="button" @click="resetFilters">清空筛选</button>
+        </div>
+      </form>
     </section>
 
-    <template v-if="reviewPage">
-      <section class="panel">
-        <div class="panel-header">
-          <div>
-            <p class="section-kicker">Review Table</p>
-            <h3>全站评论列表</h3>
-          </div>
-        </div>
+    <p v-if="message" class="form-message success" role="status">{{ message }}</p>
+    <p v-if="errorMessage" class="form-message error" role="alert">{{ errorMessage }}</p>
 
-        <p v-if="message" class="form-message success">{{ message }}</p>
-        <p v-if="errorMessage" class="form-message error">{{ errorMessage }}</p>
+    <section v-if="reviewPage" class="panel" aria-labelledby="comment-results">
+      <div class="panel-header">
+        <h2 id="comment-results">评论</h2>
+        <span class="meta-line">{{ reviewPage.total }} 条</span>
+      </div>
 
-        <RequestStatePanel
-          v-if="reviewPage.list.length === 0"
-          title="没有找到符合条件的评论"
-          description="尝试调整筛选条件后重新搜索。"
-        />
+      <RequestStatePanel
+        v-if="!reviewPage.list.length"
+        title="没有找到评论"
+        description="可以清空筛选，或试试其他关键词。"
+      />
 
-        <div v-else class="table-wrap">
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th>ID</th>
-                <th>评论内容</th>
-                <th>用户</th>
-                <th>文章 ID</th>
-                <th>状态</th>
-                <th>时间</th>
-                <th>操作</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="review in reviewPage.list" :key="review.id">
-                <td class="mono">{{ review.id }}</td>
-                <td>
-                  <div class="title-cell">
-                    <strong>{{ review.content.length > 80 ? review.content.slice(0, 80) + "…" : review.content }}</strong>
-                    <span v-if="review.parentId" class="mono">回复 #{{ review.parentId }}</span>
-                  </div>
-                </td>
-                <td>
-                  <div class="user-cell">
-                    <strong>{{ review.username || "未知用户" }}</strong>
-                    <span class="mono">UID {{ review.userId }}</span>
-                  </div>
-                </td>
-                <td class="mono">{{ review.articleId }}</td>
-                <td>
-                  <span
-                    :class="[
-                      'pill',
-                      review.status === 0 ? 'pill-safe' : review.status === 1 ? 'pill-danger' : 'pill-warn',
-                    ]"
-                  >
-                    {{ reviewStatusMap[review.status] ?? "未知" }}
-                  </span>
-                </td>
-                <td class="mono">{{ review.createTime }}</td>
-                <td>
-                  <div class="inline-actions">
-                    <button
-                      v-if="review.status === 0"
-                      class="table-action-button danger"
-                      :disabled="submitting"
-                      type="button"
-                      @click="handleHide(review.id)"
-                    >屏蔽</button>
-                    <button
-                      v-if="review.status === 2"
-                      class="table-action-button primary"
-                      :disabled="submitting"
-                      type="button"
-                      @click="handleRestore(review.id)"
-                    >恢复</button>
-                    <button
-                      v-if="review.status !== 1"
-                      class="table-action-button danger"
-                      :disabled="submitting"
-                      type="button"
-                      @click="handleDelete(review.id)"
-                    >删除</button>
-                  </div>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
+      <div v-else>
+        <article v-for="review in reviewPage.list" :key="review.id" class="comment-entry">
+          <header>
+            <div>
+              <strong>{{ review.username || "未知用户" }}</strong>
+              <p class="meta-line">UID {{ review.userId }} · {{ review.createTime }}</p>
+            </div>
+            <span :class="['pill', review.status === 0 ? 'pill-safe' : review.status === 1 ? 'pill-danger' : 'pill-warn']">
+              {{ reviewStatusMap[review.status] ?? "未知" }}
+            </span>
+          </header>
 
-        <PaginationControls
-          :page="reviewPage.pageNo"
-          :total="reviewPage.total"
-          :total-pages="reviewPage.totalPages"
-          @change="handlePageChange"
-        />
-      </section>
-    </template>
+          <p class="comment-text">{{ review.content }}</p>
 
-    <RequestStatePanel
-      v-else-if="errorMessage && !reviewPage"
-      title="评论列表加载失败"
-      :description="errorMessage"
-      tone="warning"
-    />
+          <footer>
+            <div class="inline-actions meta-line">
+              <span>评论 #{{ review.id }}</span>
+              <span v-if="review.parentId">回复 #{{ review.parentId }}</span>
+              <RouterLink
+                class="inline-link"
+                :to="{ path: '/interactions', query: { articleId: review.articleId } }"
+              >文章 #{{ review.articleId }} 的评论</RouterLink>
+            </div>
+
+            <div class="inline-actions">
+              <button v-if="review.status === 0" class="table-action-button" :disabled="submitting" type="button" @click="handleHide(review.id)">屏蔽</button>
+              <button v-if="review.status === 2" class="table-action-button primary" :disabled="submitting" type="button" @click="handleRestore(review.id)">恢复</button>
+              <button v-if="review.status !== 1" class="table-action-button danger" :disabled="submitting" type="button" @click="handleDelete(review.id)">删除</button>
+            </div>
+          </footer>
+        </article>
+      </div>
+
+      <PaginationControls
+        :page="reviewPage.pageNo"
+        :total="reviewPage.total"
+        :total-pages="reviewPage.totalPages"
+        @change="handlePageChange"
+      />
+    </section>
+    <p v-else-if="!errorMessage" class="meta-line" role="status">正在读取评论…</p>
   </section>
 </template>
 
 <script setup lang="ts">
-import { ref, watch } from "vue";
-import { useRoute, useRouter } from "vue-router";
+import { computed, ref, watch } from "vue";
+import { RouterLink, useRoute, useRouter } from "vue-router";
 import PaginationControls from "@/components/shared/PaginationControls.vue";
 import { confirmAction } from "@/composables/useConfirmDialog";
 import RequestStatePanel from "@/components/shared/RequestStatePanel.vue";
@@ -183,6 +113,13 @@ import {
   restoreReview,
 } from "@/services/admin-api";
 import type { InteractionReview, InteractionReviewStats, PaginatedResult } from "@/types/admin";
+
+const statusOptions = [
+  { label: "全部", status: undefined },
+  { label: "正常", status: "0", metric: "normalCount" },
+  { label: "已屏蔽", status: "2", metric: "hiddenCount" },
+  { label: "已删除", status: "1", metric: "deletedCount" },
+] as const;
 
 const reviewStatusMap: Record<number, string> = {
   0: "正常",
@@ -211,6 +148,7 @@ function parsePositiveInt(value: unknown, fallback: number) {
 }
 
 function parseStatus(value: unknown) {
+  if (typeof value !== "string" || !value) return null;
   const parsed = Number(value);
   return parsed === 0 || parsed === 1 || parsed === 2 ? parsed : null;
 }
@@ -224,15 +162,7 @@ function syncFilterFromRoute() {
   };
 }
 
-const page = ref(1);
-
-watch(
-  () => route.query.page,
-  (value) => {
-    page.value = parsePositiveInt(value, 1);
-  },
-  { immediate: true }
-);
+const page = computed(() => parsePositiveInt(route.query.page, 1));
 
 function buildQuery(nextPage = page.value) {
   return {
@@ -244,28 +174,31 @@ function buildQuery(nextPage = page.value) {
   };
 }
 
+let requestId = 0;
+
 async function loadReviews() {
+  const request = ++requestId;
   try {
     errorMessage.value = "";
-    const [pageResult, statsResult] = await Promise.all([
-      getInteractionReviewsPage({
-        page: page.value,
-        size: 10,
-        keyword: filter.value.keyword || undefined,
-        status: filter.value.status,
-        articleId: filter.value.articleIdInput ? Number(filter.value.articleIdInput) : undefined,
-        userId: filter.value.userIdInput ? Number(filter.value.userIdInput) : undefined,
-      }),
-      getInteractionReviewStats(),
-    ]);
+    const statsRequest = getInteractionReviewStats().catch(() => null);
+    const pageResult = await getInteractionReviewsPage({
+      page: page.value,
+      size: 10,
+      keyword: filter.value.keyword || undefined,
+      status: filter.value.status,
+      articleId: filter.value.articleIdInput ? Number(filter.value.articleIdInput) : undefined,
+      userId: filter.value.userIdInput ? Number(filter.value.userIdInput) : undefined,
+    });
 
+    if (request !== requestId) return;
     reviewPage.value = pageResult;
-    stats.value = statsResult;
+    void statsRequest.then((result) => { if (request === requestId) stats.value = result; });
 
     if (reviewPage.value.list.length === 0 && reviewPage.value.total > 0 && page.value > 1) {
       router.replace({ path: "/interactions", query: buildQuery(page.value - 1) });
     }
   } catch (error) {
+    if (request !== requestId) return;
     errorMessage.value =
       error instanceof BrowserApiError
         ? error.message
@@ -308,7 +241,7 @@ async function handleHide(id: number) {
     title: `屏蔽评论 #${id}`,
     description: "屏蔽后该评论将不再对普通用户展示，但仍会保留治理记录。",
     confirmText: "确认屏蔽",
-    badge: "Comment Governance",
+    badge: "评论巡查",
     tone: "warning",
   });
 
@@ -321,7 +254,7 @@ async function handleRestore(id: number) {
     title: `恢复评论 #${id}`,
     description: "恢复后该评论会重新回到正常可见状态。",
     confirmText: "确认恢复",
-    badge: "Comment Governance",
+    badge: "评论巡查",
   });
 
   if (!confirmed) return;
@@ -334,7 +267,7 @@ async function handleDelete(id: number) {
     description: "删除后该评论将从内容视图中移除，且不建议作为常规治理手段频繁使用。",
     note: "高风险操作。请确认已经完成违规留痕或替代处置。",
     confirmText: "确认删除",
-    badge: "Comment Governance",
+    badge: "评论巡查",
     tone: "danger",
   });
 
@@ -345,6 +278,7 @@ async function handleDelete(id: number) {
 watch(
   () => route.fullPath,
   () => {
+    reviewPage.value = null;
     syncFilterFromRoute();
     void loadReviews();
   },

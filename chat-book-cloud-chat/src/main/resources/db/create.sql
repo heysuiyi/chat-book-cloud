@@ -1,3 +1,5 @@
+SET NAMES utf8mb4;
+
 create table message
 (
     id          int auto_increment comment '消息ID'

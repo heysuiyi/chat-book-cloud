@@ -5,8 +5,6 @@ import lombok.ToString;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.util.StringUtils;
 
-import java.util.Locale;
-
 /** 服务端的厂商配置。凭证与端点只从服务端配置读取，客户端只提交厂商和模型标识。 */
 @Data
 @ConfigurationProperties(prefix = "agent.ai")
@@ -21,10 +19,8 @@ public class AgentModelProperties {
 
     /** 解析部署默认厂商，兼容旧 codex 标识和通过 Anthropic 配置调用 MiniMax 的部署。 */
     public String defaultProviderId() {
-        String id = provider.toLowerCase(Locale.ROOT);
-        if ("codex".equals(id)) return "openai";
-        if ("anthropic".equals(id) && legacyMiniMax()) return "minimax";
-        return id;
+        ModelVendor vendor = ModelVendor.resolve(provider);
+        return vendor == ModelVendor.ANTHROPIC && legacyMiniMax() ? ModelVendor.MINIMAX.id() : vendor.id();
     }
 
     /**
@@ -35,14 +31,13 @@ public class AgentModelProperties {
      * @throws IllegalArgumentException 厂商未知
      */
     public Provider settings(String id) {
-        return switch (id) {
-            case "openai", "codex" -> openai == null
+        return switch (ModelVendor.resolve(id)) {
+            case OPENAI -> openai == null
                     || (!StringUtils.hasText(openai.getApiKey()) && StringUtils.hasText(codex.getApiKey())) ? codex : openai;
-            case "anthropic" -> legacyMiniMax()
+            case ANTHROPIC -> legacyMiniMax()
                     ? new Provider("https://api.anthropic.com", "claude-sonnet-4-6") : anthropic;
-            case "minimax" -> legacyMiniMax() && !StringUtils.hasText(minimax.getApiKey()) ? anthropic : minimax;
-            case "deepseek" -> deepseek;
-            default -> throw new IllegalArgumentException("未知模型厂商：" + id);
+            case MINIMAX -> legacyMiniMax() && !StringUtils.hasText(minimax.getApiKey()) ? anthropic : minimax;
+            case DEEPSEEK -> deepseek;
         };
     }
 

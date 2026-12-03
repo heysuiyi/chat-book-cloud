@@ -1,5 +1,6 @@
 package com.putl.articleservice.controller;
 
+import com.putl.articleservice.controller.dto.TagMapBatchAddRequestDTO;
 import com.putl.articleservice.controller.dto.TagMapBatchApplyRequestDTO;
 import com.putl.articleservice.controller.dto.TagMapPageRequestDTO;
 import com.putl.articleservice.controller.dto.TagMapUpdateRequestDTO;
@@ -47,6 +48,13 @@ public class TagMapController {
     @PostMapping("/batch-apply")
     public CommonResult<Void> batchApply(@RequestBody TagMapBatchApplyRequestDTO request) {
         tagMapService.batchApply(request.getAuthorTagIds());
+        return CommonResult.success(null);
+    }
+
+    @Operation(summary = "批量添加作者标签映射并同步文章")
+    @PostMapping("/batch-add")
+    public CommonResult<Void> batchAdd(@RequestBody TagMapBatchAddRequestDTO request) {
+        tagMapService.batchAddMappings(request.getAuthorTagIds(), request.getSystemTagIds());
         return CommonResult.success(null);
     }
 }

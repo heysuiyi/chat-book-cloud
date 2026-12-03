@@ -1,3 +1,5 @@
+SET NAMES utf8mb4;
+
 create database chat_book_agent;
 
 use chat_book_agent;

@@ -1,5 +1,6 @@
-package com.putl.agentservice.client.engine;
+package com.putl.agentservice.client.engine.provider;
 
+import com.putl.agentservice.client.engine.request.ArticleAiRequest;
 import com.anthropic.core.JsonValue;
 import com.anthropic.models.messages.MessageCreateParams;
 import com.anthropic.models.messages.MessageParam;

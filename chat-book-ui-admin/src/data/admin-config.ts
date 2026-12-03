@@ -2,66 +2,35 @@ import type { HighlightCard, NavGroup, ServiceReadiness } from "@/types/admin";
 
 export const adminNavigation: NavGroup[] = [
   {
-    title: "总览",
+    title: "内容与社区",
     items: [
-      {
-        href: "/dashboard",
-        label: "平台概览",
-        description: "查看平台关键指标、服务接入状态和当前治理重点。",
-      },
+      { href: "/articles/review", label: "审核文章", description: "处理待审投稿" },
+      { href: "/articles/content", label: "查找文章", description: "处理文章状态" },
+      { href: "/interactions", label: "巡查评论", description: "查看和处置评论" },
+      { href: "/tags", label: "维护标签", description: "维护系统标签" },
     ],
   },
   {
-    title: "业务治理",
+    title: "账号与记录",
     items: [
-      {
-        href: "/users",
-        label: "用户管理",
-        description: "按关键词、角色和状态治理账号，并执行角色调整、禁用与恢复。",
-      },
-      {
-        href: "/users/audit",
-        label: "操作审计",
-        description: "查看管理员治理动作、追溯操作对象和执行时间。",
-      },
-      {
-        href: "/articles/review",
-        label: "文章审核",
-        description: "处理待审核文章，维护内容准入流程。",
-      },
-      {
-        href: "/articles/content",
-        label: "内容管理",
-        description: "查看已发布内容、草稿状态和内容资产分布。",
-      },
-      {
-        href: "/tags",
-        label: "标签管理",
-        description: "维护主题、技术栈与学习路径三类标签体系。",
-      },
-      {
-        href: "/interactions",
-        label: "评论治理",
-        description: "巡检全站评论，处理屏蔽、删除、恢复和异常评论统计。",
-      },
+      { href: "/users", label: "查找账号", description: "查看和调整账号" },
+      { href: "/users/audit", label: "操作记录", description: "追溯管理员操作" },
     ],
   },
   {
-    title: "系统规划",
+    title: "设置",
     items: [
-      {
-        href: "/system",
-        label: "系统接入",
-        description: "梳理微服务接入状态、接口缺口和后续改造计划。",
-      },
-      {
-        href: "/theme",
-        label: "主题设置",
-        description: "切换后台界面的视觉主题。",
-      },
+      { href: "/theme", label: "界面主题", description: "切换管理端外观" },
+      { href: "/system", label: "系统接入", description: "查看服务接入情况" },
     ],
   },
 ];
+
+export const auditActionLabels: Record<string, string> = {
+  USER_ROLE_CHANGE: "角色调整",
+  USER_DISABLE: "禁用账号",
+  USER_ENABLE: "恢复账号",
+};
 
 export const articleStatusMap: Record<number, string> = {
   [-1]: "已删除",
@@ -138,44 +107,8 @@ export const dashboardServices: ServiceReadiness[] = [
   },
 ];
 
-export const themeOptions = [
-  { value: "linear", label: "Linear", subtitle: "默认线性风格" },
-  { value: "glassmorphism", label: "Glass", subtitle: "轻盈玻璃拟态" },
-  { value: "charcoal", label: "Charcoal", subtitle: "深色工业质感" },
-  { value: "playful", label: "Playful", subtitle: "轻松活泼的高饱和主题" },
-  { value: "minimal", label: "Minimal", subtitle: "克制柔和的商务风格" },
-] as const;
-
 export function findCurrentNav(pathname: string) {
   return adminNavigation.flatMap((group) => group.items).find((item) => item.href === pathname);
-}
-
-export function buildBreadcrumbs(pathname: string) {
-  const current = findCurrentNav(pathname);
-
-  if (!current) {
-    return [
-      { href: "/dashboard", label: "后台首页" },
-      { href: pathname, label: "当前页面" },
-    ];
-  }
-
-  return [
-    { href: "/dashboard", label: "后台首页" },
-    { href: current.href, label: current.label },
-  ];
-}
-
-export function getPriorityTone(priority: "high" | "medium" | "low") {
-  if (priority === "high") return "danger";
-  if (priority === "medium") return "warn";
-  return "safe";
-}
-
-export function getStatusTone(status: "stable" | "partial" | "gap") {
-  if (status === "stable") return "safe";
-  if (status === "partial") return "warn";
-  return "danger";
 }
 
 export function getRoleLabel(role: string) {

@@ -84,12 +84,7 @@ public class TagMapServiceImpl implements TagMapService {
 
         List<Integer> distinctSystemTagIds = systemTagIds == null ? Collections.emptyList() : systemTagIds.stream().distinct().toList();
         if (!distinctSystemTagIds.isEmpty()) {
-            List<SystemTagDO> activeTags = systemTagMapper.selectList(new LambdaQueryWrapper<SystemTagDO>()
-                    .in(SystemTagDO::getId, distinctSystemTagIds)
-                    .eq(SystemTagDO::getStatus, TagStatus.ACTIVE.name()));
-            if (activeTags.size() != distinctSystemTagIds.size()) {
-                throw new BusinessException(400, "部分系统标签不存在或已禁用");
-            }
+            validateActiveSystemTags(distinctSystemTagIds);
         }
 
         authorTagSystemTagMapMapper.deleteByAuthorTagId(authorTagId);
@@ -107,6 +102,36 @@ public class TagMapServiceImpl implements TagMapService {
                         .build())
                 .toList();
         authorTagSystemTagMapMapper.insertBatch(mappings);
+    }
+
+    @Override
+    @Transactional
+    public void batchAddMappings(List<Integer> authorTagIds, List<Integer> systemTagIds) {
+        if (authorTagIds == null || authorTagIds.isEmpty() || systemTagIds == null || systemTagIds.isEmpty()) {
+            throw new BusinessException(400, "请选择作者标签和系统标签");
+        }
+
+        List<Integer> distinctAuthorTagIds = authorTagIds.stream().distinct().toList();
+        long activeAuthorTags = authorTagMapper.selectCount(new LambdaQueryWrapper<AuthorTagDO>()
+                .in(AuthorTagDO::getId, distinctAuthorTagIds)
+                .eq(AuthorTagDO::getStatus, TagStatus.ACTIVE.name()));
+        if (activeAuthorTags != distinctAuthorTagIds.size()) {
+            throw new BusinessException(400, "部分作者标签不存在或已禁用");
+        }
+        List<Integer> distinctSystemTagIds = systemTagIds.stream().distinct().toList();
+        validateActiveSystemTags(distinctSystemTagIds);
+
+        authorTagSystemTagMapMapper.addMappings(distinctAuthorTagIds, distinctSystemTagIds);
+        batchApply(distinctAuthorTagIds);
+    }
+
+    private void validateActiveSystemTags(List<Integer> systemTagIds) {
+        long activeSystemTags = systemTagMapper.selectCount(new LambdaQueryWrapper<SystemTagDO>()
+                .in(SystemTagDO::getId, systemTagIds)
+                .eq(SystemTagDO::getStatus, TagStatus.ACTIVE.name()));
+        if (activeSystemTags != systemTagIds.size()) {
+            throw new BusinessException(400, "部分系统标签不存在或已禁用");
+        }
     }
 
     @Override

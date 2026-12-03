@@ -1,3 +1,5 @@
+SET NAMES utf8mb4;
+
 create table notification
 (
     id          int auto_increment comment '通知ID'
@@ -81,3 +83,18 @@ create table article_stat
         unique (article_id)
 )
     comment '文章统计表' collate = utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS site_page_view_daily
+(
+    view_date  DATE        NOT NULL,
+    page_key   VARCHAR(32) NOT NULL,
+    view_count BIGINT     NOT NULL DEFAULT 0,
+    PRIMARY KEY (view_date, page_key)
+) COMMENT 'Daily site page views by route';
+
+CREATE TABLE IF NOT EXISTS site_unique_visit_daily
+(
+    visit_date   DATE       NOT NULL,
+    visitor_hash BINARY(32) NOT NULL,
+    PRIMARY KEY (visit_date, visitor_hash)
+) COMMENT 'Daily anonymous site visitors';

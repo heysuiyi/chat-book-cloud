@@ -1,8 +1,12 @@
-package com.putl.agentservice.client.engine;
+package com.putl.agentservice.client.engine.provider;
 
+import com.putl.agentservice.client.engine.request.ArticleAiRequest;
+import com.putl.agentservice.client.engine.stream.StreamingCancelledException;
+import com.putl.agentservice.client.engine.stream.StreamingControl;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.putl.agentservice.config.AgentModelProperties;
+import com.putl.agentservice.config.ModelVendor;
 import com.putl.agentservice.model.vo.AiInvocationResult;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
@@ -27,19 +31,19 @@ import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
 @Component
-public class CodexResponsesExecutor implements ArticleModelProvider {
+public class OpenAiResponsesExecutor implements ArticleModelProvider {
 
     @Override
     public String id() {
-        return "openai";
+        return ModelVendor.OPENAI.id();
     }
 
     private final AgentModelProperties.Provider settings;
     private final ObjectMapper objectMapper;
     private final HttpClient httpClient;
 
-    public CodexResponsesExecutor(AgentModelProperties properties, ObjectMapper objectMapper) {
-        this.settings = properties.settings("openai");
+    public OpenAiResponsesExecutor(AgentModelProperties properties, ObjectMapper objectMapper) {
+        this.settings = properties.settings(ModelVendor.OPENAI.id());
         this.objectMapper = objectMapper;
         this.httpClient = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofMillis(timeoutMs()))
@@ -64,9 +68,9 @@ public class CodexResponsesExecutor implements ArticleModelProvider {
                     root.path("model").asText(request.getModel()));
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
-            throw new IllegalStateException("Codex Responses 调用被中断", ex);
+            throw new IllegalStateException("OpenAI Responses 调用被中断", ex);
         } catch (Exception ex) {
-            throw new IllegalStateException("Codex Responses 调用失败: " + ex.getMessage(), ex);
+            throw new IllegalStateException("OpenAI Responses 调用失败: " + ex.getMessage(), ex);
         }
     }
 
@@ -124,7 +128,7 @@ public class CodexResponsesExecutor implements ArticleModelProvider {
             }
             safeStreamingControl.throwIfCancelled();
             if (!StringUtils.hasText(content.toString())) {
-                throw new IllegalStateException("Codex Responses 流式响应未返回可解析的文本内容");
+                throw new IllegalStateException("OpenAI Responses 流式响应未返回可解析的文本内容");
             }
             int latencyMs = toInt(Duration.between(startedAt, Instant.now()).toMillis());
             return new AiInvocationResult<>(content.toString(), tokenInput.get(), tokenOutput.get(), latencyMs, model.get());
@@ -132,12 +136,12 @@ public class CodexResponsesExecutor implements ArticleModelProvider {
             throw ex;
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
-            throw new IllegalStateException("Codex Responses 流式调用被中断", ex);
+            throw new IllegalStateException("OpenAI Responses 流式调用被中断", ex);
         } catch (Exception ex) {
             if (safeStreamingControl.isCancelled()) {
                 throw new StreamingCancelledException();
             }
-            throw new IllegalStateException("Codex Responses 流式调用失败: " + ex.getMessage(), ex);
+            throw new IllegalStateException("OpenAI Responses 流式调用失败: " + ex.getMessage(), ex);
         }
     }
 
@@ -206,7 +210,7 @@ public class CodexResponsesExecutor implements ArticleModelProvider {
         }
         String text = chunks.stream().collect(Collectors.joining("\n"));
         if (!StringUtils.hasText(text)) {
-            throw new IllegalStateException("Codex Responses 未返回可解析的文本内容");
+            throw new IllegalStateException("OpenAI Responses 未返回可解析的文本内容");
         }
         return text;
     }
@@ -223,7 +227,7 @@ public class CodexResponsesExecutor implements ArticleModelProvider {
 
     private void validateApiKeyConfigured() {
         if (!StringUtils.hasText(settings.getApiKey())) {
-            throw new IllegalStateException("OPENAI_API_KEY 未配置，无法调用 Codex Responses API");
+            throw new IllegalStateException("OPENAI_API_KEY 未配置，无法调用 OpenAI Responses API");
         }
     }
 

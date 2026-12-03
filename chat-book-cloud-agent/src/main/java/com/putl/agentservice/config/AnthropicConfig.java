@@ -2,8 +2,9 @@ package com.putl.agentservice.config;
 
 import com.anthropic.client.AnthropicClient;
 import com.anthropic.client.okhttp.AnthropicOkHttpClient;
-import com.putl.agentservice.client.engine.AnthropicExecutor;
-import com.putl.agentservice.client.engine.AnthropicRequestFactory;
+import com.putl.agentservice.client.engine.provider.AnthropicExecutor;
+import com.putl.agentservice.client.engine.provider.AnthropicRequestFactory;
+import com.putl.agentservice.client.engine.provider.MiniMaxExecutor;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -19,24 +20,24 @@ public class AnthropicConfig {
 
     @Bean(destroyMethod = "close")
     public AnthropicClient anthropicClient(AgentModelProperties properties) {
-        return client(properties.settings("anthropic"));
+        return client(properties.settings(ModelVendor.ANTHROPIC.id()));
     }
 
     @Bean(destroyMethod = "close")
     public AnthropicClient miniMaxClient(AgentModelProperties properties) {
-        return client(properties.settings("minimax"));
+        return client(properties.settings(ModelVendor.MINIMAX.id()));
     }
 
     @Bean
     public AnthropicExecutor anthropicProvider(@Qualifier("anthropicClient") AnthropicClient client,
                                               AgentModelProperties properties) {
-        return new AnthropicExecutor("anthropic", client, new AnthropicRequestFactory(properties.settings("anthropic")));
+        return new AnthropicExecutor(client, new AnthropicRequestFactory(properties.settings(ModelVendor.ANTHROPIC.id())));
     }
 
     @Bean
-    public AnthropicExecutor miniMaxProvider(@Qualifier("miniMaxClient") AnthropicClient client,
+    public MiniMaxExecutor miniMaxProvider(@Qualifier("miniMaxClient") AnthropicClient client,
                                              AgentModelProperties properties) {
-        return new AnthropicExecutor("minimax", client, new AnthropicRequestFactory(properties.settings("minimax")));
+        return new MiniMaxExecutor(client, new AnthropicRequestFactory(properties.settings(ModelVendor.MINIMAX.id())));
     }
 
     private AnthropicClient client(AgentModelProperties.Provider settings) {

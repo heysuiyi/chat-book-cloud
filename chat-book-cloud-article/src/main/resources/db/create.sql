@@ -1,3 +1,5 @@
+SET NAMES utf8mb4;
+
 create table article
 (
     id            int auto_increment comment '主键id'

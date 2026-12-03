@@ -1,11 +1,10 @@
-package com.putl.agentservice.client.engine;
+package com.putl.agentservice.client.engine.request;
 
 import com.putl.agentservice.model.vo.NotebookSummary;
 import com.putl.agentservice.prompt.PromptTemplateLoader;
 import fun.amireux.chat.book.framework.common.utils.JsonUtil;
 import org.springframework.stereotype.Component;
 
-import java.util.Map;
 import java.util.Objects;
 
 @Component
@@ -30,21 +29,6 @@ public class PromptTemplateService {
      */
     public String load(String name) {
         return promptTemplateLoader.load(name);
-    }
-
-    /**
-     * 渲染提示词模板，替换占位符
-     *
-     * @param templateName 模板名称
-     * @param variables    变量 map，占位符格式为 {{key}}
-     * @return 渲染后的字符串
-     */
-    public String render(String templateName, Map<String, String> variables) {
-        String rendered = load(templateName);
-        for (Map.Entry<String, String> entry : variables.entrySet()) {
-            rendered = rendered.replace("{{" + entry.getKey() + "}}", defaultText(entry.getValue()));
-        }
-        return rendered;
     }
 
     /**

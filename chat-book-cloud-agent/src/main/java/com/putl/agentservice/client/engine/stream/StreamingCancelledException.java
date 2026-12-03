@@ -1,4 +1,4 @@
-package com.putl.agentservice.client.engine;
+package com.putl.agentservice.client.engine.stream;
 
 /**
  * 流式取消异常

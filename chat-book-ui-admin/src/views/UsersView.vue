@@ -1,37 +1,14 @@
 <template>
   <section class="page-shell">
     <template v-if="userPage">
-      <div class="page-hero compact">
-        <p class="eyebrow">User Management</p>
-        <h1>用户与账号治理</h1>
-        <p class="hero-copy">
-          管理员可以按关键词、角色和账号状态筛选用户，并直接执行角色调整、禁用、恢复和审计追踪。
-        </p>
-      </div>
-
-      <div class="metric-grid compact-grid">
-        <article class="metric-card">
-          <p class="metric-label">筛选结果</p>
-          <h2>{{ userPage.total }}</h2>
-          <p class="metric-detail">来自 /user/admin/user 的真实分页结果</p>
-        </article>
-        <article class="metric-card">
-          <p class="metric-label">当前页管理员</p>
-          <h2>{{ adminCount }}</h2>
-          <p class="metric-detail">角色映射来源于 user-service 的 role 字段</p>
-        </article>
-        <article class="metric-card">
-          <p class="metric-label">当前页禁用账号</p>
-          <h2>{{ disabledCount }}</h2>
-          <p class="metric-detail">账号状态来自 user-service 的 status 字段</p>
-        </article>
+      <div class="workspace-intro">
+        <h1>查找账号</h1>
       </div>
 
       <section class="panel">
         <div class="panel-header">
           <div>
-            <p class="section-kicker">Filters</p>
-            <h3>搜索与筛选</h3>
+            <h2>筛选账号</h2>
           </div>
           <div class="inline-actions">
             <button class="panel-action-button" type="button" @click="goToAuditView">查看操作审计</button>
@@ -68,8 +45,7 @@
       <section class="panel">
         <div class="panel-header">
           <div>
-            <p class="section-kicker">User Table</p>
-            <h3>当前用户数据视图</h3>
+            <h2>账号 <span class="meta-line">· {{ userPage.total }} 个</span></h2>
           </div>
         </div>
 
@@ -92,7 +68,6 @@
                   <th>角色</th>
                   <th>状态</th>
                   <th>简介</th>
-                  <th>用户标识</th>
                   <th>操作</th>
                 </tr>
               </thead>
@@ -101,7 +76,7 @@
                   <td>
                     <div class="user-cell">
                       <strong>{{ user.username }}</strong>
-                      <span>{{ user.photo ? "已配置头像" : "未配置头像" }}</span>
+                      <span class="mono">UID {{ user.userId }}</span>
                     </div>
                   </td>
                   <td>{{ user.email }}</td>
@@ -114,7 +89,6 @@
                     </span>
                   </td>
                   <td>{{ user.profile || "暂无简介" }}</td>
-                  <td class="mono">UID {{ user.userId }}</td>
                   <td>
                     <div class="inline-actions">
                       <button
@@ -137,6 +111,10 @@
                         type="button"
                         @click="openRoleDialog(user)"
                       >{{ user.role === "admin" ? "降为用户" : "升为管理员" }}</button>
+                      <RouterLink
+                        class="table-action-button"
+                        :to="{ path: '/users/audit', query: { targetType: 'USER', targetId: user.userId } }"
+                      >操作记录</RouterLink>
                     </div>
                   </td>
                 </tr>
@@ -160,12 +138,12 @@
       :description="errorMessage"
       tone="warning"
     />
+    <p v-else class="meta-line" role="status">正在读取账号…</p>
 
     <div v-if="roleDialog" class="dialog-backdrop" role="presentation">
       <section class="dialog-panel" role="dialog" aria-modal="true">
         <div class="panel-header">
           <div>
-            <p class="section-kicker">Adjust Role</p>
             <h3>调整用户角色</h3>
           </div>
           <span class="pill pill-neutral">UID {{ roleDialog.user.userId }}</span>
@@ -202,7 +180,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { useRoute, useRouter } from "vue-router";
+import { RouterLink, useRoute, useRouter } from "vue-router";
 import PaginationControls from "@/components/shared/PaginationControls.vue";
 import { confirmAction } from "@/composables/useConfirmDialog";
 import RequestStatePanel from "@/components/shared/RequestStatePanel.vue";
@@ -255,8 +233,6 @@ function syncFilterFromRoute() {
 }
 
 const page = computed(() => parsePositiveInt(route.query.page, 1));
-const adminCount = computed(() => userPage.value?.list.filter((user) => user.role === "admin").length ?? 0);
-const disabledCount = computed(() => userPage.value?.list.filter((user) => user.status === 1).length ?? 0);
 
 function buildQuery(nextPage = page.value) {
   const keyword = filter.value.keyword.trim();

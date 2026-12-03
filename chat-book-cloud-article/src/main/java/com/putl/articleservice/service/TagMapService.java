@@ -11,5 +11,7 @@ public interface TagMapService {
 
     void updateMappings(Integer authorTagId, List<Integer> systemTagIds);
 
+    void batchAddMappings(List<Integer> authorTagIds, List<Integer> systemTagIds);
+
     void batchApply(List<Integer> authorTagIds);
 }

@@ -1,4 +1,4 @@
-package com.putl.agentservice.client.engine;
+package com.putl.agentservice.client.engine.response;
 
 import org.junit.jupiter.api.Test;
 

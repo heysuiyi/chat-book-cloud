@@ -1,5 +1,7 @@
 package com.putl.agentservice.client.engine;
 
+import com.putl.agentservice.client.engine.stream.StreamingCancelledException;
+import com.putl.agentservice.client.engine.stream.StreamingControl;
 import com.putl.agentservice.model.vo.AiInvocationResult;
 
 import java.util.function.Consumer;
@@ -20,21 +22,6 @@ public interface ArticleAiExecutionEngine {
      */
     default <T> AiInvocationResult<T> execute(ArticleAiTask<T> task, ArticleAiContext context) {
         return execute(task, context, null, StreamingControl.noop());
-    }
-
-    /**
-     * 流式执行任务，调用方通过回调接收文本增量。
-     *
-     * @param task 支持流式执行的任务
-     * @param context 当前任务的输入
-     * @param chunkConsumer 增量回调，为空时使用同步请求
-     * @param <T> 解析后的结果类型
-     * @return 解析结果及本次模型调用统计
-     */
-    default <T> AiInvocationResult<T> execute(ArticleAiTask<T> task,
-                                              ArticleAiContext context,
-                                              Consumer<String> chunkConsumer) {
-        return execute(task, context, chunkConsumer, StreamingControl.noop());
     }
 
     /**

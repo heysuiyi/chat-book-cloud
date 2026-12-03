@@ -1,5 +1,11 @@
-package com.putl.agentservice.client.engine;
+package com.putl.agentservice.client.engine.provider;
 
+import com.putl.agentservice.client.engine.ArticleAiContext;
+import com.putl.agentservice.client.engine.ArticleAiTask;
+import com.putl.agentservice.client.engine.catalog.ModelCatalogService;
+import com.putl.agentservice.client.engine.DefaultArticleAiExecutionEngine;
+import com.putl.agentservice.client.engine.request.ArticleAiRequest;
+import com.putl.agentservice.client.engine.stream.StreamingControl;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.putl.agentservice.config.AgentModelProperties;
@@ -11,6 +17,7 @@ import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -21,6 +28,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -51,6 +59,22 @@ class ModelProviderContractTest {
     }
 
     @Test
+    void registersFourConcreteVendorAdaptersInSpring() {
+        new ApplicationContextRunner()
+                .withUserConfiguration(AnthropicConfig.class, ArticleModelProviderFactory.class,
+                        OpenAiResponsesExecutor.class, DeepSeekExecutor.class)
+                .withBean(ObjectMapper.class, () -> new ObjectMapper())
+                .run(context -> {
+                    assertEquals(4, context.getBeansOfType(ArticleModelProvider.class).size());
+                    ArticleModelProviderFactory factory = context.getBean(ArticleModelProviderFactory.class);
+                    assertInstanceOf(MiniMaxExecutor.class, factory.resolve("minimax"));
+                    assertInstanceOf(DeepSeekExecutor.class, factory.resolve("deepseek"));
+                    assertInstanceOf(OpenAiResponsesExecutor.class, factory.resolve("openai"));
+                    assertInstanceOf(AnthropicExecutor.class, factory.resolve("anthropic"));
+                });
+    }
+
+    @Test
     void allProvidersUseTheirOwnCredentialsAndThinkingFormat() {
         AnthropicConfig sdk = new AnthropicConfig();
         var anthropic = sdk.anthropicClient(properties);
@@ -58,7 +82,7 @@ class ModelProviderContractTest {
         try {
             var factory = new ArticleModelProviderFactory(List.of(
                     sdk.anthropicProvider(anthropic, properties), sdk.miniMaxProvider(minimax, properties),
-                    new CodexResponsesExecutor(properties, json), new DeepSeekExecutor(properties, json)));
+                    new OpenAiResponsesExecutor(properties, json), new DeepSeekExecutor(properties, json)));
             var engine = new DefaultArticleAiExecutionEngine(factory, properties, new ModelCatalogService(properties, json));
 
             assertEquals("visible", invoke(engine, "openai", "gpt-5.4", "high").getData());
@@ -123,7 +147,7 @@ class ModelProviderContractTest {
         var anthropic = sdk.anthropicClient(properties);
         var minimax = sdk.miniMaxClient(properties);
         try {
-            for (ArticleModelProvider provider : List.of(new CodexResponsesExecutor(properties, json),
+            for (ArticleModelProvider provider : List.of(new OpenAiResponsesExecutor(properties, json),
                     sdk.anthropicProvider(anthropic, properties), sdk.miniMaxProvider(minimax, properties))) {
                 var chunks = new ArrayList<String>();
                 var request = ArticleAiRequest.builder().model("fixture-model").maxOutputTokens(5000)

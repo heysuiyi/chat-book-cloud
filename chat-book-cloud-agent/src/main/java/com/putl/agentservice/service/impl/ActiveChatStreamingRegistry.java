@@ -1,6 +1,6 @@
 package com.putl.agentservice.service.impl;
 
-import com.putl.agentservice.client.engine.StreamingControl;
+import com.putl.agentservice.client.engine.stream.StreamingControl;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 

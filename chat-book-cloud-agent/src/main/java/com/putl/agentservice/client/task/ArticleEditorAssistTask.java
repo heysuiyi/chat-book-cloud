@@ -1,11 +1,11 @@
 package com.putl.agentservice.client.task;
 
-import com.putl.agentservice.client.engine.AgentMessageAssembler;
-import com.putl.agentservice.client.engine.AiResponseParser;
-import com.putl.agentservice.client.engine.ArticleAiRequest;
-import com.putl.agentservice.client.engine.ArticleAiRequestFactory;
+import com.putl.agentservice.client.engine.request.AgentMessageAssembler;
+import com.putl.agentservice.client.engine.response.AiResponseParser;
+import com.putl.agentservice.client.engine.request.ArticleAiRequest;
+import com.putl.agentservice.client.engine.request.ArticleAiRequestFactory;
 import com.putl.agentservice.client.engine.ArticleAiContext;
-import com.putl.agentservice.client.engine.PromptTemplateService;
+import com.putl.agentservice.client.engine.request.PromptTemplateService;
 import com.putl.agentservice.config.AgentModelProperties;
 import com.putl.agentservice.constants.PromptTemplateConstants;
 import com.putl.agentservice.model.vo.EditorAssistResponse;

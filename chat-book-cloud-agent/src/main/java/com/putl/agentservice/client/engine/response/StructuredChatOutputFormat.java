@@ -1,4 +1,4 @@
-package com.putl.agentservice.client.engine;
+package com.putl.agentservice.client.engine.response;
 
 public final class StructuredChatOutputFormat {
 

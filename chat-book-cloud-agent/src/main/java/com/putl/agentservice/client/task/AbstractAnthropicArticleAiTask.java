@@ -1,15 +1,13 @@
 package com.putl.agentservice.client.task;
 
-import com.putl.agentservice.client.engine.AgentMessageAssembler;
-import com.putl.agentservice.client.engine.AiResponseParser;
-import com.putl.agentservice.client.engine.ArticleAiRequest;
-import com.putl.agentservice.client.engine.ArticleAiRequestFactory;
+import com.putl.agentservice.client.engine.request.AgentMessageAssembler;
+import com.putl.agentservice.client.engine.response.AiResponseParser;
+import com.putl.agentservice.client.engine.request.ArticleAiRequest;
+import com.putl.agentservice.client.engine.request.ArticleAiRequestFactory;
 import com.putl.agentservice.client.engine.ArticleAiTask;
-import com.putl.agentservice.client.engine.PromptTemplateService;
+import com.putl.agentservice.client.engine.request.PromptTemplateService;
 import com.putl.agentservice.config.AgentModelProperties;
 import com.putl.agentservice.model.vo.NotebookSummary;
-
-import java.util.Map;
 
 abstract class AbstractAnthropicArticleAiTask<T> implements ArticleAiTask<T> {
 
@@ -64,17 +62,6 @@ abstract class AbstractAnthropicArticleAiTask<T> implements ArticleAiTask<T> {
      */
     protected String loadTemplate(String name) {
         return promptTemplateService.load(name);
-    }
-
-    /**
-     * 渲染提示词模板
-     *
-     * @param templateName 模板名称
-     * @param variables    变量 map
-     * @return 渲染后的字符串
-     */
-    protected String renderTemplate(String templateName, Map<String, String> variables) {
-        return promptTemplateService.render(templateName, variables);
     }
 
     /**

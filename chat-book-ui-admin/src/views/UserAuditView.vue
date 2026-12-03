@@ -1,36 +1,13 @@
 <template>
   <section class="page-shell">
-    <div class="page-hero compact">
-      <p class="eyebrow">Admin Audit</p>
-      <h1>管理员操作审计</h1>
-      <p class="hero-copy">
-        统一查看后台治理动作，追踪操作人、对象、时间和详情，支撑账号治理与内容治理的追溯。
-      </p>
-    </div>
-
-    <div class="metric-grid compact-grid">
-      <article class="metric-card">
-        <p class="metric-label">日志总数</p>
-        <h2>{{ logPage?.total ?? 0 }}</h2>
-        <p class="metric-detail">来自 /user/admin/operation-log/page 的真实审计记录</p>
-      </article>
-      <article class="metric-card">
-        <p class="metric-label">当前页操作人</p>
-        <h2>{{ operatorCount }}</h2>
-        <p class="metric-detail">用于追踪治理动作的执行主体</p>
-      </article>
-      <article class="metric-card">
-        <p class="metric-label">分页状态</p>
-        <h2>{{ logPage?.pageNo ?? 1 }}/{{ logPage?.totalPages ?? 1 }}</h2>
-        <p class="metric-detail">支持按动作、对象和时间窗口筛选</p>
-      </article>
-    </div>
+    <div class="workspace-intro">
+        <h1>操作记录</h1>
+      </div>
 
     <section class="panel">
       <div class="panel-header">
         <div>
-          <p class="section-kicker">Filters</p>
-          <h3>审计检索条件</h3>
+          <h2>筛选记录</h2>
         </div>
       </div>
       <div class="toolbar-grid">
@@ -80,8 +57,7 @@
       <section class="panel">
         <div class="panel-header">
           <div>
-            <p class="section-kicker">Audit Table</p>
-            <h3>管理员操作日志</h3>
+            <h2>操作记录 <span class="meta-line">· {{ logPage.total }} 条</span></h2>
           </div>
         </div>
 
@@ -115,7 +91,7 @@
                   </div>
                 </td>
                 <td>
-                  <span class="pill pill-neutral">{{ actionLabelMap[log.action] || log.action }}</span>
+                  <span class="pill pill-neutral">{{ auditActionLabels[log.action] || log.action }}</span>
                 </td>
                 <td>
                   <div class="title-cell">
@@ -153,14 +129,9 @@ import { computed, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import PaginationControls from "@/components/shared/PaginationControls.vue";
 import RequestStatePanel from "@/components/shared/RequestStatePanel.vue";
+import { auditActionLabels } from "@/data/admin-config";
 import { BrowserApiError, getAdminOperationLogsPage } from "@/services/admin-api";
 import type { AdminOperationLog, PaginatedResult } from "@/types/admin";
-
-const actionLabelMap: Record<string, string> = {
-  USER_ROLE_CHANGE: "角色调整",
-  USER_DISABLE: "禁用账号",
-  USER_ENABLE: "恢复账号",
-};
 
 const targetTypeMap: Record<string, string> = {
   USER: "用户",
@@ -220,7 +191,6 @@ function syncFilterFromRoute() {
 }
 
 const page = computed(() => parsePositiveInt(route.query.page, 1));
-const operatorCount = computed(() => new Set(logPage.value?.list.map((item) => item.operatorId).filter(Boolean) ?? []).size);
 
 function buildQuery(nextPage = page.value) {
   return {

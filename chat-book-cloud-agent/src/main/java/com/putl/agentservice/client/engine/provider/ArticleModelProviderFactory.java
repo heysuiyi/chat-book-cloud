@@ -1,9 +1,9 @@
-package com.putl.agentservice.client.engine;
+package com.putl.agentservice.client.engine.provider;
 
+import com.putl.agentservice.config.ModelVendor;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -30,8 +30,7 @@ public class ArticleModelProviderFactory {
      * @throws IllegalArgumentException 标识为空或未注册
      */
     public ArticleModelProvider resolve(String providerId) {
-        String id = providerId == null ? "" : providerId.toLowerCase(Locale.ROOT);
-        ArticleModelProvider provider = providers.get("codex".equals(id) ? "openai" : id);
+        ArticleModelProvider provider = providers.get(ModelVendor.resolve(providerId).id());
         if (provider == null) {
             throw new IllegalArgumentException("Unsupported agent.ai.provider: " + providerId);
         }

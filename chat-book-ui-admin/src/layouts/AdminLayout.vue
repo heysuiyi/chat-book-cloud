@@ -1,80 +1,48 @@
 <template>
-  <div class="bg-cb-bg-main min-h-screen w-full">
-    <aside class="admin-sidebar px-4 py-6">
-      <div class="flex items-center px-2">
-        <h1 class="text-cb-primary text-xl font-semibold tracking-tight">Admin Control Plane</h1>
-      </div>
+  <div class="admin-workspace">
+    <a class="workspace-skip" href="#workspace-main">跳到主要内容</a>
+    <aside class="workspace-sidebar">
+      <RouterLink class="workspace-brand" to="/dashboard">
+        <span class="workspace-mark" aria-hidden="true">C</span>
+        <span><strong>Chat Book</strong><small>管理工作台</small></span>
+      </RouterLink>
 
-      <nav class="mt-6 flex flex-1 flex-col gap-6 overflow-y-auto">
-        <div v-for="group in adminNavigation" :key="group.title" class="flex flex-col gap-2">
-          <h2 class="text-cb-text-secondary px-2 text-xs font-semibold tracking-[0.24em] uppercase">
-            {{ group.title }}
-          </h2>
-          <div class="flex flex-col gap-1">
-            <RouterLink
-              v-for="item in group.items"
-              :key="item.href"
-              :to="item.href"
-              :class="[
-                'menu-item flex items-center justify-between rounded-2xl px-3 py-3 text-sm font-medium transition',
-                { active: route.path === item.href },
-              ]"
-            >
-              <span>{{ item.label }}</span>
-              <span v-if="route.path === item.href" class="h-2 w-2 rounded-full bg-cb-primary" />
-            </RouterLink>
-          </div>
+      <button
+        class="panel-action-button workspace-menu-toggle"
+        type="button"
+        aria-controls="workspace-navigation"
+        :aria-expanded="menuOpen"
+        @click="menuOpen = !menuOpen"
+      >
+        {{ menuOpen ? "关闭菜单" : "菜单" }}
+      </button>
+
+      <nav id="workspace-navigation" class="workspace-navigation" :class="{ 'is-open': menuOpen }" aria-label="管理导航">
+        <RouterLink class="workspace-link workspace-home" to="/dashboard">工作台</RouterLink>
+        <div v-for="group in adminNavigation" :key="group.title" class="workspace-nav-group">
+          <p>{{ group.title }}</p>
+          <RouterLink v-for="item in group.items" :key="item.href" class="workspace-link" :to="item.href">
+            {{ item.label }}
+          </RouterLink>
         </div>
       </nav>
     </aside>
 
-    <div class="admin-main-layout flex min-h-screen flex-col">
-      <header
-        class="border-cb-border bg-cb-bg-card sticky top-0 z-30 flex min-h-16 flex-wrap items-center justify-between gap-4 border-b px-6 py-4"
-        style="backdrop-filter: var(--cb-card-backdrop); -webkit-backdrop-filter: var(--cb-card-backdrop)"
-      >
-        <div class="min-w-0">
-          <p class="header-kicker">Admin Control Plane</p>
-          <div class="breadcrumb-row">
-            <template v-for="(item, index) in breadcrumbs" :key="`${item.href}-${index}`">
-              <span v-if="index > 0">/</span>
-              <span :class="{ 'is-current': index === breadcrumbs.length - 1 }">{{ item.label }}</span>
-            </template>
-          </div>
-          <p v-if="currentNav" class="header-subtitle">{{ currentNav.description }}</p>
-        </div>
-
-        <div class="flex flex-wrap items-center gap-3">
-          <div class="header-segment">
-            <button
-              v-for="option in themeStore.themes"
-              :key="option.value"
-              :class="['header-segment-button', { 'is-active': themeStore.currentTheme === option.value }]"
-              type="button"
-              @click="themeStore.setTheme(option.value)"
-            >
-              {{ option.label }}
-            </button>
-          </div>
-
-          <div class="header-profile">
-            <div class="header-avatar">
-              <span class="text-sm font-semibold">A</span>
-            </div>
-            <div class="min-w-0">
-              <strong>{{ authStore.user?.username ?? "Admin" }}</strong>
-              <span>
-                {{ authStore.user?.role === "admin" ? "管理员" : "受限账号" }}
-                <template v-if="authStore.user"> · UID {{ authStore.user.userId }}</template>
-              </span>
-            </div>
-          </div>
-
-          <button class="header-action-button" type="button" @click="handleLogout">退出登录</button>
+    <div class="workspace-frame">
+      <header class="workspace-header">
+        <p class="workspace-location">
+          <RouterLink v-if="currentNav" to="/dashboard">工作台</RouterLink>
+          <span v-if="currentNav" aria-hidden="true">/</span>
+          <span aria-current="page">{{ currentNav?.label ?? "工作台" }}</span>
+        </p>
+        <div class="workspace-account">
+          <span class="workspace-avatar" aria-hidden="true">{{ username.slice(0, 1).toUpperCase() }}</span>
+          <span class="workspace-username">{{ username }}</span>
+          <button class="header-action-button" type="button" @click="handleLogout">退出</button>
         </div>
       </header>
 
-      <main class="flex-1 p-6">
+      <main id="workspace-main" class="workspace-main" tabindex="-1">
         <RouterView />
       </main>
     </div>
@@ -82,22 +50,22 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref, watch } from "vue";
 import { RouterLink, RouterView, useRoute, useRouter } from "vue-router";
-import { adminNavigation, buildBreadcrumbs, findCurrentNav } from "@/data/admin-config";
+import { adminNavigation, findCurrentNav } from "@/data/admin-config";
 import { useAuthStore } from "@/stores/auth";
-import { useThemeStore } from "@/stores/theme";
 
 const route = useRoute();
 const router = useRouter();
 const authStore = useAuthStore();
-const themeStore = useThemeStore();
-
+const menuOpen = ref(false);
 const currentNav = computed(() => findCurrentNav(route.path));
-const breadcrumbs = computed(() => buildBreadcrumbs(route.path));
+const username = computed(() => authStore.user?.username || "管理员");
+
+watch(() => route.path, () => { menuOpen.value = false; });
 
 async function handleLogout() {
   await authStore.logout();
-  router.replace("/login");
+  await router.replace("/login");
 }
 </script>

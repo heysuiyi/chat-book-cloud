@@ -150,6 +150,13 @@ export type AdminSystemTag = {
   articleCount?: number;
 };
 
+export type AdminTagMapping = {
+  authorTagId: number;
+  authorTagName: string;
+  articleCount: number;
+  systemTags: AdminSystemTag[];
+};
+
 export type AdminSystemTagFormValues = {
   id?: number;
   name: string;
@@ -238,4 +245,13 @@ export type InteractionReviewStats = {
   hiddenCount: number;
   deletedCount: number;
   abnormalCount: number;
+};
+
+export type SitePageViewStats = {
+  total: number;
+  today: number;
+  uniqueVisitors?: number;
+  todayUniqueVisitors?: number;
+  daily: { date: string; views: number; uniqueVisitors?: number }[];
+  pages: { page: string; views: number }[];
 };

@@ -1,37 +1,21 @@
 <template>
   <section class="page-shell">
-    <div class="page-hero compact">
-      <p class="eyebrow">Content Operations</p>
-      <h1>内容管理与存量运营</h1>
-      <p class="hero-copy">
-        审核通过后的文章仍需要长期治理。后台内容管理模块负责全站内容检索、上下架、人工巡检、
-        数据追踪和专题运营入口。
-      </p>
-    </div>
-
-    <div class="metric-grid compact-grid">
-      <article class="metric-card">
-        <p class="metric-label">已发布</p>
-        <h2>{{ publishedCount }}</h2>
-        <p class="metric-detail">用于首页推荐、热度监控和专题运营</p>
-      </article>
-      <article class="metric-card">
-        <p class="metric-label">草稿</p>
-        <h2>{{ draftCount }}</h2>
-        <p class="metric-detail">可作为创作者召回和创作漏斗分析依据</p>
-      </article>
-      <article class="metric-card">
-        <p class="metric-label">已删除</p>
-        <h2>{{ deletedCount }}</h2>
-        <p class="metric-detail">仅管理员可见，可执行恢复</p>
-      </article>
-    </div>
+    <div class="workspace-intro">
+        <h1>查找文章</h1>
+      </div>
 
     <section class="panel">
+      <nav class="workspace-statuses" aria-label="按文章状态查看">
+        <RouterLink
+          v-for="option in statusOptions"
+          :key="option.label"
+          :to="{ path: '/articles/content', query: { ...route.query, page: undefined, status: option.status } }"
+          :aria-current="(route.query.status ?? undefined) === option.status ? 'true' : undefined"
+        >{{ option.label }}</RouterLink>
+      </nav>
       <div class="panel-header">
         <div>
-          <p class="section-kicker">Filters</p>
-          <h3>内容筛选与检索</h3>
+          <h2>筛选文章</h2>
         </div>
       </div>
       <div class="toolbar-grid">
@@ -42,16 +26,6 @@
             placeholder="搜索标题或摘要"
             @keydown.enter="applyFilters"
           />
-        </label>
-        <label class="field">
-          <span>状态</span>
-          <select v-model="filter.status">
-            <option :value="null">全部状态</option>
-            <option :value="0">草稿</option>
-            <option :value="1">待审核</option>
-            <option :value="2">已发布</option>
-            <option :value="-1">已删除</option>
-          </select>
         </label>
         <label class="field">
           <span>分类</span>
@@ -83,8 +57,7 @@
       <section class="panel">
         <div class="panel-header">
           <div>
-            <p class="section-kicker">Content Table</p>
-            <h3>内容资产视图</h3>
+            <h2>文章 <span class="meta-line">· {{ articlePage.total }} 篇</span></h2>
           </div>
         </div>
 
@@ -92,13 +65,14 @@
           <label class="review-select-toggle">
             <input
               :checked="allSelected"
+              :indeterminate.prop="selectedIds.length > 0 && !allSelected"
               :disabled="submitting || !articlePage.list.length"
               type="checkbox"
               @change="toggleAllSelection"
             />
             <span>当前页全选</span>
           </label>
-          <div class="inline-actions">
+          <div v-if="selectedIds.length" class="inline-actions">
             <span class="pill pill-neutral">已选 {{ selectedIds.length }} 篇</span>
             <button
               class="panel-action-button"
@@ -163,6 +137,7 @@
                 <td>
                   <input
                     :checked="selectedIds.includes(article.id)"
+                    :aria-label="`选择《${article.title}》`"
                     :disabled="submitting"
                     type="checkbox"
                     @change="toggleSelection(article.id)"
@@ -266,12 +241,13 @@
       :description="errorMessage"
       tone="warning"
     />
+    <p v-else-if="!articlePage" class="meta-line" role="status">正在读取文章…</p>
   </section>
 </template>
 
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { useRoute, useRouter } from "vue-router";
+import { RouterLink, useRoute, useRouter } from "vue-router";
 import PaginationControls from "@/components/shared/PaginationControls.vue";
 import { confirmAction } from "@/composables/useConfirmDialog";
 import RequestStatePanel from "@/components/shared/RequestStatePanel.vue";
@@ -298,12 +274,28 @@ const submitting = ref(false);
 const message = ref("");
 const errorMessage = ref("");
 
-const filter = ref<ContentPageParams>({
-  keyword: (route.query.keyword as string) || "",
-  status: route.query.status != null ? Number(route.query.status) : null,
-  category: route.query.category != null ? Number(route.query.category) : null,
-  contentType: route.query.contentType != null ? Number(route.query.contentType) : null,
-});
+const statusOptions = [
+  { label: "全部", status: undefined },
+  { label: "已发布", status: "2" },
+  { label: "待审核", status: "1" },
+  { label: "草稿", status: "0" },
+  { label: "已删除", status: "-1" },
+] as const;
+
+function queryNumber(value: unknown) {
+  return typeof value === "string" && value.trim() && Number.isFinite(Number(value)) ? Number(value) : null;
+}
+
+function filtersFromRoute(): ContentPageParams {
+  return {
+    keyword: typeof route.query.keyword === "string" ? route.query.keyword : "",
+    status: queryNumber(route.query.status),
+    category: queryNumber(route.query.category),
+    contentType: queryNumber(route.query.contentType),
+  };
+}
+
+const filter = ref(filtersFromRoute());
 
 function parsePositiveInt(value: unknown, fallback: number) {
   const parsed = Number(value);
@@ -312,15 +304,6 @@ function parsePositiveInt(value: unknown, fallback: number) {
 
 const page = computed(() => parsePositiveInt(route.query.page, 1));
 
-const publishedCount = computed(
-  () => articlePage.value?.list.filter((a) => a.status === 2).length ?? 0
-);
-const draftCount = computed(
-  () => articlePage.value?.list.filter((a) => a.status === 0).length ?? 0
-);
-const deletedCount = computed(
-  () => articlePage.value?.list.filter((a) => a.status === -1).length ?? 0
-);
 const allSelected = computed(
   () =>
     !!articlePage.value?.list.length &&
@@ -337,16 +320,28 @@ function buildQuery(nextPage: number) {
   return q;
 }
 
+let requestId = 0;
+
 async function loadContent() {
+  const request = ++requestId;
   try {
     errorMessage.value = "";
-    articlePage.value = await getContentArticlesPage({
-      ...filter.value,
+    const result = await getContentArticlesPage({
+      ...filtersFromRoute(),
       pageNo: page.value,
       pageSize: 10,
     });
+    if (request !== requestId) return;
+    articlePage.value = result;
     selectedIds.value = [];
+    if (!result.list.length && page.value > 1) {
+      await router.replace({
+        path: "/articles/content",
+        query: { ...route.query, page: Math.max(1, Math.min(page.value - 1, result.totalPages)) },
+      });
+    }
   } catch (error) {
+    if (request !== requestId) return;
     errorMessage.value =
       error instanceof BrowserApiError
         ? error.message
@@ -364,7 +359,7 @@ function resetFilters() {
 }
 
 function handlePageChange(nextPage: number) {
-  router.push({ path: "/articles/content", query: buildQuery(nextPage) });
+  router.push({ path: "/articles/content", query: { ...route.query, page: nextPage > 1 ? nextPage : undefined } });
 }
 
 function toggleSelection(id: number) {
@@ -415,12 +410,11 @@ async function runBatchAction(fn: (ids: number[]) => Promise<void>, ids: number[
 }
 
 async function handlePublish(article: ContentArticle) {
-  console.log(article);
   const confirmed = await confirmAction({
     title: `发布文章 ${article.title}`,
     description: "发布后文章会进入线上可见状态，并参与前台分发与运营曝光。",
     confirmText: "确认发布",
-    badge: "Content Operations",
+    badge: "文章管理",
   });
 
   if (!confirmed) return;
@@ -432,7 +426,7 @@ async function handleUnpublish(article: ContentArticle) {
     title: `下架文章 ${article.title}`,
     description: "下架后文章将停止对外展示，但仍保留后台治理与恢复能力。",
     confirmText: "确认下架",
-    badge: "Content Operations",
+    badge: "文章管理",
     tone: "warning",
   });
 
@@ -443,10 +437,10 @@ async function handleUnpublish(article: ContentArticle) {
 async function handleDelete(article: ContentArticle) {
   const confirmed = await confirmAction({
     title: `删除文章 ${article.title}`,
-    description: "删除后该文章会从内容资产视图移除。",
-    note: "此操作不可恢复，请确认该文章不再需要保留。",
+    description: "删除后文章将停止公开展示，并移入「已删除」。",
+    note: "可以在「已删除」中将文章恢复为草稿。",
     confirmText: "确认删除",
-    badge: "Content Operations",
+    badge: "文章管理",
     tone: "danger",
   });
 
@@ -456,10 +450,10 @@ async function handleDelete(article: ContentArticle) {
 
 async function handleRestore(article: ContentArticle) {
   const confirmed = await confirmAction({
-    title: `恢复文章 #${article.title}`,
-    description: "恢复后文章会回到可运营状态，并重新出现在内容管理列表中。",
+    title: `恢复《${article.title}》`,
+    description: "恢复后文章回到草稿。",
     confirmText: "确认恢复",
-    badge: "Content Operations",
+    badge: "文章管理",
   });
 
   if (!confirmed) return;
@@ -475,7 +469,7 @@ async function handleBatchPublish() {
     title: `批量发布 ${selectedIds.value.length} 篇文章`,
     description: "这些文章会同时进入线上分发流程，请确认内容已经满足运营要求。",
     confirmText: "确认批量发布",
-    badge: "Content Operations",
+    badge: "文章管理",
   });
 
   if (!confirmed) return;
@@ -491,7 +485,7 @@ async function handleBatchUnpublish() {
     title: `批量下架 ${selectedIds.value.length} 篇文章`,
     description: "下架后这些文章会同时停止对外展示。",
     confirmText: "确认批量下架",
-    badge: "Content Operations",
+    badge: "文章管理",
     tone: "warning",
   });
 
@@ -506,10 +500,10 @@ async function handleBatchDelete() {
   }
   const confirmed = await confirmAction({
     title: `批量删除 ${selectedIds.value.length} 篇文章`,
-    description: "这些文章会从内容资产列表中统一移除。",
-    note: "此操作不可恢复，请确认批量范围无误。",
+    description: "这些文章将停止公开展示，并移入「已删除」。",
+    note: "可以在「已删除」中将文章恢复为草稿。",
     confirmText: "确认批量删除",
-    badge: "Content Operations",
+    badge: "文章管理",
     tone: "danger",
   });
 
@@ -517,6 +511,14 @@ async function handleBatchDelete() {
   await runBatchAction(batchDeleteArticles, [...selectedIds.value], "删除");
 }
 
-// Sync filter from URL query
-watch(page, loadContent, { immediate: true });
+watch(
+  () => route.query,
+  () => {
+    filter.value = filtersFromRoute();
+    articlePage.value = null;
+    selectedIds.value = [];
+    void loadContent();
+  },
+  { immediate: true },
+);
 </script>

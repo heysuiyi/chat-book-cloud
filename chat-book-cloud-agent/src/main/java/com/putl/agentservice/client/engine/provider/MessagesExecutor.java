@@ -1,5 +1,8 @@
-package com.putl.agentservice.client.engine;
+package com.putl.agentservice.client.engine.provider;
 
+import com.putl.agentservice.client.engine.request.ArticleAiRequest;
+import com.putl.agentservice.client.engine.stream.StreamingCancelledException;
+import com.putl.agentservice.client.engine.stream.StreamingControl;
 import com.anthropic.client.AnthropicClient;
 import com.anthropic.core.http.StreamResponse;
 import com.anthropic.errors.AnthropicServiceException;
@@ -9,6 +12,7 @@ import com.anthropic.models.messages.MessageCreateParams;
 import com.anthropic.models.messages.MessageDeltaUsage;
 import com.anthropic.models.messages.RawContentBlockDelta;
 import com.anthropic.models.messages.RawMessageStreamEvent;
+import com.putl.agentservice.config.ModelVendor;
 import com.putl.agentservice.model.vo.AiInvocationResult;
 import org.springframework.util.StringUtils;
 
@@ -19,26 +23,22 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
-public class AnthropicExecutor implements ArticleModelProvider {
+/** Anthropic 和 MiniMax 共用的 Messages 请求及流式响应处理。 */
+abstract class MessagesExecutor {
 
-    @Override
-    public String id() {
-        return providerId;
-    }
-
-    private final String providerId;
+    private final ModelVendor vendor;
     private final AnthropicClient anthropicClient;
     private final AnthropicRequestFactory requestFactory;
 
     /**
-     * 构造 Anthropic 执行器
+     * 构造使用指定厂商客户端的 Messages 执行器
      *
-     * @param providerId 厂商配置标识
+     * @param vendor 对应厂商
      * @param anthropicClient 该厂商独立的 Messages SDK 客户端
      * @param requestFactory 该厂商的凭证及请求格式转换
      */
-    public AnthropicExecutor(String providerId, AnthropicClient anthropicClient, AnthropicRequestFactory requestFactory) {
-        this.providerId = providerId;
+    protected MessagesExecutor(ModelVendor vendor, AnthropicClient anthropicClient, AnthropicRequestFactory requestFactory) {
+        this.vendor = vendor;
         this.anthropicClient = anthropicClient;
         this.requestFactory = requestFactory;
     }
@@ -49,7 +49,6 @@ public class AnthropicExecutor implements ArticleModelProvider {
      * @param request 请求参数
      * @return AI 调用结果，包含响应文本、token 消耗和延迟
      */
-    @Override
     public AiInvocationResult<String> execute(ArticleAiRequest request) {
         MessageCreateParams params = requestFactory.toParams(request);
         Instant startedAt = Instant.now();
@@ -68,18 +67,6 @@ public class AnthropicExecutor implements ArticleModelProvider {
                 response.model().asString());
     }
 
-    /**
-     * 执行流式 AI 调用
-     *
-     * @param request        请求参数
-     * @param chunkConsumer  内容块回调，用于处理流式响应
-     * @return AI 调用结果
-     */
-    public AiInvocationResult<String> executeStream(ArticleAiRequest request, Consumer<String> chunkConsumer) {
-        return executeStream(request, chunkConsumer, StreamingControl.noop());
-    }
-
-    @Override
     public AiInvocationResult<String> executeStream(ArticleAiRequest request,
                                                     Consumer<String> chunkConsumer,
                                                     StreamingControl streamingControl) {
@@ -142,13 +129,13 @@ public class AnthropicExecutor implements ArticleModelProvider {
         safeStreamingControl.throwIfCancelled();
         int latencyMs = toInt(Duration.between(startedAt, Instant.now()).toMillis());
         if (!StringUtils.hasText(content.toString())) {
-            throw new IllegalStateException("Anthropic 流式响应未返回可解析的文本内容");
+            throw new IllegalStateException(vendor.displayName() + " 流式响应未返回可解析的文本内容");
         }
         return new AiInvocationResult<>(content.toString(), tokenInput.get(), tokenOutput.get(), latencyMs, model.get());
     }
 
     private IllegalStateException providerError(AnthropicServiceException ex) {
-        return new IllegalStateException(providerId + " 请求失败（HTTP " + ex.statusCode() + "）");
+        return new IllegalStateException(vendor.displayName() + " 请求失败（HTTP " + ex.statusCode() + "）");
     }
 
     /**
@@ -165,7 +152,7 @@ public class AnthropicExecutor implements ArticleModelProvider {
                 .filter(StringUtils::hasText)
                 .collect(Collectors.joining("\n"));
         if (!StringUtils.hasText(text)) {
-            throw new IllegalStateException("Anthropic 未返回可解析的文本内容");
+            throw new IllegalStateException(vendor.displayName() + " 未返回可解析的文本内容");
         }
         return text;
     }

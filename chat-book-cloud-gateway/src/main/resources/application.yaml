@@ -217,3 +217,5 @@ authentication:
       pattern: /api/article/tag-map/**
     - name: admin-review-api
       pattern: /api/interaction/admin/review/**
+    - name: admin-site-page-view-api
+      pattern: /api/interaction/admin/page-view/stats

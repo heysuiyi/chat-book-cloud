@@ -2,7 +2,7 @@ package com.putl.agentservice.runtime;
 
 import com.putl.agentservice.client.ArticleAiGateway;
 import com.putl.agentservice.model.dto.AgentModelSelection;
-import com.putl.agentservice.client.engine.StreamingControl;
+import com.putl.agentservice.client.engine.stream.StreamingControl;
 import com.putl.agentservice.client.engine.ArticleAiContext;
 import com.putl.agentservice.enums.NotebookMode;
 import com.putl.agentservice.enums.DraftEditMode;

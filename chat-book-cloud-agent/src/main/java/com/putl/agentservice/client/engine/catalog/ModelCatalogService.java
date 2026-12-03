@@ -1,8 +1,9 @@
-package com.putl.agentservice.client.engine;
+package com.putl.agentservice.client.engine.catalog;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.putl.agentservice.config.AgentModelProperties;
+import com.putl.agentservice.config.ModelVendor;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
@@ -14,6 +15,7 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -24,9 +26,6 @@ import java.util.regex.Pattern;
 @Service
 public class ModelCatalogService {
 
-    private static final List<String> PROVIDERS = List.of("minimax", "deepseek", "openai", "anthropic");
-    private static final Map<String, String> LABELS = Map.of(
-            "minimax", "MiniMax", "deepseek", "DeepSeek", "openai", "OpenAI", "anthropic", "Anthropic");
     private static final List<String> LEVELS = List.of("none", "minimal", "low", "medium", "high", "xhigh", "max");
     private static final Pattern MODEL_ID = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}");
     private static final Duration CACHE_TTL = Duration.ofMinutes(5);
@@ -47,9 +46,9 @@ public class ModelCatalogService {
      * @return 固定厂商及其配置状态
      */
     public Providers providers() {
-        return new Providers(properties.defaultProviderId(), PROVIDERS.stream()
-                .map(id -> new Provider(id, LABELS.get(id), configured(id), supportsDiscovery(id),
-                        model(id, properties.settings(id).getModel().getChat())))
+        return new Providers(properties.defaultProviderId(), Arrays.stream(ModelVendor.values())
+                .map(vendor -> new Provider(vendor.id(), vendor.displayName(), configured(vendor.id()), vendor.dynamicCatalog(),
+                        model(vendor.id(), properties.settings(vendor.id()).getModel().getChat())))
                 .toList());
     }
 
@@ -60,9 +59,9 @@ public class ModelCatalogService {
      * @return 模型与能力档位以及本次目录来源
      */
     public Catalog list(String id) {
-        requireProvider(id);
-        if (!supportsDiscovery(id) || !configured(id)) return new Catalog("preset", presets(id));
-        return cached.compute(id, (key, old) -> {
+        ModelVendor vendor = ModelVendor.resolve(id);
+        if (!vendor.dynamicCatalog() || !configured(vendor.id())) return new Catalog("preset", presets(vendor.id()));
+        return cached.compute(vendor.id(), (key, old) -> {
             Instant now = Instant.now();
             if (old != null && now.isBefore(old.expiresAt())) return old;
             try {
@@ -86,7 +85,7 @@ public class ModelCatalogService {
      * @throws IllegalArgumentException 厂商或 ID 无效
      */
     public Model model(String provider, String id) {
-        requireProvider(provider);
+        provider = ModelVendor.resolve(provider).id();
         if (id == null || !MODEL_ID.matcher(id).matches()) throw new IllegalArgumentException("模型 ID 格式无效");
         CachedCatalog entry = cached.get(provider);
         if (entry != null) {
@@ -98,7 +97,6 @@ public class ModelCatalogService {
     }
 
     public boolean configured(String id) {
-        requireProvider(id);
         return StringUtils.hasText(properties.settings(id).getApiKey());
     }
 
@@ -201,14 +199,6 @@ public class ModelCatalogService {
             mode = "budget";
         }
         return new Model(id, id, levels, mode, null);
-    }
-
-    private boolean supportsDiscovery(String id) {
-        return !"minimax".equals(id);
-    }
-
-    private void requireProvider(String id) {
-        if (id == null || !PROVIDERS.contains(id)) throw new IllegalArgumentException("未知模型厂商");
     }
 
     /**

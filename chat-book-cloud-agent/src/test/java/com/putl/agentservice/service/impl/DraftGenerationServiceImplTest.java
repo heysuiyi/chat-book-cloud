@@ -1,6 +1,6 @@
 package com.putl.agentservice.service.impl;
 
-import com.putl.agentservice.client.engine.StreamingCancelledException;
+import com.putl.agentservice.client.engine.stream.StreamingCancelledException;
 import com.putl.agentservice.client.ArticleAiGateway;
 import com.putl.agentservice.runtime.ArticleAgentRuntime;
 import com.putl.agentservice.constants.AgentStreamEventConstants;

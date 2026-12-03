@@ -1,6 +1,5 @@
-package com.putl.agentservice.client.engine;
+package com.putl.agentservice.client.engine.request;
 
-import com.anthropic.models.messages.MessageParam;
 import com.putl.agentservice.enums.AgentMessageRole;
 import com.putl.agentservice.mapper.entity.AgentMessageDO;
 import org.springframework.stereotype.Component;
@@ -12,26 +11,6 @@ import java.util.stream.Collectors;
 
 @Component
 public class AgentMessageAssembler {
-
-    /**
-     * 将内部消息列表转换为 Anthropic 消息格式
-     *
-     * @param messages 内部消息列表
-     * @return Anthropic MessageParam 列表
-     */
-    public List<MessageParam> toAnthropicMessages(List<AgentMessageDO> messages) {
-        if (messages == null || messages.isEmpty()) {
-            return List.of();
-        }
-        return messages.stream()
-                .filter(Objects::nonNull)
-                .filter(message -> StringUtils.hasText(message.getContent()))
-                .map(message -> MessageParam.builder()
-                        .role(toAnthropicRole(message.getRole()))
-                        .content(normalizeMessageContent(message))
-                        .build())
-                .collect(Collectors.toList());
-    }
 
     public List<ArticleAiRequest.Message> toArticleMessages(List<AgentMessageDO> messages) {
         if (messages == null || messages.isEmpty()) {
@@ -59,19 +38,6 @@ public class AgentMessageAssembler {
                 .filter(message -> StringUtils.hasText(message.getContent()))
                 .map(message -> resolveRoleName(message.getRole()) + ": " + message.getContent())
                 .collect(Collectors.joining("\n\n"));
-    }
-
-    /**
-     * 将内部角色转换为 Anthropic 角色
-     *
-     * @param role 内部消息角色
-     * @return Anthropic 消息角色
-     */
-    private MessageParam.Role toAnthropicRole(AgentMessageRole role) {
-        if (role == AgentMessageRole.ASSISTANT) {
-            return MessageParam.Role.ASSISTANT;
-        }
-        return MessageParam.Role.USER;
     }
 
     private ArticleAiRequest.Role toArticleRole(AgentMessageRole role) {

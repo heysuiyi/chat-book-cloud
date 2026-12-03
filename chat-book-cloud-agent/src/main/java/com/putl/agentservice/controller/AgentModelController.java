@@ -1,6 +1,6 @@
 package com.putl.agentservice.controller;
 
-import com.putl.agentservice.client.engine.ModelCatalogService;
+import com.putl.agentservice.client.engine.catalog.ModelCatalogService;
 import fun.amireux.chat.book.framework.common.pojo.CommonResult;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;

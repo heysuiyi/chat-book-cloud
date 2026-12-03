@@ -1,43 +1,17 @@
 <template>
   <section class="page-shell">
-    <div class="page-hero compact">
-      <p class="eyebrow">System Tag Governance</p>
-      <h1>系统标签治理与推荐语义</h1>
-      <p class="hero-copy">
-        系统标签只面向后台治理、推荐和分发。作者标签前台展示，系统标签在这里按维度、编码和状态进行维护。
-      </p>
-    </div>
-
-    <div class="metric-grid compact-grid">
-      <article class="metric-card">
-        <p class="metric-label">系统标签总量</p>
-        <h2>{{ systemTagPage?.total ?? 0 }}</h2>
-        <p class="metric-detail">真实数据来自 /article/system-tag/page</p>
-      </article>
-      <article class="metric-card">
-        <p class="metric-label">活跃标签</p>
-        <h2>{{ activeCount }}</h2>
-        <p class="metric-detail">当前全量列表中的 ACTIVE 状态数量</p>
-      </article>
-      <article class="metric-card">
-        <p class="metric-label">标签维度</p>
-        <h2>{{ dimensionCount }}</h2>
-        <p class="metric-detail">topic / stack / scene / intent / audience</p>
-      </article>
-      <article class="metric-card">
-        <p class="metric-label">当前分页</p>
-        <h2>{{ systemTagPage?.pageNo ?? 1 }}/{{ systemTagPage?.totalPages ?? 1 }}</h2>
-        <p class="metric-detail">支持按维度与状态筛选</p>
-      </article>
-    </div>
+    <div class="workspace-intro">
+        <h1>维护标签</h1>
+        <p>文章数统计已关联的文章。可通过下方的「作者标签映射」为已有文章同步系统标签。</p>
+      </div>
 
     <section class="panel">
       <div class="panel-header">
         <div>
-          <p class="section-kicker">Operations</p>
-          <h3>系统标签筛选与 CRUD</h3>
+          <h2>系统标签 <span v-if="systemTagPage" class="meta-line">· {{ systemTagPage.total }} 个</span></h2>
         </div>
         <div class="inline-actions">
+          <a class="panel-action-button" href="#author-tag-mappings">作者标签映射</a>
           <button class="panel-action-button" type="button" @click="loadSystemTags">刷新</button>
           <button class="panel-action-button primary" type="button" @click="openCreateDialog">新增系统标签</button>
         </div>
@@ -55,13 +29,13 @@
           <span>状态</span>
           <select :value="currentStatus || 'all'" @change="handleStatusChange">
             <option value="all">全部状态</option>
-            <option value="ACTIVE">ACTIVE</option>
-            <option value="DISABLED">DISABLED</option>
+            <option value="ACTIVE">启用</option>
+            <option value="DISABLED">停用</option>
           </select>
         </label>
         <label class="field">
           <span>关键词</span>
-          <input :value="currentKeyword" placeholder="搜索名称 / code / 描述" @change="handleKeywordChange" />
+          <input :value="currentKeyword" placeholder="搜索名称 / 编码 / 描述" @change="handleKeywordChange" @keydown.enter.prevent="handleKeywordChange" />
         </label>
       </div>
 
@@ -96,7 +70,7 @@
               <td><span class="pill pill-neutral">{{ tag.dimension }}</span></td>
               <td>
                 <span :class="['pill', tag.status === 'ACTIVE' ? 'pill-safe' : 'pill-danger']">
-                  {{ tag.status }}
+                  {{ tag.status === "ACTIVE" ? "启用" : tag.status === "DISABLED" ? "停用" : tag.status }}
                 </span>
               </td>
               <td class="mono">{{ tag.sort }} / {{ tag.recommendWeight }}</td>
@@ -123,11 +97,12 @@
       />
     </section>
 
+    <TagMappingPanel @applied="loadSystemTags" />
+
     <div v-if="dialogOpen" class="dialog-backdrop" role="presentation" @click="dialogOpen = false">
       <section class="dialog-panel" role="dialog" aria-modal="true" @click.stop>
         <div class="panel-header">
           <div>
-            <p class="section-kicker">{{ dialogMode === "create" ? "Create System Tag" : "Edit System Tag" }}</p>
             <h3>{{ dialogMode === "create" ? "新增系统标签" : "编辑系统标签" }}</h3>
           </div>
           <button class="header-icon-button" type="button" @click="dialogOpen = false">x</button>
@@ -161,8 +136,8 @@
             <label class="field">
               <span>状态</span>
               <select v-model="formValues.status">
-                <option value="ACTIVE">ACTIVE</option>
-                <option value="DISABLED">DISABLED</option>
+                <option value="ACTIVE">启用</option>
+                <option value="DISABLED">停用</option>
               </select>
             </label>
             <label class="field">
@@ -194,12 +169,12 @@
 import { computed, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import PaginationControls from "@/components/shared/PaginationControls.vue";
+import TagMappingPanel from "./TagMappingPanel.vue";
 import { confirmAction } from "@/composables/useConfirmDialog";
 import {
   BrowserApiError,
   createSystemTag,
   deleteSystemTag,
-  getSystemTagList,
   getSystemTagsPage,
   updateSystemTag,
 } from "@/services/admin-api";
@@ -223,7 +198,6 @@ const initialFormState: AdminSystemTagFormValues = {
 };
 
 const systemTagPage = ref<PaginatedResult<AdminSystemTag> | null>(null);
-const allSystemTags = ref<AdminSystemTag[]>([]);
 const dialogOpen = ref(false);
 const dialogMode = ref<DialogMode>("create");
 const formValues = ref<AdminSystemTagFormValues>({ ...initialFormState });
@@ -241,13 +215,14 @@ const size = computed(() => parsePositiveInt(route.query.size, 12));
 const currentDimension = computed(() => (typeof route.query.dimension === "string" ? route.query.dimension : undefined));
 const currentStatus = computed(() => (typeof route.query.status === "string" ? route.query.status : undefined));
 const currentKeyword = computed(() => (typeof route.query.keyword === "string" ? route.query.keyword : ""));
-const activeCount = computed(() => allSystemTags.value.filter((tag) => tag.status === "ACTIVE").length);
-const dimensionCount = computed(() => new Set(allSystemTags.value.map((tag) => tag.dimension)).size);
 
 function buildQuery(nextPage = page.value, overrides?: Partial<Record<"dimension" | "status" | "keyword", string | undefined>>) {
-  const dimension = overrides?.dimension ?? currentDimension.value;
-  const status = overrides?.status ?? currentStatus.value;
-  const keyword = overrides?.keyword ?? currentKeyword.value;
+  const { dimension, status, keyword } = {
+    dimension: currentDimension.value,
+    status: currentStatus.value,
+    keyword: currentKeyword.value,
+    ...overrides,
+  };
   return {
     ...(nextPage > 1 ? { page: String(nextPage) } : {}),
     ...(size.value !== 12 ? { size: String(size.value) } : {}),
@@ -260,18 +235,13 @@ function buildQuery(nextPage = page.value, overrides?: Partial<Record<"dimension
 async function loadSystemTags() {
   try {
     errorMessage.value = "";
-    const [pageResult, listResult] = await Promise.all([
-      getSystemTagsPage({
-        page: page.value,
-        size: size.value,
-        keyword: currentKeyword.value || null,
-        dimension: currentDimension.value || null,
-        status: currentStatus.value || null,
-      }),
-      getSystemTagList(),
-    ]);
-    systemTagPage.value = pageResult;
-    allSystemTags.value = listResult;
+    systemTagPage.value = await getSystemTagsPage({
+      page: page.value,
+      size: size.value,
+      keyword: currentKeyword.value || null,
+      dimension: currentDimension.value || null,
+      status: currentStatus.value || null,
+    });
   } catch (error) {
     errorMessage.value =
       error instanceof BrowserApiError ? error.message : "系统标签数据读取失败，请稍后重试。";

@@ -1,212 +1,150 @@
 <template>
   <section class="page-shell">
-    <template v-if="reviewPage">
-      <div class="page-hero compact">
-        <p class="eyebrow">Editorial Review</p>
-        <h1>文章审核工作台</h1>
-        <p class="hero-copy">
-          待审核列表、单条审核、批量审核和详情侧栏已经统一到浏览器端，当前可直接查看摘要、分类、内容类型与标签信息。
-        </p>
-      </div>
+    <div class="workspace-intro">
+      <h1>审核文章</h1>
+      <p>从队列选择文章，查看投稿信息后通过或退回。</p>
+    </div>
 
-      <div class="metric-grid compact-grid">
-        <article class="metric-card">
-          <p class="metric-label">待审核文章</p>
-          <h2>{{ reviewPage.total }}</h2>
-          <p class="metric-detail">真实数据来自 /article/adminArticlePage</p>
-        </article>
-        <article class="metric-card">
-          <p class="metric-label">当前页作者</p>
-          <h2>{{ authorCount }}</h2>
-          <p class="metric-detail">可联动用户治理与风险巡检</p>
-        </article>
-        <article class="metric-card">
-          <p class="metric-label">审核动作接口</p>
-          <h2>3</h2>
-          <p class="metric-detail">已接通通过、驳回和批量审核</p>
-        </article>
-      </div>
+    <p v-if="message" class="form-message success" role="status">{{ message }}</p>
+    <p v-if="errorMessage && !rejectDialog" class="form-message error" role="alert">
+      {{ errorMessage }}
+      <button v-if="loadFailed" class="inline-link" type="button" @click="loadReviewPage()">重新加载</button>
+    </p>
 
-      <section v-if="focusedArticle" class="panel">
-        <div class="panel-header">
-          <div>
-            <p class="section-kicker">Detail Overview</p>
-            <h3>文章详情概览</h3>
-          </div>
-          <span class="pill pill-neutral">Article #{{ focusedArticle.id }}</span>
-        </div>
-        <div class="stack-list">
-          <article class="stack-item">
-            <div class="stack-title-row">
-              <h4>{{ focusedArticle.title }}</h4>
-              <span class="pill pill-neutral">{{ contentTypeMap[focusedArticle.contentType ?? -1] || "未标记类型" }}</span>
-            </div>
-            <p>{{ focusedArticle.summary }}</p>
-            <p class="meta-line">
-              作者 {{ focusedArticle.userName }} / 分类 {{ articleCategoryMap[focusedArticle.category] || "未分类" }} /
-              创建于 {{ focusedArticle.createdAt }}
-            </p>
-            <div class="chip-row">
-              <span v-for="tagName in focusedArticle.authorTags || []" :key="`${focusedArticle.id}-author-${tagName}`" class="chip">
-                {{ tagName }}
-              </span>
-              <span v-if="(focusedArticle.authorTags || []).length === 0" class="chip">未关联作者标签</span>
-            </div>
-            <div class="chip-row">
-              <span v-for="tagName in focusedArticle.systemTags || []" :key="`${focusedArticle.id}-system-${tagName}`" class="chip">
-                系统: {{ tagName }}
-              </span>
-              <span v-if="(focusedArticle.systemTags || []).length === 0" class="chip">未生成系统标签</span>
-            </div>
-          </article>
-          <article class="stack-item">
-            <div class="stack-title-row">
-              <h4>互动数据</h4>
-              <span class="pill pill-safe">已接通</span>
-            </div>
-            <p class="mono">
-              浏览 {{ focusedArticle.viewCount }} / 评论 {{ focusedArticle.commentCount }} / 点赞 {{ focusedArticle.praiseCount }} / 收藏 {{ focusedArticle.collectCount }}
-            </p>
-          </article>
-        </div>
-      </section>
-
-      <section class="panel">
-        <div class="panel-header">
-          <div>
-            <p class="section-kicker">Pending Queue</p>
-            <h3>待审核内容队列</h3>
-          </div>
-        </div>
-
-        <RequestStatePanel
-          v-if="reviewPage.list.length === 0"
-          title="当前没有待审核文章"
-          description="审核队列为空，后续可继续增强正文详情与审核历史。"
-        />
-
-        <div v-else class="stack-list">
-          <div class="review-bulk-bar">
-            <label class="review-select-toggle">
-              <input
-                :checked="allSelected"
-                :disabled="submitting || reviewPage.list.length === 0"
-                type="checkbox"
-                @change="toggleAllSelection"
-              />
-              <span>当前页全选</span>
-            </label>
-
-            <div class="inline-actions">
-              <span class="pill pill-neutral">已选 {{ selectedIds.length }} 篇</span>
-              <button class="panel-action-button" :disabled="submitting || selectedIds.length === 0" type="button" @click="selectedIds = []">
-                清空选择
-              </button>
-              <button
-                class="panel-action-button primary"
-                :disabled="submitting || selectedIds.length === 0"
-                type="button"
-                @click="handleBatchApprove"
-              >
-                {{ submitting ? "处理中..." : "批量通过" }}
-              </button>
-              <button
-                class="panel-action-button"
-                :disabled="submitting || selectedIds.length === 0"
-                type="button"
-                @click="openBatchReject"
-              >
-                批量驳回
-              </button>
-            </div>
-          </div>
-
-          <p v-if="message" class="form-message success">{{ message }}</p>
-          <p v-if="errorMessage" class="form-message error">{{ errorMessage }}</p>
-
-          <article v-for="article in reviewPage.list" :key="article.id" :id="`review-${article.id}`" class="review-card">
-            <div class="review-card-top">
-              <div>
-                <h4>{{ article.title }}</h4>
-                <p class="meta-line">
-                  作者 {{ article.userName }} / 分类 {{ articleCategoryMap[article.category] || "未分类" }} /
-                  类型 {{ contentTypeMap[article.contentType ?? -1] || "未标记类型" }} /
-                  互动 V {{ article.viewCount }} · C {{ article.commentCount }} · P {{ article.praiseCount }}
-                </p>
-              </div>
-              <span class="pill pill-warn">待审核</span>
-            </div>
-
-            <p class="review-summary">{{ article.summary }}</p>
-
-            <div class="chip-row">
-              <span class="chip">{{ contentTypeMap[article.contentType ?? -1] || "未标记类型" }}</span>
-              <span v-for="tagName in article.authorTags || []" :key="`${article.id}-author-${tagName}`" class="chip">{{ tagName }}</span>
-              <span v-if="(article.authorTags || []).length === 0" class="chip">未关联作者标签</span>
-              <span v-for="tagName in article.systemTags || []" :key="`${article.id}-system-${tagName}`" class="chip">系统: {{ tagName }}</span>
-              <span v-if="(article.systemTags || []).length === 0" class="chip">未生成系统标签</span>
-              <span v-if="focusId === article.id" class="chip">当前聚焦文章</span>
-            </div>
-
-            <div class="review-card-actions">
-              <label class="review-select-toggle">
-                <input
-                  :checked="selectedIds.includes(article.id)"
-                  :disabled="submitting"
-                  type="checkbox"
-                  @change="toggleSelection(article.id)"
-                />
-                <span>纳入批量处理</span>
-              </label>
-
-              <div class="inline-actions">
-                <button class="table-action-button" :disabled="submitting" type="button" @click="handleApprove(article.id)">
-                  通过
-                </button>
-                <button class="table-action-button danger" :disabled="submitting" type="button" @click="openSingleReject(article)">
-                  驳回
-                </button>
-                <button class="table-action-button" type="button" @click="focusArticle(article.id)">查看详情</button>
-              </div>
-            </div>
-
-            <div class="review-footer">
-              <span class="mono">Article #{{ article.id }}</span>
-              <span class="mono">{{ article.createdAt }}</span>
-            </div>
-          </article>
-
-          <PaginationControls
-            :page="reviewPage.pageNo"
-            :total="reviewPage.total"
-            :total-pages="reviewPage.totalPages"
-            @change="handlePageChange"
-          />
-        </div>
-      </section>
-    </template>
-
+    <p v-if="!reviewPage && loading" class="meta-line" role="status">正在读取审核队列…</p>
     <RequestStatePanel
-      v-else-if="errorMessage"
-      title="文章审核页暂时不可用"
-      :description="errorMessage"
-      tone="warning"
+      v-else-if="reviewPage && !reviewPage.list.length"
+      title="当前没有待审核文章"
+      description="新的投稿会出现在这里。"
     />
 
+    <div v-else-if="reviewPage" class="review-workspace" :aria-busy="loading">
+      <section class="panel review-queue" aria-labelledby="review-queue-heading">
+        <div class="review-queue-top">
+          <h2 id="review-queue-heading" ref="queueHeading" tabindex="-1">待审队列</h2>
+          <span class="pill pill-neutral">{{ reviewPage.total }} 篇</span>
+        </div>
+
+        <div class="review-bulk-bar">
+          <label class="review-select-toggle">
+            <input
+              :checked="allSelected"
+              :indeterminate.prop="selectedIds.length > 0 && !allSelected"
+              :disabled="busy"
+              type="checkbox"
+              @change="toggleAllSelection"
+            />
+            <span>全选本页</span>
+          </label>
+          <button
+            v-if="selectedIds.length"
+            class="inline-link"
+            :disabled="busy"
+            type="button"
+            @click="selectedIds = []"
+          >取消选择</button>
+        </div>
+
+        <ul class="review-queue-list">
+          <li
+            v-for="article in reviewPage.list"
+            :id="`review-${article.id}`"
+            :key="article.id"
+            :class="{ 'is-current': focusedArticle?.id === article.id }"
+          >
+            <input
+              :checked="selectedIds.includes(article.id)"
+              :disabled="busy"
+              :aria-label="`选择《${article.title}》用于批量审核`"
+              type="checkbox"
+              @change="toggleSelection(article.id)"
+            />
+            <RouterLink
+              :to="{ path: '/articles/review', query: buildQuery(page, article.id) }"
+              :aria-current="focusedArticle?.id === article.id ? 'true' : undefined"
+              @click="revealArticle"
+            >
+              <strong>{{ article.title }}</strong>
+              <small>{{ article.userName }} · {{ article.createdAt }}</small>
+            </RouterLink>
+          </li>
+        </ul>
+
+        <PaginationControls
+          :page="reviewPage.pageNo"
+          :total="reviewPage.total"
+          :total-pages="reviewPage.totalPages"
+          @change="handlePageChange"
+        />
+      </section>
+
+      <section v-if="focusedArticle" ref="preview" class="panel review-preview" tabindex="-1" aria-labelledby="review-title">
+        <div class="review-preview-heading">
+          <div class="chip-row">
+            <span class="pill pill-warn">待审核</span>
+            <span class="meta-line">文章 #{{ focusedArticle.id }}</span>
+            <button class="inline-link review-back-link" type="button" @click="queueHeading?.focus()">回到待审队列</button>
+          </div>
+          <h2 id="review-title">{{ focusedArticle.title }}</h2>
+          <p class="meta-line">{{ focusedArticle.userName }} · {{ focusedArticle.createdAt }}</p>
+          <div class="chip-row">
+            <span class="chip">{{ articleCategoryMap[focusedArticle.category] || "未分类" }}</span>
+            <span v-if="contentTypeMap[focusedArticle.contentType ?? -1]" class="chip">{{ contentTypeMap[focusedArticle.contentType ?? -1] }}</span>
+          </div>
+        </div>
+
+        <div class="review-preview-body">
+          <h3>投稿摘要</h3>
+          <p>{{ focusedArticle.summary || "作者未填写摘要。" }}</p>
+        </div>
+
+        <dl class="review-context">
+          <div v-if="focusedArticle.authorTags?.length">
+            <dt>作者标签</dt>
+            <dd class="chip-row"><span v-for="tag in focusedArticle.authorTags" :key="tag" class="chip">{{ tag }}</span></dd>
+          </div>
+          <div v-if="focusedArticle.systemTags?.length">
+            <dt>系统标签</dt>
+            <dd class="chip-row"><span v-for="tag in focusedArticle.systemTags" :key="tag" class="chip">{{ tag }}</span></dd>
+          </div>
+          <div>
+            <dt>互动</dt>
+            <dd>浏览 {{ focusedArticle.viewCount }} · 评论 {{ focusedArticle.commentCount }} · 点赞 {{ focusedArticle.praiseCount }} · 收藏 {{ focusedArticle.collectCount }}</dd>
+          </div>
+        </dl>
+
+        <div class="review-decision">
+          <template v-if="selectedIds.length">
+            <p>已选择 {{ selectedIds.length }} 篇</p>
+            <div class="inline-actions">
+              <button class="panel-action-button danger" :disabled="busy" type="button" @click="openBatchReject">批量退回</button>
+              <button class="panel-action-button primary" :disabled="busy" type="button" @click="handleBatchApprove">批量通过</button>
+            </div>
+          </template>
+          <template v-else>
+            <p>处理当前文章</p>
+            <div class="inline-actions">
+              <button class="panel-action-button danger" :disabled="busy" type="button" @click="openSingleReject(focusedArticle)">退回修改</button>
+              <button class="panel-action-button primary" :disabled="busy" type="button" @click="handleApprove(focusedArticle)">通过审核</button>
+            </div>
+          </template>
+        </div>
+      </section>
+    </div>
+
     <div v-if="rejectDialog" class="dialog-backdrop" role="presentation">
-      <section class="dialog-panel" role="dialog" aria-modal="true">
+      <section class="dialog-panel" role="dialog" aria-modal="true" aria-labelledby="review-reject-title" @keydown.esc="!submitting && closeRejectDialog()">
         <div class="panel-header">
           <div>
-            <p class="section-kicker">Reject Review</p>
-            <h3>{{ rejectDialog.title }}</h3>
+            <h3 id="review-reject-title">{{ rejectDialog.title }}</h3>
           </div>
-          <span class="pill pill-danger">需要记录驳回原因</span>
         </div>
 
         <form class="dialog-form" @submit.prevent="handleRejectSubmit">
           <label class="field">
             <span>驳回原因</span>
             <textarea
+              ref="reasonField"
               v-model="rejectReason"
               :disabled="submitting"
               placeholder="请填写结构化驳回原因，例如：封面与内容不符、摘要过短、存在违规描述。"
@@ -216,12 +154,14 @@
 
           <p class="form-message">驳回后文章会退回草稿态，审核日志会记录审核人、时间和原因。</p>
 
+          <p v-if="errorMessage" class="form-message error" role="alert">{{ errorMessage }}</p>
+
           <div class="dialog-actions">
             <button class="panel-action-button" :disabled="submitting" type="button" @click="closeRejectDialog">
               取消
             </button>
             <button class="panel-action-button primary" :disabled="submitting" type="submit">
-              {{ submitting ? "提交中..." : "确认驳回" }}
+              {{ submitting ? "提交中..." : "确认退回" }}
             </button>
           </div>
         </form>
@@ -231,8 +171,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
-import { useRoute, useRouter } from "vue-router";
+import { computed, nextTick, ref, watch } from "vue";
+import { RouterLink, useRoute, useRouter } from "vue-router";
 import PaginationControls from "@/components/shared/PaginationControls.vue";
 import { confirmAction } from "@/composables/useConfirmDialog";
 import RequestStatePanel from "@/components/shared/RequestStatePanel.vue";
@@ -248,7 +188,6 @@ import type { PaginatedResult, ReviewAction, ReviewArticle } from "@/types/admin
 
 type RejectDialogState =
   | {
-      mode: "single" | "batch";
       articleIds: number[];
       title: string;
     }
@@ -273,12 +212,23 @@ function parsePositiveInt(value: unknown, fallback: number) {
 const page = computed(() => parsePositiveInt(route.query.page, 1));
 const size = computed(() => parsePositiveInt(route.query.size, 8));
 const focusId = computed(() => parsePositiveInt(route.query.focus, 0));
-const focusedArticle = computed(() => reviewPage.value?.list.find((article) => article.id === focusId.value));
-const authorCount = computed(() => new Set(reviewPage.value?.list.map((article) => article.userId) ?? []).size);
+const preview = ref<HTMLElement>();
+const queueHeading = ref<HTMLElement>();
+const reasonField = ref<HTMLTextAreaElement>();
+const loading = ref(false);
+const loadFailed = ref(false);
+const busy = computed(() => submitting.value || loading.value || loadFailed.value);
+let requestId = 0;
+
+const focusedArticle = computed(() => {
+  const articles = reviewPage.value?.list;
+  return articles?.find((article) => article.id === focusId.value) ?? articles?.[0];
+});
 const allSelected = computed(
-  () => !!reviewPage.value?.list.length && reviewPage.value.list.every((article) => selectedIds.value.includes(article.id))
+  () => !!reviewPage.value?.list.length && reviewPage.value.list.every((article) => selectedIds.value.includes(article.id)),
 );
-function buildQuery(nextPage = page.value, nextFocus = focusId.value || undefined) {
+
+function buildQuery(nextPage = page.value, nextFocus?: number) {
   return {
     ...(nextFocus ? { focus: String(nextFocus) } : {}),
     ...(nextPage > 1 ? { page: String(nextPage) } : {}),
@@ -286,30 +236,45 @@ function buildQuery(nextPage = page.value, nextFocus = focusId.value || undefine
   };
 }
 
-async function loadReviewPage() {
+async function loadReviewPage(advanceAfter?: number) {
+  const request = ++requestId;
+  loading.value = true;
+  loadFailed.value = false;
+  errorMessage.value = "";
   try {
-    errorMessage.value = "";
-    const pageResult = await getReviewArticlesPage({ page: page.value, size: size.value });
-    reviewPage.value = pageResult;
+    const result = await getReviewArticlesPage({ page: page.value, size: size.value });
+    if (request !== requestId) return;
+
+    reviewPage.value = result;
     selectedIds.value = [];
 
-    if (reviewPage.value.list.length === 0 && reviewPage.value.total > 0 && page.value > 1) {
-      router.replace({ path: "/articles/review", query: buildQuery(page.value - 1) });
+    if (!result.list.length && page.value > 1) {
+      await router.replace({ path: "/articles/review", query: buildQuery(Math.max(1, Math.min(page.value - 1, result.totalPages))) });
+    } else if (advanceAfter !== undefined) {
+      const next = result.list[Math.min(advanceAfter, result.list.length - 1)];
+      await router.replace({ path: "/articles/review", query: buildQuery(page.value, next?.id) });
     }
   } catch (error) {
-    errorMessage.value =
-      error instanceof BrowserApiError
-        ? error.message
-        : "审核列表读取失败，请确认网关地址和文章后台接口是否可访问。";
+    if (request !== requestId) return;
+    loadFailed.value = true;
+    errorMessage.value = error instanceof BrowserApiError ? error.message : "审核队列读取失败，请稍后重试。";
+  } finally {
+    if (request === requestId) loading.value = false;
   }
 }
 
 function handlePageChange(nextPage: number) {
-  router.push({ path: "/articles/review", query: buildQuery(nextPage) });
+  if (loading.value || submitting.value) return;
+  void router.push({ path: "/articles/review", query: buildQuery(nextPage) });
 }
 
-function focusArticle(articleId: number) {
-  router.push({ path: "/articles/review", query: buildQuery(page.value, articleId), hash: `#review-${articleId}` });
+function revealArticle(event: MouseEvent) {
+  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+
+  void nextTick(() => {
+    preview.value?.focus({ preventScroll: true });
+    preview.value?.scrollIntoView({ block: "nearest" });
+  });
 }
 
 function toggleSelection(articleId: number) {
@@ -324,6 +289,14 @@ function toggleAllSelection() {
 }
 
 async function runReviewAction(articleIds: number[], action: ReviewAction, reason?: string) {
+  const current = focusedArticle.value;
+  let advanceAfter: number | undefined;
+  if (current && articleIds.includes(current.id)) {
+    const articles = reviewPage.value?.list ?? [];
+    const currentIndex = articles.findIndex((article) => article.id === current.id);
+    advanceAfter = articles.slice(0, currentIndex).filter((article) => !articleIds.includes(article.id)).length;
+  }
+
   try {
     submitting.value = true;
     errorMessage.value = "";
@@ -345,7 +318,9 @@ async function runReviewAction(articleIds: number[], action: ReviewAction, reaso
     }
 
     closeRejectDialog();
-    await loadReviewPage();
+    await loadReviewPage(advanceAfter);
+    await nextTick();
+    preview.value?.focus({ preventScroll: true });
   } catch (error) {
     errorMessage.value = error instanceof BrowserApiError ? error.message : "审核操作失败，请稍后重试。";
   } finally {
@@ -353,16 +328,16 @@ async function runReviewAction(articleIds: number[], action: ReviewAction, reaso
   }
 }
 
-async function handleApprove(articleId: number) {
+async function handleApprove(article: ReviewArticle) {
   const confirmed = await confirmAction({
-    title: `通过文章 #${articleId}`,
-    description: "通过后文章会结束审核流程，并进入后续内容运营阶段。",
+    title: `通过《${article.title}》`,
+    description: "通过后文章会发布。",
     confirmText: "确认通过",
-    badge: "Editorial Review",
+    badge: "文章审核",
   });
 
   if (!confirmed) return;
-  await runReviewAction([articleId], "APPROVE");
+  await runReviewAction([article.id], "APPROVE");
 }
 
 async function handleBatchApprove() {
@@ -375,7 +350,7 @@ async function handleBatchApprove() {
     title: `批量通过 ${selectedIds.value.length} 篇文章`,
     description: "这些文章会同时完成审核，请确认抽检已经完成。",
     confirmText: "确认批量通过",
-    badge: "Editorial Review",
+    badge: "文章审核",
   });
 
   if (!confirmed) return;
@@ -386,9 +361,8 @@ function openSingleReject(article: ReviewArticle) {
   errorMessage.value = "";
   rejectReason.value = "";
   rejectDialog.value = {
-    mode: "single",
     articleIds: [article.id],
-    title: `驳回文章 #${article.id}`,
+    title: `退回《${article.title}》`,
   };
 }
 
@@ -401,9 +375,8 @@ function openBatchReject() {
   errorMessage.value = "";
   rejectReason.value = "";
   rejectDialog.value = {
-    mode: "batch",
     articleIds: selectedIds.value,
-    title: `批量驳回 ${selectedIds.value.length} 篇文章`,
+    title: `批量退回 ${selectedIds.value.length} 篇文章`,
   };
 }
 
@@ -424,10 +397,11 @@ async function handleRejectSubmit() {
 }
 
 watch(
-  () => route.fullPath,
+  [page, size],
   () => {
     void loadReviewPage();
   },
   { immediate: true }
 );
+watch(rejectDialog, (dialog) => { if (dialog) reasonField.value?.focus(); }, { flush: "post" });
 </script>

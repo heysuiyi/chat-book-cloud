@@ -13,6 +13,7 @@ import type {
   AdminOperationLog,
   AdminSystemTag,
   AdminSystemTagFormValues,
+  AdminTagMapping,
   AdminUser,
   ArticleReviewResult,
   CommonApiResponse,
@@ -23,6 +24,7 @@ import type {
   InteractionReview,
   InteractionReviewPage,
   InteractionReviewStats,
+  SitePageViewStats,
   PaginatedResult,
   ReviewAction,
   ReviewArticle,
@@ -326,7 +328,7 @@ function mapReviewArticle(article: BackendReviewArticle): ReviewArticle {
     userId: article.userId,
     title: article.title,
     cover: article.cover,
-    summary: article.abstractText || "接口尚未返回文章摘要。",
+    summary: article.abstractText ?? "",
     userName: article.userName,
     authorAvatar: article.authorAvatar,
     category: article.category,
@@ -378,6 +380,10 @@ export function getCurrentAdminUser(options?: {
   return requestBrowser<CurrentAdminUser>("/user/bySelf", { method: "GET" }, options);
 }
 
+export function getSitePageViewStats(days: 7 | 30) {
+  return requestBrowser<SitePageViewStats>(`/interaction/admin/page-view/stats?days=${days}`, { method: "GET" });
+}
+
 export async function getInteractionReviewStats(): Promise<InteractionReviewStats> {
   const result = await requestBrowser<BackendInteractionReviewStats>("/interaction/admin/review/stats", { method: "GET" });
   return mapInteractionReviewStats(result);
@@ -410,7 +416,7 @@ export async function getDashboardSnapshot(): Promise<DashboardSnapshot> {
         trend: "实时",
       },
       {
-        label: "评论治理告警",
+        label: "已屏蔽或删除的评论",
         value: formatCount(interactionStats.abnormalCount),
         detail: "来自 /interaction/admin/review/stats 的异常评论统计",
         trend: "评论治理",
@@ -525,6 +531,35 @@ export async function getSystemTagsPage(params?: {
 
 export function getSystemTagList() {
   return requestBrowser<AdminSystemTag[]>("/article/system-tag/list", { method: "GET" });
+}
+
+export async function getTagMappingsPage(page: number, size: number, keyword: string) {
+  const result = await requestBrowser<BackendPageResult<AdminTagMapping>>("/article/tag-map/page", {
+    method: "POST",
+    body: JSON.stringify({ pageNo: page, pageSize: size, keyword }),
+  });
+  return mapPageResult(result, page, size);
+}
+
+export function updateTagMapping(authorTagId: number, systemTagIds: number[]) {
+  return requestBrowser<void>("/article/tag-map/update", {
+    method: "POST",
+    body: JSON.stringify({ authorTagId, systemTagIds }),
+  });
+}
+
+export function applyTagMapping(authorTagId: number) {
+  return requestBrowser<void>("/article/tag-map/batch-apply", {
+    method: "POST",
+    body: JSON.stringify({ authorTagIds: [authorTagId] }),
+  });
+}
+
+export function batchAddTagMappings(authorTagIds: number[], systemTagIds: number[]) {
+  return requestBrowser<void>("/article/tag-map/batch-add", {
+    method: "POST",
+    body: JSON.stringify({ authorTagIds, systemTagIds }),
+  });
 }
 
 export function createSystemTag(values: AdminSystemTagFormValues) {

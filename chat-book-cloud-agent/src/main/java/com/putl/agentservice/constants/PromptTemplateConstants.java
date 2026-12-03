@@ -9,11 +9,6 @@ public final class PromptTemplateConstants {
     private PromptTemplateConstants() {
     }
 
-    /**
-     * 多轮对话模板，用于 chat() 方法。
-     */
-    public static final String ARTICLE_CHAT = "article_chat_v1.txt";
-
     public static final String ARTICLE_DISCUSS = "article_discuss_v1.txt";
 
     public static final String ARTICLE_LEARN = "article_learn_v1.txt";

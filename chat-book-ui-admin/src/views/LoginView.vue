@@ -1,39 +1,10 @@
 <template>
-  <div class="login-shell">
-    <section class="login-showcase">
-      <div class="login-showcase-badge">
-        <span>后台访问控制</span>
-      </div>
-      <h1>Chat Book 后台管理台</h1>
-      <p>
-        已将原来的 Next.js 管理端重构为 Vite + Vue 3，保留原有主题变量、接口契约和后台信息架构，
-        以获得更快的本地热更新和更轻的前端构建链。
-      </p>
-
-      <div class="login-showcase-grid">
-        <article>
-          <strong>迁移重点</strong>
-          <span>移除 Next 服务端依赖，改为浏览器端 API 层、Vue Router 守卫和 Pinia 会话状态。</span>
-        </article>
-        <article>
-          <strong>已保留</strong>
-          <span>后台导航、主题系统、标签 CRUD、文章审核和页面布局风格。</span>
-        </article>
-        <article>
-          <strong>性能收益</strong>
-          <span>本地开发只需 Vite dev server，无需等待 Next App Router 的服务端重编译。</span>
-        </article>
-      </div>
-    </section>
-
+  <div class="login-shell login-workspace">
     <section class="login-panel">
       <div class="login-panel-head">
-        <div class="login-panel-icon">
-          <span class="text-base font-semibold">A</span>
-        </div>
+        <span class="workspace-mark" aria-hidden="true">C</span>
         <div>
-          <p class="eyebrow">Admin Login</p>
-          <h2>使用管理员账号进入后台</h2>
+          <h1>Chat Book 管理工作台</h1>
         </div>
       </div>
 
@@ -69,7 +40,7 @@
           :disabled="submitting || checking || !username.trim() || !password"
           type="submit"
         >
-          {{ submitting ? "登录中..." : "进入后台" }}
+          {{ submitting ? "登录中..." : "登录" }}
         </button>
       </form>
     </section>

@@ -1,9 +1,9 @@
 package com.putl.agentservice.client.task;
 
-import com.putl.agentservice.client.engine.AgentMessageAssembler;
-import com.putl.agentservice.client.engine.AiResponseParser;
-import com.putl.agentservice.client.engine.ArticleAiRequest;
-import com.putl.agentservice.client.engine.ArticleAiRequestFactory;
+import com.putl.agentservice.client.engine.request.AgentMessageAssembler;
+import com.putl.agentservice.client.engine.response.AiResponseParser;
+import com.putl.agentservice.client.engine.request.ArticleAiRequest;
+import com.putl.agentservice.client.engine.request.ArticleAiRequestFactory;
 import com.putl.agentservice.client.engine.ArticleAiContext;
 import com.putl.agentservice.config.AgentModelProperties;
 import com.putl.agentservice.constants.PromptTemplateConstants;
@@ -25,7 +25,7 @@ public class ArticleChatTask extends AbstractAnthropicArticleAiTask<AgentAssista
      */
     public ArticleChatTask(AgentModelProperties properties,
                            ArticleAiRequestFactory requestFactory,
-                           com.putl.agentservice.client.engine.PromptTemplateService promptTemplateService,
+                           com.putl.agentservice.client.engine.request.PromptTemplateService promptTemplateService,
                            AgentMessageAssembler agentMessageAssembler,
                            AiResponseParser aiResponseParser) {
         super(properties, requestFactory, promptTemplateService, agentMessageAssembler, aiResponseParser);

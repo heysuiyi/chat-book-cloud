@@ -1,5 +1,6 @@
 package com.putl.agentservice.client.engine;
 
+import com.putl.agentservice.client.engine.request.ArticleAiRequest;
 /**
  * 单个文章任务的提示词构造和结果解析契约。
  * Runtime 决定采用哪个任务，执行引擎使用本契约连接任务与模型供应商。

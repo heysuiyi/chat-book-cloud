@@ -37,4 +37,19 @@ public interface AuthorTagSystemTagMapMapper extends BaseMapper<AuthorTagSystemT
             </script>
             """)
     void insertBatch(@Param("list") List<AuthorTagSystemTagMapDO> mappings);
+
+    @Insert("""
+            <script>
+            INSERT INTO author_tag_system_tag_map (author_tag_id, system_tag_id, source, confidence, status)
+            SELECT author_tag.id, system_tag.id, 'ADMIN', 1.00, 'ACTIVE'
+            FROM author_tag CROSS JOIN system_tag
+            WHERE author_tag.id IN
+            <foreach collection='authorTagIds' item='id' open='(' separator=',' close=')'>#{id}</foreach>
+            AND system_tag.id IN
+            <foreach collection='systemTagIds' item='id' open='(' separator=',' close=')'>#{id}</foreach>
+            ON DUPLICATE KEY UPDATE status = 'ACTIVE'
+            </script>
+            """)
+    void addMappings(@Param("authorTagIds") List<Integer> authorTagIds,
+                     @Param("systemTagIds") List<Integer> systemTagIds);
 }

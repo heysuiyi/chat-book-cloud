@@ -1,8 +1,11 @@
-package com.putl.agentservice.client.engine;
+package com.putl.agentservice.client.engine.provider;
 
+import com.putl.agentservice.client.engine.request.ArticleAiRequest;
+import com.putl.agentservice.client.engine.stream.StreamingControl;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.putl.agentservice.config.AgentModelProperties;
+import com.putl.agentservice.config.ModelVendor;
 import com.putl.agentservice.model.vo.AiInvocationResult;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
@@ -32,13 +35,13 @@ public class DeepSeekExecutor implements ArticleModelProvider {
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
 
     public DeepSeekExecutor(AgentModelProperties properties, ObjectMapper json) {
-        settings = properties.settings("deepseek");
+        settings = properties.settings(ModelVendor.DEEPSEEK.id());
         this.json = json;
     }
 
     @Override
     public String id() {
-        return "deepseek";
+        return ModelVendor.DEEPSEEK.id();
     }
 
     @Override

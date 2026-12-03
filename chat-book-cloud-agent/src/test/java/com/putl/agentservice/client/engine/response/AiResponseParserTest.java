@@ -1,4 +1,4 @@
-package com.putl.agentservice.client.engine;
+package com.putl.agentservice.client.engine.response;
 
 import com.putl.agentservice.constants.AgentMessageTypeConstants;
 import com.putl.agentservice.model.vo.AgentAssistantMessage;
