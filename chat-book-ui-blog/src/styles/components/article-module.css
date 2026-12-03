@@ -92,28 +92,6 @@
   color: var(--color-primary);
 }
 
-.article-page .article-end .article-list {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-}
-
-.article-page .article-end .article-item + .article-item {
-  border-top: 1px solid var(--article-header-divider);
-}
-
-.article-page .article-end .related-article-link {
-  display: block;
-  padding: 10px 0;
-  color: var(--article-meta-value);
-  text-decoration: none;
-  overflow-wrap: anywhere;
-}
-
-.article-page .article-end .related-article-link:hover {
-  color: var(--color-primary);
-}
-
 .article-page .article-right {
   position: sticky;
   top: var(--reader-top);
@@ -264,8 +242,7 @@
 }
 
 .article-action:focus-visible,
-.viewer-toc .toc-item:focus-visible,
-.related-article-link:focus-visible {
+.viewer-toc .toc-item:focus-visible {
   outline: 2px solid var(--color-primary);
   outline-offset: -2px;
 }

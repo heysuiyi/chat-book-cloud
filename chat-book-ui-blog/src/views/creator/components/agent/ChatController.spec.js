@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import ChatController from './ChatController.vue';
 
 const mockStore = vi.hoisted(() => ({
+    sessionHeading: '',
     currentSceneLabel: '讨论共创',
     nextSceneLabel: '首稿生成',
     currentSceneSubtitle: '围绕主题逐步收敛',
@@ -61,6 +62,7 @@ vi.mock('@/views/creator/components/agent/InteractiveFormCard.vue', () => ({
 
 describe('ChatController', () => {
     beforeEach(() => {
+        mockStore.sessionHeading = '';
         mockStore.currentSceneLabel = '讨论共创';
         mockStore.nextSceneLabel = '首稿生成';
         mockStore.currentSceneSubtitle = '围绕主题逐步收敛';
@@ -80,6 +82,25 @@ describe('ChatController', () => {
         mockStore.latestUserEditableMessage = '';
         mockStore.visibleMessages = [];
         vi.clearAllMocks();
+    });
+
+    it('shows the current session title without the old scene badge', () => {
+        mockStore.sessionHeading = '城市骑行记录';
+        const wrapper = mount(ChatController);
+
+        expect(wrapper.get('.chat-toolbar h1').text()).toBe('城市骑行记录');
+        expect(wrapper.get('.chat-toolbar').text()).not.toContain('讨论共创');
+    });
+
+    it('omits an empty title row and keeps the draft action available for untitled conversations', () => {
+        mockStore.hasMessages = false;
+        const empty = mount(ChatController);
+        expect(empty.find('.chat-toolbar').exists()).toBe(false);
+
+        mockStore.hasMessages = true;
+        const untitled = mount(ChatController);
+        expect(untitled.find('.chat-toolbar h1').exists()).toBe(false);
+        expect(untitled.get('.primary-action-btn').text()).toBe('进入首稿生成');
     });
 
     it('renders streaming assistant messages with streaming renderer only', () => {
@@ -189,6 +210,38 @@ describe('ChatController', () => {
         expect(wrapper.find('.rich-text-viewer').exists()).toBe(false);
     });
 
+    it('opens the writing menu from the keyboard and preserves draft text when applying a starter', async () => {
+        mockStore.hasMessages = false;
+        const wrapper = mount(ChatController, { attachTo: document.body });
+        try {
+            const input = wrapper.get('textarea');
+            const trigger = wrapper.get('.writing-starters-trigger');
+            await trigger.trigger('keydown', { key: 'ArrowDown' });
+
+            const [ideas, angle] = document.querySelectorAll('.writing-starter');
+            expect(trigger.attributes('aria-expanded')).toBe('true');
+            await vi.waitFor(() => expect(document.activeElement).toBe(ideas));
+            angle.click();
+            await wrapper.vm.$nextTick();
+
+            const { value, selectionStart, selectionEnd } = input.element;
+            expect(value).toContain('切入点');
+            expect(value.slice(selectionStart, selectionEnd)).toBe('写作主题');
+            expect(document.activeElement).toBe(input.element);
+
+            await input.setValue('我想写城市骑行。');
+            await trigger.trigger('click');
+            document.querySelectorAll('.writing-starter')[2].click();
+            await wrapper.vm.$nextTick();
+
+            expect(input.element.value).toMatch(/^我想写城市骑行。\n\n帮我搭一个文章提纲/);
+            expect(mockStore.sendMessage).not.toHaveBeenCalled();
+            expect(trigger.attributes('aria-expanded')).toBe('false');
+        } finally {
+            wrapper.unmount();
+        }
+    });
+
     it('inserts a line break at the selection with Ctrl+Enter and sends with Enter', async () => {
         const wrapper = mount(ChatController);
         const input = wrapper.get('textarea');
@@ -265,7 +318,8 @@ describe('ChatController', () => {
             }
         });
 
-        await wrapper.findAll('button')[1].trigger('click');
+        expect(wrapper.find('.send-btn').exists()).toBe(false);
+        await wrapper.get('.interrupt-btn').trigger('click');
 
         expect(wrapper.find('.chat-input').element.value).toBe('这条消息还没写完');
         expect(mockStore.interruptChat).toHaveBeenCalled();

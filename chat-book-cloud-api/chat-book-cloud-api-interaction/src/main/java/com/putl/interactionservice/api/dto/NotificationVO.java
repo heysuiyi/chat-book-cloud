@@ -15,6 +15,9 @@ public class NotificationVO {
     private Integer id;
     @Schema(description = "Sender user ID")
     private Integer senderId;
+
+    @Schema(description = "Sender display name")
+    private String senderName;
     @Schema(description = "Action type: PRAISE/COLLECT/COMMENT/BROWSE")
     private String actionType;
     @Schema(description = "Article ID")

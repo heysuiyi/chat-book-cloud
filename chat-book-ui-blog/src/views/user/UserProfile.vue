@@ -46,13 +46,10 @@
                                     <div class="c-spinner"></div>
                                 </div>
                                 <template v-else>
-                                    <transition-group name="list-anim">
-                                        <div v-for="(post, index) in posts" :key="post.id" class="c-user-profile__post"
-                                            :style="{ '--delay': `${index * 0.05}s` }" @click="openArticle(post.id)">
-                                            <ArticleCard :post="post" />
-                                        </div>
-                                    </transition-group>
-                                    <div v-if="posts.length === 0" class="c-empty-panel c-user-profile__empty">
+                                    <ul v-if="posts.length" class="activity-list" aria-label="我的文章">
+                                        <ArticleListCard v-for="post in posts" :key="post.id" :post="post" />
+                                    </ul>
+                                    <div v-else class="c-empty-panel c-user-profile__empty">
                                         <p class="ui-empty">暂无文章</p>
                                     </div>
                                 </template>
@@ -136,17 +133,12 @@ import UiButton from '@/components/ui/UiButton.vue';
 import UiTabs from '@/components/ui/UiTabs.vue';
 import { UiIcon } from '@/components/ui/primitives.js';
 import { onMounted } from 'vue';
-import ArticleCard from "@/views/article/components/ArticleCard.vue";
+import ArticleListCard from '@/views/article/components/ArticleListCard.vue';
 import { Star, Eye as View } from '@/components/ui/icons.js';
-import router from "@/router/index.js";
 import { useProfileLogic } from "./Profile/_hooks/useProfileLogic.js";
 import { DEFAULT_SITE_THEME, useSiteTheme } from '@/composables/useSiteTheme.js';
 
 const profileTabs = [{ name: 'articles', label: '我的文章' }, { name: 'about', label: '关于我' }];
-
-const openArticle = (id) => {
-    router.push({ name: 'Article', params: { id } });
-};
 
 const {
     user,

@@ -7,9 +7,8 @@
             <button class="activity-action" type="button" @click="loadNotifications">重试</button>
         </div>
         <ul v-else-if="messages.length" class="activity-list" aria-label="通知列表">
-            <li v-for="message in messages" :key="message.id + ':' + message.actionType">
-                <MessageCard :message="message" />
-            </li>
+            <MessageCard v-for="message in messages" :key="message.id + ':' + message.actionType"
+                :message="message" />
         </ul>
         <p v-else class="activity-state">暂无通知</p>
     </div>

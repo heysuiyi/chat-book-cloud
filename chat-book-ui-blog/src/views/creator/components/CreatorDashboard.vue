@@ -67,17 +67,16 @@
                     </div>
                     <ChartNoAxesCombined class="ranking-icon" aria-hidden="true" />
                 </header>
-                <ol v-if="dashboard.topArticles.length" class="ranking-list">
-                    <li v-for="(article, index) in dashboard.topArticles" :key="article.articleId">
-                        <RouterLink :to="{ name: 'Article', params: { id: article.articleId } }" class="ranking-link">
-                            <span class="rank" aria-hidden="true">{{ index + 1 }}</span>
-                            <span class="rank-title" :title="article.title">{{ article.title }}</span>
-                            <span class="rank-value">{{ formatNumber(article.viewCount) }}</span>
+                <ol v-if="dashboard.topArticles.length" class="activity-list ranking-list">
+                    <ArticleListCard v-for="(article, index) in dashboard.topArticles" :key="article.articleId"
+                        :post="{ id: article.articleId, title: article.title, viewCount: article.viewCount }" heading="h3">
+                        <template #meta>
+                            <span class="rank">第 {{ index + 1 }} 名</span>
                             <span class="rank-track" aria-hidden="true">
-                                <span :style="{ width: (article.viewCount / dashboard.topArticles[0].viewCount * 100) + '%' }" />
+                                <span :style="{ width: (article.viewCount / Math.max(1, dashboard.topArticles[0].viewCount) * 100) + '%' }" />
                             </span>
-                        </RouterLink>
-                    </li>
+                        </template>
+                    </ArticleListCard>
                 </ol>
                 <p v-else class="ranking-empty">暂无有阅读记录的文章</p>
             </section>
@@ -88,6 +87,7 @@
 <script setup>
 import { computed, ref } from 'vue';
 import { Bookmark, ChartNoAxesCombined, Eye, FileCheck, MessageSquareMore, ThumbsUp } from '@/components/ui/icons.js';
+import ArticleListCard from '@/views/article/components/ArticleListCard.vue';
 
 const props = defineProps({
     dashboard: { type: Object, required: true }
@@ -211,7 +211,7 @@ function moveFocus(event, index) {
 
 .panel h2 { margin: 0; font-size: 16px; font-weight: 650; }
 .panel-header p { margin: 4px 0 0; font-size: 12px; color: var(--text-color-secondary); }
-.metric dd, .chart-summary, .chart, .rank-value { font-variant-numeric: tabular-nums; }
+.metric dd, .chart-summary, .chart { font-variant-numeric: tabular-nums; }
 
 .range {
     display: flex;
@@ -292,24 +292,13 @@ function moveFocus(event, index) {
 .days span:first-child { transform: translateX(-20%); }
 .days span:last-child { transform: translateX(-70%); }
 
-.ranking-list { display: grid; gap: 10px; margin: 15px 0 0; padding: 0; list-style: none; }
-.ranking-link {
-    display: grid;
-    grid-template-columns: 20px minmax(0, 1fr) auto;
-    align-items: center;
-    gap: 4px 8px;
-    color: inherit;
-    font-size: 13px;
-    text-decoration: none;
-}
-.ranking-link:hover .rank-title { color: var(--color-primary-active); text-decoration: underline; }
-.rank { color: var(--color-primary-active); font-size: 12px; text-align: center; }
-.rank-title { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.rank-value { font-weight: 650; }
-.rank-track { grid-column: 2 / -1; height: 4px; border-radius: 4px; background: var(--activity-tint); }
+.ranking-list { gap: 8px; margin-top: 15px; }
+.ranking-list > li { background: var(--bg-color-base); }
+.rank { color: var(--color-primary-active); }
+.rank-track { flex: 1 1 40px; height: 4px; border-radius: 4px; background: var(--activity-tint); }
 .rank-track span { display: block; height: 100%; border-radius: inherit; background: var(--chart-color); }
 .ranking-empty { margin: 36px 0; text-align: center; font-size: 13px; color: var(--text-color-secondary); }
-.range button:focus-visible, .column:focus-visible, .ranking-link:focus-visible {
+.range button:focus-visible, .column:focus-visible {
     outline: 2px solid var(--chart-color);
     outline-offset: 2px;
     z-index: 1;

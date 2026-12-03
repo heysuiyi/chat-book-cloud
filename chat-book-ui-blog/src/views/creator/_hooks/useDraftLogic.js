@@ -81,14 +81,3 @@ export function useDraftLogic() {
         handleDelete
     };
 }
-
-export function useDraftFormatter() {
-    const formatDate = (dateStr) => {
-        if (!dateStr) return '';
-        return dateStr.split('T')[0];
-    };
-
-    return {
-        formatDate
-    };
-}

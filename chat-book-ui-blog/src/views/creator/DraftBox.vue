@@ -7,18 +7,14 @@
             <button class="activity-action" type="button" @click="fetchDrafts">重试</button>
         </div>
         <ul v-else-if="drafts.length" class="activity-list" aria-label="草稿列表">
-            <li v-for="draft in drafts" :key="draft.id" class="activity-card activity-card--managed">
-                <span class="activity-icon" aria-hidden="true"><UiIcon><DocumentCopy /></UiIcon></span>
-                <div>
-                    <h2 class="activity-card-title">{{ draft.title || '无标题' }}</h2>
-                    <p v-if="draft.abstractText" class="activity-meta">{{ draft.abstractText }}</p>
-                    <p v-if="draft.updateTime" class="activity-meta">最后保存于 {{ formatDate(draft.updateTime) }}</p>
-                </div>
-                <div class="activity-card-actions">
+            <ArticleListCard v-for="draft in drafts" :key="draft.id" :post="draft" detailed
+                :to="{ name: 'Edit', params: { id: draft.id } }"
+                :timestamp="draft.updateTime ?? ''" date-label="最后保存于 ">
+                <template #actions>
                     <UiButton link type="primary" @click="handleEdit(draft)">编辑</UiButton>
                     <UiButton link type="danger" @click="handleDelete(draft)">删除</UiButton>
-                </div>
-            </li>
+                </template>
+            </ArticleListCard>
         </ul>
         <p v-else class="activity-state" role="status">暂无草稿</p>
 
@@ -32,13 +28,11 @@
 <script setup>
 import UiButton from '@/components/ui/UiButton.vue';
 import UiPagination from '@/components/ui/UiPagination.vue';
-import { UiIcon } from '@/components/ui/primitives.js';
-import { Files as DocumentCopy } from '@/components/ui/icons.js';
-import { useDraftLogic, useDraftFormatter } from './_hooks/useDraftLogic.js';
+import ArticleListCard from '@/views/article/components/ArticleListCard.vue';
+import { useDraftLogic } from './_hooks/useDraftLogic.js';
 
 const {
     drafts, totalDrafts, pageSize, currentPage, loading, failed, fetchDrafts,
     handlePageChange, handleEdit, handleDelete
 } = useDraftLogic();
-const { formatDate } = useDraftFormatter();
 </script>

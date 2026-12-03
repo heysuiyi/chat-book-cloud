@@ -47,7 +47,7 @@ public interface ArticleClient {
      * @param ids 文章ID列表
      * @return 文章列表信息
      */
-    @PostMapping("page/ids")
+    @PostMapping(USER_SERVICE_URL + "ids")
     CommonResult<List<ArticleListVO>> selectIds(@RequestBody List<Integer> ids);
 
     /**

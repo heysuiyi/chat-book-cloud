@@ -1,21 +1,24 @@
 <template>
-    <li class="article-row" :class="{ 'article-row--with-actions': $slots.actions }">
+    <li class="article-row">
         <div class="article-summary">
-            <h2 class="row-title">
-                <RouterLink :to="{ name: 'Article', params: { id: post.id } }">{{ post.title }}</RouterLink>
-            </h2>
+            <component :is="heading" class="row-title">
+                <RouterLink v-if="destination" :to="destination">{{ post.title || '无标题' }}</RouterLink>
+                <template v-else>{{ post.title || '无标题' }}</template>
+            </component>
             <p v-if="detailed && post.abstractText" class="row-description">{{ post.abstractText }}</p>
             <div class="row-meta">
-                <RouterLink v-if="postBoard" class="row-board"
-                    :data-tone="postBoard.tone" :to="boardLocation(postBoard)">
-                    {{ postBoard.title }}
-                </RouterLink>
-                <span v-if="post.userName" class="row-author">{{ post.userName }}</span>
-                <time v-if="date" :datetime="date">{{ date }}</time>
-                <template v-if="detailed">
-                    <span v-if="post.collectCount != null">{{ post.collectCount }} 收藏</span>
-                    <span v-if="post.praiseCount != null">{{ post.praiseCount }} 点赞</span>
-                </template>
+                <slot name="meta">
+                    <RouterLink v-if="postBoard" class="row-board"
+                        :data-tone="postBoard.tone" :to="boardLocation(postBoard)">
+                        {{ postBoard.title }}
+                    </RouterLink>
+                    <span v-if="post.userName" class="row-author">{{ post.userName }}</span>
+                    <time v-if="date" :datetime="date">{{ dateLabel }}{{ date }}</time>
+                    <template v-if="detailed">
+                        <span v-if="post.collectCount != null">{{ post.collectCount }} 收藏</span>
+                        <span v-if="post.praiseCount != null">{{ post.praiseCount }} 点赞</span>
+                    </template>
+                </slot>
             </div>
         </div>
         <div v-if="post.viewCount != null || post.commentCount != null" class="row-stats">
@@ -42,17 +45,24 @@ import { boardForCategory, boardLocation } from '../_domain/boards.js';
 
 const props = defineProps({
     post: { type: Object, required: true },
+    to: [String, Object],
+    heading: { type: String, default: 'h2' },
     detailed: Boolean,
+    timestamp: String,
+    dateLabel: String,
 });
 
 const defaultCovers = ['software', 'everyday', 'thinking', 'other'];
+const destination = computed(() => props.to ?? (props.post.id != null
+    ? { name: 'Article', params: { id: props.post.id } }
+    : null));
 const postBoard = computed(() => boardForCategory(props.post.category));
 const cover = computed(() => typeof props.post.cover === 'string' ? props.post.cover.trim() : '');
 const defaultCover = computed(() => {
     const board = postBoard.value?.slug;
     return board && board !== 'other' ? board : defaultCovers[Number(props.post.id) % defaultCovers.length] ?? 'other';
 });
-const date = computed(() => props.post.createTime?.slice(0, 10));
+const date = computed(() => (props.timestamp ?? props.post.createTime)?.slice(0, 10));
 </script>
 
 <style scoped>
@@ -95,7 +105,8 @@ const date = computed(() => props.post.createTime?.slice(0, 10));
     font-size: 12px;
 }
 
-.row-meta { flex-wrap: wrap; }
+.row-meta { flex-wrap: wrap; overflow-wrap: anywhere; }
+.row-meta:empty { display: none; }
 .row-board {
     position: relative;
     z-index: 2;
@@ -145,8 +156,9 @@ const date = computed(() => props.post.createTime?.slice(0, 10));
     -webkit-line-clamp: 2;
 }
 
-.row-actions { z-index: 2; flex: none; }
+.row-actions { z-index: 2; display: flex; align-items: center; gap: 6px; flex: none; }
 .row-actions :slotted(a) { display: block; }
+.row-actions :slotted(.ui-button + .ui-button) { margin-inline-start: 0; }
 
 .row-board:focus-visible {
     outline: var(--focus-ring-width) solid var(--color-primary);
@@ -159,21 +171,16 @@ const date = computed(() => props.post.createTime?.slice(0, 10));
     outline-offset: calc(-1 * var(--focus-ring-width));
 }
 
-@media (max-width: 1050px) {
-    .article-row--with-actions {
+@container (max-width: 620px) {
+    .article-row {
         display: grid;
         grid-template-columns: minmax(0, 1fr) auto;
-        gap: 8px 14px;
+        gap: 6px 12px;
+        padding: 12px;
     }
-    .article-row--with-actions .article-summary { grid-area: 1 / 1; margin: 0; }
-    .article-row--with-actions .row-cover { grid-area: 1 / 2; }
-    .article-row--with-actions .row-stats { grid-area: 2 / 1; flex-wrap: wrap; gap: 6px 10px; }
-    .article-row--with-actions .row-actions { grid-area: 2 / 2; justify-self: end; }
-}
-
-@media (max-width: 820px) {
-    .article-row { gap: 12px; padding: 12px 11px; }
-    .article-row:not(.article-row--with-actions) .row-stats { display: none; }
-    .row-cover { width: clamp(70px, 20vw, 88px); border-radius: 6px; }
+    .article-summary { grid-area: 1 / 1; margin: 0; }
+    .row-cover { grid-area: 1 / 2; width: clamp(64px, 20cqi, 96px); border-radius: 6px; }
+    .row-stats { grid-area: 2 / 1; flex-wrap: wrap; gap: 4px 10px; }
+    .row-actions { grid-area: 2 / 2; justify-self: end; }
 }
 </style>

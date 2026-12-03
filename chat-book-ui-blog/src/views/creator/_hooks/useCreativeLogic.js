@@ -107,20 +107,3 @@ export function useCreativeLogic() {
         handleDelete
     };
 }
-
-export function useCreativeFormatter() {
-    const formatNumber = (num) => {
-        if (!num) return 0;
-        return num > 9999 ? (num / 10000).toFixed(1) + 'w' : num;
-    };
-
-    const formatDate = (dateStr) => {
-        if (!dateStr) return '';
-        return dateStr.split('T')[0];
-    };
-
-    return {
-        formatNumber,
-        formatDate
-    };
-}

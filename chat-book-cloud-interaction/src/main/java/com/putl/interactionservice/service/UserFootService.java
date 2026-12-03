@@ -6,6 +6,7 @@ import com.putl.interactionservice.entity.UserFootDO;
 import com.putl.interactionservice.controller.vo.NotificationVO;
 import com.putl.interactionservice.controller.vo.UserFootListVO;
 import com.putl.interactionservice.controller.vo.UserFootVO;
+import fun.amireux.chat.book.framework.common.pojo.CommonResult;
 
 import java.util.List;
 
@@ -19,6 +20,6 @@ public interface UserFootService extends IService<UserFootDO> {
     UserFootVO getUserFoot(Integer articleId, Integer userId);
     UserFootListVO getUserFootList(Integer articleId);
     List<UserFootListVO> getUserFootListByArticleIds(List<Integer> articleIds);
-    List<ArticleListVO> getHistory(Integer userId, Integer page, Integer size);
+    CommonResult<List<ArticleListVO>> getHistory(Integer userId, Integer page, Integer size);
     List<NotificationVO> getNotifications(int userId);
 }

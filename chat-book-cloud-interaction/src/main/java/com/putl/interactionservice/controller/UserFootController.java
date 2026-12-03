@@ -107,8 +107,7 @@ public class UserFootController {
         if (userId == null) {
             return CommonResult.error(ErrorType.ERROR_401);
         }
-        List<ArticleListVO> history = userFootService.getHistory(Integer.parseInt(userId), page, size);
-        return CommonResult.success(history);
+        return userFootService.getHistory(Integer.parseInt(userId), page, size);
     }
 
     @Operation(summary = "获取互动通知（点赞/收藏/评论/浏览）")

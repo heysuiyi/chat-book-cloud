@@ -92,6 +92,7 @@
 }
 
 .c-user-profile__main {
+    min-width: 0;
     flex: 1;
     min-height: 500px;
 }
@@ -102,17 +103,6 @@
     display: flex;
     flex-direction: column;
     gap: 24px;
-}
-
-.c-user-profile__post {
-    margin-bottom: 16px;
-    transition: all 0.3s;
-    animation: c-user-profile-fade-up 0.5s backwards;
-    animation-delay: var(--delay);
-}
-
-.c-user-profile__post:hover {
-    transform: translateY(-2px);
 }
 
 .c-user-profile__loading {
@@ -152,18 +142,6 @@
 
     100% {
         background-position: 0% 50%;
-    }
-}
-
-@keyframes c-user-profile-fade-up {
-    from {
-        opacity: 0;
-        transform: translateY(20px);
-    }
-
-    to {
-        opacity: 1;
-        transform: translateY(0);
     }
 }
 

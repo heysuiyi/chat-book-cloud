@@ -19,53 +19,14 @@
                 <p>文章加载失败</p>
                 <button class="activity-action" type="button" @click="fetchArticles">重试</button>
             </div>
-            <div v-else-if="articles.length" class="article-list c-creator-list">
-                <div v-for="article in articles" :key="article.id" class="article-card c-creator-card">
-                    <div class="article-main c-creator-card__main">
-                        <h3 class="article-title c-creator-card__title">{{ article.title }}</h3>
-                        <p class="article-summary c-creator-card__summary">{{ article.abstractText }}</p>
-                        <div class="article-meta c-creator-card__meta">
-                            <span class="date c-creator-card__date">{{ formatDate(article.createTime) }}</span>
-                        </div>
-                    </div>
-
-                    <div class="article-stats c-creator-card__stats">
-                        <div class="stat-item c-creator-card__stat" title="阅读量">
-                            <UiIcon class="stat-icon c-creator-card__stat-icon">
-                                <View />
-                            </UiIcon>
-                            <span class="stat-value c-creator-card__stat-value">{{ formatNumber(article.viewCount) }}</span>
-                            <span class="stat-label c-creator-card__stat-label">阅读</span>
-                        </div>
-                        <div class="stat-item c-creator-card__stat" title="评论量">
-                            <UiIcon class="stat-icon c-creator-card__stat-icon">
-                                <ChatDotSquare />
-                            </UiIcon>
-                            <span class="stat-value c-creator-card__stat-value">{{ formatNumber(article.commentCount) }}</span>
-                            <span class="stat-label c-creator-card__stat-label">评论</span>
-                        </div>
-                        <div class="stat-item c-creator-card__stat" title="点赞数">
-                            <UiIcon class="stat-icon c-creator-card__stat-icon">
-                                <Star />
-                            </UiIcon>
-                            <span class="stat-value c-creator-card__stat-value">{{ formatNumber(article.praiseCount) }}</span>
-                            <span class="stat-label c-creator-card__stat-label">点赞</span>
-                        </div>
-                        <div class="stat-item c-creator-card__stat" title="收藏数">
-                            <UiIcon class="stat-icon c-creator-card__stat-icon">
-                                <Collection />
-                            </UiIcon>
-                            <span class="stat-value c-creator-card__stat-value">{{ formatNumber(article.collectCount) }}</span>
-                            <span class="stat-label c-creator-card__stat-label">收藏</span>
-                        </div>
-                    </div>
-
-                    <div class="card-actions c-creator-card__actions">
+            <ul v-else-if="articles.length" class="activity-list" aria-labelledby="recent-articles-title">
+                <ArticleListCard v-for="article in articles" :key="article.id" :post="article" heading="h3" detailed>
+                    <template #actions>
                         <UiButton link type="primary" @click="handleEdit(article)">编辑</UiButton>
                         <UiButton link type="danger" @click="handleDelete(article)">删除</UiButton>
-                    </div>
-                </div>
-            </div>
+                    </template>
+                </ArticleListCard>
+            </ul>
             <p v-else class="activity-state" role="status">暂无文章</p>
 
             <div class="activity-page-control" v-if="totalArticles > pageSize">
@@ -79,10 +40,9 @@
 <script setup>
 import UiButton from '@/components/ui/UiButton.vue';
 import UiPagination from '@/components/ui/UiPagination.vue';
-import { UiIcon } from '@/components/ui/primitives.js';
+import ArticleListCard from '@/views/article/components/ArticleListCard.vue';
 import CreatorDashboard from './components/CreatorDashboard.vue';
-import { useCreativeLogic, useCreativeFormatter } from './_hooks/useCreativeLogic.js';
-import { Eye as View, MessageSquareMore as ChatDotSquare, Star, BookOpen as Collection } from '@/components/ui/icons.js';
+import { useCreativeLogic } from './_hooks/useCreativeLogic.js';
 
 const {
     articles,
@@ -100,11 +60,6 @@ const {
     handleEdit,
     handleDelete
 } = useCreativeLogic();
-
-const {
-    formatNumber,
-    formatDate
-} = useCreativeFormatter();
 </script>
 
 <style scoped>

@@ -19,6 +19,8 @@ import com.putl.interactionservice.service.UserFootService;
 import com.putl.interactionservice.controller.vo.NotificationVO;
 import com.putl.interactionservice.controller.vo.UserFootListVO;
 import com.putl.interactionservice.controller.vo.UserFootVO;
+import com.putl.userservice.api.UserClient;
+import com.putl.userservice.api.dto.UserResult;
 import fun.amireux.chat.book.framework.common.pojo.CommonResult;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -39,6 +41,7 @@ public class UserFootServiceImpl extends ServiceImpl<UserFootMapper, UserFootDO>
 
     private final UserFootMapper userFootMapper;
     private final ArticleClient articleClient;
+    private final UserClient userClient;
     private final ArticleStatMapper articleStatMapper;
     private final ReviewMapper reviewMapper;
     private final HotArticleRankService hotArticleRankService;
@@ -240,19 +243,21 @@ public class UserFootServiceImpl extends ServiceImpl<UserFootMapper, UserFootDO>
     }
 
     @Override
-    public List<ArticleListVO> getHistory(Integer userId, Integer page, Integer size) {
+    public CommonResult<List<ArticleListVO>> getHistory(Integer userId, Integer page, Integer size) {
         Page<UserFootDO> pages = userFootMapper.selectPage(new Page<>(page, size), Wrappers.<UserFootDO>lambdaQuery()
             .eq(UserFootDO::getUserId, userId)
             .eq(UserFootDO::getReadStat, 1)
             .orderByDesc(UserFootDO::getUpdateTime, UserFootDO::getCreateTime));
-        if (pages == null || pages.getRecords().isEmpty()) return null;
+        if (pages.getRecords().isEmpty()) {
+            return CommonResult.success(List.of());
+        }
         List<Integer> ids = pages.getRecords().stream().map(UserFootDO::getDocumentId).toList();
         CommonResult<List<ArticleListVO>> result = articleClient.selectIds(ids);
         if (result == null || !result.isSuccess() || result.getData() == null) {
             log.warn("Failed to fetch history articles from article service, userId: {}, articleIds: {}", userId, ids);
-            return Collections.emptyList();
+            return CommonResult.error(503, "浏览历史加载失败");
         }
-        return result.getData();
+        return result;
     }
 
     @Override
@@ -276,24 +281,63 @@ public class UserFootServiceImpl extends ServiceImpl<UserFootMapper, UserFootDO>
         if (result == null || !result.isSuccess() || result.getData() == null) {
             log.warn("Failed to fetch notification articles from article service, userId: {}, articleIds: {}", userId, articleIds);
         }
-        Map<Integer, String> articleTitleMap = articles == null ? Map.of() : articles.stream().collect(Collectors.toMap(ArticleListVO::getId, ArticleListVO::getTitle, (a, b) -> a));
+        Map<Integer, String> articleTitleMap = articles == null ? Map.of() : articles.stream()
+                .filter(article -> article.getTitle() != null && !article.getTitle().isBlank())
+                .collect(Collectors.toMap(ArticleListVO::getId, ArticleListVO::getTitle, (a, b) -> a));
+        Map<Integer, String> senderNames = getNotificationSenderNames(allFeet);
 
         List<NotificationVO> notifications = new ArrayList<>();
         for (UserFootDO foot : praiseList) {
-            notifications.add(NotificationVO.builder().id(foot.getId()).senderId(foot.getUserId()).actionType("PRAISE").articleId(foot.getDocumentId()).articleTitle(articleTitleMap.get(foot.getDocumentId())).createTime(foot.getUpdateTime() != null ? foot.getUpdateTime() : foot.getCreateTime()).build());
+            notifications.add(toNotification(foot, "PRAISE", articleTitleMap, senderNames));
         }
         for (UserFootDO foot : collectList) {
-            notifications.add(NotificationVO.builder().id(foot.getId()).senderId(foot.getUserId()).actionType("COLLECT").articleId(foot.getDocumentId()).articleTitle(articleTitleMap.get(foot.getDocumentId())).createTime(foot.getUpdateTime() != null ? foot.getUpdateTime() : foot.getCreateTime()).build());
+            notifications.add(toNotification(foot, "COLLECT", articleTitleMap, senderNames));
         }
         for (UserFootDO foot : commentList) {
-            notifications.add(NotificationVO.builder().id(foot.getId()).senderId(foot.getUserId()).actionType("COMMENT").articleId(foot.getDocumentId()).articleTitle(articleTitleMap.get(foot.getDocumentId())).createTime(foot.getUpdateTime() != null ? foot.getUpdateTime() : foot.getCreateTime()).build());
+            notifications.add(toNotification(foot, "COMMENT", articleTitleMap, senderNames));
         }
         for (UserFootDO foot : browseList) {
-            notifications.add(NotificationVO.builder().id(foot.getId()).senderId(foot.getUserId()).actionType("BROWSE").articleId(foot.getDocumentId()).articleTitle(articleTitleMap.get(foot.getDocumentId())).createTime(foot.getUpdateTime() != null ? foot.getUpdateTime() : foot.getCreateTime()).build());
+            notifications.add(toNotification(foot, "BROWSE", articleTitleMap, senderNames));
         }
 
         notifications.sort(Comparator.comparing(NotificationVO::getCreateTime, Comparator.nullsLast(Comparator.reverseOrder())));
         return notifications;
+    }
+
+    private Map<Integer, String> getNotificationSenderNames(List<UserFootDO> feet) {
+        List<Integer> senderIds = feet.stream()
+                .map(UserFootDO::getUserId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        Map<Integer, String> names = new HashMap<>();
+        if (senderIds.isEmpty()) {
+            return names;
+        }
+        CommonResult<List<UserResult>> result = userClient.getUsersByIds(senderIds);
+        if (result == null || !result.isSuccess() || result.getData() == null) {
+            log.warn("Failed to fetch notification senders from user service, senderIds: {}", senderIds);
+            return names;
+        }
+        for (UserResult user : result.getData()) {
+            if (user.getUsername() != null && !user.getUsername().isBlank()) {
+                names.put(user.getId(), user.getUsername());
+            }
+        }
+        return names;
+    }
+
+    private NotificationVO toNotification(UserFootDO foot, String actionType,
+                                          Map<Integer, String> articleTitles, Map<Integer, String> senderNames) {
+        return NotificationVO.builder()
+                .id(foot.getId())
+                .senderId(foot.getUserId())
+                .senderName(senderNames.get(foot.getUserId()))
+                .actionType(actionType)
+                .articleId(foot.getDocumentId())
+                .articleTitle(articleTitles.get(foot.getDocumentId()))
+                .createTime(foot.getUpdateTime() != null ? foot.getUpdateTime() : foot.getCreateTime())
+                .build();
     }
 
     private boolean dataNULL(Integer articleId, Integer userId) {

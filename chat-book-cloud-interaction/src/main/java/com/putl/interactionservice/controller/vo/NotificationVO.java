@@ -15,6 +15,9 @@ public class NotificationVO {
     private Integer id;
     @Schema(description = "触发通知的用户ID（操作人）")
     private Integer senderId;
+
+    @Schema(description = "发送者昵称")
+    private String senderName;
     @Schema(description = "操作类型：PRAISE=点赞 | COLLECT=收藏 | COMMENT=评论 | BROWSE=浏览")
     private String actionType;
     @Schema(description = "被操作的文章ID")
