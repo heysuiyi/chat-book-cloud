@@ -6,7 +6,9 @@ import java.util.Collection;
 
 public interface SessionManager {
     void register(String userId, WebSocketSession session);
-    void remove(String userId);
+    void remove(String userId, WebSocketSession session);
     WebSocketSession getSession(String userId);
+
+    Collection<WebSocketSession> getSessions(String userId);
     Collection<WebSocketSession> getAllSessions();
 }

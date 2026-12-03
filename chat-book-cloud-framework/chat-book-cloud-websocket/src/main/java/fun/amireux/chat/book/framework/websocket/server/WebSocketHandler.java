@@ -62,7 +62,6 @@ public class WebSocketHandler extends AbstractWebSocketHandler {
 
     @Override
     protected void handleTextMessage(WebSocketSession session, TextMessage message) {
-        log.info("Received text message: {}", message.getPayload());
         String senderId = getSenderId(session);
         messageRouter.route(senderId, message.getPayload());
     }
@@ -78,7 +77,7 @@ public class WebSocketHandler extends AbstractWebSocketHandler {
     public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
         log.warn("WebSocket closed: {}", status.getReason());
         String senderId = getSenderId(session);
-        sessionManager.remove(senderId);
+        sessionManager.remove(senderId, session);
 
         if (connectionListeners != null) {
             for (WebSocketConnectionListener listener : connectionListeners) {
@@ -95,7 +94,7 @@ public class WebSocketHandler extends AbstractWebSocketHandler {
     public void handleTransportError(WebSocketSession session, Throwable exception) {
         log.error("WebSocket transport error: {}", exception.getMessage(), exception);
         String senderId = getSenderId(session);
-        sessionManager.remove(senderId);
+        sessionManager.remove(senderId, session);
     }
 
     private String getSenderId(WebSocketSession session) {

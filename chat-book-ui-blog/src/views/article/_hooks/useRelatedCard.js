@@ -1,17 +1,8 @@
-import { ref, onMounted } from 'vue';
+import { ref } from 'vue';
 import { getRelatedPage } from "@/views/article/_domain/article.js";
-import { useRouter } from 'vue-router';
 
 export function useRelatedCard(articleIdRef) {
     const relatedArticles = ref([]);
-    const router = useRouter();
-
-    const getRankClass = (index) => {
-        if (index === 0) return 'c-article-rank-list__badge--top-1';
-        if (index === 1) return 'c-article-rank-list__badge--top-2';
-        if (index === 2) return 'c-article-rank-list__badge--top-3';
-        return 'c-article-rank-list__badge--other';
-    };
 
     const queryRelatedRequest = async () => {
         try {
@@ -28,14 +19,5 @@ export function useRelatedCard(articleIdRef) {
         }
     };
 
-    const openArticle = async (id) => {
-        await router.push({ name: 'Article', params: { id: id } });
-    };
-
-    return {
-        relatedArticles,
-        getRankClass,
-        queryRelatedRequest,
-        openArticle
-    };
+    return { relatedArticles, queryRelatedRequest };
 }

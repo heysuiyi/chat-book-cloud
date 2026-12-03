@@ -9,6 +9,9 @@ import lombok.EqualsAndHashCode;
 public class ChatEnvelopeMessage extends BaseMessage {
 
     private ChatEnvelopeData data;
+    private String to;
+    private String content;
+    private String msgType;
 
     public ChatEnvelopeMessage() {
         super("CHAT");

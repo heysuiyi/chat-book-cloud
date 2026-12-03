@@ -6,32 +6,16 @@
             <span v-for="badge in metaBadges" :key="badge" class="article-badge">{{ badge }}</span>
         </div>
 
-        <div class="article-header-meta">
+        <div v-if="article.title" class="article-header-meta">
             <div class="author-strip">
-                <el-avatar :size="42" :src="article.authorAvatar" class="author-avatar">
+                <el-avatar :size="36" :src="article.authorAvatar" class="author-avatar">
                     {{ (article.userName || '作').slice(0, 1) }}
                 </el-avatar>
                 <div class="author-copy">
-                    <span class="author-kicker">Author</span>
                     <span class="author-name">{{ article.userName || '作者' }}</span>
-                </div>
-            </div>
-
-            <div class="meta-cluster">
-                <button type="button" class="meta-panel-btn"
-                    :class="{ 'is-active': activePanel === PANEL_TYPE.DEFAULT && showRightPanel }"
-                    @click="$emit('openDefaultPanel')">
-                    目录
-                </button>
-                <div class="article-meta">
-                    <div class="meta-item">
-                        <span class="label">发布于</span>
-                        <span class="value">{{ article.createTime }}</span>
-                    </div>
-                    <div class="meta-divider"></div>
-                    <div class="meta-item">
-                        <span class="label">阅读</span>
-                        <span class="value">{{ article.viewCount }}</span>
+                    <div class="article-meta">
+                        <time v-if="article.createTime">{{ article.createTime }}</time>
+                        <span v-if="article.viewCount != null">阅读 {{ article.viewCount }}</span>
                     </div>
                 </div>
             </div>
@@ -43,15 +27,11 @@
 import { computed } from 'vue';
 import { ARTICLE_TYPE_NAMES, CREATION_STATEMENT_NAMES } from '@/constants';
 import { boardForCategory, boardLocation } from '../_domain/boards.js';
-import { PANEL_TYPE } from "../_utils/config.js";
 
 const props = defineProps({
-    article: { type: Object, default: () => ({}) },
-    activePanel: { type: String, default: '' },
-    showRightPanel: { type: Boolean, default: false }
+    article: { type: Object, default: () => ({}) }
 });
 
-const emit = defineEmits(['openDefaultPanel']);
 const board = computed(() => boardForCategory(props.article?.category));
 
 const metaBadges = computed(() => {
@@ -77,8 +57,11 @@ const metaBadges = computed(() => {
 <style scoped>
 .article-board-link {
     display: inline-block;
-    margin-bottom: 12px;
-    color: var(--article-meta-color);
+    margin-bottom: 16px;
+    padding: 4px 10px;
+    border-radius: 6px;
+    background: color-mix(in srgb, var(--color-primary) 8%, transparent);
+    color: var(--color-primary);
     text-decoration: none;
     font-size: 13px;
     font-weight: 600;

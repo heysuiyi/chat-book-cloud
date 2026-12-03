@@ -1,8 +1,7 @@
 export const SIDEBAR_CONFIG = {
   MIN_WIDTH: 200,
   MAX_WIDTH: 600,
-  DEFAULT_WIDTH: 300,
-  PADDING_RIGHT: 24
+  DEFAULT_WIDTH: 280
 };
 
 export const PANEL_TYPE = {

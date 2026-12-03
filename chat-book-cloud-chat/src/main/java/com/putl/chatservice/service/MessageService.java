@@ -30,7 +30,7 @@ public interface MessageService {
      * @param size       每页数量
      * @return 消息列表
      */
-    List<MessageVO> getHistoryMessages(Integer userId, Integer targetUserId, Integer page, Integer size);
+    List<MessageVO> getHistoryMessages(Integer userId, Integer targetUserId, int page, int size, Integer beforeId);
 
     /**
      * 获取未读消息数
@@ -46,7 +46,7 @@ public interface MessageService {
      * @param userId       当前用户ID
      * @param targetUserId 对方用户ID
      */
-    void markAsRead(Integer userId, Integer targetUserId);
+    void markAsRead(Integer userId, Integer targetUserId, Integer throughId);
 
     List<ConversationPreview> getConversationPreviews(Integer userId, List<Integer> targetUserIds);
 }

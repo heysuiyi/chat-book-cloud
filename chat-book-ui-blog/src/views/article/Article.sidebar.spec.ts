@@ -1,12 +1,14 @@
 /**
  * @vitest-environment jsdom
  */
-import { mount } from '@vue/test-utils';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { enableAutoUnmount, mount } from '@vue/test-utils';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createRouter, createWebHistory } from 'vue-router';
 import { ref } from 'vue';
 import ElementPlus from 'element-plus';
 import Article from './Article.vue';
+
+enableAutoUnmount(afterEach);
 
 Object.defineProperty(window, 'innerWidth', {
     writable: true,
@@ -69,7 +71,7 @@ const mountArticle = () => mount(Article, {
         plugins: [router, ElementPlus],
         stubs: {
             RichTextViewer: true,
-            SidebarDefault: true,
+            RelatedCard: true,
             SidebarComment: true,
             SidebarAI: true
         }
@@ -88,16 +90,17 @@ describe('Article.vue Sidebar Layout', () => {
         await router.isReady();
     });
 
-    it('renders author strip and keeps AI in the left action rail', async () => {
+    it('renders the author, reading actions and docked contents', async () => {
         const wrapper = mountArticle();
         await wrapper.vm.$nextTick();
 
         expect(wrapper.find('.author-strip').text()).toContain('Test User');
-        expect(wrapper.findAll('.action-label').map((item) => item.text())).toContain('AI');
-        expect(wrapper.find('.fab-ai').exists()).toBe(false);
+        expect(wrapper.get('.article-actions').text()).toContain('AI');
+        expect(wrapper.get('.article-right').attributes('aria-label')).toBe('目录');
+        expect(wrapper.get('.article-end').text()).toContain('Spring Boot');
     });
 
-    it('collapses sidebar when viewport <= 1024px', async () => {
+    it('starts with a closed panel on narrow screens and exposes the directory action', async () => {
         Object.defineProperty(window, 'innerWidth', {
             writable: true,
             configurable: true,
@@ -107,7 +110,14 @@ describe('Article.vue Sidebar Layout', () => {
         const wrapper = mountArticle();
         await wrapper.vm.$nextTick();
 
-        expect(wrapper.find('.sidebar').classes()).toContain('is-collapsed');
+        expect(wrapper.classes()).toContain('article-page--compact');
+        expect(wrapper.find('.article-right').exists()).toBe(false);
+        expect(articleLogicMock.showRightPanel.value).toBe(false);
+
+        const contentsButton = wrapper.get('.article-action[aria-expanded]');
+        expect(contentsButton.text()).toBe('目录');
+        await contentsButton.trigger('click');
+        expect(articleLogicMock.openDefaultPanel).toHaveBeenCalledOnce();
     });
 
     it('queries article on mount and on route id change', async () => {

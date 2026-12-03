@@ -1,52 +1,41 @@
 <template>
-    <div class="article-page">
-        <ArticleSidebar :praiseStat="praiseStat" :collectStat="collectStat" :activePanel="activePanel"
-            :showRightPanel="showRightPanel" :isSelfAuthor="isSelfAuthor" :authorActionLoading="authorActionLoading"
-            :isFollowing="isFollowing" :followLabel="followLabel" :isSidebarCollapsed="isSidebarCollapsed"
-            :isSidebarExpanded="isSidebarExpanded" @handleLike="handleLike" @handleFavorite="handleFavorite"
-            @handleComment="handleComment" @handleFollow="handleFollow" @handleAiChat="handleAiChat"
-            @handleSidebarHover="handleSidebarHover" @handleSidebarClick="handleSidebarClick" />
+    <div ref="pageRef" class="article-page" :class="{ 'article-page--compact': isCompact }">
+        <div class="article-detail" :class="{ 'panel-open': isDocked }">
+            <div class="article-paper">
+                <ArticleHeader :article="article" />
 
-        <!-- Mobile Bottom Toolbar -->
-        <ArticleMobileToolbar :praiseStat="praiseStat" :collectStat="collectStat" :activePanel="activePanel"
-            :showRightPanel="showRightPanel" :isSelfAuthor="isSelfAuthor" :authorActionLoading="authorActionLoading"
-            :isFollowing="isFollowing" :followLabel="followLabel" @handleLike="handleLike"
-            @handleFavorite="handleFavorite" @handleComment="handleComment" @handleFollow="handleFollow"
-            @handleAiChat="handleAiChat" />
+                <ArticleActions :praise-stat="praiseStat" :collect-stat="collectStat"
+                    :active-panel="activePanel" :show-right-panel="showRightPanel"
+                    :is-self-author="isSelfAuthor" :author-action-loading="authorActionLoading"
+                    :is-following="isFollowing" :follow-label="followLabel"
+                    :reading-progress="readingProgress" @handleLike="handleLike"
+                    @handleFavorite="handleFavorite" @handleComment="handleComment"
+                    @handleFollow="handleFollow" @handleAiChat="handleAiChat"
+                    @openDefaultPanel="openDefaultPanel" />
 
-        <div class="main-container">
-            <div class="article-detail" :class="{ 'panel-open': showRightPanel }">
-                <div ref="contentRef" class="content custom-scrollbar">
-                    <ArticleHeader :article="article" :activePanel="activePanel" :showRightPanel="showRightPanel"
-                        @openDefaultPanel="openDefaultPanel" />
+                <main ref="contentRef" class="article-content">
+                    <RichTextViewer :html="articleHtml" variant="article" :theme="articleTheme" as="article" />
+                </main>
 
-                    <main class="article-content">
-                        <div class="article-body">
-                            <RichTextViewer :html="articleHtml" variant="article" :theme="articleTheme" as="article" />
-                        </div>
-                    </main>
-
-                    <div v-if="isMobile" class="mobile-bottom-cards">
-                        <ArticleTagCard :articleId="articleId" :author-tags="article.authorTags || []" />
-                        <RelatedCard :articleId="articleId" />
-                    </div>
-                </div>
-
-                <div v-if="showRightPanel && !isMobile" class="resize-handle" @mousedown="startResize"></div>
-
-                <div v-if="!isMobile" class="article-right custom-scrollbar" :style="{ width: effectiveRightWidth + 'px' }"
-                    :class="{ 'expanded-panel': showRightPanel, 'glass-panel': showRightPanel }">
-                    <transition name="article-fade-slide" mode="out-in">
-                        <component v-if="showRightPanel" :is="activePanelComponent" :key="activePanelKey"
-                            v-bind="activePanelProps" />
-                    </transition>
-                </div>
+                <footer v-if="article.title" class="article-end">
+                    <ArticleTagCard v-if="article.authorTags?.length" :article-id="articleId"
+                        :author-tags="article.authorTags" />
+                    <RelatedCard :key="articleId" :article-id="articleId" />
+                </footer>
             </div>
+
+            <aside v-if="isDocked" class="article-right" :aria-label="activePanelTitle"
+                :style="{ width: rightSidebarWidth + 'px' }">
+                <div class="resize-handle" @mousedown="startResize"></div>
+                <component :is="activePanelComponent" :key="activePanelKey" v-bind="activePanelProps" />
+            </aside>
         </div>
 
-        <el-drawer v-if="isMobile" v-model="showRightPanel" :title="activePanelTitle" direction="btt" size="70vh"
-            class="mobile-panel-drawer" :append-to-body="true" destroy-on-close>
-            <component :is="activePanelComponent" :key="activePanelKey" v-bind="activePanelProps" />
+        <el-drawer v-if="isCompact" v-model="showRightPanel" :title="activePanelTitle" direction="btt" size="70dvh"
+            class="mobile-panel-drawer" :append-to-body="true" :lock-scroll="activePanel !== PANEL_TYPE.DEFAULT"
+            destroy-on-close>
+            <component :is="activePanelComponent" :key="activePanelKey" v-bind="activePanelProps"
+                @select="showRightPanel = false" />
         </el-drawer>
     </div>
 </template>
@@ -56,13 +45,12 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRoute } from "vue-router";
 import RichTextViewer from "@/components/common/rich-text/RichTextViewer.vue";
 import { buildRichTextHtml } from "@/components/common/rich-text/content-pipeline.js";
-import SidebarDefault from '@/views/article/article-sidebar/SidebarDefault.vue';
+import ArticleViewerToc from '@/views/article/components/ArticleViewerToc.vue';
 import SidebarComment from '@/views/article/article-sidebar/SidebarComment.vue';
 import SidebarAI from '@/views/article/article-sidebar/SidebarAI.vue';
 import ArticleTagCard from "@/views/article/components/ArticleTagCard.vue";
 import RelatedCard from "@/views/article/components/RelatedCard.vue";
-import ArticleSidebar from "@/views/article/components/ArticleSidebar.vue";
-import ArticleMobileToolbar from "@/views/article/components/ArticleMobileToolbar.vue";
+import ArticleActions from "@/views/article/components/ArticleActions.vue";
 import ArticleHeader from "@/views/article/components/ArticleHeader.vue";
 import { useArticleLogic } from "./_hooks/useArticleLogic.js";
 import { PANEL_TYPE } from "./_utils/config.js";
@@ -70,10 +58,11 @@ import { useSiteTheme } from '@/composables/useSiteTheme.js';
 
 const route = useRoute();
 const articleId = computed(() => route.params.id);
+const pageRef = ref(null);
 const contentRef = ref(null);
 
 const componentMap = {
-    [PANEL_TYPE.DEFAULT]: SidebarDefault,
+    [PANEL_TYPE.DEFAULT]: ArticleViewerToc,
     [PANEL_TYPE.COMMENT]: SidebarComment,
     [PANEL_TYPE.AI]: SidebarAI
 };
@@ -113,23 +102,18 @@ const followLabel = computed(() => {
 });
 
 const activePanelProps = computed(() => {
-    const baseProps = {
-        articleId: articleId.value,
-        authorTags: article.value?.authorTags || []
-    };
-
     if (activePanel.value === PANEL_TYPE.DEFAULT) {
         return {
-            ...baseProps,
+            showTitle: !isCompact.value,
             articleHtml: articleHtml.value,
             contentTarget: contentRef.value
         };
     }
 
-    return baseProps;
+    return { articleId: articleId.value };
 });
 
-const activePanelComponent = computed(() => componentMap[activePanel.value] || SidebarDefault);
+const activePanelComponent = computed(() => componentMap[activePanel.value] || ArticleViewerToc);
 const activePanelKey = computed(() => `${activePanel.value}-${articleId.value}`);
 
 const activePanelTitle = computed(() => {
@@ -148,40 +132,57 @@ watch(articleId, async (newId, oldId) => {
     await queryArticleRequest();
 }, { immediate: true });
 
-const effectiveRightWidth = computed(() => (
-    showRightPanel.value ? rightSidebarWidth.value : 0
-));
+const COMPACT_WIDTH = 820;
+const isCompact = ref(window.innerWidth < COMPACT_WIDTH);
+const isDocked = computed(() => !isCompact.value && showRightPanel.value);
+const readingProgress = ref(0);
+let layoutObserver;
 
-const isSidebarCollapsed = ref(false);
-const isSidebarExpanded = ref(false);
-const isMobile = ref(false);
-
-const checkViewport = () => {
-    isSidebarCollapsed.value = window.innerWidth <= 1024;
-    isMobile.value = window.innerWidth <= 768;
-    if (!isSidebarCollapsed.value) {
-        isSidebarExpanded.value = false;
+const updateReadingProgress = () => {
+    if (!contentRef.value || !articleHtml.value) {
+        readingProgress.value = 0;
+        return;
     }
+
+    const bounds = contentRef.value.getBoundingClientRect();
+    const style = getComputedStyle(contentRef.value);
+    const topInset = parseFloat(style.scrollMarginTop) || 0;
+    const bottomInset = parseFloat(style.scrollMarginBottom) || 0;
+    const bottomEdge = window.innerHeight - bottomInset;
+    const distance = Math.max(0, bounds.height - (bottomEdge - topInset));
+    readingProgress.value = distance > 0
+        ? Math.round(Math.min(1, Math.max(0, (topInset - bounds.top) / distance)) * 100)
+        : (bounds.bottom <= bottomEdge ? 100 : 0);
 };
 
-const handleSidebarHover = (isHovering) => {
-    if (isSidebarCollapsed.value) {
-        isSidebarExpanded.value = isHovering;
-    }
+const updateLayout = () => {
+    const width = pageRef.value?.clientWidth || window.innerWidth;
+    isCompact.value = width < COMPACT_WIDTH;
+    updateReadingProgress();
 };
 
-const handleSidebarClick = () => {
-    if (isSidebarCollapsed.value) {
-        isSidebarExpanded.value = !isSidebarExpanded.value;
+watch(isCompact, (compact) => {
+    if (activePanel.value === PANEL_TYPE.DEFAULT) {
+        showRightPanel.value = !compact;
     }
-};
+}, { immediate: true });
+
+watch(articleHtml, updateReadingProgress, { flush: 'post' });
 
 onMounted(() => {
-    checkViewport();
-    window.addEventListener('resize', checkViewport);
+    updateLayout();
+    if (typeof ResizeObserver !== 'undefined') {
+        layoutObserver = new ResizeObserver(updateLayout);
+        layoutObserver.observe(pageRef.value);
+        layoutObserver.observe(contentRef.value);
+    }
+    window.addEventListener('resize', updateLayout);
+    window.addEventListener('scroll', updateReadingProgress, { passive: true });
 });
 
 onUnmounted(() => {
-    window.removeEventListener('resize', checkViewport);
+    layoutObserver?.disconnect();
+    window.removeEventListener('resize', updateLayout);
+    window.removeEventListener('scroll', updateReadingProgress);
 });
 </script>

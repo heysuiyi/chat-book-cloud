@@ -28,13 +28,17 @@ public class ChatController {
     public CommonResult<List<MessageVO>> getHistoryMessages(
             @RequestParam Integer targetUserId,
             @RequestParam(defaultValue = "1") Integer page,
-            @RequestParam(defaultValue = "50") Integer size) {
+            @RequestParam(defaultValue = "50") Integer size,
+            @RequestParam(required = false) Integer beforeId) {
         String userIdStr = UserContext.getUserId();
         Integer userId = userIdStr != null ? Integer.parseInt(userIdStr) : null;
         if (userId == null) {
             return CommonResult.error(401, "用户未登录");
         }
-        List<MessageVO> messages = messageService.getHistoryMessages(userId, targetUserId, page, size);
+        if (targetUserId <= 0 || page < 1 || size < 1 || size > 100 || (beforeId != null && beforeId <= 0)) {
+            return CommonResult.error(400, "聊天记录查询参数无效");
+        }
+        List<MessageVO> messages = messageService.getHistoryMessages(userId, targetUserId, page, size, beforeId);
         return CommonResult.success(messages);
     }
 
@@ -52,13 +56,17 @@ public class ChatController {
 
     @PutMapping("/messages/read")
     @Operation(summary = "标记消息已读")
-    public CommonResult<Void> markAsRead(@RequestParam Integer targetUserId) {
+    public CommonResult<Void> markAsRead(@RequestParam Integer targetUserId,
+                                         @RequestParam(required = false) Integer throughId) {
         String userIdStr = UserContext.getUserId();
         Integer userId = userIdStr != null ? Integer.parseInt(userIdStr) : null;
         if (userId == null) {
             return CommonResult.error(401, "用户未登录");
         }
-        messageService.markAsRead(userId, targetUserId);
+        if (targetUserId <= 0 || (throughId != null && throughId <= 0)) {
+            return CommonResult.error(400, "消息已读参数无效");
+        }
+        messageService.markAsRead(userId, targetUserId, throughId);
         return CommonResult.success(null);
     }
 

@@ -57,6 +57,12 @@
 
         <!-- Feign -->
         <dependency>
+            <groupId>fun.amireux</groupId>
+            <artifactId>chat-book-cloud-api-user</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+
+        <dependency>
             <groupId>org.springframework.cloud</groupId>
             <artifactId>spring-cloud-starter-openfeign</artifactId>
         </dependency>

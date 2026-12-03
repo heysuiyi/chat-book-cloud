@@ -33,7 +33,7 @@ export const formatWsUrl = (baseUrl) => {
 export default class SocketService {
     /**
      * @param {string} url - WebSocket URL
-     * @param {string} token - Authentication token (subprotocol)
+     * @param {string|Function} token - Authentication token or a function that reads the latest token
      * @param {object} options - Configuration options
      */
     constructor(url, token, options = {}) {
@@ -80,7 +80,8 @@ export default class SocketService {
         }
 
         console.log(`Connecting to WebSocket: ${this.url}`);
-        const protocols = this.token ? [this.token] : [];
+        const token = typeof this.token === 'function' ? this.token() : this.token;
+        const protocols = token ? [token] : [];
 
         try {
             this.socket = new WebSocket(this.url, protocols);
@@ -110,13 +111,6 @@ export default class SocketService {
                 if (event.data === 'PONG') return;
 
                 const message = JSON.parse(event.data);
-                console.log('[WebSocket] Received message:', { 
-                    type: message.type, 
-                    hasData: !!message.data, 
-                    requestId: message.requestId,
-                    dataKeys: message.data ? Object.keys(message.data) : [],
-                    fullMessage: message
-                });
 
                 // Check if this is a response to a pending sendWithAck request
                 if (message.requestId && this.pendingRequests.has(message.requestId)) {

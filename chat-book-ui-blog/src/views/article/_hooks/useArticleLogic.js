@@ -1,4 +1,4 @@
-import { ref } from 'vue';
+import { onScopeDispose, ref } from 'vue';
 import { ElMessage } from 'element-plus';
 import { queryArticle } from "@/views/article/_domain/article.js";
 import { addBrowse, updateCollection, updatePraise } from "@/views/article/_domain/interaction.js";
@@ -149,35 +149,41 @@ export function useArticleLogic(articleIdRef) {
     }
   };
 
-  const startResize = () => {
+  let resizePointerX = 0;
+  let resizeStartWidth = 0;
+  let resizeMaxWidth = SIDEBAR_CONFIG.MAX_WIDTH;
+
+  const startResize = (event) => {
+    if (event.button !== 0) return;
+    const panel = event.currentTarget.parentElement;
+    resizePointerX = event.clientX;
+    resizeStartWidth = panel.getBoundingClientRect().width;
+    resizeMaxWidth = Math.min(SIDEBAR_CONFIG.MAX_WIDTH, panel.parentElement.clientWidth * 0.4);
     isResizing.value = true;
     document.addEventListener('mousemove', handleResize);
     document.addEventListener('mouseup', stopResize);
+    window.addEventListener('blur', stopResize);
     document.body.style.cursor = 'col-resize';
     document.body.style.userSelect = 'none';
+    event.preventDefault();
   };
 
-  const handleResize = (e) => {
-    if (!isResizing.value) return;
-    const container = document.querySelector('.article-detail');
-    if (container) {
-      const containerRect = container.getBoundingClientRect();
-      let newWidth = containerRect.right - e.clientX - 24;
-
-      if (newWidth < SIDEBAR_CONFIG.MIN_WIDTH) newWidth = SIDEBAR_CONFIG.MIN_WIDTH;
-      if (newWidth > SIDEBAR_CONFIG.MAX_WIDTH) newWidth = SIDEBAR_CONFIG.MAX_WIDTH;
-
-      rightSidebarWidth.value = newWidth;
-    }
+  const handleResize = (event) => {
+    const width = resizeStartWidth + resizePointerX - event.clientX;
+    rightSidebarWidth.value = Math.min(resizeMaxWidth, Math.max(SIDEBAR_CONFIG.MIN_WIDTH, width));
   };
 
   const stopResize = () => {
+    if (!isResizing.value) return;
     isResizing.value = false;
     document.removeEventListener('mousemove', handleResize);
     document.removeEventListener('mouseup', stopResize);
+    window.removeEventListener('blur', stopResize);
     document.body.style.cursor = '';
     document.body.style.userSelect = '';
   };
+
+  onScopeDispose(stopResize);
 
   return {
     article,

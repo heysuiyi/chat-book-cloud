@@ -27,26 +27,30 @@ public class WebSocketPublisherImpl implements MessagePublisher {
     @Override
     public void sendToUser(String userId, Object message) {
         WebSocketSession session = sessionManager.getSession(userId);
-        if (session != null && session.isOpen()) {
-            try {
-                session.sendMessage(new TextMessage(toPayload(message)));
-            } catch (Exception e) {
-                log.error("发送消息时发生错误: {}", e.getMessage(), e);
-            }
+        if (session != null) {
+            send(session, toPayload(message));
         }
+    }
+
+    @Override
+    public void sendToUserSessions(String userId, Object message) {
+        String payload = toPayload(message);
+        sessionManager.getSessions(userId).forEach(session -> send(session, payload));
     }
 
     @Override
     public void broadcast(Object message) {
         String payload = toPayload(message);
-        sessionManager.getAllSessions().forEach(s -> {
-            if (s.isOpen()) {
-                try {
-                    s.sendMessage(new TextMessage(payload));
-                } catch (Exception ignored) {
-                    log.error("发送消息时发生错误: {}", ignored.getMessage(), ignored);
-                }
+        sessionManager.getAllSessions().forEach(session -> send(session, payload));
+    }
+
+    private void send(WebSocketSession session, String payload) {
+        if (session.isOpen()) {
+            try {
+                session.sendMessage(new TextMessage(payload));
+            } catch (Exception e) {
+                log.error("发送消息时发生错误: {}", e.getMessage(), e);
             }
-        });
+        }
     }
 }

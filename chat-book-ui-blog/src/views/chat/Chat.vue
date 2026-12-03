@@ -1,84 +1,158 @@
 <template>
     <div class="chat-workspace">
         <Teleport to="#workspace-chat-conversations" defer>
-            <p v-if="friendsLoading" class="chat-status" role="status">正在加载会话…</p>
-            <div v-else-if="friendsFailed" class="chat-status" role="alert">
-                <p>会话加载失败</p>
-                <button class="chat-button" type="button" @click="loadFriends">重试</button>
+            <div v-if="friends.length" class="conversation-search">
+                <label class="conversation-search__field">
+                    <el-icon aria-hidden="true"><Search /></el-icon>
+                    <input v-model="query" type="search" aria-label="搜索好友" placeholder="搜索好友"
+                        @keydown.esc="clearSearch" />
+                </label>
             </div>
-            <ul v-else-if="friends.length" class="chat-friends" aria-label="会话列表">
-                <li v-for="friend in friends" :key="friend.userId">
+            <p v-if="friendsLoading && !friends.length" class="sidebar-status" role="status">正在加载会话…</p>
+            <div v-else-if="friendsFailed" class="sidebar-status" role="alert">
+                <span>会话加载失败</span>
+                <button class="chat-button chat-button--quiet" type="button" @click="loadFriends">重试</button>
+            </div>
+            <ul v-if="visibleFriends.length" class="chat-friends" aria-label="会话列表">
+                <li v-for="friend in visibleFriends" :key="friend.userId">
                     <ChatUserCard :friend="friend" :active="selectedFriend?.userId === friend.userId"
                         @click="openConversation(friend)" />
                 </li>
             </ul>
-            <p v-else class="chat-status">暂无会话</p>
+            <p v-else-if="!friendsLoading && !friendsFailed" class="sidebar-status" role="status">
+                {{ friends.length ? '没有匹配的好友' : '互相关注后，好友会出现在这里' }}
+            </p>
         </Teleport>
 
         <section class="chat-thread" aria-label="当前对话">
-            <template v-if="selectedFriend">
-                <header class="thread-heading">
-                    <button class="chat-button chat-back" type="button" aria-label="返回会话列表" @click="returnToConversations">
-                        <el-icon><ArrowLeft /></el-icon>
-                    </button>
-                    <el-avatar :size="38" :src="selectedFriend.photo">{{ selectedFriend.username?.slice(0, 1) }}</el-avatar>
-                    <h2>{{ selectedFriend.username }}</h2>
-                    <span v-if="!connected" class="connection-status">连接未就绪</span>
-                </header>
+            <header class="thread-heading">
+                <button v-if="selectedFriend" class="chat-button chat-back" type="button" aria-label="返回会话列表"
+                    @click="returnToConversations">
+                    <el-icon aria-hidden="true"><ArrowLeft /></el-icon>
+                </button>
+                <el-avatar v-if="selectedFriend" class="thread-avatar" :size="42" :src="selectedFriend.photo">
+                    {{ selectedFriend.username?.slice(0, 1) }}
+                </el-avatar>
+                <h1 ref="threadTitle" tabindex="-1" :title="selectedFriend?.username">{{ selectedFriend?.username || '好友聊天' }}</h1>
+                <span class="connection-status" :class="{ 'is-connected': connected }" role="status">
+                    {{ connected ? '已连接' : '连接未就绪' }}
+                </span>
+            </header>
 
-                <div ref="messageList" class="chat-messages" role="log" aria-label="聊天消息">
+            <div v-if="selectedFriend" class="thread-body">
+                <div ref="messageList" class="chat-messages" role="log" aria-label="聊天消息"
+                    :aria-busy="historyLoading" @scroll.passive="handleMessageScroll">
                     <p v-if="historyLoading" class="chat-status" role="status">正在加载消息…</p>
                     <div v-else-if="historyFailed" class="chat-status" role="alert">
                         <p>聊天记录加载失败</p>
-                        <button class="chat-button" type="button" @click="selectFriend(selectedFriend)">重试</button>
+                        <button class="chat-button chat-button--quiet" type="button"
+                            @click="selectFriend(selectedFriend)">重试</button>
                     </div>
-                    <p v-else-if="!messages.length" class="chat-status">暂无消息</p>
+                    <div v-else-if="!messages.length" class="thread-empty thread-empty--conversation">
+                        <span class="thread-empty__icon" aria-hidden="true"><el-icon><ChatRound /></el-icon></span>
+                        <h2>还没有聊天记录</h2>
+                        <p>给 {{ selectedFriend.username }} 发一条消息吧。</p>
+                    </div>
                     <div v-if="messages.length" class="chat-message-stream">
-                        <ChatMessage v-for="(message, index) in messages" :key="message.id ?? index" :message="message" />
+                        <button v-if="hasOlder" class="chat-button chat-button--quiet older-messages" type="button"
+                            :disabled="olderLoading" @click="loadOlderMessages">
+                            <el-icon aria-hidden="true"><ArrowUp /></el-icon>
+                            {{ olderLoading ? '正在加载…' : '加载更早的消息' }}
+                        </button>
+                        <template v-for="{ message, day, clock, grouped } in timeline" :key="message.id">
+                            <div v-if="day" class="thread-day" role="separator" :aria-label="day">
+                                <span aria-hidden="true">{{ day }}</span>
+                            </div>
+                            <ChatMessage :message="message" :grouped="grouped" :clock="clock" />
+                        </template>
                     </div>
                 </div>
+                <button v-if="awayFromLatest" class="chat-button jump-to-latest" type="button" @click="jumpToLatest">
+                    <el-icon aria-hidden="true"><ArrowDown /></el-icon> 回到最新
+                </button>
+            </div>
 
+            <div v-else class="thread-empty">
+                <span class="thread-empty__icon" aria-hidden="true"><el-icon><ChatDotRound /></el-icon></span>
+                <h2>选择好友开始聊天</h2>
+                <p>从会话列表打开你想继续的对话。</p>
+                <button class="chat-button chat-button--quiet thread-empty__open" type="button" @click="returnToConversations">
+                    打开会话列表
+                </button>
+            </div>
+
+            <div v-if="selectedFriend" class="composer-area">
                 <form class="chat-composer" @submit.prevent="sendMessage">
                     <textarea v-model="newMessage" maxlength="500" rows="2" aria-label="消息内容"
-                        placeholder="输入消息" @keydown.enter="handleEnter"></textarea>
-                    <div class="chat-composer-actions">
-                        <span>{{ newMessage.length }}/500</span>
-                        <button class="chat-button chat-send" type="submit" :disabled="!connected || !newMessage.trim()">
-                            <el-icon aria-hidden="true"><Promotion /></el-icon> 发送
+                        :placeholder="`发消息给 ${selectedFriend.username}`" @keydown.enter="handleEnter"></textarea>
+                    <div class="composer-footer">
+                        <span class="composer-shortcut">Enter 发送 · Shift + Enter 换行</span>
+                        <span class="composer-count">{{ newMessage.length }}/500</span>
+                        <button class="chat-button chat-send" type="submit"
+                            :disabled="!connected || sending || !newMessage.trim()">
+                            <span>{{ sending ? '发送中…' : '发送' }}</span>
+                            <el-icon aria-hidden="true"><Promotion /></el-icon>
                         </button>
                     </div>
                 </form>
-            </template>
-
-            <div v-else class="chat-thread-empty">
-                <span class="chat-empty-icon" aria-hidden="true"><el-icon><ChatDotRound /></el-icon></span>
-                <p>选择一个会话开始聊天</p>
             </div>
         </section>
     </div>
 </template>
 
 <script setup>
-import { inject, onMounted, onUnmounted } from 'vue';
-import { ArrowLeft, ChatDotRound, Promotion } from '@element-plus/icons-vue';
+import { computed, inject, nextTick, onMounted, onUnmounted, ref } from 'vue';
+import { ArrowDown, ArrowLeft, ArrowUp, ChatDotRound, ChatRound, Promotion, Search } from '@element-plus/icons-vue';
 import ChatUserCard from './components/ChatUserCard.vue';
 import ChatMessage from './components/ChatMsgCard.vue';
 import { useChatLogic } from './Chat/_hooks/useChatLogic.js';
+import { formatMessageClock, formatMessageDay, isSameMessageDay, parseMessageTime } from './Chat/_utils/messageTime.js';
 
 const {
     friends, friendsLoading, friendsFailed, messages, historyLoading, historyFailed, selectedFriend,
-    messageList, newMessage, connected, loadFriends, selectFriend, closeConversation, sendMessage, initChat, destroyChat
+    messageList, newMessage, connected, sending, hasOlder, olderLoading, loadFriends, selectFriend,
+    closeConversation, loadOlderMessages, awayFromLatest, handleMessageScroll, jumpToLatest, sendMessage, initChat, destroyChat
 } = useChatLogic();
 const mobilePanel = inject('workspaceMobilePanel');
+const query = ref('');
+const threadTitle = ref(null);
+const visibleFriends = computed(() => {
+    const keyword = query.value.trim().toLocaleLowerCase();
+    return keyword ? friends.value.filter(friend => friend.username?.toLocaleLowerCase().includes(keyword)) : friends.value;
+});
+const timeline = computed(() => {
+    let previousTime = null;
+    let previousSender;
+    return messages.value.map(message => {
+        const currentTime = parseMessageTime(message.sentTime);
+        const sameDay = isSameMessageDay(currentTime, previousTime);
+        const gap = sameDay ? Math.abs(currentTime - previousTime) : Infinity;
+        const grouped = message.sender === previousSender && gap < 5 * 60 * 1000;
+        const day = currentTime && !sameDay ? formatMessageDay(currentTime) : '';
+        const clock = currentTime && !grouped ? formatMessageClock(currentTime) : '';
+        previousTime = currentTime;
+        previousSender = message.sender;
+        return { message, grouped, day, clock };
+    });
+});
 
-function openConversation(friend) {
+async function openConversation(friend) {
     mobilePanel?.close();
     selectFriend(friend);
+    await nextTick();
+    threadTitle.value?.focus({ preventScroll: true });
 }
 
 function returnToConversations() {
     closeConversation();
     mobilePanel?.open();
+}
+
+function clearSearch(event) {
+    if (!query.value) return;
+    event.preventDefault();
+    event.stopPropagation();
+    query.value = '';
 }
 
 function handleEnter(event) {
@@ -93,98 +167,232 @@ onUnmounted(destroyChat);
 
 <style scoped>
 .chat-workspace {
-    --chat-card: var(--bg-color-white);
-    --chat-tint: color-mix(in srgb, var(--color-primary) 10%, var(--chat-card));
-    display: flex;
+    --chat-paper: var(--bg-color-white);
+    --chat-canvas: color-mix(in srgb, var(--workspace-content-surface) 80%, var(--chat-paper));
+    --chat-border: color-mix(in srgb, var(--text-color-primary) 11%, transparent);
+    --chat-accent: var(--color-primary-active);
+    --chat-tint: color-mix(in srgb, var(--color-primary) 13%, var(--chat-paper));
+    --chat-inset: clamp(18px, 4vw, 48px);
     height: var(--workspace-viewport-height, 100dvh);
+    max-height: var(--workspace-viewport-height, 100dvh);
     min-height: 0;
-    background: var(--chat-card);
+    min-width: 0;
+    display: flex;
+    background: var(--chat-paper);
     color: var(--text-color-primary);
 }
+.chat-workspace.route-view { flex: none; }
 
-.chat-friends { margin: 0; padding: 0; list-style: none; }
-.chat-friends li + li { margin-top: 4px; }
-.chat-thread {
-    flex: 1;
+.conversation-search { margin: 0 2px 14px; }
+.conversation-search__field {
     display: flex;
-    flex-direction: column;
-    min-width: 0;
-    min-height: 0;
+    align-items: center;
+    gap: 8px;
+    min-height: 39px;
+    padding-inline: 10px;
+    border: 1px solid color-mix(in srgb, var(--text-color-primary) 12%, transparent);
+    border-radius: 9px;
+    background: var(--bg-color-white);
+    color: var(--text-color-secondary);
 }
+.conversation-search__field:focus-within { border-color: var(--color-primary); }
+.conversation-search input {
+    width: 100%;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    outline: none;
+    background: transparent;
+    color: var(--text-color-primary);
+    font: inherit;
+    font-size: 13px;
+}
+.conversation-search input::placeholder { color: var(--text-color-secondary); }
+.chat-friends { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.sidebar-status { display: grid; gap: 8px; justify-items: center; padding: 16px 4px; color: var(--text-color-secondary); }
 
+.chat-thread { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
 .thread-heading {
     display: flex;
     align-items: center;
-    gap: 10px;
-    padding: 12px 16px;
-    background: color-mix(in srgb, var(--chat-card) 55%, var(--workspace-content-surface));
+    flex-shrink: 0;
+    gap: 12px;
+    min-height: 72px;
+    padding: 12px var(--chat-inset);
+    border-bottom: 1px solid var(--chat-border);
 }
-.thread-heading h2 { min-width: 0; margin: 0; overflow-wrap: anywhere; font-size: 16px; font-weight: 650; }
-.thread-heading .el-avatar { flex-shrink: 0; }
-.connection-status { margin-left: auto; color: var(--text-color-secondary); font-size: 12px; text-align: right; }
+.thread-heading h1 { min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 18px; line-height: 1.3; font-weight: 700; }
+.thread-heading h1:focus { outline: none; }
+.thread-avatar { flex-shrink: 0; background: var(--chat-tint); color: var(--chat-accent); font-size: 16px; font-weight: 700; }
+.connection-status {
+    display: inline-flex;
+    align-items: center;
+    flex-shrink: 0;
+    gap: 6px;
+    margin-left: auto;
+    padding: 4px 9px;
+    border: 1px solid var(--chat-border);
+    border-radius: 20px;
+    color: var(--text-color-secondary);
+    font-size: 11px;
+    white-space: nowrap;
+}
+.connection-status::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: #c18a31; }
+.connection-status.is-connected::before { background: #279168; }
 .chat-back { display: none; }
+
+.thread-body { position: relative; display: flex; flex: 1; flex-direction: column; min-height: 0; background: var(--chat-canvas); }
 .chat-messages {
     flex: 1;
     min-height: 0;
     min-width: 0;
     overflow-y: auto;
+    overflow-anchor: none;
     overscroll-behavior: contain;
-    padding: 16px clamp(12px, 3vw, 32px);
+    padding: 22px var(--chat-inset);
 }
-.chat-message-stream { display: flex; flex-direction: column; justify-content: flex-end; min-height: 100%; }
-.chat-status { --chat-tint: var(--workspace-selection); padding: 16px 8px; text-align: center; color: var(--text-color-secondary); font-size: 13px; }
-.chat-status .chat-button { margin-top: 8px; }
-.chat-thread-empty { margin: auto; padding: 16px; text-align: center; color: var(--text-color-secondary); font-size: 14px; }
-.chat-empty-icon {
+.chat-message-stream { display: flex; flex-direction: column; justify-content: flex-end; width: min(100%, 1000px); min-height: 100%; margin-inline: auto; }
+.thread-day {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: min(100%, 240px);
+    margin: 22px auto 18px;
+    color: var(--text-color-secondary);
+    font-size: 12px;
+    white-space: nowrap;
+}
+.thread-day::before, .thread-day::after { content: ''; flex: 1; height: 1px; background: var(--chat-border); }
+.older-messages { align-self: center; }
+.jump-to-latest {
+    position: absolute;
+    inset: auto max(var(--chat-inset), calc((100% - 1000px) / 2)) 12px auto;
+    border: 1px solid var(--chat-border);
+    background: var(--chat-paper);
+    color: var(--chat-accent);
+    box-shadow: 0 4px 18px color-mix(in srgb, var(--text-color-primary) 10%, transparent);
+}
+.chat-status { display: grid; justify-items: center; gap: 10px; padding: 24px 8px; color: var(--text-color-secondary); }
+.chat-status p { margin: 0; }
+.thread-empty {
+    display: grid;
+    align-content: center;
+    justify-items: center;
+    align-self: stretch;
+    flex: 1;
+    min-height: 0;
+    padding: 24px;
+    background: radial-gradient(ellipse at 50% 44%, var(--chat-tint), transparent 54%), var(--chat-canvas);
+    text-align: center;
+}
+.thread-empty--conversation { height: 100%; background: none; }
+.thread-empty__icon {
     display: grid;
     place-items: center;
-    width: 50px;
-    height: 50px;
-    margin: 0 auto 12px;
-    border-radius: 14px;
-    background: var(--chat-tint);
-    color: var(--color-primary-active);
-    font-size: 24px;
+    width: 68px;
+    height: 68px;
+    margin-bottom: 18px;
+    border: 1px solid var(--chat-border);
+    border-radius: 21px;
+    background: var(--chat-paper);
+    color: var(--chat-accent);
+    font-size: 30px;
+    box-shadow: 0 10px 28px color-mix(in srgb, var(--chat-accent) 10%, transparent);
 }
+.thread-empty h2 { margin: 0; font-size: clamp(17px, 2.5vw, 22px); line-height: 1.35; font-weight: 700; }
+.thread-empty p { margin: 7px 0 0; color: var(--text-color-secondary); font-size: 13px; line-height: 1.6; }
 
-.chat-composer {
+.composer-area {
     flex-shrink: 0;
-    margin: 0 clamp(12px, 3vw, 28px) 16px;
-    padding: 10px;
-    border-radius: 12px;
-    background: var(--workspace-content-surface);
+    padding: 12px var(--chat-inset) max(14px, env(safe-area-inset-bottom));
+    border-top: 1px solid var(--chat-border);
+    background: var(--chat-paper);
 }
-.chat-composer:focus-within { box-shadow: inset 0 0 0 1px var(--color-primary); }
+.chat-composer {
+    width: min(100%, 1000px);
+    margin-inline: auto;
+    padding: 9px 10px 8px;
+    border: 1px solid var(--chat-border);
+    border-radius: 14px;
+    background: var(--chat-canvas);
+}
+.chat-composer:focus-within { border-color: var(--color-primary); }
 .chat-composer textarea {
     display: block;
     width: 100%;
     max-height: 112px;
-    padding: 6px;
+    padding: 4px;
     resize: vertical;
     border: 0;
     outline: 0;
     background: transparent;
     color: var(--text-color-primary);
     font: inherit;
-    font-size: 14px;
+    font-size: 15px;
+    line-height: 1.5;
 }
-.chat-composer-actions { display: flex; align-items: center; justify-content: flex-end; gap: 12px; font-size: 12px; color: var(--text-color-secondary); }
+.chat-composer textarea::placeholder { color: var(--text-color-secondary); }
+.composer-footer { display: flex; align-items: center; justify-content: flex-end; gap: 10px; color: var(--text-color-secondary); font-size: 12px; }
+.composer-shortcut { margin-right: auto; padding-inline-start: 4px; }
+.composer-count { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .chat-button {
-    padding: 7px 11px;
-    border: 0;
-    border-radius: 8px;
-    background: var(--chat-tint);
-    color: var(--color-primary-active);
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    min-height: 34px;
+    padding: 5px 11px;
+    border-radius: 9px;
     font: inherit;
     font-size: 13px;
+    line-height: 1.25;
+    font-weight: 600;
+    cursor: pointer;
 }
+.chat-button--quiet {
+    display: inline-flex;
+    border: 1px solid color-mix(in srgb, var(--text-color-primary) 12%, transparent);
+    background: var(--bg-color-white);
+    color: var(--color-primary-active);
+}
+.chat-button--quiet:hover, .jump-to-latest:hover { background: var(--workspace-selection); }
 .chat-button:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
-.chat-send { display: inline-flex; align-items: center; gap: 5px; background: var(--color-primary-active); color: var(--chat-card); }
-.chat-send:disabled { background: var(--chat-tint); color: var(--text-color-secondary); cursor: default; }
+.chat-button:disabled { cursor: default; }
+.chat-send {
+    display: inline-flex;
+    min-width: 75px;
+    border: 1px solid transparent;
+    background: var(--chat-accent);
+    color: #fff;
+    white-space: nowrap;
+}
+.chat-send:not(:disabled):hover { background: color-mix(in srgb, var(--chat-accent) 85%, #000); }
+.chat-send:disabled { background: var(--chat-tint); color: var(--text-color-secondary); }
 
+.thread-empty__open { display: none; }
 @media (max-width: 820px) {
-    .chat-back { display: inline-grid; place-items: center; width: 36px; height: 36px; padding: 0; flex-shrink: 0; }
-    .thread-heading { padding-inline: 10px; }
-    .chat-composer { margin: 0 8px max(8px, env(safe-area-inset-bottom)); }
+    .chat-workspace { --chat-inset: clamp(10px, 3vw, 22px); }
+    .chat-back {
+        display: inline-flex;
+        flex: 0 0 40px;
+        min-height: 40px;
+        padding: 0;
+        border: 0;
+        background: var(--chat-tint);
+        color: var(--chat-accent);
+        font-size: 16px;
+    }
+    .thread-heading { gap: 8px; min-height: 64px; }
+    .thread-heading h1 { font-size: 16px; }
+    .thread-avatar { width: 34px; height: 34px; }
+    .chat-messages { padding-block: 12px; }
+    .composer-area { padding-block-start: 8px; }
+    .chat-composer textarea { font-size: 16px; }
+    .composer-shortcut { display: none; }
+    .chat-send { min-height: 40px; }
+    .thread-empty__open { display: inline-flex; margin-top: 16px; }
+}
+
+@media (max-width: 380px) {
+    .thread-heading .thread-avatar { display: none; }
 }
 </style>

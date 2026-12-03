@@ -7,7 +7,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.cloud.openfeign.FallbackFactory;
 import org.springframework.stereotype.Component;
 
-import java.util.Collections;
 import java.util.List;
 
 /**
@@ -24,6 +23,11 @@ public class UserClientFallback implements FallbackFactory<UserClient> {
         log.error("[UserClient] Call failed, fallback enabled.", cause);
 
         return new UserClient() {
+            @Override
+            public CommonResult<Integer> getFriendRelation(Integer targetUserId) {
+                return CommonResult.error(503, "User service unavailable");
+            }
+
             @Override
             public CommonResult<UserResult> getUserById(Integer id) {
                 log.warn("[UserClient] getUserById fallback, userId: {}", id);
