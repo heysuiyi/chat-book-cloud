@@ -1,5 +1,7 @@
 package com.putl.articleservice.model.book;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+
 import java.util.List;
 import java.util.Objects;
 
@@ -11,7 +13,21 @@ public record BookManuscript(String bookId, String title, List<Term> glossary, L
         chapters = snapshot(chapters);
     }
 
-    public record Term(String termId, String name, String definition) {
+    public record Term(String termId, String name, String definition,
+                       @JsonInclude(JsonInclude.Include.NON_EMPTY) List<String> canonicalForms,
+                       @JsonInclude(JsonInclude.Include.NON_EMPTY) List<String> deprecatedForms) {
+        public Term {
+            canonicalForms = sortedForms(canonicalForms).stream().filter(form -> !form.equals(name)).toList();
+            deprecatedForms = sortedForms(deprecatedForms);
+        }
+
+        public Term(String termId, String name, String definition) {
+            this(termId, name, definition, List.of(), List.of());
+        }
+
+        private static List<String> sortedForms(List<String> values) {
+            return snapshot(values).stream().distinct().sorted().toList();
+        }
     }
 
     public record Chapter(String chapterId, String title, Integer draftId, Integer versionNo,

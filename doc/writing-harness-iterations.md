@@ -79,3 +79,13 @@ FActScore 将长文本拆为可以单独核实的断言。FEVER 将有证据的�
 **验收结果。** 在 JDK 17 下运行 `mvn -pl chat-book-cloud-gateway,chat-book-cloud-agent,chat-book-cloud-article -am test`，共 108 项通过。MySQL 8.0 验证了旧库迁移、新库初始化、账户隔离、候选采用前后的依赖状态，以及重启服务后的逐字节重放。接口测试核对了鉴权、Markdown 内容类型和下载字节的 SHA-256。
 
 **下轮入口。** 复跑三章样稿、权限和重放测试，再做整书验收的首个切片，优先检查未声明的共享术语冲突、跨章来源可追溯性及较长书稿的导出。真实模型与人工标注语料上的准确率评估仍待执行。
+
+## 第 6 轮 整书术语复查和长稿重放
+
+复跑 `8e2f656` 的 82 项前端和 108 项后端测试，全部通过，包含 MySQL 8.0 的旧书稿重放与权限隔离。术语一致性研究区分精确术语命中与语境判断。Java 的字面正则和 UTF-16 索引可定位原稿。本轮登记规范、停用词形，报告未声明的使用和停用形式的复用。代码或引文中的旧词也可能需要保留，因此这些命中作为作者复查线索。 [TermJudge](https://aclanthology.org/2026.wmt-main.6/) · [Java Pattern](https://docs.oracle.com/en/java/javase/17/docs/api/java.base/java/util/regex/Pattern.html) · [Java String](https://docs.oracle.com/en/java/javase/17/docs/api/java.base/java/lang/String.html)
+
+冻结版本保存同一草稿快照中的术语发现，下载读取 Markdown 字节，清单读取仅查询保存的回执。新增旧清单读回、标识符边界和含非 BMP 字符的长书稿验收。 [术语验收样稿](writing-harness-book-fixture.md#未声明和停用词形)
+
+**验收结果。** 在 JDK 17 和独立 MySQL 8.0 上运行 `mvn -pl chat-book-cloud-gateway,chat-book-cloud-agent,chat-book-cloud-article -am test`，共 113 项通过。覆盖旧指纹兼容、词形去重与重排、声明前后的发现、草稿不可见或版本不匹配，以及超过 1 MiB 的 Markdown 与冻结回执在服务重启后的重放。本轮沿用 Article 已有书稿表。
+
+**下轮入口。** 复跑术语发现和长书稿重放测试，再接入跨章来源追溯。优先验证章节证据与冻结版本对应、共享来源修订能定位受影响章节、旧版导出及审稿依据仍可回查。语义冲突和真实语料质量需要用独立人工标注与模型复核评估。

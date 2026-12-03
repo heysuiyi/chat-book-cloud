@@ -18,6 +18,7 @@ import com.putl.articleservice.model.book.BookManuscript.ChapterReference;
 import com.putl.articleservice.model.book.BookManuscript.Term;
 import com.putl.articleservice.model.book.BookManuscript.TermReference;
 import com.putl.articleservice.model.book.BookManuscriptCheck.Code;
+import com.putl.articleservice.model.book.BookTerminologyFinding;
 import com.putl.articleservice.service.BookManuscriptService;
 import com.putl.articleservice.service.DraftService;
 import org.junit.jupiter.api.Test;
@@ -127,13 +128,15 @@ class WritingPersistenceMysqlTest {
         migration.execute(datasource);
         String editionId;
         byte[] firstDownload;
+        List<BookTerminologyFinding> firstFindings;
         try (var context = serviceContext(datasource)) {
             var drafts = context.getBean(DraftService.class);
             var books = context.getBean(BookManuscriptService.class);
-            int intro = createChapter(drafts, "概览", "消息从生产者送到消费者。\n");
+            String overviewBody = "📨 队列把生产者与消费者解耦。\n".repeat(35_000) + "示例按eventId去重。\n";
+            int intro = createChapter(drafts, "概览", overviewBody);
             int consumer = createChapter(drafts, "幂等", "按 orderId 去重。\n");
             int retry = createChapter(drafts, "重试", "失败后沿用原 orderId。📨\n");
-            var glossary = List.of(new Term("dedupe", "幂等键", "按 orderId 去重。"));
+            var glossary = List.of(new Term("dedupe", "幂等键", "按 eventId 去重。", List.of("eventId"), List.of("orderId")));
             var overview = new Chapter("intro", "概览", intro, 1, null, null);
             String termRevision = books.check(701, new BookManuscript("queue", "消息队列实践", glossary, List.of(overview)))
                     .termRevisions().get("dedupe");
@@ -146,6 +149,11 @@ class WritingPersistenceMysqlTest {
             var published = books.freeze(701, original);
             editionId = published.editionId();
             firstDownload = books.download(701, editionId);
+            assertTrue(firstDownload.length > 1_048_576);
+            firstFindings = published.terminologyFindings();
+            assertEquals(List.of(BookTerminologyFinding.Code.UNDECLARED_TERM, BookTerminologyFinding.Code.DEPRECATED_TERM_FORM,
+                    BookTerminologyFinding.Code.DEPRECATED_TERM_FORM), firstFindings.stream().map(BookTerminologyFinding::code).toList());
+            assertEquals(overviewBody.indexOf("eventId"), firstFindings.get(0).startOffset());
             assertEquals(original, books.getEdition(701, editionId).manuscript());
             assertThrows(IllegalArgumentException.class, () -> books.download(702, editionId));
             assertEquals(List.of(Code.DRAFT_UNAVAILABLE, Code.DRAFT_UNAVAILABLE, Code.DRAFT_UNAVAILABLE),
@@ -171,7 +179,9 @@ class WritingPersistenceMysqlTest {
                     books.check(701, amended).issues().stream().map(issue -> issue.code()).toList());
         }
         try (var restarted = serviceContext(datasource)) {
-            assertArrayEquals(firstDownload, restarted.getBean(BookManuscriptService.class).download(701, editionId));
+            var books = restarted.getBean(BookManuscriptService.class);
+            assertArrayEquals(firstDownload, books.download(701, editionId));
+            assertEquals(firstFindings, books.getEdition(701, editionId).terminologyFindings());
         }
     }
 

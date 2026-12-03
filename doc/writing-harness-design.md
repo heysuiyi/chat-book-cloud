@@ -126,7 +126,7 @@ flowchart LR
 
 | 请求 | 行为 |
 | --- | --- |
-| `POST /api/article/book/check` | 接收 `bookId`、`title`、`glossary` 和有序的 `chapters`。返回 `ready`、当前 `termRevisions` 和分章问题，指出哪些草稿或引用需复查。 |
+| `POST /api/article/book/check` | 接收 `bookId`、`title`、`glossary` 和有序的 `chapters`。返回 `ready`、当前 `termRevisions`、分章问题及术语发现，指出哪些草稿或引用需复查。 |
 | `POST /api/article/book/editions` | 校验同一份清单，读取作者当前采用版本与正文。通过后保存清单、渲染格式、SHA-256 与 UTF-8 Markdown，返回唯一的 `editionId`。 |
 | `GET /api/article/book/editions/{editionId}` | 由版本所有者读取已冻结的清单和指纹。 |
 | `GET /api/article/book/editions/{editionId}/markdown` | 下载该版本保存的 Markdown 字节。重复下载使用先前保存的内容。 |
@@ -134,6 +134,17 @@ flowchart LR
 `glossary` 项包括 `termId`、`name` 和 `definition`。章节项包含 `chapterId`、`title`、`draftId`、`versionNo`，以及可选的 `terms` 和 `prerequisites`。`terms` 项使用 `termId` 和 `revision`，`prerequisites` 项使用 `chapterId`、`draftId` 和 `versionNo`。首次可先检查草稿 ID 与版本，读取 `termRevisions` 后声明已经审阅的引用。术语变化使直接引用旧指纹的章节进入待复查状态。采用新的前置章节版本后，引用旧版的后续章节进入待复查状态。
 
 已有 Article 数据库先执行书稿版本迁移。当前每次冻结形成一份作者私有的 Markdown 版本，并保存实际导出内容。清单由 API 调用方维护，章节状态依赖显式声明的引用和当前已采用正文。 [三章样稿](writing-harness-book-fixture.md) · [数据库迁移](../chat-book-cloud-article/src/main/resources/db/migrate-book-edition.sql) · [书稿接口](../chat-book-cloud-article/src/main/java/com/putl/articleservice/controller/BookManuscriptController.java)
+
+### 整书术语复查
+
+术语可配置 `canonicalForms` 和 `deprecatedForms`。术语名称本身也是规范词形，服务端排序、去重后计算术语指纹，兼容没有额外词形的旧术语。正文扫描使用与清单匹配的已采用章稿。草稿缺失或版本变化时仍检查声明的依赖。
+
+| `terminologyFindings` 中的类型 | 触发条件 |
+| --- | --- |
+| `UNDECLARED_TERM` | 当前正文出现术语名称或规范词形，但章节未声明对该术语的依赖。 |
+| `DEPRECATED_TERM_FORM` | 当前正文出现已登记的停用词形，章节声明了术语依赖时也会报告。 |
+
+每章对同一术语的同一词形只报告首次出现，返回章节、草稿 ID、版本、命中文本及原始 Markdown 的 UTF-16 区间。匹配区分大小写，识别中英文相邻的标识符，并避免把 `orderIdCache` 中的 `orderId` 当作独立命中。检查覆盖原始正文，包括代码片段和引用，所以这些发现供作者复查。`ready` 取决于草稿版本和声明的依赖问题。冻结回执随原清单保存术语发现，作者凭版本 ID 读取冻结时保存的回执与 Markdown。 [术语检查实现](../chat-book-cloud-article/src/main/java/com/putl/articleservice/service/BookTerminologyCheck.java)
 
 ## 按节首稿接入与评估
 

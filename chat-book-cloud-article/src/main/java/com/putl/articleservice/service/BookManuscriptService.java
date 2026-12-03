@@ -1,6 +1,7 @@
 package com.putl.articleservice.service;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import com.baomidou.mybatisplus.core.toolkit.support.SFunction;
 import com.putl.articleservice.mapper.ArticleBookEditionMapper;
 import com.putl.articleservice.mapper.ArticleDraftMapper;
 import com.putl.articleservice.mapper.entity.ArticleBookEditionDO;
@@ -12,6 +13,7 @@ import com.putl.articleservice.model.book.BookManuscript.Term;
 import com.putl.articleservice.model.book.BookManuscriptCheck;
 import com.putl.articleservice.model.book.BookManuscriptCheck.Code;
 import com.putl.articleservice.model.book.BookManuscriptCheck.Issue;
+import com.putl.articleservice.model.book.BookTerminologyFinding;
 import fun.amireux.chat.book.framework.common.utils.JsonUtil;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
@@ -52,7 +54,7 @@ public class BookManuscriptService {
         }
         String markdown = render(manuscript, snapshot.drafts());
         var edition = new BookEdition(UUID.randomUUID().toString(), "markdown-v1", sha256(markdown), manuscript,
-                snapshot.check().termRevisions());
+                snapshot.check().termRevisions(), snapshot.check().terminologyFindings());
         var stored = new ArticleBookEditionDO();
         stored.setId(edition.editionId());
         stored.setUserId(userId);
@@ -65,7 +67,8 @@ public class BookManuscriptService {
     }
 
     public BookEdition getEdition(Integer userId, String editionId) {
-        BookEdition edition = JsonUtil.parseObject(requireEdition(userId, editionId).getManifestJson(), BookEdition.class);
+        var stored = requireEdition(userId, editionId, ArticleBookEditionDO::getManifestJson);
+        BookEdition edition = JsonUtil.parseObject(stored.getManifestJson(), BookEdition.class);
         if (edition == null) {
             throw new IllegalStateException("已保存的书稿清单无法读取");
         }
@@ -73,7 +76,7 @@ public class BookManuscriptService {
     }
 
     public byte[] download(Integer userId, String editionId) {
-        return requireEdition(userId, editionId).getMarkdown().getBytes(StandardCharsets.UTF_8);
+        return requireEdition(userId, editionId, ArticleBookEditionDO::getMarkdown).getMarkdown().getBytes(StandardCharsets.UTF_8);
     }
 
     private CheckedDrafts inspect(Integer userId, BookManuscript manuscript) {
@@ -89,6 +92,7 @@ public class BookManuscriptService {
             }
             termRevisions.put(term.termId(), sha256(JsonUtil.toJsonString(term)));
         }
+        var terminology = new BookTerminologyCheck(manuscript.glossary());
         Map<String, Chapter> byChapterId = new LinkedHashMap<>();
         Map<String, Integer> order = new HashMap<>();
         for (Chapter chapter : manuscript.chapters()) {
@@ -106,15 +110,20 @@ public class BookManuscriptService {
                         .eq(ArticleDraftDO::getUserId, userId).in(ArticleDraftDO::getId, draftIds))
                 .stream().collect(Collectors.toMap(ArticleDraftDO::getId, Function.identity()));
         List<Issue> issues = new ArrayList<>();
+        List<BookTerminologyFinding> findings = new ArrayList<>();
         for (Chapter chapter : manuscript.chapters()) {
-            checkDraft(chapter, ownedDrafts.get(chapter.draftId()), issues);
+            ArticleDraftDO draft = ownedDrafts.get(chapter.draftId());
+            if (checkDraft(chapter, draft, issues)) {
+                findings.addAll(terminology.find(chapter, draft.getContent()));
+            }
             checkTerms(chapter, termRevisions, issues);
             checkPrerequisites(chapter, byChapterId, order, issues);
         }
-        return new CheckedDrafts(new BookManuscriptCheck(issues.isEmpty(), termRevisions, List.copyOf(issues)), ownedDrafts);
+        return new CheckedDrafts(new BookManuscriptCheck(issues.isEmpty(), termRevisions, List.copyOf(issues),
+                List.copyOf(findings)), ownedDrafts);
     }
 
-    private void checkDraft(Chapter chapter, ArticleDraftDO draft, List<Issue> issues) {
+    private boolean checkDraft(Chapter chapter, ArticleDraftDO draft, List<Issue> issues) {
         String draftId = chapter.draftId().toString();
         String expected = chapter.versionNo().toString();
         if (draft == null) {
@@ -124,7 +133,10 @@ public class BookManuscriptService {
                     Objects.toString(draft.getCurrentVersionNo(), null)));
         } else if (!StringUtils.hasText(draft.getContent())) {
             issues.add(new Issue(Code.DRAFT_EMPTY, chapter.chapterId(), draftId, expected, expected));
+        } else {
+            return true;
         }
+        return false;
     }
 
     private void checkTerms(Chapter chapter, Map<String, String> termRevisions, List<Issue> issues) {
@@ -170,11 +182,13 @@ public class BookManuscriptService {
         return text.toString();
     }
 
-    private ArticleBookEditionDO requireEdition(Integer userId, String editionId) {
+    private ArticleBookEditionDO requireEdition(Integer userId, String editionId,
+                                                SFunction<ArticleBookEditionDO, String> payload) {
         if (userId == null || !StringUtils.hasText(editionId)) {
             throw new IllegalArgumentException("缺少作者或书稿版本 ID");
         }
         var edition = editions.selectOne(Wrappers.<ArticleBookEditionDO>lambdaQuery()
+                .select(payload)
                 .eq(ArticleBookEditionDO::getId, editionId).eq(ArticleBookEditionDO::getUserId, userId));
         if (edition == null) {
             throw new IllegalArgumentException("书稿版本不存在或无权访问");

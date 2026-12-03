@@ -15,6 +15,12 @@
 1. 将三章按表中顺序检查并冻结，记录返回的 `editionId` 和 `sha256`。下载 Markdown，确认三章顺序、正文和术语表。以 UTF-8 文件执行 `sha256sum`，结果应与回执一致。
 2. 将共享变量改为 `eventId`，保留章节中的旧术语指纹。检查应给第 2、3 章报告 `TERM_CHANGED`，第 1 章保持通过。此时重新冻结应失败。作者复查后再记录新指纹。
 3. 通过现有草稿流程采用第 2 章的新版本，并把书稿清单中的该章版本更新到新值。第 3 章若仍引用旧版第 2 章，应收到 `CHAPTER_CHANGED`。只有审阅确认后才更新第 3 章的前置引用。
-4. 用第 1 步的 `editionId` 再下载，确认文件的 SHA-256 和字节与旧版本一致。第 2、3 步的最新状态仅影响新版本冻结。此样稿验证声明过的引用及版本，隐式术语一致性和跨章节证据复验留给整书检查。
+4. 用第 1 步的 `editionId` 再下载，确认文件的 SHA-256 和字节与旧版本一致。第 2、3 步的最新状态仅影响新版本冻结。
+
+## 未声明和停用词形
+
+将规范词形设为 `eventId`，停用词形设为 `orderId`。第 1 章正文加入「示例按eventId去重」，依然省略术语引用，期望报告 `UNDECLARED_TERM`。第 2、3 章暂保留 `orderId`，更新它们声明中的术语指纹，期望报告 `DEPRECATED_TERM_FORM`。将第 1 章的 `eventId` 换成 `eventIdCache` 后，该章应无术语发现。对照报告给出的草稿版本与 UTF-16 区间，可以从原章稿取回对应原文。
+
+真实数据库测试将第 1 章扩为含中英文和表情符号的长样稿，冻结超过 1 MiB 的 Markdown。重启服务后重放旧版本，比较下载字节和原冻结回执中的术语发现。
 
 自动化验证覆盖三章样稿、同一术语影响两个章节、前置版本变化以及重启服务后重放旧稿。 [三章检查测试](../chat-book-cloud-article/src/test/java/com/putl/articleservice/service/BookManuscriptServiceTest.java) · [MySQL 持久化测试](../chat-book-cloud-article/src/test/java/com/putl/articleservice/service/impl/WritingPersistenceMysqlTest.java)

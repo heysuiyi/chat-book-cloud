@@ -12,6 +12,7 @@ import com.putl.articleservice.model.book.BookManuscript.Term;
 import com.putl.articleservice.model.book.BookManuscript.TermReference;
 import com.putl.articleservice.model.book.BookManuscriptCheck.Code;
 import com.putl.articleservice.model.book.BookManuscriptCheck.Issue;
+import com.putl.articleservice.model.book.BookTerminologyFinding;
 import fun.amireux.chat.book.framework.common.context.UserContext;
 import fun.amireux.chat.book.framework.common.context.UserInfo;
 import fun.amireux.chat.book.framework.common.exception.GlobalExceptionHandler;
@@ -31,6 +32,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -144,6 +146,86 @@ class BookManuscriptServiceTest {
                 .andExpect(header().string("Cache-Control", "no-store"))
                 .andExpect(content().contentType("text/markdown;charset=UTF-8"))
                 .andExpect(content().bytes(bytes));
+    }
+
+    @Test
+    void locatesUndeclaredAndDeprecatedFormsWithoutMatchingPartsOfIdentifiers() {
+        var term = new Term("idempotency-key", "幂等键", "按 eventId 去重。",
+                List.of("eventId", "event.id"), List.of("orderId"));
+        String revision = termRevision(term);
+        overview.setContent("忽略 eventIdCache、_eventId、$orderId、orderId_old 和 eventXid。\n");
+        consumer.setContent("📨先按eventId去重，旧实现曾按orderId去重；再次提到 orderId。\n");
+        retry.setContent("复用幂等键（event.id）。\n");
+        BookManuscript original = plan(term, revision, 2, 2);
+        var manuscript = new BookManuscript(original.bookId(), original.title(), original.glossary(), List.of(
+                original.chapters().get(0), original.chapters().get(1),
+                new Chapter("retry", "重试", 103, 3, null, original.chapters().get(2).prerequisites())));
+
+        var result = books.check(7, manuscript);
+
+        assertTrue(result.ready());
+        assertEquals(List.of(
+                finding(BookTerminologyFinding.Code.DEPRECATED_TERM_FORM, "consumer", consumer, "orderId"),
+                finding(BookTerminologyFinding.Code.UNDECLARED_TERM, "retry", retry, "幂等键"),
+                finding(BookTerminologyFinding.Code.UNDECLARED_TERM, "retry", retry, "event.id")),
+                result.terminologyFindings());
+        when(editions.insert(any(ArticleBookEditionDO.class))).thenReturn(1);
+        var edition = books.freeze(7, manuscript);
+        assertEquals(result.terminologyFindings(), edition.terminologyFindings());
+    }
+
+    @Test
+    void ignoresTerminologyInUnavailableOrDifferentlyVersionedDrafts() {
+        var term = new Term("idempotency-key", "幂等键", "按 eventId 去重。", List.of(), List.of("orderId"));
+        String revision = termRevision(term);
+        consumer.setCurrentVersionNo(4);
+        when(drafts.selectList(any())).thenReturn(List.of(overview, consumer));
+
+        var result = books.check(7, plan(term, revision, 2, 2));
+
+        assertEquals(List.of(Code.DRAFT_VERSION_CHANGED, Code.DRAFT_UNAVAILABLE), result.issues().stream().map(Issue::code).toList());
+        assertTrue(result.terminologyFindings().isEmpty());
+    }
+
+    @Test
+    void keepsLegacyTermFingerprintsAndDecodesAnEditionWithoutTerminologyFindings() throws Exception {
+        String termJson = "{\"termId\":\"idempotency-key\",\"name\":\"幂等键\",\"definition\":\"按 orderId 去重。\"}";
+        String legacyHash = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                .digest(termJson.getBytes(StandardCharsets.UTF_8)));
+        assertEquals(legacyHash, termRevision(OLD_KEY));
+
+        var stored = new ArticleBookEditionDO();
+        stored.setManifestJson("""
+                {"editionId":"old","formatVersion":"markdown-v1","sha256":"original",
+                 "manuscript":{"bookId":"queue","title":"消息队列实践","glossary":[],"chapters":[]},
+                 "termRevisions":{}}
+                """);
+        when(editions.selectOne(any())).thenReturn(stored);
+        assertEquals("original", books.getEdition(7, "old").sha256());
+        assertEquals(List.of(), books.getEdition(7, "old").terminologyFindings());
+    }
+
+    @Test
+    void rejectsAnAmbiguousTerminologyConfiguration() {
+        var term = new Term("idempotency-key", "幂等键", "按 eventId 去重。", List.of("eventId"), List.of("eventId"));
+        assertThrows(IllegalArgumentException.class, () -> termRevision(term));
+    }
+
+    @Test
+    void normalizesTheOrderOfTermFormsWithoutIgnoringRuleChanges() {
+        var first = new Term("idempotency-key", "幂等键", "定义。", List.of("event.id", "eventId"), List.of("orderId"));
+        var reordered = new Term("idempotency-key", "幂等键", "定义。",
+                List.of("eventId", "幂等键", "event.id", "eventId"), List.of("orderId"));
+        var changed = new Term("idempotency-key", "幂等键", "定义。", List.of("eventId", "event.id"), List.of("legacyId"));
+
+        assertEquals(termRevision(first), termRevision(reordered));
+        assertNotEquals(termRevision(first), termRevision(changed));
+    }
+
+    private BookTerminologyFinding finding(BookTerminologyFinding.Code code, String chapter, ArticleDraftDO draft, String text) {
+        int offset = draft.getContent().indexOf(text);
+        return new BookTerminologyFinding(code, chapter, draft.getId(), draft.getCurrentVersionNo(), OLD_KEY.termId(),
+                text, offset, offset + text.length());
     }
 
     private String termRevision(Term term) {
