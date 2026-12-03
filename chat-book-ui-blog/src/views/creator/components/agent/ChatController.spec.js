@@ -241,7 +241,7 @@ describe('ChatController', () => {
             document.querySelectorAll('.writing-starter')[2].click();
             await wrapper.vm.$nextTick();
 
-            expect(input.element.value).toMatch(/^我想写城市骑行。\n\n帮我搭一个文章提纲/);
+            expect(input.element.value).toMatch(/^我想写城市骑行。\n\n和我聊聊文章可以怎么展开/);
             expect(mockStore.sendMessage).not.toHaveBeenCalled();
             expect(trigger.attributes('aria-expanded')).toBe('false');
         } finally {

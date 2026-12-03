@@ -1,7 +1,9 @@
 package com.putl.agentservice.chat;
 
 import com.putl.agentservice.model.dto.AgentChatRequest;
+import com.putl.agentservice.model.dto.AgentModelSelection;
 import com.putl.agentservice.model.vo.AgentChatResponse;
+import com.putl.agentservice.model.vo.WritingNotebook;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 /**
@@ -20,6 +22,8 @@ public interface AgentChatService {
      * @return 对话响应结果
      */
     AgentChatResponse chat(AgentChatRequest request);
+
+    WritingNotebook generatePlan(Integer sessionId, Integer planVersion, AgentModelSelection modelSelection, String userId);
 
     /**
      * SSE流式对话

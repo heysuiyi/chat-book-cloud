@@ -13,12 +13,14 @@ import com.putl.agentservice.mapper.entity.AgentMessageDO;
 import com.putl.agentservice.mapper.entity.AgentSessionDO;
 import com.putl.agentservice.model.dto.AgentChatRequest;
 import com.putl.agentservice.model.dto.AgentModelSelection;
+import com.putl.agentservice.model.dto.UpdateWritingPlanRequest;
 import com.putl.agentservice.model.dto.InteractionAnswerRequest;
 import com.putl.agentservice.model.dto.InteractionResponseRequest;
 import com.putl.agentservice.model.vo.AgentAssistantMessage;
 import com.putl.agentservice.model.vo.AiInvocationResult;
 import com.putl.agentservice.model.vo.AgentChatMessageVO;
 import com.putl.agentservice.model.vo.AgentChatResponse;
+import com.putl.agentservice.model.vo.InteractiveQuestion;
 import com.putl.agentservice.model.vo.NotebookSummary;
 import com.putl.agentservice.model.vo.SceneDecision;
 import com.putl.agentservice.runtime.WritingAgentRuntime;
@@ -126,6 +128,21 @@ public class DefaultAgentChatService implements AgentChatService {
                 sessionId, userId, handle != null);
     }
 
+    @Override
+    public WritingNotebook generatePlan(Integer sessionId, Integer planVersion, AgentModelSelection modelSelection, String userId) {
+        AgentSessionDO session = writingPlans.requireOwnedSession(sessionId, userId);
+        WritingNotebook notebook = writingPlans.snapshot(session);
+        if (notebook.mode() != NotebookMode.CHAT || planVersion == null || planVersion != notebook.planVersion()) {
+            throw new IllegalArgumentException("计划版本已变化或已确认，请刷新后重试");
+        }
+        List<AgentMessageDO> messages = agentConversationWindowService.getRecentMessages(sessionId);
+        if (messages.stream().noneMatch(message -> message.getRole() == AgentMessageRole.USER)) {
+            throw new IllegalArgumentException("请先聊聊想写的主题");
+        }
+        WritingPlan plan = runtime.generatePlan(messages, notebookSummaryStore.getNotebook(sessionId), notebook, modelSelection);
+        return writingPlans.save(new UpdateWritingPlanRequest(sessionId, planVersion, plan), userId);
+    }
+
     private ChatExecutionResult executeChat(String userId, AgentChatRequest request,
                                             java.util.function.Consumer<String> previewConsumer,
                                             StreamingControl streamingControl,
@@ -157,7 +174,21 @@ public class DefaultAgentChatService implements AgentChatService {
                 streamingControl);
         SceneDecision routedScene = turn.scene();
         AiInvocationResult<AgentAssistantMessage> aiReply = turn.reply();
-        AssistantMessageResolution resolution = reconcileAssistantMessage(aiReply.getData(), previewState);
+        AgentAssistantMessage reply = aiReply.getData();
+        boolean unexpectedForm = writingNotebook.mode() == NotebookMode.CHAT && reply != null
+                && AgentMessageTypeConstants.INTERACTIVE_FORM.equalsIgnoreCase(defaultText(reply.getMessageType()).trim());
+        if (unexpectedForm) {
+            String content = defaultText(reply.getContent()).trim();
+            if (reply.getPayload() != null && !CollectionUtils.isEmpty(reply.getPayload().getQuestions())) {
+                InteractiveQuestion firstQuestion = reply.getPayload().getQuestions().get(0);
+                String question = firstQuestion == null ? "" : defaultText(firstQuestion.getLabel()).trim();
+                if (!question.isEmpty() && !content.contains(question)) {
+                    content = content.isEmpty() ? question : content + "\n\n" + question;
+                }
+            }
+            reply = AgentAssistantMessage.builder().messageType(AgentMessageTypeConstants.TEXT).content(content).build();
+        }
+        AssistantMessageResolution resolution = reconcileAssistantMessage(reply, previewState);
         publishCompletionPreviewFallbackIfNeeded(resolution.message(), previewConsumer, previewState);
         AgentAssistantMessage assistant = resolution.message();
         aiReply.setData(assistant);
@@ -172,12 +203,13 @@ public class DefaultAgentChatService implements AgentChatService {
                 aiReply.getLatencyMs());
         List<AgentMessageDO> completedMessages = agentConversationWindowService.appendMessage(
                 request.getSessionId(), messages, assistantMessage);
-        NotebookRefresh refreshed = refreshNotebook(session, writingNotebook, completedMessages,
+        NotebookSummary refreshed = refreshNotebook(session, writingNotebook, completedMessages,
                 currentNotebook, routedScene, draftDetail != null, request.getModelSelection());
-        SceneDecision finalizedScene = runtime.completeTurn(routedScene, refreshed.summary(), draftDetail != null);
+        SceneDecision finalizedScene = runtime.completeTurn(routedScene, refreshed, draftDetail != null);
         StreamingChatSummary streamSummary = buildStreamSummary(previewState, resolution);
         logChatStreamTelemetry(request == null ? null : request.getSessionId(), aiReply, assistant, streamSummary);
-        return new ChatExecutionResult(aiReply, assistantMessage, finalizedScene, refreshed.writingNotebook(), streamSummary);
+        WritingNotebook latest = writingPlans.snapshot(writingPlans.requireOwnedSession(session.getId(), userId));
+        return new ChatExecutionResult(aiReply, assistantMessage, finalizedScene, latest, streamSummary);
     }
 
     private AgentMessageDO saveMessage(Integer sessionId,
@@ -425,7 +457,7 @@ public class DefaultAgentChatService implements AgentChatService {
     private Map<String, Object> donePayload(AgentChatRequest request, ChatExecutionResult result) {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("sessionId", request.getSessionId());
-        if (requiresCompletionMessagePayload(result.assistantMessage())) {
+        if (requiresCompletionMessagePayload(result.assistantMessage()) || result.streamSummary().previewMismatch()) {
             payload.put("finalMessage", toMessageVO(result.assistantMessage()));
         }
         payload.put("currentScene", result.sceneDecision().getCurrentScene());
@@ -497,25 +529,21 @@ public class DefaultAgentChatService implements AgentChatService {
         return draftResult.getData();
     }
 
-    private NotebookRefresh refreshNotebook(AgentSessionDO session, WritingNotebook writingNotebook,
+    private NotebookSummary refreshNotebook(AgentSessionDO session, WritingNotebook writingNotebook,
                                             List<AgentMessageDO> messages, NotebookSummary previous,
                                             SceneDecision scene, boolean hasDraft, AgentModelSelection modelSelection) {
         NotebookSummary summary = previous;
-        WritingNotebook plan = writingNotebook;
         try {
             NotebookSummary candidate = runtime.summarize(messages, previous, writingNotebook, modelSelection);
             if (candidate != null) {
                 summary = candidate;
-                if (writingNotebook.mode() == NotebookMode.CHAT) {
-                    plan = writingPlans.propose(session, WritingPlan.fromNotebook(candidate));
-                }
             }
         } catch (Exception ex) {
             log.warn("Failed to refresh notebook after chat. sessionId={}", session.getId(), ex);
         }
         NotebookSummary stabilized = runtime.updateNotebook(summary, scene, hasDraft);
         notebookSummaryStore.saveNotebook(session.getId(), stabilized);
-        return new NotebookRefresh(stabilized, plan);
+        return stabilized;
     }
 
     private AgentAssistantMessage normalizeAssistantMessage(AgentAssistantMessage message) {
@@ -770,9 +798,6 @@ public class DefaultAgentChatService implements AgentChatService {
                                        SceneDecision sceneDecision,
                                        WritingNotebook writingNotebook,
                                        StreamingChatSummary streamSummary) {
-    }
-
-    private record NotebookRefresh(NotebookSummary summary, WritingNotebook writingNotebook) {
     }
 
     private record AssistantMessageResolution(AgentAssistantMessage message,

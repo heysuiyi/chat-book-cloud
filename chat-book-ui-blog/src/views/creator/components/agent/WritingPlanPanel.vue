@@ -1,5 +1,11 @@
 <template>
-    <details v-if="store.sessionId && notebook" class="writing-plan" :key="store.sessionId">
+    <div v-if="store.sessionId && notebook && !isWriting && store.hasMessages" class="plan-actions">
+        <UiButton size="small" :loading="generating"
+            :disabled="busy || dirty || outdated || store.chatting || store.loadingSession || store.deletingSessionId === store.sessionId"
+            @click="generate">{{ notebook.plan ? '按对话更新大纲' : '生成大纲' }}</UiButton>
+    </div>
+    <p v-if="notice && !notebook?.plan" role="status">{{ notice }}</p>
+    <details v-if="store.sessionId && notebook?.plan" ref="planDetails" class="writing-plan" :key="store.sessionId">
         <summary>
             写作计划
             <span>{{ isWriting ? '写作' : '聊天' }}{{ notebook.planVersion ? ' · v' + notebook.planVersion : '' }}</span>
@@ -26,12 +32,15 @@
 </template>
 
 <script setup>
-import { computed, ref, watch } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import UiButton from '@/components/ui/UiButton.vue';
 import { useAgentStudioStore } from '@/store/agentStudio.js';
-import { confirmAgentWritingPlan, saveAgentWritingPlan } from '@/views/creator/_domain/agent.js';
+import { useAgentModelsStore } from '@/store/agentModels.js';
+import { confirmAgentWritingPlan, generateAgentWritingPlan, saveAgentWritingPlan } from '@/views/creator/_domain/agent.js';
 
 const store = useAgentStudioStore();
+const generating = defineModel('generating', { default: false });
+const planDetails = ref(null);
 const notebook = computed(() => store.writingNotebook);
 const isWriting = computed(() => notebook.value?.mode === 'WRITING');
 const listFields = [
@@ -86,11 +95,23 @@ async function submit(action, extra = {}) {
         }
     } catch (error) {
         if (sessionId === store.sessionId) {
-            notice.value = error?.message || '操作失败，请重试';
             await store.refreshWritingNotebook(sessionId);
+            if (sessionId === store.sessionId) notice.value = error?.message || '操作失败，请重试';
         }
     } finally {
         busy.value = false;
+    }
+}
+
+async function generate() {
+    const sessionId = store.sessionId;
+    generating.value = true;
+    try {
+        await submit(generateAgentWritingPlan, { modelSelection: useAgentModelsStore().requestSelection });
+        await nextTick();
+        if (sessionId === store.sessionId && planDetails.value) planDetails.value.open = true;
+    } finally {
+        if (sessionId === store.sessionId) generating.value = false;
     }
 }
 

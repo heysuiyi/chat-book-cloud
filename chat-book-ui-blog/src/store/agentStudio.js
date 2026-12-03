@@ -219,7 +219,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
     const hasDraft = computed(() => Boolean(draft.value?.draftId));
     const hasCandidateDraft = computed(() => Boolean(candidateDraft.value?.versionNo));
     const isDraftReady = computed(() => draftReadiness.value === AGENT_DRAFT_READINESS.READY);
-    const hasPendingInteractiveForm = computed(() => visibleMessages.value.some((message) =>
+    const hasPendingInteractiveForm = computed(() => writingNotebook.value?.mode !== 'CHAT' && visibleMessages.value.some((message) =>
         message.role === 'assistant'
         && message.messageType === AGENT_MESSAGE_TYPE.INTERACTIVE_FORM
         && !message.interactionResponse

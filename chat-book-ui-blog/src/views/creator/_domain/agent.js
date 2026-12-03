@@ -57,6 +57,10 @@ export function saveAgentWritingPlan(payload) {
     return request.post('/agent/session/plan', payload);
 }
 
+export function generateAgentWritingPlan(payload) {
+    return request.post('/agent/session/plan/generate', payload, { timeout: 120000 });
+}
+
 /** 冻结用户确认的已保存版本，进入写作状态。 */
 export function confirmAgentWritingPlan(payload) {
     return request.post('/agent/session/plan/confirm', payload);

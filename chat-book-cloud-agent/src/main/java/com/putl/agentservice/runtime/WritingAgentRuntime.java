@@ -66,8 +66,9 @@ public class WritingAgentRuntime {
                          StreamingControl control) {
         SceneDecision scene = sceneRouter.route(session, messages, notebook, draft != null);
         String instructions = writingNotebook.mode() == NotebookMode.CHAT
-                ? "当前为聊天状态。帮助用户澄清写作目标、读者、素材和大纲，优先追问会改变文章方向的缺口。"
-                : "当前为写作状态。围绕已确认的计划和现有草稿讨论修改，明确拟修改的范围。";
+                ? "当前是写作讨论阶段。用 text 回复，帮助用户选定写作方向。"
+                : "大纲已确认。围绕已确认的计划和现有草稿讨论修改，明确拟修改的范围。"
+                    + "下一步建议应针对当前计划或草稿。";
         AiInvocationResult<AgentAssistantMessage> reply = modelTasks.chat(ModelTaskContext.builder()
                 .messages(messages)
                 .notebookSummary(notebook)
@@ -132,20 +133,20 @@ public class WritingAgentRuntime {
     }
 
     /**
-     * 按当前模式整理本轮记事本候选。已有计划是结构化字段的基线。
+     * 按当前模式整理本轮共享记忆。
      *
      * @param messages 本轮可用的对话窗口
      * @param summary 原有记事本摘要
      * @param notebook 整理开始时的状态和版本快照
      * @param modelSelection 同一聊天运行的模型配置
-     * @return 刷新后的摘要，调用方决定是否提交为新计划版本
+     * @return 刷新后的摘要
      */
     public NotebookSummary summarize(List<AgentMessageDO> messages, NotebookSummary summary,
                                      WritingNotebook notebook, AgentModelSelection modelSelection) {
         String instructions = notebook.mode() == NotebookMode.CHAT
-                ? "当前为聊天状态，本轮任务为更新写作计划。已有计划是用户可编辑的基线。"
-                    + "只依据用户已经确认的信息。只有新消息提供了新信息或明确要求更改时才更新已有字段。目标读者不明确时 audience 留空。"
-                : "当前为写作状态，本轮任务为记录草稿编辑进度和最新的修改要求。";
+                ? "本轮任务是记录写作讨论。outline 仅记录用户提出或明确认可的结构；"
+                    + "尚未讨论结构时保持为空。summary 记录已达成的共识和下一项待讨论的内容。"
+                : "本轮任务是跟踪草稿编辑。更新 editingTargets 和 summary，记录最新修改要求与完成进度。";
         return modelTasks.summarizeNotebook(ModelTaskContext.builder()
                 .messages(messages)
                 .notebookSummary(summary)
@@ -153,6 +154,36 @@ public class WritingAgentRuntime {
                 .modelSelection(modelSelection)
                 .runtimeInstructions(instructions)
                 .build()).getData();
+    }
+
+    /**
+     * 在用户主动请求时，根据已讨论的方向生成大纲。
+     */
+    public WritingPlan generatePlan(List<AgentMessageDO> messages, NotebookSummary summary,
+                                    WritingNotebook notebook, AgentModelSelection modelSelection) {
+        NotebookSummary result = modelTasks.summarizeNotebook(ModelTaskContext.builder()
+                .messages(messages)
+                .notebookSummary(summary)
+                .writingPlan(notebook.plan())
+                .modelSelection(modelSelection)
+                .runtimeInstructions("""
+                        本轮任务是生成大纲。用户已主动发起 Plan，生成结果将交给用户编辑和确认。
+                        从对话和记事本中提取写作目标、已知读者、素材和约束。重新生成时，以已保存计划为起点，
+                        按用户最新要求更新相关部分；由用户确认过且未要求修改的部分继续沿用。
+                        outline 按阅读顺序组织。每项写一个章节标题，并用短句说明该节要回答的问题或使用的素材。
+                        示例：通勤路线怎么选——比较直达路线与有独立车道的路线，说明各自适用的路况。
+                        仍需核实的关键问题写入 openQuestions。缺少读者信息时 audience 留空。
+                        仅有问候或泛泛的写作意愿时，返回空 goal 和空 outline，交给用户补充主题。
+                        """)
+                .build()).getData();
+        if (result == null || result.getGoal() == null || result.getGoal().isBlank()) {
+            throw new IllegalArgumentException("请先在对话中聊清楚想写的主题，再生成大纲");
+        }
+        WritingPlan plan = WritingPlan.fromNotebook(result);
+        if (plan.outline().isEmpty()) {
+            throw new IllegalStateException("本次未生成有效大纲，请重试");
+        }
+        return plan;
     }
 
     /**

@@ -16,6 +16,7 @@ import com.putl.agentservice.client.engine.ModelTaskContext;
 import com.putl.agentservice.enums.NotebookMode;
 import com.putl.agentservice.model.vo.WritingNotebook;
 import com.putl.agentservice.model.vo.WritingPlan;
+import com.putl.agentservice.model.dto.UpdateWritingPlanRequest;
 import com.putl.agentservice.mapper.AgentMessageMapper;
 import com.putl.agentservice.mapper.entity.AgentMessageDO;
 import com.putl.agentservice.mapper.entity.AgentSessionDO;
@@ -119,8 +120,6 @@ class DefaultAgentChatServiceTest {
         lenient().when(modelTaskGateway.summarizeNotebook(any(ModelTaskContext.class))).thenReturn(
                 new AiInvocationResult<>(NotebookSummary.builder().goal("写作主题").build(), 0, 0, 0, "test"));
         when(writingPlans.snapshot(any(AgentSessionDO.class))).thenReturn(new WritingNotebook(NotebookMode.CHAT, 0, null));
-        lenient().when(writingPlans.propose(any(AgentSessionDO.class), any(WritingPlan.class))).thenAnswer(
-                invocation -> new WritingNotebook(NotebookMode.CHAT, 1, invocation.getArgument(1)));
         when(writingPlans.requireOwnedSession(anyInt(), org.mockito.ArgumentMatchers.nullable(String.class))).thenReturn(AgentSessionDO.builder()
                 .id(101)
                 .sceneType(AgentSceneType.DISCUSS)
@@ -139,7 +138,7 @@ class DefaultAgentChatServiceTest {
     }
 
     @Test
-    void chatShouldPersistStructuredInteractionResponseAndInteractiveFormReply() {
+    void chatShouldAcceptLegacyAnswersAndTurnUnexpectedFormIntoConversation() {
         AgentChatRequest request = new AgentChatRequest();
         request.setSessionId(101);
         request.setInteractionResponse(buildInteractionResponse());
@@ -188,14 +187,27 @@ class DefaultAgentChatServiceTest {
 
         AgentMessageDO assistantMessage = savedMessages.get(1);
         assertEquals(AgentMessageRole.ASSISTANT, assistantMessage.getRole());
-        assertEquals(AgentMessageTypeConstants.INTERACTIVE_FORM, assistantMessage.getMessageType());
-        assertTrue(assistantMessage.getPayload().contains("\"formId\":\"followup_form\""));
+        assertEquals(AgentMessageTypeConstants.TEXT, assistantMessage.getMessageType());
+        assertTrue(assistantMessage.getContent().contains("希望解读深度到什么程度？"));
 
-        assertEquals(AgentMessageTypeConstants.INTERACTIVE_FORM, response.getMessage().getMessageType());
-        assertTrue(response.getMessage().getPayload().toString().contains("\"formId\":\"followup_form\""));
+        assertEquals(AgentMessageTypeConstants.TEXT, response.getMessage().getMessageType());
+        assertEquals(new WritingNotebook(NotebookMode.CHAT, 0, null), response.getWritingNotebook());
         assertEquals(AgentSceneType.DISCUSS, response.getCurrentScene());
         assertEquals(AgentSceneType.DRAFT, response.getNextScene());
         assertEquals(DraftReadiness.READY, response.getDraftReadiness());
+
+        verify(writingPlans, org.mockito.Mockito.never()).save(any(), any());
+        when(agentConversationWindowService.getRecentMessages(101)).thenReturn(savedMessages);
+        NotebookSummary outline = NotebookSummary.builder().goal("写作主题").outline(List.of("开篇案例", "核心观点")).build();
+        when(modelTaskGateway.summarizeNotebook(any(ModelTaskContext.class)))
+                .thenReturn(new AiInvocationResult<>(outline, 0, 0, 0, "test"));
+        WritingPlan plan = WritingPlan.fromNotebook(outline);
+        UpdateWritingPlanRequest expected = new UpdateWritingPlanRequest(101, 0, plan);
+        WritingNotebook generated = new WritingNotebook(NotebookMode.CHAT, 1, plan);
+        when(writingPlans.save(expected, "u-1")).thenReturn(generated);
+
+        assertEquals(generated, service.generatePlan(101, 0, null, "u-1"));
+        verify(writingPlans).save(expected, "u-1");
     }
 
     @Test

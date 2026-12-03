@@ -32,7 +32,7 @@
                 </section>
 
                 <div v-else class="chat-column chat-list">
-                    <div class="chat-context">
+                    <div v-if="store.writingNotebook?.mode !== 'CHAT'" class="chat-context">
                         <p>{{ store.currentSceneSubtitle }}</p>
                         <p v-if="store.nextSceneLabel && store.nextSceneLabel !== store.currentSceneLabel" class="chat-next">
                             下一阶段 · {{ store.nextSceneLabel }}
@@ -72,6 +72,7 @@
 
             <footer class="chat-footer">
                 <div ref="composerColumn" class="chat-column">
+                    <WritingPlanPanel :key="store.sessionId" v-model:generating="generatingPlan" />
                     <MessageComposer
                         v-model="inputValue"
                         :max-length="messageMaxLength"
@@ -144,12 +145,15 @@ import { buildRichTextHtml } from '@/components/common/rich-text/content-pipelin
 import RichTextViewer from '@/components/common/rich-text/RichTextViewer.vue';
 import MessageComposer from '@/components/common/MessageComposer.vue';
 import ModelPicker from '@/views/creator/components/agent/ModelPicker.vue';
+import WritingPlanPanel from '@/views/creator/components/agent/WritingPlanPanel.vue';
 import InteractiveFormCard from '@/views/creator/components/agent/InteractiveFormCard.vue';
 import StreamingMessageRenderer from '@/views/creator/components/agent/StreamingMessageRenderer.vue';
 import { Compass, List, PenLine as EditPen, Plus, Square, WandSparkles } from '@/components/ui/icons.js';
 
 const store = useAgentStudioStore();
 const inputValue = ref('');
+const generatingPlan = ref(false);
+watch(() => store.sessionId, () => { generatingPlan.value = false; });
 const chatBodyRef = ref(null);
 const composerColumn = ref(null);
 const shouldAutoFollow = ref(true);
@@ -161,13 +165,13 @@ const messageMaxLength = 1200;
 const writingStarters = [
     { label: '梳理思路', icon: WandSparkles, tone: 'violet', instruction: '帮我梳理值得展开的观点和需要补充的证据。' },
     { label: '找切入点', icon: Compass, tone: 'teal', instruction: '给我几个适合开篇的切入点，帮我选一个值得写的角度。' },
-    { label: '搭建提纲', icon: List, tone: 'blue', instruction: '帮我搭一个文章提纲，说明每一节要解决什么问题。' }
+    { label: '讨论结构', icon: List, tone: 'blue', instruction: '和我聊聊文章可以怎么展开。' }
 ];
 const showWelcome = computed(() => !store.hasMessages && !store.loadingSession);
 const showDraftAction = computed(() => store.canGenerateFirstDraft || store.generatingDraft);
 const deletingActiveSession = computed(() => Boolean(store.deletingSessionId && store.deletingSessionId === store.sessionId));
 const inputDisabled = computed(() => (
-    store.loadingSession || store.creatingSession || store.generatingDraft || store.hasPendingInteractiveForm || deletingActiveSession.value
+    store.loadingSession || store.creatingSession || store.generatingDraft || generatingPlan.value || store.hasPendingInteractiveForm || deletingActiveSession.value
 ));
 const inputPlaceholder = computed(() => {
     if (store.hasPendingInteractiveForm) return '请先完成上方问题卡片';
@@ -178,6 +182,7 @@ const footerHint = computed(() => {
     if (store.chatting && store.chatPreviewSettled) return '可见回复已完成，正在同步最终结果。';
     if (store.chatting) return '正在回复。你可以先编辑下一条消息，也可以打断当前回复。';
     if (store.generatingDraft || store.optimizingDraft) return store.sessionStatusLabel;
+    if (store.writingNotebook?.mode === 'CHAT') return '';
     return showWelcome.value || store.loadingSession ? '' : store.sceneFooterHint;
 });
 

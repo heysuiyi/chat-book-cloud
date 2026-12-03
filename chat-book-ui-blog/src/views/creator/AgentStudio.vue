@@ -3,7 +3,6 @@
         <Teleport to="#workspace-agent-sessions" defer>
             <SessionSidebar />
         </Teleport>
-        <WritingPlanPanel />
         <DraftRevisionPanel :key="store.sessionId" />
         <ChatController />
     </div>
@@ -16,7 +15,6 @@ import { useAgentModelsStore } from '@/store/agentModels.js';
 import { useAgentStudioStore } from '@/store/agentStudio.js';
 import SessionSidebar from '@/views/creator/components/agent/SessionSidebar.vue';
 import DraftRevisionPanel from '@/views/creator/components/agent/DraftRevisionPanel.vue';
-import WritingPlanPanel from '@/views/creator/components/agent/WritingPlanPanel.vue';
 import ChatController from '@/views/creator/components/agent/ChatController.vue';
 
 const route = useRoute();

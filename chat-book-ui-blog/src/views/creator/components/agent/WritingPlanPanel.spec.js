@@ -5,12 +5,16 @@ import { reactive } from 'vue';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import WritingPlanPanel from './WritingPlanPanel.vue';
 
-const api = vi.hoisted(() => ({ save: vi.fn(), confirm: vi.fn() }));
+const api = vi.hoisted(() => ({ save: vi.fn(), confirm: vi.fn(), generate: vi.fn() }));
 vi.mock('@/views/creator/_domain/agent.js', () => ({
     saveAgentWritingPlan: api.save,
-    confirmAgentWritingPlan: api.confirm
+    confirmAgentWritingPlan: api.confirm,
+    generateAgentWritingPlan: api.generate
 }));
 vi.mock('@/store/agentStudio.js', () => ({ useAgentStudioStore: () => store }));
+vi.mock('@/store/agentModels.js', () => ({
+    useAgentModelsStore: () => ({ requestSelection: { providerId: 'test' } })
+}));
 vi.mock('@/components/ui/UiButton.vue', () => ({
     default: { template: '<button><slot /></button>' }
 }));
@@ -27,6 +31,25 @@ describe('WritingPlanPanel', () => {
             writingNotebook: { mode: 'CHAT', planVersion: 2, plan: { goal: '原主题' } },
             applyWritingNotebook(next) { this.writingNotebook = next; }
         });
+    });
+
+    it('shows the editable outline only after the user requests generation', async () => {
+        store.hasMessages = true;
+        store.writingNotebook = { mode: 'CHAT', planVersion: 0, plan: null };
+        const generated = { mode: 'CHAT', planVersion: 1, plan: { goal: '城市骑行', outline: ['通勤路线'] } };
+        api.generate.mockResolvedValue(generated);
+        const wrapper = mount(WritingPlanPanel);
+
+        expect(wrapper.find('details').exists()).toBe(false);
+        expect(api.generate).not.toHaveBeenCalled();
+        await button(wrapper, '生成大纲').trigger('click');
+        await flushPromises();
+
+        expect(api.generate).toHaveBeenCalledWith({
+            sessionId: 11, planVersion: 0, modelSelection: { providerId: 'test' }
+        });
+        expect(wrapper.get('details').element.open).toBe(true);
+        expect(wrapper.get('textarea').element.value).toBe('通勤路线');
     });
 
     it('saves edits against the displayed revision, then confirms the saved revision', async () => {
