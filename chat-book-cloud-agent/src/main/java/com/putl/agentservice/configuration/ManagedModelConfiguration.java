@@ -101,14 +101,15 @@ public class ManagedModelConfiguration {
     public ProviderView saveProvider(String id, ProviderUpdate request, String actor) {
         ModelVendor vendor = ModelVendor.resolve(id);
         ProviderSnapshot current = provider(vendor.id());
-        if (request == null || request.enabled() == null || request.models() == null
-                || request.apiKey() != null && (request.clearApiKey() || request.apiKey().isBlank()
-                    || request.apiKey().length() > 4096 || request.apiKey().chars().anyMatch(c -> c < 33 || c > 126))) {
+        if (request == null || request.enabled() == null || request.clearApiKey() && request.apiKey() != null) {
             throw new IllegalArgumentException("厂商配置或 API Key 格式无效");
         }
         checkVersion(request.version(), current.version());
-        checkModels(request.models());
-        List<String> manual = request.manualModels() == null ? current.manualModels() : request.manualModels();
+        validateCredential(request.apiKey());
+        var models = request.clearApiKey() || request.models() == null ? current.settings().getModel() : request.models();
+        checkModels(models);
+        List<String> manual = vendor.dynamicCatalog() ? List.of()
+                : request.manualModels() == null ? current.manualModels() : request.manualModels();
         if (manual.size() > 100 || manual.stream().anyMatch(idValue -> idValue == null || !MODEL_ID.matcher(idValue).matches())) {
             throw new IllegalArgumentException("手动模型 ID 格式或数量无效");
         }
@@ -116,8 +117,29 @@ public class ManagedModelConfiguration {
                 () -> Objects.toString(current.settings().getApiKey(), ""));
         String action = request.clearApiKey() ? "KEY_CLEARED" : request.apiKey() == null ? "UPDATED" : "KEY_REPLACED";
         save(namespace(vendor.id()), PROVIDER, "JSON", request.version(), actor, action,
-                encode(new StoredProvider(request.enabled(), key, request.models(), manual.stream().distinct().toList())));
+                encode(new StoredProvider(request.enabled(), key, models, manual.stream().distinct().toList())));
         return view(vendor, provider(vendor.id()));
+    }
+
+    /**
+     * 构造一次目录查询的凭证快照。临时密钥只用于本次请求，省略时使用该版本的已保存配置。
+     * 厂商地址由部署配置提供，此操作不写入配置或缓存。
+     */
+    public AgentModelProperties.Provider catalogSettings(String id, Long version, String replacement) {
+        var current = provider(id);
+        checkVersion(version, current.version());
+        validateCredential(replacement);
+        var settings = new AgentModelProperties.Provider();
+        settings.setBaseUrl(current.settings().getBaseUrl());
+        settings.setApiKey(replacement == null ? current.settings().getApiKey() : replacement);
+        if (!StringUtils.hasText(settings.getApiKey())) throw new IllegalArgumentException("请先输入厂商 API Key");
+        return settings;
+    }
+
+    private void validateCredential(String key) {
+        if (key != null && (key.isBlank() || key.length() > 4096 || key.chars().anyMatch(c -> c < 33 || c > 126))) {
+            throw new IllegalArgumentException("API Key 格式无效");
+        }
     }
 
     /** 以乐观版本切换默认厂商，缓存只在数据库事务提交后发布。 */
@@ -153,7 +175,7 @@ public class ManagedModelConfiguration {
     }
 
     private ProviderView view(ModelVendor vendor, ProviderSnapshot snapshot) {
-        return new ProviderView(vendor.id(), vendor.displayName(), snapshot.version(), snapshot.enabled(),
+        return new ProviderView(vendor.id(), vendor.displayName(), snapshot.version(), snapshot.enabled(), vendor.dynamicCatalog(),
                 StringUtils.hasText(snapshot.settings().getApiKey()), snapshot.settings().getModel(),
                 snapshot.manualModels(), snapshot.updatedBy(), snapshot.updatedAt());
     }
@@ -213,7 +235,7 @@ public class ManagedModelConfiguration {
     }
 
     public record AdminView(String defaultProvider, long defaultVersion, List<ProviderView> providers) {}
-    public record ProviderView(String id, String label, long version, boolean enabled, boolean configured,
+    public record ProviderView(String id, String label, long version, boolean enabled, boolean dynamicCatalog, boolean configured,
                                AgentModelProperties.Model models, List<String> manualModels, String updatedBy, String updatedAt) {}
     public record DefaultUpdate(String providerId, Long version) {}
     public record ProviderUpdate(Long version, Boolean enabled, AgentModelProperties.Model models, List<String> manualModels,

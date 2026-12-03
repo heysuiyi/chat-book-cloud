@@ -9,31 +9,12 @@ export type NavGroup = {
   items: NavItem[];
 };
 
-export type MetricCard = {
-  label: string;
-  value: string;
-  detail: string;
-  trend: string;
-};
-
-export type HighlightCard = {
-  title: string;
-  description: string;
-  status: "stable" | "partial" | "gap";
-};
-
 export type ServiceReadiness = {
   service: string;
   responsibility: string;
   currentApi: string;
   backendGap: string;
   priority: "high" | "medium" | "low";
-};
-
-export type DashboardSnapshot = {
-  metrics: MetricCard[];
-  highlights: HighlightCard[];
-  services: ServiceReadiness[];
 };
 
 export type CommonApiResponse<T> = {
@@ -177,12 +158,6 @@ export type InteractionEvent = {
   scope: string;
   summary: string;
   createdAt: string;
-};
-
-export type AdminCount = {
-  userCount: number;
-  articleCount: number;
-  reviewCount: number;
 };
 
 // 内容管理

@@ -1,4 +1,4 @@
-import type { HighlightCard, NavGroup, ServiceReadiness } from "@/types/admin";
+import type { NavGroup, ServiceReadiness } from "@/types/admin";
 
 export const adminNavigation: NavGroup[] = [
   {
@@ -64,24 +64,6 @@ export const actionTypeMap: Record<string, string> = {
   COMMENT: "评论",
   BROWSE: "浏览",
 };
-
-export const dashboardHighlights: HighlightCard[] = [
-  {
-    title: "用户治理主链路已经闭环",
-    description: "首页统计、用户筛选、角色调整、禁用恢复和管理员操作审计都已接入真实接口。",
-    status: "stable",
-  },
-  {
-    title: "文章审核已从流程闭环推进到信息闭环",
-    description: "待审列表、审核动作、内容类型和标签信息已接通，正文详情与审核历史仍可继续增强。",
-    status: "partial",
-  },
-  {
-    title: "互动后台当前聚焦评论治理",
-    description: "评论分页、状态操作与治理统计已经可用，通知中心、异常行为监控和统一告警仍属下一阶段。",
-    status: "partial",
-  },
-];
 
 export const dashboardServices: ServiceReadiness[] = [
   {

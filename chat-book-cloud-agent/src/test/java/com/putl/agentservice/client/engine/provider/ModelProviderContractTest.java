@@ -18,6 +18,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -130,6 +132,21 @@ class ModelProviderContractTest {
     }
 
     @Test
+    void publicCatalogOmitsProvidersWithoutCredentials() {
+        String unconfiguredProvider = properties.defaultProviderId();
+        properties.settings(unconfiguredProvider).setApiKey("");
+        var catalog = new ModelCatalogService(properties, json);
+        var providers = catalog.providers();
+
+        assertEquals(3, providers.providers().size());
+        assertFalse(providers.providers().stream().anyMatch(provider -> provider.id().equals(unconfiguredProvider)));
+        assertEquals(null, providers.defaultProviderId());
+        var error = assertThrows(ResponseStatusException.class, () -> catalog.list(unconfiguredProvider));
+        assertEquals(HttpStatus.NOT_FOUND, error.getStatusCode());
+        assertTrue(seen.isEmpty());
+    }
+
+    @Test
     void deepSeekStreamsVisibleTextAndUsageOnly() {
         var executor = new DeepSeekModelProvider(properties, json);
         var chunks = new ArrayList<String>();
@@ -188,6 +205,22 @@ class ModelProviderContractTest {
         }
     }
 
+    @Test
+    void adminDiscoveryUsesSuppliedKeyAndSurfacesRejectionInsteadOfPresets() {
+        var catalog = new ModelCatalogService(properties, json);
+        var settings = new AgentModelProperties.Provider();
+        settings.setBaseUrl(properties.settings("deepseek").getBaseUrl());
+        settings.setApiKey("temporary-credential");
+
+        assertEquals("deepseek-flash", catalog.discoverForAdmin("deepseek", settings).models().get(0).id());
+        assertEquals("Bearer temporary-credential", seen.get(seen.size() - 1).auth());
+        settings.setApiKey("rejected-fixture");
+        var error = assertThrows(org.springframework.web.server.ResponseStatusException.class,
+                () -> catalog.discoverForAdmin("deepseek", settings));
+        assertTrue(error.getReason().contains("检查 API Key"));
+        assertFalse(error.getMessage().contains("rejected-fixture"));
+    }
+
     private AiInvocationResult<String> invoke(DefaultModelTaskExecutor engine, String id, String model, String effort) {
         return engine.execute(new ModelTask<String>() {
             @Override public String taskCode() { return "fixture"; }
@@ -212,6 +245,10 @@ class ModelProviderContractTest {
         String result;
         if (path.equals("/openai/v1/models")) {
             result = "{\"data\":[{\"id\":\"gpt-5.4\"},{\"id\":\"text-embedding-3-small\"}]}";
+        } else if (path.equals("/deepseek/models") && "Bearer rejected-fixture".equals(auth)) {
+            exchange.sendResponseHeaders(401, -1);
+            exchange.close();
+            return;
         } else if (path.equals("/deepseek/models")) {
             result = "{\"data\":[{\"id\":\"deepseek-flash\",\"effort\":{\"supported_levels\":[\"low\",\"high\",\"max\"]}}]}";
         } else if (path.equals("/anthropic/v1/models")) {

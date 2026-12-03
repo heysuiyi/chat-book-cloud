@@ -8,14 +8,22 @@
         <section v-if="panel" class="model-popover" role="dialog" :aria-label="panel === 'effort' ? '思考强度' : '选择模型'">
             <template v-if="panel === 'effort'">
                 <button ref="modelButton" type="button" class="model-heading" @click="showModels">
-                    <span>{{ modelName }}</span><ChevronRight :size="16" aria-hidden="true" />
+                    <Zap class="model-heading-icon" :size="15" aria-hidden="true" />
+                    <span class="model-heading-selection">
+                        <span>{{ modelName }}</span>
+                        <span v-if="store.supportedEfforts.length" class="model-heading-effort">{{ effortLabel(store.activeEffort) }}</span>
+                        <ChevronRight :size="14" aria-hidden="true" />
+                    </span>
                 </button>
                 <template v-if="store.supportedEfforts.length">
-                    <label class="effort-label" for="agent-effort">思考强度 <strong>{{ effortLabel(store.activeEffort) }}</strong></label>
-                    <input id="agent-effort" type="range" min="0" :max="effortOptions.length - 1"
-                        :value="effortIndex" :aria-valuetext="effortLabel(store.activeEffort)" @input="changeEffort" />
-                    <div class="effort-ticks" aria-hidden="true">
-                        <span v-for="effort in effortOptions" :key="effort">{{ effortLabel(effort) }}</span>
+                    <div class="effort-slider" :style="{ '--effort-progress': effortIndex / (effortOptions.length - 1) }">
+                        <div class="effort-track" aria-hidden="true">
+                            <div class="effort-ticks">
+                                <span v-for="effort in effortOptions" :key="effort"></span>
+                            </div>
+                        </div>
+                        <input class="effort-input" type="range" min="0" :max="effortOptions.length - 1"
+                            :value="effortIndex" aria-label="思考强度" :aria-valuetext="effortLabel(store.activeEffort)" @input="changeEffort" />
                     </div>
                 </template>
                 <p v-else class="muted">{{ store.loadingProviders ? '正在读取模型设置…' : '当前模型使用厂商默认思考设置。' }}</p>
@@ -40,7 +48,6 @@
                     </div>
                 </div>
                 <p v-if="store.catalogError" class="muted" role="status">{{ store.catalogError }}</p>
-                <RouterLink class="settings-link" :to="{ name: 'AgentModels' }" @click="close">模型设置</RouterLink>
             </template>
         </section>
     </div>
@@ -51,6 +58,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import Check from '@lucide/vue/dist/esm/icons/check.mjs';
 import ChevronLeft from '@lucide/vue/dist/esm/icons/chevron-left.mjs';
 import ChevronRight from '@lucide/vue/dist/esm/icons/chevron-right.mjs';
+import Zap from '@lucide/vue/dist/esm/icons/zap.mjs';
 import { useAgentModelsStore } from '@/store/agentModels.js';
 
 const store = useAgentModelsStore();
@@ -153,15 +161,56 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', closeOutside))
     border: 1px solid var(--border-color, #d8e3e2); border-radius: .72rem;
     background: var(--bg-color-white, #fff); box-shadow: 0 8px 30px #22363820; color: var(--text-color, #283340);
 }
-.model-heading, .model-item { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: .4rem; }
+.model-heading, .model-item { display: flex; width: 100%; align-items: center; gap: .4rem; }
+.model-item { justify-content: space-between; }
 .model-heading, .model-item, .back-button { padding: .45rem .5rem; border-radius: .4rem; text-align: left; }
+.model-heading { padding-inline: 0; font-weight: 600; }
+.model-heading-icon { color: var(--primary-color, #147e79); }
+.model-heading .model-heading-selection {
+    display: flex; flex: 1; min-width: 0; align-items: center; justify-content: center; gap: .3rem;
+    padding-inline-end: 15px;
+}
+.model-heading-effort { flex: none; color: var(--text-color-secondary, #65717a); font-size: .8em; }
 .model-heading:hover, .model-item:hover, .model-item[aria-pressed="true"], .back-button:hover { background: var(--bg-color-hover, #edf5f4); }
 .model-item:disabled { opacity: .5; cursor: default; }
-.effort-label, .effort-ticks { display: flex; justify-content: space-between; padding: .35rem .5rem; font-size: .78rem; }
-input { width: 100%; accent-color: var(--primary-color, #147e79); }
-.effort-ticks { color: var(--text-secondary, #65717a); padding-inline: 0; }
+.effort-slider {
+    --effort-thumb-size: 24px;
+    --effort-thumb-radius: calc(var(--effort-thumb-size) / 2);
+    position: relative; display: grid; align-items: center; margin-top: .2rem;
+}
+.effort-track {
+    position: relative; grid-area: 1 / 1; height: 22px; overflow: hidden; border-radius: 999px;
+    background: var(--bg-color-hover, #edf5f4);
+    box-shadow: inset 0 0 0 1px var(--border-color, #d8e3e2);
+    pointer-events: none;
+}
+.effort-track::before {
+    content: ''; position: absolute; inset: 0 auto 0 0;
+    width: calc(var(--effort-thumb-radius) + (100% - var(--effort-thumb-size)) * var(--effort-progress));
+    background: var(--primary-color, #147e79);
+}
+.effort-ticks {
+    position: absolute; inset: 0 var(--effort-thumb-radius);
+    display: flex; align-items: center; justify-content: space-between;
+}
+.effort-ticks span {
+    width: 4px; height: 4px; margin-inline: -2px; border-radius: 50%;
+    background: var(--text-color, #283340); opacity: .4;
+}
+.effort-input {
+    appearance: none; grid-area: 1 / 1; position: relative; width: 100%; min-width: 0; height: 32px;
+    margin: 0; padding: 0; border: 0; border-radius: 999px; background: transparent; cursor: pointer;
+}
+.effort-input::-webkit-slider-thumb {
+    appearance: none; box-sizing: border-box; width: var(--effort-thumb-size); height: var(--effort-thumb-size);
+    border: 1px solid #0002; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px #0003;
+}
+.effort-input::-moz-range-thumb {
+    box-sizing: border-box; width: var(--effort-thumb-size); height: var(--effort-thumb-size);
+    border: 1px solid #0002; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px #0003;
+}
+.effort-input:focus-visible { outline: 2px solid var(--primary-color, #147e79); outline-offset: 2px; }
 .list-heading { display: flex; align-items: center; gap: .4rem; }
 .model-list { max-height: min(46vh, 20rem); overflow-y: auto; margin-block: .25rem; }
 .provider-label, .muted { font-size: .78rem; margin: .55rem .5rem .3rem; }
-.settings-link { display: inline-block; font-size: .8rem; margin: .4rem .5rem .1rem; color: var(--primary-color, #147e79); }
 </style>

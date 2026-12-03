@@ -9,6 +9,8 @@ import com.putl.agentservice.configuration.ModelConfigurationCache;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.io.IOException;
 import java.net.URI;
@@ -18,7 +20,6 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -56,15 +57,20 @@ public class ModelCatalogService {
     /**
      * 返回可公开的厂商状态及服务器默认模型，不返回密钥、内部端点或厂商错误正文。
      *
-     * @return 固定厂商及其配置状态
+     * @return 已启用且配置凭证的厂商及其默认模型
      */
     public Providers providers() {
-        return new Providers(managed == null ? properties.defaultProviderId() : managed.defaultProvider(),
-                Arrays.stream(ModelVendor.values()).map(vendor -> {
-                    var snapshot = snapshot(vendor.id());
-                    return new Provider(vendor.id(), vendor.displayName(), snapshot.usable(), vendor.dynamicCatalog(),
-                            model(vendor.id(), snapshot.settings().getModel().getChat(), snapshot.version()));
-                }).toList());
+        String defaultId = managed == null ? properties.defaultProviderId() : managed.defaultProvider();
+        List<Provider> available = new ArrayList<>();
+        for (ModelVendor vendor : ModelVendor.values()) {
+            var snapshot = snapshot(vendor.id());
+            if (snapshot.usable()) {
+                available.add(new Provider(vendor.id(), vendor.displayName(), true, vendor.dynamicCatalog(),
+                        model(vendor.id(), snapshot.settings().getModel().getChat(), snapshot.version())));
+            }
+        }
+        return new Providers(available.stream().anyMatch(provider -> provider.id().equals(defaultId)) ? defaultId : null,
+                List.copyOf(available));
     }
 
     /**
@@ -76,7 +82,8 @@ public class ModelCatalogService {
     public Catalog list(String id) {
         ModelVendor vendor = ModelVendor.resolve(id);
         var snapshot = snapshot(vendor.id());
-        if (!vendor.dynamicCatalog() || !snapshot.usable()) return new Catalog("preset", presets(vendor.id(), snapshot));
+        if (!snapshot.usable()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "模型厂商不可用");
+        if (!vendor.dynamicCatalog()) return new Catalog("preset", presets(vendor.id(), snapshot));
         return cached.compute(vendor.id(), (key, old) -> {
             Instant now = Instant.now();
             var distributed = sharedCatalog(key, snapshot.version());
@@ -159,6 +166,41 @@ public class ModelCatalogService {
         }
     }
 
+    /**
+     * 使用指定版本或临时密钥直接查询厂商。管理后台需要知道这次密钥实际可见的模型，
+     * 因此此入口跳过运行时缓存和预置目录，厂商拒绝或网络异常时返回明确错误。
+     * @param id 厂商 ID
+     * @param settings 只供本次认证使用的后端配置
+     * @return 按当前凭证查询到的写作模型目录
+     */
+    public Catalog discoverForAdmin(String id, AgentModelProperties.Provider settings) {
+        ModelVendor vendor = ModelVendor.resolve(id);
+        if (!vendor.dynamicCatalog()) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "该厂商不支持通过 API 查询模型列表");
+        }
+        if (!StringUtils.hasText(settings.getApiKey())) {
+            throw new IllegalArgumentException("请先输入厂商 API Key");
+        }
+        try {
+            return new Catalog("dynamic", discover(vendor.id(), settings));
+        } catch (CatalogHttpException ex) {
+            String message = ex.status == 401 || ex.status == 403
+                    ? "厂商拒绝访问模型目录，请检查 API Key 和权限"
+                    : "厂商模型目录请求失败（HTTP " + ex.status + "）";
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, message);
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "厂商模型目录查询已中断");
+        } catch (IOException | RuntimeException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "无法获取厂商模型目录，请稍后重试");
+        }
+    }
+
+    private static final class CatalogHttpException extends IOException {
+        private final int status;
+        private CatalogHttpException(int status) { this.status = status; }
+    }
+
     private List<Model> discover(String provider, AgentModelProperties.Provider settings) throws IOException, InterruptedException {
         String base = settings.getBaseUrl().replaceFirst("/+$", "");
         String endpoint = base + ("deepseek".equals(provider) || base.endsWith("/v1") ? "/models" : "/v1/models");
@@ -174,7 +216,7 @@ public class ModelCatalogService {
                 request.header("Authorization", "Bearer " + settings.getApiKey());
             }
             HttpResponse<String> response = http.send(request.build(), HttpResponse.BodyHandlers.ofString());
-            if (response.statusCode() != 200) throw new IOException("模型目录请求失败");
+            if (response.statusCode() != 200) throw new CatalogHttpException(response.statusCode());
             JsonNode payload = json.readTree(response.body());
             if (!payload.path("data").isArray()) throw new IOException("模型目录响应无效");
             for (JsonNode item : payload.path("data")) {
@@ -263,7 +305,7 @@ public class ModelCatalogService {
     /**
      * 可公开的模型设置。
      *
-     * @param defaultProviderId 当前部署使用的默认厂商
+     * @param defaultProviderId 当前部署使用的默认厂商，不可用时为 null
      * @param providers 可使用的厂商元数据
      */
     public record Providers(String defaultProviderId, List<Provider> providers) {}

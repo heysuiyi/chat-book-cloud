@@ -518,7 +518,7 @@ npm run build
 
 ### Agent 服务说明
 
-管理员可在后台「系统接入 → Agent 模型配置」设置默认厂商、任务模型、手动模型目录和 API Key。
+管理员可在后台「系统接入 → Agent 模型配置」设置默认厂商和 API Key。支持查询的厂商使用当前 API Key 实时读取模型列表，任务模型从返回结果中选择。未开放查询接口的厂商填写其提供的模型 ID。
 已有库先执行 [Agent 配置迁移](chat-book-cloud-agent/src/main/resources/db/migrate-system-config.sql)。
 各后端服务使用同一份部署专用 `CHAT_BOOK_JWT_SECRET`，至少 32 字节。切换签名密钥后，原登录令牌需要重新签发。
 

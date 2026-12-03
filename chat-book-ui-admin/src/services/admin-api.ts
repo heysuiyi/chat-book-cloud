@@ -1,4 +1,3 @@
-import { dashboardHighlights, dashboardServices } from "@/data/admin-config";
 import {
   clearAdminSession,
   getBrowserApiBaseUrl,
@@ -9,7 +8,6 @@ import {
 } from "@/services/auth";
 import type { LoginVO } from "@/services/auth";
 import type {
-  AdminCount,
   AdminOperationLog,
   AdminSystemTag,
   AdminSystemTagFormValues,
@@ -20,7 +18,6 @@ import type {
   ContentArticle,
   ContentPageParams,
   CurrentAdminUser,
-  DashboardSnapshot,
   InteractionReview,
   InteractionReviewPage,
   InteractionReviewStats,
@@ -93,10 +90,6 @@ type BackendInteractionReviewStats = {
   deletedCount?: number | string | null;
   abnormalCount?: number | string | null;
 };
-
-function formatCount(value: number) {
-  return new Intl.NumberFormat("zh-CN").format(value);
-}
 
 function toNumber(value: number | string | null | undefined) {
   if (typeof value === "number") {
@@ -356,7 +349,7 @@ function mapInteractionReviewStats(stats: BackendInteractionReviewStats): Intera
 export type ModelTaskDefaults = { chat: string; notebook: string; generate: string; optimize: string };
 
 export type ManagedModelProvider = {
-  id: string; label: string; version: number; enabled: boolean; configured: boolean;
+  id: string; label: string; version: number; enabled: boolean; dynamicCatalog?: boolean; configured: boolean;
   models: ModelTaskDefaults; manualModels: string[]; updatedBy?: string; updatedAt?: string;
 };
 
@@ -374,9 +367,19 @@ export function saveModelDefault(providerId: string, version: number) {
   });
 }
 
+export type AdminCatalogModel = { id: string; label: string };
+
+/** Query the vendor with the saved credential or a write-only key supplied for this request. */
+export function queryModelCatalog(id: string, version: number, apiKey?: string) {
+  return requestBrowser<{ source: "dynamic"; models: AdminCatalogModel[] }>(
+    `/agent/admin/model-config/providers/${encodeURIComponent(id)}/models`,
+    { method: "POST", body: JSON.stringify({ version, apiKey }) }
+  );
+}
+
 /** The write-only apiKey is only sent when the operator supplies a replacement. */
 export function saveModelProvider(id: string, value: {
-  version: number; enabled: boolean; models: ModelTaskDefaults; manualModels: string[];
+  version: number; enabled: boolean; models?: ModelTaskDefaults; manualModels?: string[];
   apiKey?: string; clearApiKey: boolean;
 }) {
   return requestBrowser<ManagedModelProvider>(`/agent/admin/model-config/providers/${encodeURIComponent(id)}`, {
@@ -418,44 +421,6 @@ export function getSitePageViewStats(days: 7 | 30) {
 export async function getInteractionReviewStats(): Promise<InteractionReviewStats> {
   const result = await requestBrowser<BackendInteractionReviewStats>("/interaction/admin/review/stats", { method: "GET" });
   return mapInteractionReviewStats(result);
-}
-
-export async function getDashboardSnapshot(): Promise<DashboardSnapshot> {
-  const [count, interactionStats]: [AdminCount, InteractionReviewStats] = await Promise.all([
-    requestBrowser<AdminCount>("/user/admin/count", { method: "GET" }),
-    getInteractionReviewStats(),
-  ]);
-
-  return {
-    metrics: [
-      {
-        label: "平台用户",
-        value: formatCount(toNumber(count.userCount)),
-        detail: "来自 /user/admin/count 的真实用户统计",
-        trend: "实时",
-      },
-      {
-        label: "文章总量",
-        value: formatCount(toNumber(count.articleCount)),
-        detail: "来自 /user/admin/count 的真实文章数据",
-        trend: "实时",
-      },
-      {
-        label: "待审核文章",
-        value: formatCount(toNumber(count.reviewCount)),
-        detail: "来自 /user/admin/count 的待审文章统计",
-        trend: "实时",
-      },
-      {
-        label: "已屏蔽或删除的评论",
-        value: formatCount(interactionStats.abnormalCount),
-        detail: "来自 /interaction/admin/review/stats 的异常评论统计",
-        trend: "评论治理",
-      },
-    ],
-    highlights: dashboardHighlights,
-    services: dashboardServices,
-  };
 }
 
 export async function getUsersPage(params?: {

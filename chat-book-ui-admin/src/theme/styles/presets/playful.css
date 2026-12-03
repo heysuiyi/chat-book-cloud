@@ -1,5 +1,6 @@
 [data-theme="playful"] {
   /* 1. 结构与背景：去粉色化，回归中性，拉开卡片和背景的层次 */
+  --cb-bg-main: rgb(248 250 252);
   --cb-bg-card: #ffffff; /* 纯白卡片，让内容浮出来 */
   --cb-bg-sidebar: #ffffff; /* 侧边栏也用纯白，显得更干净 */
   --cb-text-inverse: #ffffff;

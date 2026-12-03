@@ -1,6 +1,10 @@
 package com.putl.agentservice.controller;
 
 import com.putl.agentservice.configuration.ManagedModelConfiguration;
+import com.putl.agentservice.client.engine.catalog.ModelCatalogService;
+import com.putl.agentservice.config.ModelVendor;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import org.springframework.web.bind.annotation.PostMapping;
 import com.putl.agentservice.configuration.ManagedModelConfiguration.AdminView;
 import com.putl.agentservice.configuration.ManagedModelConfiguration.DefaultUpdate;
 import com.putl.agentservice.configuration.ManagedModelConfiguration.ProviderUpdate;
@@ -31,10 +35,12 @@ import org.springframework.web.bind.annotation.RestController;
 public class AdminModelConfigurationController {
     private final ManagedModelConfiguration configuration;
     private final JwtUtil jwt;
+    private final ModelCatalogService catalog;
 
-    public AdminModelConfigurationController(ManagedModelConfiguration configuration, JwtUtil jwt) {
+    public AdminModelConfigurationController(ManagedModelConfiguration configuration, JwtUtil jwt, ModelCatalogService catalog) {
         this.configuration = configuration;
         this.jwt = jwt;
+        this.catalog = catalog;
     }
 
     @GetMapping
@@ -46,7 +52,40 @@ public class AdminModelConfigurationController {
     @PutMapping("/providers/{id}")
     public CommonResult<ProviderView> updateProvider(@PathVariable String id, @RequestBody ProviderUpdate request,
                                                      HttpServletRequest caller) {
-        return CommonResult.success(configuration.saveProvider(id, request, requireAdminAccessToken(caller)));
+        String actor = requireAdminAccessToken(caller);
+        if (request == null) throw new IllegalArgumentException("厂商配置不能为空");
+        ModelVendor vendor = ModelVendor.resolve(id);
+        if (vendor.dynamicCatalog() && !request.clearApiKey()
+                && (Boolean.TRUE.equals(request.enabled()) || request.models() != null || request.apiKey() != null)) {
+            var models = request.models();
+            if (models == null) throw new IllegalArgumentException("请从厂商目录选择任务模型");
+            var settings = configuration.catalogSettings(id, request.version(), request.apiKey());
+            var available = catalog.discoverForAdmin(id, settings).models().stream()
+                    .map(ModelCatalogService.Model::id).collect(java.util.stream.Collectors.toSet());
+            if (!available.contains(models.getChat()) || !available.contains(models.getNotebook())
+                    || !available.contains(models.getGenerate()) || !available.contains(models.getOptimize())) {
+                throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "任务模型必须来自当前 API Key 可用的模型目录");
+            }
+        }
+        return CommonResult.success(configuration.saveProvider(id, request, actor));
+    }
+
+    /**
+     * 使用已保存或本次输入的 API Key 实时查询目录。临时密钥不会保存，
+     * 响应只包括目录结果，厂商错误正文也不会透传。
+     */
+    @PostMapping("/providers/{id}/models")
+    public CommonResult<ModelCatalogService.Catalog> queryModels(@PathVariable String id,
+                                                               @RequestBody CatalogRequest request,
+                                                               HttpServletRequest caller) {
+        requireAdminAccessToken(caller);
+        if (request == null) throw new IllegalArgumentException("目录查询参数不能为空");
+        return CommonResult.success(catalog.discoverForAdmin(id,
+                configuration.catalogSettings(id, request.version(), request.apiKey())));
+    }
+
+    public record CatalogRequest(Long version, @JsonProperty(access = JsonProperty.Access.WRITE_ONLY) String apiKey) {
+        @Override public String toString() { return "CatalogRequest[version=" + version + "]"; }
     }
 
     @PutMapping("/default")
