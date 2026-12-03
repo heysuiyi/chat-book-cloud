@@ -3,6 +3,7 @@ package com.putl.articleservice.service.impl;
 import com.putl.articleservice.api.dto.CreateDraftRequest;
 import com.putl.articleservice.api.dto.CreateDraftResponse;
 import com.putl.articleservice.mapper.ArticleDraftMapper;
+import com.putl.articleservice.mapper.ArticleDraftRepairRunMapper;
 import com.putl.articleservice.mapper.ArticleDraftVersionMapper;
 import com.putl.articleservice.mapper.entity.ArticleDraftDO;
 import org.junit.jupiter.api.Test;
@@ -29,7 +30,8 @@ class DraftPlanIdempotencyTest {
         request.setSourceSessionId(5);
         request.setSourcePlanVersion(2);
 
-        CreateDraftResponse result = new DraftServiceImpl(drafts, versions).createDraft(request);
+        CreateDraftResponse result = new DraftServiceImpl(drafts, versions, mock(ArticleDraftRepairRunMapper.class))
+                .createDraft(request);
 
         assertEquals(41, result.getDraftId());
         assertTrue(result.isReused());

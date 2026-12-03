@@ -58,7 +58,15 @@ Codex App Server 的线程、轮次、事件和审批为客户端提供了可追
 | `UNRESOLVED` | 替换后的目标或报告中的相关断言仍缺依据。返回预览、差异和应处理的问题。 |
 | `TARGET_NOT_CHECKED` | 报告遗漏了完整替换内容。返回预览和已有报告供作者检查。 |
 
-标题、摘要和选区外正文保持基准稿内容。候选保存仍使用 Article 服务的版本检查，基准稿在复验期间变化时会拒绝保存。当前接口处理正文中的一处替换，结果随响应返回。 [稿件修复服务](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/draft/DefaultDraftRevisionService.java)
+标题、摘要和选区外正文保持基准稿内容。候选保存仍使用 Article 服务的版本检查，基准稿在复验期间变化时会拒绝保存。当前接口处理正文中的一处替换。 [稿件修复服务](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/draft/DefaultDraftRevisionService.java)
+
+### 修复运行持久化和重试
+
+修复请求可带标准 UUID 格式的 `operationId`，响应也会返回该值。省略时由服务端根据请求快照生成稳定 ID。重新提交相同输入和 ID 会恢复未完成的运行，或直接返回已提交的差异、复验报告与候选版本。相同草稿下的操作 ID 绑定原始输入。作者要用新输入或重新运行模型时，可提交新的 UUID。重试仍需要通过当前会话的草稿访问检查。
+
+Article 服务在 `article_draft_repair_run` 保存操作 ID、基准版本及输入快照。开始与完成各自使用短事务，模型复验在事务外执行。完成事务锁定草稿和运行记录，核对基准版本，只在复验通过时创建候选，并把结果与候选版本一起提交。并发重试可能各自复验，只有首先提交的结果会被采用为该运行的持久化结果。重放已完成运行读取历史结果，后续采用仍由 Article 的基准版本检查约束。
+
+已有 Article 数据库先执行修复运行迁移，再更新服务。新库按项目 `create.sql` 初始化。当前恢复通过重发原请求触发。 [数据库迁移](../chat-book-cloud-article/src/main/resources/db/migrate-draft-repair-run.sql) · [事务实现](../chat-book-cloud-article/src/main/java/com/putl/articleservice/service/impl/DraftServiceImpl.java)
 
 ## 提示词 文章与整本书的执行粒度
 

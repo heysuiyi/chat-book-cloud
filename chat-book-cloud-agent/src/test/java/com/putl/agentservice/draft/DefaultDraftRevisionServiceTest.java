@@ -39,6 +39,9 @@ import com.putl.articleservice.api.ArticleClient;
 import com.putl.articleservice.api.dto.CreateDraftResponse;
 import com.putl.articleservice.api.dto.CreateDraftVersionRequest;
 import com.putl.articleservice.api.dto.DraftDetailDTO;
+import com.putl.articleservice.api.dto.DraftRepairRunResult;
+import com.putl.articleservice.api.dto.FinishDraftRepairRequest;
+import com.putl.articleservice.api.dto.StartDraftRepairRequest;
 import fun.amireux.chat.book.framework.common.pojo.CommonResult;
 import fun.amireux.chat.book.framework.common.utils.JsonUtil;
 import org.junit.jupiter.api.BeforeEach;
@@ -56,8 +59,10 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -227,13 +232,12 @@ class DefaultDraftRevisionServiceTest {
             assertEquals("v2", input.path("evidence").get(0).path("version").asText());
             return new AiInvocationResult<>(new Assessment(List.of(supportedReplacement())), 0, 0, 0, "test");
         });
-        when(articles.createDraftVersion(any())).thenReturn(CommonResult.success(
-                CreateDraftResponse.builder().draftId(24).versionNo(7).build()));
 
         MockMvcBuilders.standaloneSetup(new DraftWorkflowController(mock(FirstDraftService.class), service)).build()
                 .perform(post("/agent/draft/review/repair").contentType(MediaType.APPLICATION_JSON)
                         .content(JsonUtil.toJsonString(request)))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.operationId").isString())
                 .andExpect(jsonPath("$.data.status").value("VERIFIED"))
                 .andExpect(jsonPath("$.data.candidateVersionNo").value(7))
                 .andExpect(jsonPath("$.data.change.startOffset").value(PREFIX.length()))
@@ -242,12 +246,12 @@ class DefaultDraftRevisionServiceTest {
                 .andExpect(jsonPath("$.data.change.before").value(ORIGINAL_CLAIM))
                 .andExpect(jsonPath("$.data.change.after").value(REPLACEMENT));
 
-        ArgumentCaptor<CreateDraftVersionRequest> saved = ArgumentCaptor.forClass(CreateDraftVersionRequest.class);
-        verify(articles).createDraftVersion(saved.capture());
-        assertEquals(4, saved.getValue().getBaseVersionNo());
-        assertEquals(repairedContent, saved.getValue().getContent());
-        assertEquals("原标题", saved.getValue().getTitle());
-        assertEquals("原摘要", saved.getValue().getSummary());
+        var saved = ArgumentCaptor.forClass(FinishDraftRepairRequest.class);
+        verify(articles).finishDraftRepair(saved.capture());
+        assertEquals(4, saved.getValue().candidate().getBaseVersionNo());
+        assertEquals(repairedContent, saved.getValue().candidate().getContent());
+        assertEquals("原标题", saved.getValue().candidate().getTitle());
+        assertEquals("原摘要", saved.getValue().candidate().getSummary());
         verify(articles, never()).adoptDraftVersion(any());
     }
 
@@ -264,7 +268,9 @@ class DefaultDraftRevisionServiceTest {
         assertNull(preview.candidateVersionNo());
         assertEquals(PREFIX + REPLACEMENT + "\n\n" + relatedClaim, preview.content());
         assertEquals(relatedClaim, preview.review().findings().get(1).claim());
-        verify(articles, never()).createDraftVersion(any());
+        var saved = ArgumentCaptor.forClass(FinishDraftRepairRequest.class);
+        verify(articles).finishDraftRepair(saved.capture());
+        assertNull(saved.getValue().candidate());
     }
 
     @Test
@@ -276,7 +282,9 @@ class DefaultDraftRevisionServiceTest {
 
         assertEquals(Verification.TARGET_NOT_CHECKED, preview.status());
         assertNull(preview.candidateVersionNo());
-        verify(articles, never()).createDraftVersion(any());
+        var saved = ArgumentCaptor.forClass(FinishDraftRepairRequest.class);
+        verify(articles).finishDraftRepair(saved.capture());
+        assertNull(saved.getValue().candidate());
     }
 
     @Test
@@ -296,19 +304,48 @@ class DefaultDraftRevisionServiceTest {
                 target, REPLACEMENT, List.of(changed), request.evidenceFingerprint())));
 
         verifyNoInteractions(reviewExecutor);
-        verify(articles, never()).createDraftVersion(any());
+        verify(articles, never()).finishDraftRepair(any());
     }
 
     @Test
     void propagatesVersionConflictIfTheBaseMovesAfterReviewStarted() {
         RepairDraftRequest request = planRepair(SUFFIX);
         reviewReturns(supportedReplacement());
-        when(articles.createDraftVersion(any())).thenReturn(CommonResult.error(409, "草稿基准版本已变化"));
+        doReturn(CommonResult.error(409, "草稿基准版本已变化")).when(articles).finishDraftRepair(any());
 
         var error = assertThrows(IllegalStateException.class, () -> service.repairDraft(request));
 
         assertEquals("草稿基准版本已变化", error.getMessage());
         verify(articles, never()).adoptDraftVersion(any());
+    }
+
+    @Test
+    void retriesAnInterruptedReviewAndReplaysTheCommittedResultWithoutCallingTheModel() {
+        RepairDraftRequest request = planRepair(SUFFIX);
+        when(reviewExecutor.execute(eq(reviewTask), any(ModelTaskContext.class)))
+                .thenThrow(new IllegalStateException("调用中断"))
+                .thenReturn(new AiInvocationResult<>(new Assessment(List.of(supportedReplacement())), 0, 0, 0, "test"));
+        assertThrows(IllegalStateException.class, () -> service.repairDraft(request));
+        verify(articles, never()).finishDraftRepair(any());
+
+        var completed = service.repairDraft(request);
+        var written = ArgumentCaptor.forClass(FinishDraftRepairRequest.class);
+        verify(articles).finishDraftRepair(written.capture());
+        var committed = CommonResult.success(new DraftRepairRunResult(written.getValue().resultJson(), 7));
+        when(articles.startDraftRepair(any())).thenReturn(committed);
+        when(articles.getDraftDetail(24)).thenReturn(CommonResult.success(DraftDetailDTO.builder()
+                .draftId(24).userId(7).currentVersionNo(9).content("已更换正文").build()));
+        clearInvocations(reviewExecutor);
+
+        var replay = new RepairDraftRequest(11, 24, 4, request.target(), request.replacement(), request.evidence(),
+                request.evidenceFingerprint(), completed.operationId());
+        assertEquals(completed, service.repairDraft(replay));
+
+        var starts = ArgumentCaptor.forClass(StartDraftRepairRequest.class);
+        verify(articles, times(3)).startDraftRepair(starts.capture());
+        assertEquals(List.of(starts.getValue(), starts.getValue(), starts.getValue()), starts.getAllValues());
+        verify(articles).finishDraftRepair(any());
+        verifyNoInteractions(reviewExecutor);
     }
 
     private RepairDraftRequest planRepair(String suffix) {
@@ -317,6 +354,11 @@ class DefaultDraftRevisionServiceTest {
         reviewReturns(new ClaimAssessment(ORIGINAL_CLAIM, SupportStatus.INSUFFICIENT, "原文仅报告固定负载下的 P95。",
                 List.of(new Quote("benchmark", SOURCE_QUOTE))));
         var initial = service.reviewDraft(new ReviewDraftRequest(11, 24, 4, evidence));
+        when(articles.startDraftRepair(any())).thenReturn(CommonResult.success(new DraftRepairRunResult(null, null)));
+        when(articles.finishDraftRepair(any())).thenAnswer(call -> {
+            FinishDraftRepairRequest finished = call.getArgument(0);
+            return CommonResult.success(new DraftRepairRunResult(finished.resultJson(), finished.candidate() == null ? null : 7));
+        });
         return new RepairDraftRequest(11, 24, 4, initial.findings().get(0), REPLACEMENT,
                 evidence, initial.evidenceFingerprint());
     }

@@ -4,7 +4,10 @@ import com.putl.articleservice.api.dto.CreateDraftRequest;
 import com.putl.articleservice.api.dto.CreateDraftResponse;
 import com.putl.articleservice.api.dto.CreateDraftVersionRequest;
 import com.putl.articleservice.api.dto.DraftDetailDTO;
+import com.putl.articleservice.api.dto.DraftRepairRunResult;
 import com.putl.articleservice.api.dto.DraftVersionAdoptRequest;
+import com.putl.articleservice.api.dto.FinishDraftRepairRequest;
+import com.putl.articleservice.api.dto.StartDraftRepairRequest;
 import com.putl.articleservice.service.DraftService;
 import fun.amireux.chat.book.framework.common.pojo.CommonResult;
 import io.swagger.v3.oas.annotations.Operation;
@@ -35,6 +38,16 @@ public class DraftController {
     @PostMapping("/internal/version/create")
     public CommonResult<CreateDraftResponse> createVersion(@RequestBody CreateDraftVersionRequest request) {
         return CommonResult.success(draftService.createDraftVersion(request));
+    }
+
+    @PostMapping("/internal/repair/start")
+    public CommonResult<DraftRepairRunResult> startRepair(@RequestBody StartDraftRepairRequest request) {
+        return CommonResult.success(draftService.startDraftRepair(request));
+    }
+
+    @PostMapping("/internal/repair/finish")
+    public CommonResult<DraftRepairRunResult> finishRepair(@RequestBody FinishDraftRepairRequest request) {
+        return CommonResult.success(draftService.finishDraftRepair(request));
     }
 
     @Operation(summary = "获取草稿详情")

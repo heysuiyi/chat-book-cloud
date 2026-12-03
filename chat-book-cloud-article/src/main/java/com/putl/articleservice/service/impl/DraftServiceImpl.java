@@ -5,15 +5,22 @@ import com.putl.articleservice.api.dto.CreateDraftRequest;
 import com.putl.articleservice.api.dto.CreateDraftResponse;
 import com.putl.articleservice.api.dto.CreateDraftVersionRequest;
 import com.putl.articleservice.api.dto.DraftDetailDTO;
+import com.putl.articleservice.api.dto.DraftRepairRunResult;
 import com.putl.articleservice.api.dto.DraftVersionAdoptRequest;
+import com.putl.articleservice.api.dto.FinishDraftRepairRequest;
+import com.putl.articleservice.api.dto.StartDraftRepairRequest;
 import com.putl.articleservice.mapper.ArticleDraftMapper;
+import com.putl.articleservice.mapper.ArticleDraftRepairRunMapper;
 import com.putl.articleservice.mapper.ArticleDraftVersionMapper;
 import com.putl.articleservice.mapper.entity.ArticleDraftDO;
+import com.putl.articleservice.mapper.entity.ArticleDraftRepairRunDO;
 import com.putl.articleservice.mapper.entity.ArticleDraftVersionDO;
 import com.putl.articleservice.service.DraftService;
 import org.springframework.stereotype.Service;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
 
 import java.util.Objects;
 
@@ -22,11 +29,14 @@ public class DraftServiceImpl implements DraftService {
 
     private final ArticleDraftMapper articleDraftMapper;
     private final ArticleDraftVersionMapper articleDraftVersionMapper;
+    private final ArticleDraftRepairRunMapper repairRuns;
 
     public DraftServiceImpl(ArticleDraftMapper articleDraftMapper,
-                            ArticleDraftVersionMapper articleDraftVersionMapper) {
+                            ArticleDraftVersionMapper articleDraftVersionMapper,
+                            ArticleDraftRepairRunMapper repairRuns) {
         this.articleDraftMapper = articleDraftMapper;
         this.articleDraftVersionMapper = articleDraftVersionMapper;
+        this.repairRuns = repairRuns;
     }
 
     @Override
@@ -104,6 +114,79 @@ public class DraftServiceImpl implements DraftService {
     public CreateDraftResponse createDraftVersion(CreateDraftVersionRequest request) {
         ArticleDraftDO draft = lockDraft(request.getDraftId());
         requireBaseVersion(draft, request.getBaseVersionNo());
+        return insertCandidate(draft, request);
+    }
+
+    @Override
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public DraftRepairRunResult startDraftRepair(StartDraftRepairRequest request) {
+        if (request == null || request.draftId() == null || request.baseVersionNo() == null
+                || !StringUtils.hasText(request.operationId()) || !StringUtils.hasText(request.inputJson())) {
+            throw new IllegalArgumentException("修复运行缺少草稿、版本、操作 ID 或输入快照");
+        }
+        ArticleDraftDO draft = lockDraft(request.draftId());
+        ArticleDraftRepairRunDO run = lockRepairRun(request.draftId(), request.operationId());
+        if (run != null && (!Objects.equals(run.getBaseVersionNo(), request.baseVersionNo())
+                || !Objects.equals(run.getInputJson(), request.inputJson()))) {
+            throw new IllegalArgumentException("修复操作 ID 已绑定其他输入");
+        }
+        if (run != null && run.getResultJson() != null) {
+            return repairResult(run);
+        }
+        requireBaseVersion(draft, request.baseVersionNo());
+        if (run == null) {
+            run = new ArticleDraftRepairRunDO();
+            run.setDraftId(request.draftId());
+            run.setBaseVersionNo(request.baseVersionNo());
+            run.setOperationId(request.operationId());
+            run.setInputJson(request.inputJson());
+            repairRuns.insert(run);
+        }
+        return repairResult(run);
+    }
+
+    @Override
+    @Transactional
+    public DraftRepairRunResult finishDraftRepair(FinishDraftRepairRequest request) {
+        if (request == null || request.draftId() == null || !StringUtils.hasText(request.operationId())
+                || !StringUtils.hasText(request.resultJson())) {
+            throw new IllegalArgumentException("修复运行缺少草稿、操作 ID 或复验结果");
+        }
+        ArticleDraftDO draft = lockDraft(request.draftId());
+        ArticleDraftRepairRunDO run = lockRepairRun(request.draftId(), request.operationId());
+        if (run == null) {
+            throw new IllegalArgumentException("修复运行不存在");
+        }
+        if (run.getResultJson() != null) {
+            return repairResult(run);
+        }
+        requireBaseVersion(draft, run.getBaseVersionNo());
+        CreateDraftVersionRequest candidate = request.candidate();
+        if (candidate != null) {
+            if (!Objects.equals(candidate.getDraftId(), run.getDraftId())
+                    || !Objects.equals(candidate.getBaseVersionNo(), run.getBaseVersionNo())) {
+                throw new IllegalArgumentException("候选的草稿基准必须与修复运行一致");
+            }
+            run.setCandidateVersionNo(insertCandidate(draft, candidate).getVersionNo());
+        }
+        run.setResultJson(request.resultJson());
+        if (repairRuns.updateById(run) != 1) {
+            throw new IllegalStateException("无法提交修复运行结果");
+        }
+        return repairResult(run);
+    }
+
+    private ArticleDraftRepairRunDO lockRepairRun(Integer draftId, String operationId) {
+        return repairRuns.selectOne(Wrappers.<ArticleDraftRepairRunDO>lambdaQuery()
+                .eq(ArticleDraftRepairRunDO::getDraftId, draftId)
+                .eq(ArticleDraftRepairRunDO::getOperationId, operationId).last("FOR UPDATE"));
+    }
+
+    private DraftRepairRunResult repairResult(ArticleDraftRepairRunDO run) {
+        return new DraftRepairRunResult(run.getResultJson(), run.getCandidateVersionNo());
+    }
+
+    private CreateDraftResponse insertCandidate(ArticleDraftDO draft, CreateDraftVersionRequest request) {
         ArticleDraftVersionDO latestVersion = articleDraftVersionMapper.selectOne(
                 Wrappers.<ArticleDraftVersionDO>lambdaQuery()
                         .eq(ArticleDraftVersionDO::getDraftId, draft.getId())

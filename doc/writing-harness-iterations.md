@@ -49,3 +49,13 @@ FActScore 将长文本拆为可以单独核实的断言。FEVER 将有证据的�
 **验收结果。** 在 JDK 17 下运行 `mvn -pl chat-book-cloud-agent -am test`，Agent 模块 71 项、上游模块 1 项共 72 项通过。新增测试覆盖 UTF-16 区间、受保护标题摘要与正文、多处复用的相关断言、复验遗漏目标、资料变更和保存时的版本冲突。模型判断使用测试替身，真实资料上的复验覆盖率尚待评估。
 
 **下轮入口。** 先核验审稿与修复接口，然后持久化一次写作运行的输入快照、预览、校验状态和候选引用，优先验证中断可恢复、重复请求复用候选、基准过期拒绝写回。当前定点修复的候选版本沿用现有保存接口，运行结果仍随响应返回。
+
+## 第 4 轮 修复运行持久化
+
+复跑 `fc4ac2f` 的 Agent reactor，JDK 17 下共 72 项通过。本轮选择定点修复的持久化切片。AWS Builders’ Library 建议把调用方操作 ID 与原输入绑定，并将资源写入与幂等记录置于同一事务。MySQL 的锁定读可以在事务内序列化对同一行的检查和写入。对应到本项目，运行表与草稿版本表共用 Article 数据源，Agent 仅调度事务外的复验。 [AWS 幂等 API](https://aws.amazon.com/builders-library/making-retries-safe-with-idempotent-APIs/) · [MySQL 锁定读](https://dev.mysql.com/doc/refman/8.0/en/innodb-locking-reads.html)
+
+重复提交同一个修复操作时，已保存的候选及报告可直接重放。未完成的操作沿既有基准和资料重新复验，复验期间基准更新会拒绝写回。实现与迁移见 [修复运行持久化和重试](writing-harness-design.md#修复运行持久化和重试)。
+
+**验收结果。** 在 JDK 17 下运行 `mvn -pl chat-book-cloud-agent,chat-book-cloud-article -am test`，共 103 项通过。临时 MySQL 8.0 库从上一轮 Article 表结构迁移，并执行了两次迁移验证可重试。真实数据库测试通过注入检查点写入失败验证候选回滚，重建服务后从未完成的运行恢复，并发完成时只保存一个候选。采用后仍可重放已保存的历史结果。MySQL 测试可通过 `WRITING_REPAIR_MYSQL_URL`、`WRITING_REPAIR_MYSQL_USER` 和 `WRITING_REPAIR_MYSQL_PASSWORD` 在独立的 Article 测试库启用。
+
+**下轮入口。** 继续文章闭环验收。将审稿、修复差异、待补证与作者采用状态接入现有创作界面，并准备人工标注样本评估审稿和复验质量。通过后开始三章样稿和书级依赖验证。

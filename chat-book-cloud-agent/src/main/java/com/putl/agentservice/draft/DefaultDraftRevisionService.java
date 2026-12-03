@@ -25,13 +25,19 @@ import com.putl.articleservice.api.ArticleClient;
 import com.putl.articleservice.api.dto.CreateDraftResponse;
 import com.putl.articleservice.api.dto.CreateDraftVersionRequest;
 import com.putl.articleservice.api.dto.DraftDetailDTO;
+import com.putl.articleservice.api.dto.DraftRepairRunResult;
 import com.putl.articleservice.api.dto.DraftVersionAdoptRequest;
+import com.putl.articleservice.api.dto.FinishDraftRepairRequest;
+import com.putl.articleservice.api.dto.StartDraftRepairRequest;
 import fun.amireux.chat.book.framework.common.context.UserContext;
 import fun.amireux.chat.book.framework.common.pojo.CommonResult;
+import fun.amireux.chat.book.framework.common.utils.JsonUtil;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Objects;
+import java.util.UUID;
 
 @Service
 public class DefaultDraftRevisionService implements DraftRevisionService {
@@ -89,37 +95,76 @@ public class DefaultDraftRevisionService implements DraftRevisionService {
                 || !StringUtils.hasText(request.evidenceFingerprint()) || !StringUtils.hasText(request.replacement())) {
             throw new IllegalArgumentException("请提供基准版本、审稿资料指纹和替换文本");
         }
-        DraftDetailDTO draft = requireBaseDraft(request.sessionId(), request.draftId(), request.baseVersionNo());
         Finding target = request.target();
-        String original = draft.getContent();
         if (target == null || (target.status() != SupportStatus.MISSING && target.status() != SupportStatus.INSUFFICIENT)
                 || !StringUtils.hasText(target.explanation()) || !StringUtils.hasText(target.claim())) {
             throw new IllegalArgumentException("请指定审稿报告中待修复的断言");
         }
+        String replacement = request.replacement();
+        if (replacement.equals(target.claim())) {
+            throw new IllegalArgumentException("替换文本须修改原句");
+        }
+        DraftDetailDTO draft = requireWritingDraft(request.sessionId(), request.draftId());
+        String inputJson = JsonUtil.toJsonString(new RepairDraftRequest(request.sessionId(), request.draftId(),
+                request.baseVersionNo(), target, replacement, request.evidence(), request.evidenceFingerprint()));
+        String operationId = operationId(request.operationId(), inputJson);
+        var started = requireRepairResult(articleClient.startDraftRepair(new StartDraftRepairRequest(draft.getDraftId(),
+                request.baseVersionNo(), operationId, inputJson)), "无法开始或恢复修复运行");
+        if (started.resultJson() != null) {
+            return completedRepair(started);
+        }
+        requireBaseVersion(draft, request.baseVersionNo());
+
+        String original = draft.getContent();
         int start = target.startOffset();
         int end = target.endOffset();
         if (original == null || start < 0 || end <= start || end > original.length()
                 || !original.substring(start, end).equals(target.claim())) {
             throw new IllegalArgumentException("修复位置与基准草稿原句不符，请重新审稿");
         }
-        String replacement = request.replacement();
-        if (replacement.equals(target.claim())) {
-            throw new IllegalArgumentException("替换文本须修改原句");
-        }
-
         String content = original.substring(0, start) + replacement + original.substring(end);
         Change change = new Change(start, end, start + replacement.length(), target.claim(), replacement);
         ReviewFocus focus = new ReviewFocus(start, target.claim(), target.explanation(), replacement);
         DraftReviewReport report = evidenceReview.recheck(draft, content, request.evidence(),
                 request.evidenceFingerprint(), focus);
         Verification status = verification(report, change);
-        Integer candidateVersion = null;
+        CreateDraftVersionRequest candidate = null;
         if (status == Verification.VERIFIED) {
-            var candidate = new ArticleDraftResult(draft.getTitle(), draft.getSummary(), content);
-            candidateVersion = saveCandidate(candidateRequest(draft, candidate, "定点修复审稿断言")).getVersionNo();
+            var revisedDraft = new ArticleDraftResult(draft.getTitle(), draft.getSummary(), content);
+            candidate = candidateRequest(draft, revisedDraft, "定点修复审稿断言");
         }
-        return new DraftRepairResponse(draft.getDraftId(), draft.getCurrentVersionNo(), candidateVersion,
+        var preview = new DraftRepairResponse(operationId, draft.getDraftId(), draft.getCurrentVersionNo(), null,
                 content, change, status, report);
+        var finished = requireRepairResult(articleClient.finishDraftRepair(new FinishDraftRepairRequest(draft.getDraftId(),
+                operationId, JsonUtil.toJsonString(preview), candidate)), "无法提交修复运行结果");
+        return completedRepair(finished);
+    }
+
+    private String operationId(String suppliedId, String inputJson) {
+        if (suppliedId == null) {
+            return UUID.nameUUIDFromBytes(inputJson.getBytes(StandardCharsets.UTF_8)).toString();
+        }
+        UUID parsed = UUID.fromString(suppliedId);
+        if (!parsed.toString().equalsIgnoreCase(suppliedId)) {
+            throw new IllegalArgumentException("修复操作 ID 须为标准 UUID");
+        }
+        return parsed.toString();
+    }
+
+    private DraftRepairRunResult requireRepairResult(CommonResult<DraftRepairRunResult> result, String fallback) {
+        if (result == null || !result.isSuccess() || result.getData() == null) {
+            throw new IllegalStateException(errorMessage(result, fallback));
+        }
+        return result.getData();
+    }
+
+    private DraftRepairResponse completedRepair(DraftRepairRunResult result) {
+        DraftRepairResponse preview = JsonUtil.parseObject(result.resultJson(), DraftRepairResponse.class);
+        if (preview == null) {
+            throw new IllegalStateException("修复运行缺少已提交的结果");
+        }
+        return new DraftRepairResponse(preview.operationId(), preview.draftId(), preview.baseVersionNo(),
+                result.candidateVersionNo(), preview.content(), preview.change(), preview.status(), preview.review());
     }
 
     private Verification verification(DraftReviewReport report, Change change) {
@@ -184,10 +229,14 @@ public class DefaultDraftRevisionService implements DraftRevisionService {
 
     private DraftDetailDTO requireBaseDraft(Integer sessionId, Integer draftId, Integer baseVersionNo) {
         DraftDetailDTO draft = requireWritingDraft(sessionId, draftId);
+        requireBaseVersion(draft, baseVersionNo);
+        return draft;
+    }
+
+    private void requireBaseVersion(DraftDetailDTO draft, Integer baseVersionNo) {
         if (!Objects.equals(draft.getCurrentVersionNo(), baseVersionNo)) {
             throw new IllegalArgumentException("草稿基准版本已变化，请刷新后重试");
         }
-        return draft;
     }
 
     private DraftDetailDTO requireWritingDraft(Integer sessionId, Integer draftId) {

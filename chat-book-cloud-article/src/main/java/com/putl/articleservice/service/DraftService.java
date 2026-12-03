@@ -4,7 +4,10 @@ import com.putl.articleservice.api.dto.CreateDraftRequest;
 import com.putl.articleservice.api.dto.CreateDraftResponse;
 import com.putl.articleservice.api.dto.CreateDraftVersionRequest;
 import com.putl.articleservice.api.dto.DraftDetailDTO;
+import com.putl.articleservice.api.dto.DraftRepairRunResult;
 import com.putl.articleservice.api.dto.DraftVersionAdoptRequest;
+import com.putl.articleservice.api.dto.FinishDraftRepairRequest;
+import com.putl.articleservice.api.dto.StartDraftRepairRequest;
 
 public interface DraftService {
 
@@ -24,6 +27,10 @@ public interface DraftService {
      * @throws IllegalArgumentException 草稿不存在或基准已变化
      */
     CreateDraftResponse createDraftVersion(CreateDraftVersionRequest request);
+
+    DraftRepairRunResult startDraftRepair(StartDraftRepairRequest request);
+
+    DraftRepairRunResult finishDraftRepair(FinishDraftRepairRequest request);
 
     DraftDetailDTO getDraftDetail(Integer draftId);
 

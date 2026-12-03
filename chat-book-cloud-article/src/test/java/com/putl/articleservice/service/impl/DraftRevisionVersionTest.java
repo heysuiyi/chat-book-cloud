@@ -3,6 +3,7 @@ package com.putl.articleservice.service.impl;
 import com.putl.articleservice.api.dto.CreateDraftVersionRequest;
 import com.putl.articleservice.api.dto.DraftVersionAdoptRequest;
 import com.putl.articleservice.mapper.ArticleDraftMapper;
+import com.putl.articleservice.mapper.ArticleDraftRepairRunMapper;
 import com.putl.articleservice.mapper.ArticleDraftVersionMapper;
 import com.putl.articleservice.mapper.entity.ArticleDraftDO;
 import com.putl.articleservice.mapper.entity.ArticleDraftVersionDO;
@@ -21,7 +22,7 @@ class DraftRevisionVersionTest {
 
     private final ArticleDraftMapper drafts = mock(ArticleDraftMapper.class);
     private final ArticleDraftVersionMapper versions = mock(ArticleDraftVersionMapper.class);
-    private final DraftServiceImpl service = new DraftServiceImpl(drafts, versions);
+    private final DraftServiceImpl service = new DraftServiceImpl(drafts, versions, mock(ArticleDraftRepairRunMapper.class));
 
     @Test
     void allocatesAfterLatestCandidateButKeepsTheApprovedBase() {

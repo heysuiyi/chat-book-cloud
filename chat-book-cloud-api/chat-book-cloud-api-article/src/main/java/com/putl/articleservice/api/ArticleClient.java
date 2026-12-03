@@ -6,7 +6,10 @@ import com.putl.articleservice.api.dto.CreateDraftRequest;
 import com.putl.articleservice.api.dto.CreateDraftResponse;
 import com.putl.articleservice.api.dto.CreateDraftVersionRequest;
 import com.putl.articleservice.api.dto.DraftDetailDTO;
+import com.putl.articleservice.api.dto.DraftRepairRunResult;
 import com.putl.articleservice.api.dto.DraftVersionAdoptRequest;
+import com.putl.articleservice.api.dto.FinishDraftRepairRequest;
+import com.putl.articleservice.api.dto.StartDraftRepairRequest;
 import com.putl.articleservice.api.fallback.ArticleClientFallback;
 import fun.amireux.chat.book.framework.common.pojo.CommonResult;
 import org.springframework.cloud.openfeign.FeignClient;
@@ -83,6 +86,12 @@ public interface ArticleClient {
      */
     @PostMapping("/draft/internal/version/create")
     CommonResult<CreateDraftResponse> createDraftVersion(@RequestBody CreateDraftVersionRequest request);
+
+    @PostMapping("/draft/internal/repair/start")
+    CommonResult<DraftRepairRunResult> startDraftRepair(@RequestBody StartDraftRepairRequest request);
+
+    @PostMapping("/draft/internal/repair/finish")
+    CommonResult<DraftRepairRunResult> finishDraftRepair(@RequestBody FinishDraftRepairRequest request);
 
     /**
      * 获取草稿详情
