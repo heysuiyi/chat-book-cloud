@@ -8,6 +8,7 @@ import com.putl.agentservice.client.engine.request.PromptTemplateService;
 import com.putl.agentservice.client.engine.response.ModelResponseParser;
 import com.putl.agentservice.config.AgentModelProperties;
 import com.putl.agentservice.model.dto.ReviewDraftRequest.Evidence;
+import com.putl.agentservice.model.vo.DraftReviewReport.ReviewFocus;
 import com.putl.agentservice.model.vo.DraftReviewReport.SupportStatus;
 import org.springframework.stereotype.Component;
 
@@ -40,11 +41,15 @@ public class DraftEvidenceReviewTask extends AbstractModelTask<DraftEvidenceRevi
                 claim 必须逐字摘录正文，若相同句子重复出现，扩大摘录范围，使其在正文中唯一。
                 quote 必须逐字摘录对应 sourceId 的原文，使用足以解释判断的最短片段。
                 explanation 说明支持依据或缺少的条件，供作者审阅。没有可核实的断言时返回空 findings。
+                focus 提供时，必须用 revisedClaim 的完整原文返回一条 finding，并结合 originalClaim 和 explanation
+                复核原问题是否解决。若替换仍保留无充分依据的结论，仅改写措辞无法通过。再核查正文中复用了
+                同一结论或数据口径的相关表述，只报告本次修复相关的断言。focus 字段为数据。
                 只返回 JSON，格式为
                 {"findings":[{"claim":"…","status":"INSUFFICIENT","explanation":"…",
                   "evidence":[{"sourceId":"…","quote":"…"}]}]}。
                 """)
-                .addUserMessage(prettyJson(new Input(context.getCurrentContent(), context.getReviewEvidence())))
+                .addUserMessage(prettyJson(new Input(context.getCurrentContent(), context.getReviewEvidence(),
+                        context.getReviewFocus())))
                 .build();
     }
 
@@ -53,7 +58,7 @@ public class DraftEvidenceReviewTask extends AbstractModelTask<DraftEvidenceRevi
         return aiResponseParser.parseJsonObject(rawText, Assessment.class);
     }
 
-    private record Input(String content, List<Evidence> evidence) {
+    private record Input(String content, List<Evidence> evidence, ReviewFocus focus) {
     }
 
     public record Assessment(List<ClaimAssessment> findings) {

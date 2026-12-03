@@ -7,6 +7,7 @@ import com.putl.agentservice.model.vo.WritingPlan;
 import com.putl.agentservice.model.vo.DraftRewriteTurn;
 import com.putl.agentservice.model.dto.AgentModelSelection;
 import com.putl.agentservice.model.dto.ReviewDraftRequest.Evidence;
+import com.putl.agentservice.model.vo.DraftReviewReport.ReviewFocus;
 import lombok.Builder;
 import lombok.Getter;
 
@@ -69,6 +70,9 @@ public class ModelTaskContext {
 
     /** 审稿请求携带的资料摘录快照。 */
     private final List<Evidence> reviewEvidence;
+
+    /** 定点修复的复验范围，普通审稿时为空。 */
+    private final ReviewFocus reviewFocus;
 
     /** 本次聊天运行的厂商、模型和思考档位覆盖项，其他任务默认使用服务器配置。 */
     private final AgentModelSelection modelSelection;

@@ -4,10 +4,12 @@ import com.putl.agentservice.model.dto.AdoptDraftVersionRequest;
 import com.putl.agentservice.model.dto.ExtractSummaryRequest;
 import com.putl.agentservice.model.dto.GenerateDraftRequest;
 import com.putl.agentservice.model.dto.OptimizeDraftRequest;
+import com.putl.agentservice.model.dto.RepairDraftRequest;
 import com.putl.agentservice.model.dto.ReviewDraftRequest;
 import com.putl.agentservice.model.vo.ArticleSummaryResponse;
 import com.putl.agentservice.model.vo.DraftGenerateResponse;
 import com.putl.agentservice.model.vo.DraftOptimizeResponse;
+import com.putl.agentservice.model.vo.DraftRepairResponse;
 import com.putl.agentservice.model.vo.DraftReviewReport;
 import com.putl.agentservice.draft.FirstDraftService;
 import com.putl.agentservice.draft.DraftRevisionService;
@@ -49,6 +51,12 @@ public class DraftWorkflowController {
     @PostMapping("/review")
     public CommonResult<DraftReviewReport> review(@RequestBody ReviewDraftRequest request) {
         return CommonResult.success(draftRevisionService.reviewDraft(request));
+    }
+
+    @Operation(summary = "定点修复审稿断言并复验候选")
+    @PostMapping("/review/repair")
+    public CommonResult<DraftRepairResponse> repair(@RequestBody RepairDraftRequest request) {
+        return CommonResult.success(draftRevisionService.repairDraft(request));
     }
 
     @Operation(summary = "提取文章摘要")

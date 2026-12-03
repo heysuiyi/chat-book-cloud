@@ -46,6 +46,20 @@ Codex App Server 的线程、轮次、事件和审批为客户端提供了可追
 
 服务端从基准正文计算位置，从原始资料补齐版本和定位信息。断言原句无法唯一定位、引用未知资料或引文无法逐字匹配时，整份报告返回错误，避免把无效坐标交给定点修复。空 `findings` 表示本次模型未报告断言。报告是基准版本的只读结果，可用于后续编辑，编辑前须核对版本。 [审稿入口](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/api/http/DraftWorkflowController.java) · [报告校验](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/draft/DraftEvidenceReview.java)
 
+### 定点修复和复验接口
+
+向 `POST /api/agent/draft/review/repair` 提交 `sessionId`、`draftId`、`baseVersionNo`、选定的 `target` 审稿条目、作者提供的非空 `replacement`、原有 `evidence` 及审稿报告的 `evidenceFingerprint`。服务端核对版本、位置和原句，并按来源 ID 排序后重新计算资料指纹。原资料发生变化时，先用新资料取得审稿报告。
+
+候选正文由基准正文前缀、替换文本和基准正文后缀直接拼接。响应中的 `change` 给出替换前后的文字、共同起点和各自的结束下标。复验读取完整候选正文、原问题和同一份资料，审查替换后的完整断言及正文中复用同一结论或数据口径的文字。复验报告的下标对应响应中的候选正文，普通审稿报告则对应基准正文。
+
+| 复验状态 | 返回结果 |
+| --- | --- |
+| `VERIFIED` | 报告覆盖了完整替换内容，返回的相关条目均获得支持。保存一版待采用候选并返回 `candidateVersionNo`，由作者通过已有采用接口确认。 |
+| `UNRESOLVED` | 替换后的目标或报告中的相关断言仍缺依据。返回预览、差异和应处理的问题。 |
+| `TARGET_NOT_CHECKED` | 报告遗漏了完整替换内容。返回预览和已有报告供作者检查。 |
+
+标题、摘要和选区外正文保持基准稿内容。候选保存仍使用 Article 服务的版本检查，基准稿在复验期间变化时会拒绝保存。当前接口处理正文中的一处替换，结果随响应返回。 [稿件修复服务](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/draft/DefaultDraftRevisionService.java)
+
 ## 提示词 文章与整本书的执行粒度
 
 | 写作规模 | 模型收到什么 | 流程保存什么 | 完成条件 |

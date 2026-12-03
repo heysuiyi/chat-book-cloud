@@ -20,13 +20,16 @@ import com.putl.agentservice.enums.NotebookMode;
 import com.putl.agentservice.mapper.entity.AgentSessionDO;
 import com.putl.agentservice.model.dto.AdoptDraftVersionRequest;
 import com.putl.agentservice.model.dto.OptimizeDraftRequest;
+import com.putl.agentservice.model.dto.RepairDraftRequest;
 import com.putl.agentservice.model.dto.ReviewDraftRequest;
 import com.putl.agentservice.model.dto.ReviewDraftRequest.Evidence;
 import com.putl.agentservice.model.vo.AiInvocationResult;
 import com.putl.agentservice.model.vo.ArticleDraftResult;
 import com.putl.agentservice.model.vo.DraftOptimizeResponse;
+import com.putl.agentservice.model.vo.DraftRepairResponse.Verification;
 import com.putl.agentservice.model.vo.DraftReviewReport;
 import com.putl.agentservice.model.vo.DraftReviewReport.EvidenceReference;
+import com.putl.agentservice.model.vo.DraftReviewReport.Finding;
 import com.putl.agentservice.model.vo.DraftReviewReport.SupportStatus;
 import com.putl.agentservice.model.vo.WritingNotebook;
 import com.putl.agentservice.prompt.PromptTemplateLoader;
@@ -47,10 +50,12 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -61,6 +66,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 class DefaultDraftRevisionServiceTest {
+
+    private static final String ORIGINAL_CLAIM = "方案 A 将延迟降低 40%。";
+    private static final String REPLACEMENT = "在固定负载下，方案 A 的 P95 延迟降低 40%。";
+    private static final String SOURCE_QUOTE = "固定负载下 P95 延迟降低 40%。";
+    private static final String PREFIX = "## 🧪 实验\n\n";
+    private static final String SUFFIX = "\r\n\r\n**讨论**\r\n保留此段。";
+    private static final Evidence BENCHMARK = new Evidence("benchmark", "v2", "第 4 页", SOURCE_QUOTE);
 
     private final ModelTaskGateway tasks = mock(ModelTaskGateway.class);
     private final DraftRewriteLoop loop = mock(DraftRewriteLoop.class);
@@ -202,14 +214,126 @@ class DefaultDraftRevisionServiceTest {
         assertThrows(IllegalStateException.class, () -> service.reviewDraft(request));
     }
 
-    private void loadReviewDraft(String content) {
-        when(articles.getDraftDetail(24)).thenReturn(CommonResult.success(DraftDetailDTO.builder()
-                .draftId(24).userId(7).currentVersionNo(4).title("原标题").content(content).build()));
+    @Test
+    void repairEndpointSavesOnlyTheSelectedChangeAfterRecheckingTheCandidate() throws Exception {
+        RepairDraftRequest request = planRepair(SUFFIX);
+        String repairedContent = PREFIX + REPLACEMENT + SUFFIX;
+        when(reviewExecutor.execute(eq(reviewTask), any(ModelTaskContext.class))).thenAnswer(call -> {
+            var modelRequest = reviewTask.createRequest(call.getArgument(1));
+            var input = JsonUtil.getObjectMapper().readTree(modelRequest.getMessages().get(0).getContent());
+            assertEquals(repairedContent, input.path("content").asText());
+            assertEquals(ORIGINAL_CLAIM, input.path("focus").path("originalClaim").asText());
+            assertEquals(REPLACEMENT, input.path("focus").path("revisedClaim").asText());
+            assertEquals("v2", input.path("evidence").get(0).path("version").asText());
+            return new AiInvocationResult<>(new Assessment(List.of(supportedReplacement())), 0, 0, 0, "test");
+        });
+        when(articles.createDraftVersion(any())).thenReturn(CommonResult.success(
+                CreateDraftResponse.builder().draftId(24).versionNo(7).build()));
+
+        MockMvcBuilders.standaloneSetup(new DraftWorkflowController(mock(FirstDraftService.class), service)).build()
+                .perform(post("/agent/draft/review/repair").contentType(MediaType.APPLICATION_JSON)
+                        .content(JsonUtil.toJsonString(request)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("VERIFIED"))
+                .andExpect(jsonPath("$.data.candidateVersionNo").value(7))
+                .andExpect(jsonPath("$.data.change.startOffset").value(PREFIX.length()))
+                .andExpect(jsonPath("$.data.change.originalEndOffset").value(PREFIX.length() + ORIGINAL_CLAIM.length()))
+                .andExpect(jsonPath("$.data.change.revisedEndOffset").value(PREFIX.length() + REPLACEMENT.length()))
+                .andExpect(jsonPath("$.data.change.before").value(ORIGINAL_CLAIM))
+                .andExpect(jsonPath("$.data.change.after").value(REPLACEMENT));
+
+        ArgumentCaptor<CreateDraftVersionRequest> saved = ArgumentCaptor.forClass(CreateDraftVersionRequest.class);
+        verify(articles).createDraftVersion(saved.capture());
+        assertEquals(4, saved.getValue().getBaseVersionNo());
+        assertEquals(repairedContent, saved.getValue().getContent());
+        assertEquals("原标题", saved.getValue().getTitle());
+        assertEquals("原摘要", saved.getValue().getSummary());
+        verify(articles, never()).adoptDraftVersion(any());
     }
 
-    private void reviewReturns(ClaimAssessment finding) {
+    @Test
+    void unresolvedRelatedClaimPreventsCandidateCreationWithoutLosingThePreview() {
+        String relatedClaim = "因此在任意负载下延迟都可降低 40%。";
+        RepairDraftRequest request = planRepair("\n\n" + relatedClaim);
+        reviewReturns(supportedReplacement(), new ClaimAssessment(relatedClaim, SupportStatus.INSUFFICIENT,
+                "不能从固定负载结果推及任意负载。", List.of(new Quote("benchmark", SOURCE_QUOTE))));
+
+        var preview = service.repairDraft(request);
+
+        assertEquals(Verification.UNRESOLVED, preview.status());
+        assertNull(preview.candidateVersionNo());
+        assertEquals(PREFIX + REPLACEMENT + "\n\n" + relatedClaim, preview.content());
+        assertEquals(relatedClaim, preview.review().findings().get(1).claim());
+        verify(articles, never()).createDraftVersion(any());
+    }
+
+    @Test
+    void reportWithoutTheExactRepairedClaimCannotApproveTheCandidate() {
+        RepairDraftRequest request = planRepair(SUFFIX);
+        reviewReturns();
+
+        var preview = service.repairDraft(request);
+
+        assertEquals(Verification.TARGET_NOT_CHECKED, preview.status());
+        assertNull(preview.candidateVersionNo());
+        verify(articles, never()).createDraftVersion(any());
+    }
+
+    @Test
+    void rejectsStaleVersionWrongAnchorAndChangedEvidenceBeforeRechecking() {
+        RepairDraftRequest request = planRepair(SUFFIX);
+        clearInvocations(reviewExecutor);
+        var target = request.target();
+        var wrongAnchor = new Finding(target.startOffset() - 1, target.endOffset() - 1,
+                target.claim(), target.status(), target.explanation(), target.evidence());
+        Evidence changed = new Evidence("benchmark", "v2", "第 4 页", SOURCE_QUOTE + "补充内容。");
+
+        assertThrows(IllegalArgumentException.class, () -> service.repairDraft(new RepairDraftRequest(11, 24, 3,
+                target, REPLACEMENT, request.evidence(), request.evidenceFingerprint())));
+        assertThrows(IllegalArgumentException.class, () -> service.repairDraft(new RepairDraftRequest(11, 24, 4,
+                wrongAnchor, REPLACEMENT, request.evidence(), request.evidenceFingerprint())));
+        assertThrows(IllegalArgumentException.class, () -> service.repairDraft(new RepairDraftRequest(11, 24, 4,
+                target, REPLACEMENT, List.of(changed), request.evidenceFingerprint())));
+
+        verifyNoInteractions(reviewExecutor);
+        verify(articles, never()).createDraftVersion(any());
+    }
+
+    @Test
+    void propagatesVersionConflictIfTheBaseMovesAfterReviewStarted() {
+        RepairDraftRequest request = planRepair(SUFFIX);
+        reviewReturns(supportedReplacement());
+        when(articles.createDraftVersion(any())).thenReturn(CommonResult.error(409, "草稿基准版本已变化"));
+
+        var error = assertThrows(IllegalStateException.class, () -> service.repairDraft(request));
+
+        assertEquals("草稿基准版本已变化", error.getMessage());
+        verify(articles, never()).adoptDraftVersion(any());
+    }
+
+    private RepairDraftRequest planRepair(String suffix) {
+        loadReviewDraft(PREFIX + ORIGINAL_CLAIM + suffix);
+        List<Evidence> evidence = List.of(BENCHMARK);
+        reviewReturns(new ClaimAssessment(ORIGINAL_CLAIM, SupportStatus.INSUFFICIENT, "原文仅报告固定负载下的 P95。",
+                List.of(new Quote("benchmark", SOURCE_QUOTE))));
+        var initial = service.reviewDraft(new ReviewDraftRequest(11, 24, 4, evidence));
+        return new RepairDraftRequest(11, 24, 4, initial.findings().get(0), REPLACEMENT,
+                evidence, initial.evidenceFingerprint());
+    }
+
+    private ClaimAssessment supportedReplacement() {
+        return new ClaimAssessment(REPLACEMENT, SupportStatus.SUPPORTED, "使用了与原文相同的指标和负载条件。",
+                List.of(new Quote("benchmark", SOURCE_QUOTE)));
+    }
+
+    private void loadReviewDraft(String content) {
+        when(articles.getDraftDetail(24)).thenReturn(CommonResult.success(DraftDetailDTO.builder()
+                .draftId(24).userId(7).currentVersionNo(4).title("原标题").summary("原摘要").content(content).build()));
+    }
+
+    private void reviewReturns(ClaimAssessment... findings) {
         when(reviewExecutor.execute(eq(reviewTask), any(ModelTaskContext.class)))
-                .thenReturn(new AiInvocationResult<>(new Assessment(List.of(finding)), 0, 0, 0, "test"));
+                .thenReturn(new AiInvocationResult<>(new Assessment(List.of(findings)), 0, 0, 0, "test"));
     }
 
     private OptimizeDraftRequest request(DraftEditMode mode, int baseVersion) {

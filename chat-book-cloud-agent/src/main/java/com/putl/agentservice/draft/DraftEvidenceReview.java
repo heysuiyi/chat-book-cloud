@@ -9,13 +9,19 @@ import com.putl.agentservice.model.dto.ReviewDraftRequest.Evidence;
 import com.putl.agentservice.model.vo.DraftReviewReport;
 import com.putl.agentservice.model.vo.DraftReviewReport.EvidenceReference;
 import com.putl.agentservice.model.vo.DraftReviewReport.Finding;
+import com.putl.agentservice.model.vo.DraftReviewReport.ReviewFocus;
 import com.putl.agentservice.model.vo.DraftReviewReport.SupportStatus;
 import com.putl.articleservice.api.dto.DraftDetailDTO;
+import fun.amireux.chat.book.framework.common.utils.JsonUtil;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.Comparator;
-import java.util.LinkedHashMap;
+import java.util.HashMap;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 
@@ -31,27 +37,50 @@ public class DraftEvidenceReview {
     }
 
     public DraftReviewReport review(DraftDetailDTO draft, List<Evidence> evidence) {
-        String content = draft.getContent();
+        return assess(draft, draft.getContent(), evidence, null, null);
+    }
+
+    public DraftReviewReport recheck(DraftDetailDTO draft, String content, List<Evidence> evidence,
+                                     String expectedFingerprint, ReviewFocus focus) {
+        return assess(draft, content, evidence, expectedFingerprint, focus);
+    }
+
+    private DraftReviewReport assess(DraftDetailDTO draft, String content, List<Evidence> evidence,
+                                     String expectedFingerprint, ReviewFocus focus) {
         if (!StringUtils.hasText(content)) {
             throw new IllegalArgumentException("草稿正文为空，无法审稿");
         }
         Map<String, Evidence> sources = indexEvidence(evidence == null ? List.of() : evidence);
+        List<Evidence> ordered = sources.values().stream().sorted(Comparator.comparing(Evidence::sourceId)).toList();
+        String fingerprint = evidenceFingerprint(ordered);
+        if (focus != null && !fingerprint.equals(expectedFingerprint)) {
+            throw new IllegalArgumentException("审稿资料已变化，请重新审稿后再修复");
+        }
         var invocation = engine.execute(task, ModelTaskContext.builder().currentContent(content)
-                .reviewEvidence(List.copyOf(sources.values())).build());
+                .reviewEvidence(ordered).reviewFocus(focus).build());
         var assessment = invocation == null ? null : invocation.getData();
         if (assessment == null || assessment.findings() == null) {
             throw new IllegalStateException("模型未返回完整的审稿结果");
         }
         List<Finding> findings = assessment.findings().stream()
-                .map(item -> locate(content, item, sources))
+                .map(item -> locate(content, item, sources, focus))
                 .sorted(Comparator.comparingInt(Finding::startOffset))
                 .toList();
         return new DraftReviewReport(draft.getDraftId(), draft.getCurrentVersionNo(),
-                DraftEvidenceReviewTask.RULE_VERSION, findings);
+                DraftEvidenceReviewTask.RULE_VERSION, fingerprint, findings);
+    }
+
+    private String evidenceFingerprint(List<Evidence> ordered) {
+        try {
+            byte[] snapshot = JsonUtil.toJsonString(ordered).getBytes(StandardCharsets.UTF_8);
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(snapshot));
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("无法计算审稿资料指纹", ex);
+        }
     }
 
     private Map<String, Evidence> indexEvidence(List<Evidence> entries) {
-        Map<String, Evidence> sources = new LinkedHashMap<>();
+        Map<String, Evidence> sources = new HashMap<>();
         for (Evidence item : entries) {
             if (item == null || !StringUtils.hasText(item.sourceId()) || !StringUtils.hasText(item.version())
                     || !StringUtils.hasText(item.excerpt())) {
@@ -64,13 +93,15 @@ public class DraftEvidenceReview {
         return sources;
     }
 
-    private Finding locate(String content, ClaimAssessment item, Map<String, Evidence> sources) {
+    private Finding locate(String content, ClaimAssessment item, Map<String, Evidence> sources, ReviewFocus focus) {
         if (item == null || !StringUtils.hasText(item.claim()) || item.status() == null
                 || !StringUtils.hasText(item.explanation()) || item.evidence() == null) {
             throw new IllegalStateException("模型返回的审稿条目缺少断言、状态、说明或资料列表");
         }
-        int offset = content.indexOf(item.claim());
-        if (offset < 0 || content.indexOf(item.claim(), offset + 1) >= 0) {
+        boolean focused = focus != null && focus.revisedClaim().equals(item.claim());
+        int offset = focused ? focus.startOffset() : content.indexOf(item.claim());
+        if (offset < 0 || !content.startsWith(item.claim(), offset)
+                || (!focused && content.indexOf(item.claim(), offset + 1) >= 0)) {
             throw new IllegalStateException("审稿断言无法唯一定位到基准草稿正文");
         }
         if ((item.status() == SupportStatus.MISSING) != item.evidence().isEmpty()) {

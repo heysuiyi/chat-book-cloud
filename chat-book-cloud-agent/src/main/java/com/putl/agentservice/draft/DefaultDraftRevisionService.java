@@ -7,12 +7,19 @@ import com.putl.agentservice.mapper.entity.AgentSessionDO;
 import com.putl.agentservice.model.dto.AdoptDraftVersionRequest;
 import com.putl.agentservice.model.dto.ExtractSummaryRequest;
 import com.putl.agentservice.model.dto.OptimizeDraftRequest;
+import com.putl.agentservice.model.dto.RepairDraftRequest;
 import com.putl.agentservice.model.dto.ReviewDraftRequest;
 import com.putl.agentservice.model.vo.AiInvocationResult;
 import com.putl.agentservice.model.vo.ArticleDraftResult;
 import com.putl.agentservice.model.vo.ArticleSummaryResponse;
 import com.putl.agentservice.model.vo.DraftOptimizeResponse;
+import com.putl.agentservice.model.vo.DraftRepairResponse;
+import com.putl.agentservice.model.vo.DraftRepairResponse.Change;
+import com.putl.agentservice.model.vo.DraftRepairResponse.Verification;
 import com.putl.agentservice.model.vo.DraftReviewReport;
+import com.putl.agentservice.model.vo.DraftReviewReport.Finding;
+import com.putl.agentservice.model.vo.DraftReviewReport.ReviewFocus;
+import com.putl.agentservice.model.vo.DraftReviewReport.SupportStatus;
 import com.putl.agentservice.runtime.WritingAgentRuntime;
 import com.putl.articleservice.api.ArticleClient;
 import com.putl.articleservice.api.dto.CreateDraftResponse;
@@ -54,26 +61,12 @@ public class DefaultDraftRevisionService implements DraftRevisionService {
         DraftDetailDTO draft = requireBaseDraft(request.getSessionId(), request.getDraftId(), request.getBaseVersionNo());
 
         ArticleDraftResult candidate = runtime.editDraft(draft, request.getInstruction().strip(), request.getEditMode());
-
-        CreateDraftVersionRequest versionRequest = new CreateDraftVersionRequest();
-        versionRequest.setDraftId(draft.getDraftId());
-        versionRequest.setBaseVersionNo(draft.getCurrentVersionNo());
-        versionRequest.setTitle(candidate.getTitle());
-        versionRequest.setSummary(Objects.toString(candidate.getSummary(), Objects.toString(draft.getSummary(), "")));
-        versionRequest.setContent(candidate.getContent());
-        versionRequest.setSourceType("OPTIMIZE");
-        versionRequest.setInstruction(request.getInstruction().strip());
-
-        CommonResult<CreateDraftResponse> versionResult = articleClient.createDraftVersion(versionRequest);
-        if (versionResult == null || !versionResult.isSuccess() || versionResult.getData() == null
-                || versionResult.getData().getVersionNo() == null) {
-            throw new IllegalStateException(errorMessage(versionResult, "候选草稿未保存，请刷新当前草稿后重试"));
-        }
-        CreateDraftResponse response = versionResult.getData();
+        CreateDraftVersionRequest versionRequest = candidateRequest(draft, candidate, request.getInstruction().strip());
+        CreateDraftResponse saved = saveCandidate(versionRequest);
         return DraftOptimizeResponse.builder()
-                .draftId(response.getDraftId())
+                .draftId(saved.getDraftId())
                 .baseVersionNo(versionRequest.getBaseVersionNo())
-                .candidateVersionNo(response.getVersionNo())
+                .candidateVersionNo(saved.getVersionNo())
                 .editMode(request.getEditMode())
                 .title(candidate.getTitle())
                 .summary(versionRequest.getSummary())
@@ -88,6 +81,77 @@ public class DefaultDraftRevisionService implements DraftRevisionService {
         }
         DraftDetailDTO draft = requireBaseDraft(request.sessionId(), request.draftId(), request.baseVersionNo());
         return evidenceReview.review(draft, request.evidence());
+    }
+
+    @Override
+    public DraftRepairResponse repairDraft(RepairDraftRequest request) {
+        if (request == null || request.baseVersionNo() == null || request.baseVersionNo() <= 0
+                || !StringUtils.hasText(request.evidenceFingerprint()) || !StringUtils.hasText(request.replacement())) {
+            throw new IllegalArgumentException("请提供基准版本、审稿资料指纹和替换文本");
+        }
+        DraftDetailDTO draft = requireBaseDraft(request.sessionId(), request.draftId(), request.baseVersionNo());
+        Finding target = request.target();
+        String original = draft.getContent();
+        if (target == null || (target.status() != SupportStatus.MISSING && target.status() != SupportStatus.INSUFFICIENT)
+                || !StringUtils.hasText(target.explanation()) || !StringUtils.hasText(target.claim())) {
+            throw new IllegalArgumentException("请指定审稿报告中待修复的断言");
+        }
+        int start = target.startOffset();
+        int end = target.endOffset();
+        if (original == null || start < 0 || end <= start || end > original.length()
+                || !original.substring(start, end).equals(target.claim())) {
+            throw new IllegalArgumentException("修复位置与基准草稿原句不符，请重新审稿");
+        }
+        String replacement = request.replacement();
+        if (replacement.equals(target.claim())) {
+            throw new IllegalArgumentException("替换文本须修改原句");
+        }
+
+        String content = original.substring(0, start) + replacement + original.substring(end);
+        Change change = new Change(start, end, start + replacement.length(), target.claim(), replacement);
+        ReviewFocus focus = new ReviewFocus(start, target.claim(), target.explanation(), replacement);
+        DraftReviewReport report = evidenceReview.recheck(draft, content, request.evidence(),
+                request.evidenceFingerprint(), focus);
+        Verification status = verification(report, change);
+        Integer candidateVersion = null;
+        if (status == Verification.VERIFIED) {
+            var candidate = new ArticleDraftResult(draft.getTitle(), draft.getSummary(), content);
+            candidateVersion = saveCandidate(candidateRequest(draft, candidate, "定点修复审稿断言")).getVersionNo();
+        }
+        return new DraftRepairResponse(draft.getDraftId(), draft.getCurrentVersionNo(), candidateVersion,
+                content, change, status, report);
+    }
+
+    private Verification verification(DraftReviewReport report, Change change) {
+        boolean targetChecked = report.findings().stream()
+                .anyMatch(finding -> finding.startOffset() == change.startOffset()
+                        && finding.endOffset() == change.revisedEndOffset() && finding.claim().equals(change.after()));
+        if (!targetChecked) {
+            return Verification.TARGET_NOT_CHECKED;
+        }
+        return report.findings().stream().allMatch(finding -> finding.status() == SupportStatus.SUPPORTED)
+                ? Verification.VERIFIED : Verification.UNRESOLVED;
+    }
+
+    private CreateDraftVersionRequest candidateRequest(DraftDetailDTO draft, ArticleDraftResult candidate, String instruction) {
+        CreateDraftVersionRequest request = new CreateDraftVersionRequest();
+        request.setDraftId(draft.getDraftId());
+        request.setBaseVersionNo(draft.getCurrentVersionNo());
+        request.setTitle(candidate.getTitle());
+        request.setSummary(Objects.toString(candidate.getSummary(), Objects.toString(draft.getSummary(), "")));
+        request.setContent(candidate.getContent());
+        request.setSourceType("OPTIMIZE");
+        request.setInstruction(instruction);
+        return request;
+    }
+
+    private CreateDraftResponse saveCandidate(CreateDraftVersionRequest request) {
+        CommonResult<CreateDraftResponse> result = articleClient.createDraftVersion(request);
+        if (result == null || !result.isSuccess() || result.getData() == null
+                || result.getData().getVersionNo() == null) {
+            throw new IllegalStateException(errorMessage(result, "候选草稿未保存，请刷新当前草稿后重试"));
+        }
+        return result.getData();
     }
 
     @Override
