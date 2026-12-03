@@ -209,7 +209,8 @@ public class AgentSceneRouter {
         SceneDecision effective = finalizeDecision(decision, source, hasDraftContext);
         // 构建更新后的笔记本摘要，保留原有内容并更新场景相关字段
         return NotebookSummary.builder()
-                .goal(source.getGoal())  // 保留写作目标
+                .goal(source.getGoal())
+                .audience(source.getAudience())  // 保留写作目标
                 .currentScene(effective.getCurrentScene())  // 更新当前场景
                 .userIntent(source.getUserIntent())  // 保留用户意图
                 .facts(defaultList(source.getFacts()))  // 保留事实列表

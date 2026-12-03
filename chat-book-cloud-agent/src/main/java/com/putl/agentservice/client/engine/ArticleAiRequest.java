@@ -15,6 +15,8 @@ import java.util.Objects;
 public class ArticleAiRequest {
 
     private final String model;
+    private final String effort;
+    private final String thinkingMode;
 
     private final Integer maxOutputTokens;
 
@@ -26,10 +28,29 @@ public class ArticleAiRequest {
 
     private ArticleAiRequest(Builder builder) {
         this.model = builder.model;
+        this.effort = builder.effort;
+        this.thinkingMode = builder.thinkingMode;
         this.maxOutputTokens = builder.maxOutputTokens;
         this.temperature = builder.temperature;
         this.systemPrompt = builder.systemPrompt;
         this.messages = Collections.unmodifiableList(new ArrayList<>(builder.messages));
+    }
+
+    /** 返回保留原请求参数和消息、采用新系统提示词的请求副本。 */
+    public ArticleAiRequest withSystemPrompt(String prompt) {
+        return copy().systemPrompt(prompt).build();
+    }
+
+    /**
+     * 复制请求并应用已验证的模型及思考档位。提示词和消息保持原顺序。
+     */
+    public ArticleAiRequest withModel(String model, String effort, String thinkingMode, Integer outputLimit) {
+        return copy().model(model).effort(effort, thinkingMode).maxOutputTokens(outputLimit).build();
+    }
+
+    private Builder copy() {
+        return builder().model(model).effort(effort, thinkingMode).maxOutputTokens(maxOutputTokens)
+                .temperature(temperature).systemPrompt(systemPrompt).addMessages(messages);
     }
 
     public static Builder builder() {
@@ -61,6 +82,8 @@ public class ArticleAiRequest {
     public static class Builder {
 
         private String model;
+        private String effort;
+        private String thinkingMode;
 
         private Integer maxOutputTokens;
 
@@ -72,6 +95,12 @@ public class ArticleAiRequest {
 
         public Builder model(String model) {
             this.model = model;
+            return this;
+        }
+
+        public Builder effort(String effort, String thinkingMode) {
+            this.effort = effort;
+            this.thinkingMode = thinkingMode;
             return this;
         }
 

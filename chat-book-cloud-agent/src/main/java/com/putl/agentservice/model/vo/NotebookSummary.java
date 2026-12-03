@@ -19,6 +19,8 @@ public class NotebookSummary {
 
     private String goal;
 
+    private String audience;
+
     private AgentSceneType currentScene;
 
     private String userIntent;

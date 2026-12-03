@@ -7,9 +7,9 @@ import com.putl.agentservice.constants.AgentStreamEventConstants;
 import com.putl.agentservice.enums.AgentAssistantAction;
 import com.putl.agentservice.enums.AgentSceneType;
 import com.putl.agentservice.enums.DraftReadiness;
-import com.putl.agentservice.mapper.AgentMessageMapper;
-import com.putl.agentservice.mapper.AgentSessionMapper;
-import com.putl.agentservice.mapper.entity.AgentMessageDO;
+import com.putl.agentservice.client.engine.ArticleAiContext;
+import com.putl.agentservice.model.vo.WritingPlan;
+import java.util.function.Supplier;
 import com.putl.agentservice.mapper.entity.AgentSessionDO;
 import com.putl.agentservice.model.dto.GenerateDraftRequest;
 import com.putl.agentservice.model.vo.AiInvocationResult;
@@ -48,10 +48,7 @@ import static org.mockito.Mockito.when;
 class DraftGenerationServiceImplTest {
 
     @Mock
-    private AgentSessionMapper agentSessionMapper;
-
-    @Mock
-    private AgentMessageMapper agentMessageMapper;
+    private AgentWritingPlanService writingPlans;
 
     @Mock
     private ArticleAiGateway articleAiGateway;
@@ -76,23 +73,27 @@ class DraftGenerationServiceImplTest {
         Executor directExecutor = Runnable::run;
         activeDraftGenerationRegistry = new ActiveDraftGenerationRegistry();
         service = new DraftGenerationServiceImpl(
-                agentSessionMapper,
-                agentMessageMapper,
-                new ArticleAgentRuntime(agentSceneRouter, articleAiGateway),
+                writingPlans,
+                new ArticleAgentRuntime(agentSceneRouter, articleAiGateway,
+                        org.mockito.Mockito.mock(com.putl.agentservice.runtime.DraftRewriteLoop.class)),
                 articleClient,
                 agentNotebookCacheService,
                 messagePublisher,
                 activeDraftGenerationRegistry,
                 directExecutor);
 
-        when(agentSessionMapper.selectById(anyInt())).thenReturn(AgentSessionDO.builder()
-                .id(11)
-                .userId(1)
-                .build());
-        when(agentMessageMapper.selectList(any())).thenReturn(List.of(
-                AgentMessageDO.builder().id(1).sessionId(11).content("请帮我生成一篇文章").build()
-        ));
-        when(agentNotebookCacheService.getNotebook(anyInt())).thenReturn(NotebookSummary.builder().build());
+        when(writingPlans.requireOwnedSession(anyInt(), org.mockito.ArgumentMatchers.nullable(String.class)))
+                .thenReturn(AgentSessionDO.builder().id(11).userId(1).build());
+        when(writingPlans.requireConfirmedPlan(any(AgentSessionDO.class), anyInt()))
+                .thenReturn(new WritingPlan("已确认目标", "", List.of("结构"), null, null, null));
+        org.mockito.Mockito.lenient().when(writingPlans.commitFirstDraft(anyInt(),
+                org.mockito.ArgumentMatchers.nullable(String.class), anyInt(), any())).thenAnswer(invocation -> {
+            Supplier<CreateDraftResponse> create = invocation.getArgument(3);
+            CreateDraftResponse created = create.get();
+            return new AgentWritingPlanService.DraftCommit(created.getDraftId(), created);
+        });
+        org.mockito.Mockito.lenient().when(agentNotebookCacheService.getNotebook(anyInt()))
+                .thenReturn(NotebookSummary.builder().build());
     }
 
     @Test
@@ -109,7 +110,11 @@ class DraftGenerationServiceImplTest {
                 .thenAnswer(invocation -> invocation.getArgument(0));
         doAnswer(invocation -> {
             @SuppressWarnings("unchecked")
-            Consumer<String> chunkConsumer = invocation.getArgument(2, Consumer.class);
+            ArticleAiContext context = invocation.getArgument(0);
+            org.junit.jupiter.api.Assertions.assertEquals("已确认目标", context.getWritingPlan().goal());
+            org.junit.jupiter.api.Assertions.assertNull(context.getMessages());
+            org.junit.jupiter.api.Assertions.assertTrue(context.getRuntimeInstructions().contains("写作状态"));
+            Consumer<String> chunkConsumer = invocation.getArgument(1, Consumer.class);
             chunkConsumer.accept("{\"title\":\"流式标题\"");
             chunkConsumer.accept(",\"content\":\"第一段\"}");
             return new AiInvocationResult<>(
@@ -122,7 +127,7 @@ class DraftGenerationServiceImplTest {
                     34,
                     56,
                     "MiniMax-M2.7");
-        }).when(articleAiGateway).generateDraft(anyList(), any(NotebookSummary.class), any(), any());
+        }).when(articleAiGateway).generateDraft(any(ArticleAiContext.class), any(), any());
         when(articleClient.createDraft(any())).thenReturn(CommonResult.success(CreateDraftResponse.builder()
                 .draftId(101)
                 .versionNo(1)
@@ -130,6 +135,7 @@ class DraftGenerationServiceImplTest {
 
         GenerateDraftRequest request = new GenerateDraftRequest();
         request.setSessionId(11);
+        request.setPlanVersion(2);
         service.generateDraftByWebSocket("1", request);
 
         ArgumentCaptor<Object> payloadCaptor = ArgumentCaptor.forClass(Object.class);
@@ -148,11 +154,12 @@ class DraftGenerationServiceImplTest {
 
     @Test
     void generateDraftByWebSocketShouldPublishErrorEventWhenStreamFails() {
-        when(articleAiGateway.generateDraft(anyList(), any(NotebookSummary.class), any(), any()))
+        when(articleAiGateway.generateDraft(any(ArticleAiContext.class), any(), any()))
                 .thenThrow(new IllegalStateException("Stream failed"));
 
         GenerateDraftRequest request = new GenerateDraftRequest();
         request.setSessionId(11);
+        request.setPlanVersion(2);
         service.generateDraftByWebSocket("1", request);
 
         ArgumentCaptor<Object> payloadCaptor = ArgumentCaptor.forClass(Object.class);
@@ -165,7 +172,7 @@ class DraftGenerationServiceImplTest {
 
     @Test
     void generateDraftShouldFailFastWhenArticleServiceReturnsEmptyPayload() {
-        when(articleAiGateway.generateDraft(anyList(), any(NotebookSummary.class), any(), any())).thenReturn(
+        when(articleAiGateway.generateDraft(any(ArticleAiContext.class), any(), any())).thenReturn(
                 new AiInvocationResult<>(
                         ArticleDraftResult.builder()
                                 .title("标题")
@@ -180,6 +187,7 @@ class DraftGenerationServiceImplTest {
 
         GenerateDraftRequest request = new GenerateDraftRequest();
         request.setSessionId(11);
+        request.setPlanVersion(2);
 
         IllegalStateException exception = org.junit.jupiter.api.Assertions.assertThrows(
                 IllegalStateException.class,
@@ -200,10 +208,11 @@ class DraftGenerationServiceImplTest {
                     throw new StreamingCancelledException();
                 }
             }
-        }).when(articleAiGateway).generateDraft(anyList(), any(NotebookSummary.class), any(), any());
+        }).when(articleAiGateway).generateDraft(any(ArticleAiContext.class), any(), any());
 
         GenerateDraftRequest request = new GenerateDraftRequest();
         request.setSessionId(11);
+        request.setPlanVersion(2);
 
         Thread generationThread = new Thread(() -> service.generateDraftByWebSocket("1", request));
         generationThread.start();

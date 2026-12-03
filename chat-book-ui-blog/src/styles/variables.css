@@ -61,6 +61,8 @@
 
     /* Layout */
     --header-height: 64px;
+    --workspace-toolbar-min-height: 48px;
+    --workspace-toolbar-padding-block: 6px;
     --container-width-lg: 1280px;
     --container-padding: 24px;
     --z-index-header: 100;

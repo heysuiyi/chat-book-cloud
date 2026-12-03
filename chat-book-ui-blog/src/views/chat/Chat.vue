@@ -1,12 +1,18 @@
 <template>
     <div class="chat-workspace">
         <Teleport to="#workspace-chat-conversations" defer>
-            <div v-if="friends.length" class="conversation-search">
-                <label class="conversation-search__field">
+            <div class="conversation-toolbar">
+                <label v-if="friends.length" class="conversation-search__field">
                     <UiIcon aria-hidden="true"><Search /></UiIcon>
                     <input v-model="query" type="search" aria-label="搜索好友" placeholder="搜索好友"
                         @keydown.esc="clearSearch" />
                 </label>
+                <RouterLink class="chat-button chat-button--quiet find-people-link"
+                    :class="{ 'is-current': !conversationVisible }"
+                    :to="discoveryLocation" @click="mobilePanel?.close()">
+                    <UiIcon aria-hidden="true"><Plus /></UiIcon>
+                    查找用户
+                </RouterLink>
             </div>
             <p v-if="friendsLoading && !friends.length" class="sidebar-status" role="status">正在加载会话…</p>
             <div v-else-if="friendsFailed" class="sidebar-status" role="alert">
@@ -15,7 +21,7 @@
             </div>
             <ul v-if="visibleFriends.length" class="chat-friends" aria-label="会话列表">
                 <li v-for="friend in visibleFriends" :key="friend.userId">
-                    <ChatUserCard :friend="friend" :active="selectedFriend?.userId === friend.userId"
+                    <ChatUserCard :friend="friend" :active="conversationVisible && selectedFriend?.userId === friend.userId"
                         @click="openConversation(friend)" />
                 </li>
             </ul>
@@ -24,13 +30,19 @@
             </p>
         </Teleport>
 
-        <section class="chat-thread" aria-label="当前对话">
+        <RouterView v-slot="{ Component }">
+            <section v-if="Component" ref="discoveryPane" class="chat-discovery-pane" aria-label="查找用户" tabindex="-1">
+                <component :is="Component" @relationship-changed="loadFriends" />
+            </section>
+        </RouterView>
+
+        <section v-show="conversationVisible" class="chat-thread" aria-label="当前对话">
             <header class="thread-heading">
                 <button v-if="selectedFriend" class="chat-button chat-back" type="button" aria-label="返回会话列表"
                     @click="returnToConversations">
                     <UiIcon aria-hidden="true"><ArrowLeft /></UiIcon>
                 </button>
-                <UiAvatar v-if="selectedFriend" class="thread-avatar" :size="42" :src="selectedFriend.photo">
+                <UiAvatar v-if="selectedFriend" class="thread-avatar" :size="34" :src="selectedFriend.photo">
                     {{ selectedFriend.username?.slice(0, 1) }}
                 </UiAvatar>
                 <h1 ref="threadTitle" tabindex="-1" :title="selectedFriend?.username">{{ selectedFriend?.username || '好友聊天' }}</h1>
@@ -103,21 +115,30 @@
 <script setup>
 import UiAvatar from '@/components/ui/UiAvatar.vue';
 import { UiIcon } from '@/components/ui/primitives.js';
-import { computed, inject, nextTick, onMounted, onUnmounted, ref } from 'vue';
-import { ArrowDown, ArrowLeft, ArrowUp, MessageCircleMore as ChatDotRound, MessageCircle as ChatRound, Send as Promotion, Search } from '@/components/ui/icons.js';
+import { computed, inject, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
+import { ArrowDown, ArrowLeft, ArrowUp, MessageCircleMore as ChatDotRound, MessageCircle as ChatRound, Plus, Send as Promotion, Search } from '@/components/ui/icons.js';
 import ChatUserCard from './components/ChatUserCard.vue';
 import ChatMessage from './components/ChatMsgCard.vue';
 import { useChatLogic } from './Chat/_hooks/useChatLogic.js';
 import { formatMessageClock, formatMessageDay, isSameMessageDay, parseMessageTime } from './Chat/_utils/messageTime.js';
 
+const route = useRoute();
+const router = useRouter();
+const conversationVisible = computed(() => route.name !== 'UserSearch' && route.name !== 'ChatPublicProfile');
+const discoveryLocation = computed(() => ({
+    name: 'UserSearch',
+    query: conversationVisible.value ? undefined : route.query
+}));
 const {
     friends, friendsLoading, friendsFailed, messages, historyLoading, historyFailed, selectedFriend,
     messageList, newMessage, connected, sending, hasOlder, olderLoading, loadFriends, selectFriend,
     closeConversation, loadOlderMessages, awayFromLatest, handleMessageScroll, jumpToLatest, sendMessage, initChat, destroyChat
-} = useChatLogic();
+} = useChatLogic(conversationVisible);
 const mobilePanel = inject('workspaceMobilePanel');
 const query = ref('');
 const threadTitle = ref(null);
+const discoveryPane = ref(null);
 const visibleFriends = computed(() => {
     const keyword = query.value.trim().toLocaleLowerCase();
     return keyword ? friends.value.filter(friend => friend.username?.toLocaleLowerCase().includes(keyword)) : friends.value;
@@ -140,10 +161,24 @@ const timeline = computed(() => {
 
 async function openConversation(friend) {
     mobilePanel?.close();
+    if (!conversationVisible.value) await router.push({ name: 'Chat' });
     selectFriend(friend);
     await nextTick();
     threadTitle.value?.focus({ preventScroll: true });
 }
+
+watch(() => route.name, () => {
+    if (!conversationVisible.value) {
+        discoveryPane.value?.focus({ preventScroll: true });
+    } else {
+        threadTitle.value?.focus({ preventScroll: true });
+        if (selectedFriend.value && !awayFromLatest.value) jumpToLatest();
+    }
+}, { flush: 'post' });
+
+watch(() => route.fullPath, () => {
+    if (discoveryPane.value) discoveryPane.value.scrollTop = 0;
+}, { flush: 'post' });
 
 function returnToConversations() {
     closeConversation();
@@ -185,9 +220,13 @@ onUnmounted(destroyChat);
 }
 .chat-workspace.route-view { flex: none; }
 
-.conversation-search { margin: 0 2px 14px; }
+.conversation-toolbar { display: flex; align-items: stretch; gap: 8px; margin: 0 2px 14px; }
+.find-people-link { flex-shrink: 0; margin-inline-start: auto; text-decoration: none; white-space: nowrap; }
+.find-people-link.is-current { background: var(--workspace-selection); }
 .conversation-search__field {
     display: flex;
+    flex: 1;
+    min-width: 0;
     align-items: center;
     gap: 8px;
     min-height: 39px;
@@ -214,13 +253,23 @@ onUnmounted(destroyChat);
 .sidebar-status { display: grid; gap: 8px; justify-items: center; padding: 16px 4px; color: var(--text-color-secondary); }
 
 .chat-thread { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
+.chat-discovery-pane {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    background: var(--chat-canvas);
+}
+.chat-discovery-pane:focus { outline: none; }
 .thread-heading {
     display: flex;
     align-items: center;
     flex-shrink: 0;
     gap: 12px;
-    min-height: 72px;
-    padding: 12px var(--chat-inset);
+    min-height: var(--workspace-toolbar-min-height);
+    padding-block: var(--workspace-toolbar-padding-block);
+    padding-inline: var(--chat-inset);
     border-bottom: 1px solid var(--chat-border);
 }
 .thread-heading h1 { min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 18px; line-height: 1.3; font-weight: 700; }
@@ -376,16 +425,15 @@ onUnmounted(destroyChat);
     .chat-back {
         display: inline-flex;
         flex: 0 0 40px;
-        min-height: 40px;
+        min-height: 34px;
         padding: 0;
         border: 0;
         background: var(--chat-tint);
         color: var(--chat-accent);
         font-size: 16px;
     }
-    .thread-heading { gap: 8px; min-height: 64px; }
+    .thread-heading { gap: 8px; }
     .thread-heading h1 { font-size: 16px; }
-    .thread-avatar { width: 34px; height: 34px; }
     .chat-messages { padding-block: 12px; }
     .composer-area { padding-block-start: 8px; }
     .chat-composer textarea { font-size: 16px; }

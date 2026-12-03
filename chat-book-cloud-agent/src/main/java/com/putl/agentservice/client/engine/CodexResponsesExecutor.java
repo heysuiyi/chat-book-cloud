@@ -2,7 +2,7 @@ package com.putl.agentservice.client.engine;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.putl.agentservice.config.AnthropicProperties;
+import com.putl.agentservice.config.AgentModelProperties;
 import com.putl.agentservice.model.vo.AiInvocationResult;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
@@ -34,12 +34,12 @@ public class CodexResponsesExecutor implements ArticleModelProvider {
         return "openai";
     }
 
-    private final AnthropicProperties properties;
+    private final AgentModelProperties.Provider settings;
     private final ObjectMapper objectMapper;
     private final HttpClient httpClient;
 
-    public CodexResponsesExecutor(AnthropicProperties properties, ObjectMapper objectMapper) {
-        this.properties = properties;
+    public CodexResponsesExecutor(AgentModelProperties properties, ObjectMapper objectMapper) {
+        this.settings = properties.settings("openai");
         this.objectMapper = objectMapper;
         this.httpClient = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofMillis(timeoutMs()))
@@ -148,7 +148,7 @@ public class CodexResponsesExecutor implements ArticleModelProvider {
         String body = objectMapper.writeValueAsString(buildPayload(request, stream));
         return HttpRequest.newBuilder(responsesUri())
                 .timeout(Duration.ofMillis(timeoutMs()))
-                .header("Authorization", "Bearer " + properties.getCodex().getApiKey())
+                .header("Authorization", "Bearer " + settings.getApiKey())
                 .header("Content-Type", "application/json")
                 .header("Accept", stream ? "text/event-stream" : "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
@@ -161,15 +161,14 @@ public class CodexResponsesExecutor implements ArticleModelProvider {
         payload.put("instructions", request.getSystemPrompt());
         payload.put("input", buildInput(request));
         payload.put("max_output_tokens", request.getMaxOutputTokens());
-        payload.put("temperature", request.getTemperature());
-        payload.put("store", Boolean.TRUE.equals(properties.getCodex().getStore()));
+
+        payload.put("store", Boolean.TRUE.equals(settings.getStore()));
         payload.put("stream", stream);
         if (stream) {
             payload.put("stream_options", Map.of("include_obfuscation", false));
         }
-        if (StringUtils.hasText(properties.getCodex().getReasoningEffort())) {
-            payload.put("reasoning", Map.of("effort", properties.getCodex().getReasoningEffort()));
-        }
+        String effort = request.getEffort() == null ? settings.getReasoningEffort() : request.getEffort();
+        if (StringUtils.hasText(effort)) payload.put("reasoning", Map.of("effort", effort));
         return payload;
     }
 
@@ -224,7 +223,7 @@ public class CodexResponsesExecutor implements ArticleModelProvider {
     }
 
     private URI responsesUri() {
-        String baseUrl = properties.getCodex().getBaseUrl();
+        String baseUrl = settings.getBaseUrl();
         String normalized = StringUtils.hasText(baseUrl) ? baseUrl.stripTrailing() : "https://api.openai.com";
         while (normalized.endsWith("/")) {
             normalized = normalized.substring(0, normalized.length() - 1);
@@ -234,14 +233,14 @@ public class CodexResponsesExecutor implements ArticleModelProvider {
     }
 
     private void validateApiKeyConfigured() {
-        if (!StringUtils.hasText(properties.getCodex().getApiKey())) {
+        if (!StringUtils.hasText(settings.getApiKey())) {
             throw new IllegalStateException("OPENAI_API_KEY 未配置，无法调用 Codex Responses API");
         }
     }
 
     private void ensureSuccess(int statusCode, String body) {
         if (statusCode >= 400) {
-            throw new IllegalStateException("HTTP " + statusCode + ": " + body);
+            throw new IllegalStateException("OpenAI 请求失败（HTTP " + statusCode + "）");
         }
     }
 
@@ -259,7 +258,7 @@ public class CodexResponsesExecutor implements ArticleModelProvider {
     }
 
     private long timeoutMs() {
-        Integer configured = properties.getCodex().getTimeoutMs();
+        Integer configured = settings.getTimeoutMs();
         return configured == null ? 300000L : Math.max(1L, configured);
     }
 

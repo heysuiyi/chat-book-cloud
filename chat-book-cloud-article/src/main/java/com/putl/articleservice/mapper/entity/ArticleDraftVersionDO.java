@@ -24,6 +24,9 @@ public class ArticleDraftVersionDO {
 
     private Integer versionNo;
 
+    /** 候选内容所依据的草稿版本，首稿为空。 */
+    private Integer baseVersionNo;
+
     private String sourceType;
 
     private String instruction;

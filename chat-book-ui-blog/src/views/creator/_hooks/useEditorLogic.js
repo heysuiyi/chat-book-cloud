@@ -735,7 +735,7 @@ export function useEditorLogic() {
         return agentSocketReadyPromise;
     };
 
-    const startAgentDraftGeneration = async (sessionId) => {
+    const startAgentDraftGeneration = async (sessionId, planVersion) => {
         if (!sessionId || aiGenerating.value) {
             return;
         }
@@ -752,7 +752,7 @@ export function useEditorLogic() {
 
         try {
             const service = await ensureAgentSocketReady();
-            const sent = service.send(AGENT_RUNTIME_COMMAND.ARTIFACT_GENERATE, { sessionId });
+            const sent = service.send(AGENT_RUNTIME_COMMAND.ARTIFACT_GENERATE, { sessionId, planVersion });
             if (!sent) {
                 throw new Error('Agent WebSocket 未连接');
             }
@@ -846,7 +846,7 @@ export function useEditorLogic() {
         if (generationIntent?.sessionId) {
             clearAgentGenerationIntent();
             resetForAgentGeneration();
-            startAgentDraftGeneration(generationIntent.sessionId);
+            startAgentDraftGeneration(generationIntent.sessionId, generationIntent.planVersion);
             return;
         }
 

@@ -11,7 +11,10 @@ import com.putl.agentservice.enums.AgentAssistantAction;
 import com.putl.agentservice.enums.AgentMessageRole;
 import com.putl.agentservice.enums.AgentSceneType;
 import com.putl.agentservice.enums.DraftReadiness;
-import com.putl.agentservice.mapper.AgentSessionMapper;
+import com.putl.agentservice.client.engine.ArticleAiContext;
+import com.putl.agentservice.enums.NotebookMode;
+import com.putl.agentservice.model.vo.WritingNotebook;
+import com.putl.agentservice.model.vo.WritingPlan;
 import com.putl.agentservice.mapper.AgentMessageMapper;
 import com.putl.agentservice.mapper.entity.AgentMessageDO;
 import com.putl.agentservice.mapper.entity.AgentSessionDO;
@@ -28,7 +31,6 @@ import com.putl.agentservice.model.vo.NotebookSummary;
 import com.putl.agentservice.model.vo.SceneDecision;
 import com.putl.agentservice.service.AgentConversationWindowService;
 import com.putl.agentservice.service.AgentNotebookCacheService;
-import com.putl.agentservice.service.AgentNotebookService;
 import com.putl.articleservice.api.ArticleClient;
 import fun.amireux.chat.book.framework.websocket.server.MessagePublisher;
 import org.junit.jupiter.api.Assertions;
@@ -63,7 +65,7 @@ class AgentConversationServiceImplTest {
     private AgentMessageMapper agentMessageMapper;
 
     @Mock
-    private AgentSessionMapper agentSessionMapper;
+    private AgentWritingPlanService writingPlans;
 
     @Mock
     private ArticleAiGateway articleAiGateway;
@@ -73,9 +75,6 @@ class AgentConversationServiceImplTest {
 
     @Mock
     private AgentNotebookCacheService agentNotebookCacheService;
-
-    @Mock
-    private AgentNotebookService agentNotebookService;
 
     @Mock
     private AgentSceneRouter agentSceneRouter;
@@ -96,11 +95,11 @@ class AgentConversationServiceImplTest {
         Executor directExecutor = Runnable::run;
         service = new AgentConversationServiceImpl(
                 agentMessageMapper,
-                agentSessionMapper,
-                new ArticleAgentRuntime(agentSceneRouter, articleAiGateway),
+                writingPlans,
+                new ArticleAgentRuntime(agentSceneRouter, articleAiGateway,
+                        org.mockito.Mockito.mock(com.putl.agentservice.runtime.DraftRewriteLoop.class)),
                 agentConversationWindowService,
                 agentNotebookCacheService,
-                agentNotebookService,
                 articleClient,
                 agentChatProperties,
                 new ActiveChatStreamingRegistry(),
@@ -116,8 +115,12 @@ class AgentConversationServiceImplTest {
             return current;
         });
         when(agentNotebookCacheService.getNotebook(anyInt())).thenReturn(NotebookSummary.builder().build());
-        lenient().when(agentNotebookService.refreshNotebook(anyInt())).thenReturn(NotebookSummary.builder().build());
-        when(agentSessionMapper.selectById(anyInt())).thenReturn(AgentSessionDO.builder()
+        lenient().when(articleAiGateway.summarizeNotebook(any(ArticleAiContext.class))).thenReturn(
+                new AiInvocationResult<>(NotebookSummary.builder().goal("写作主题").build(), 0, 0, 0, "test"));
+        when(writingPlans.snapshot(any(AgentSessionDO.class))).thenReturn(new WritingNotebook(NotebookMode.CHAT, 0, null));
+        lenient().when(writingPlans.propose(any(AgentSessionDO.class), any(WritingPlan.class))).thenAnswer(
+                invocation -> new WritingNotebook(NotebookMode.CHAT, 1, invocation.getArgument(1)));
+        when(writingPlans.requireOwnedSession(anyInt(), org.mockito.ArgumentMatchers.nullable(String.class))).thenReturn(AgentSessionDO.builder()
                 .id(101)
                 .sceneType(AgentSceneType.DISCUSS)
                 .build());
@@ -166,7 +169,7 @@ class AgentConversationServiceImplTest {
                 34,
                 56,
                 "claude-test");
-        when(articleAiGateway.chat(anyList(), any(NotebookSummary.class), any(AgentSceneType.class), any(), any(), any(), any(), any(StreamingControl.class)))
+        when(articleAiGateway.chat(any(ArticleAiContext.class), any(), any(StreamingControl.class)))
                 .thenReturn(aiReply);
 
         AgentChatResponse response = service.chat(request);
@@ -202,7 +205,7 @@ class AgentConversationServiceImplTest {
 
         doAnswer(invocation -> {
             @SuppressWarnings("unchecked")
-            java.util.function.Consumer<String> consumer = invocation.getArgument(6, java.util.function.Consumer.class);
+            java.util.function.Consumer<String> consumer = invocation.getArgument(1, java.util.function.Consumer.class);
             consumer.accept("<agent_preview>先");
             consumer.accept("看受众</agent_preview><agent_final>{\"messageType\":\"text\",\"content\":\"先看受众\",\"payload\":null}</agent_final>");
             return new AiInvocationResult<>(
@@ -214,7 +217,7 @@ class AgentConversationServiceImplTest {
                     20,
                     30,
                     "claude-test");
-        }).when(articleAiGateway).chat(anyList(), any(NotebookSummary.class), any(AgentSceneType.class), any(), any(), any(), any(), any(StreamingControl.class));
+        }).when(articleAiGateway).chat(any(ArticleAiContext.class), any(), any(StreamingControl.class));
 
         ArgumentCaptor<Object> payloadCaptor = ArgumentCaptor.forClass(Object.class);
 
@@ -244,7 +247,7 @@ class AgentConversationServiceImplTest {
 
         doAnswer(invocation -> {
             @SuppressWarnings("unchecked")
-            java.util.function.Consumer<String> consumer = invocation.getArgument(6, java.util.function.Consumer.class);
+            java.util.function.Consumer<String> consumer = invocation.getArgument(1, java.util.function.Consumer.class);
             consumer.accept("先");
             consumer.accept("看受众");
             return new AiInvocationResult<>(
@@ -256,7 +259,7 @@ class AgentConversationServiceImplTest {
                     20,
                     30,
                     "claude-test");
-        }).when(articleAiGateway).chat(anyList(), any(NotebookSummary.class), any(AgentSceneType.class), any(), any(), any(), any(), any(StreamingControl.class));
+        }).when(articleAiGateway).chat(any(ArticleAiContext.class), any(), any(StreamingControl.class));
 
         ArgumentCaptor<Object> payloadCaptor = ArgumentCaptor.forClass(Object.class);
 
@@ -280,7 +283,7 @@ class AgentConversationServiceImplTest {
 
         doAnswer(invocation -> {
             @SuppressWarnings("unchecked")
-            java.util.function.Consumer<String> consumer = invocation.getArgument(6, java.util.function.Consumer.class);
+            java.util.function.Consumer<String> consumer = invocation.getArgument(1, java.util.function.Consumer.class);
             consumer.accept("<agent_final>{\"messageType\":\"text\",\"content\":\"先看");
             consumer.accept("受众\",\"payload\":null}</agent_final>");
             return new AiInvocationResult<>(
@@ -292,7 +295,7 @@ class AgentConversationServiceImplTest {
                     20,
                     30,
                     "claude-test");
-        }).when(articleAiGateway).chat(anyList(), any(NotebookSummary.class), any(AgentSceneType.class), any(), any(), any(), any(), any(StreamingControl.class));
+        }).when(articleAiGateway).chat(any(ArticleAiContext.class), any(), any(StreamingControl.class));
 
         ArgumentCaptor<Object> payloadCaptor = ArgumentCaptor.forClass(Object.class);
 
@@ -318,7 +321,7 @@ class AgentConversationServiceImplTest {
 
         doAnswer(invocation -> {
             @SuppressWarnings("unchecked")
-            java.util.function.Consumer<String> consumer = invocation.getArgument(6, java.util.function.Consumer.class);
+            java.util.function.Consumer<String> consumer = invocation.getArgument(1, java.util.function.Consumer.class);
             consumer.accept("{\"messageType\":\"text\",\"content\":\"先看");
             consumer.accept("受众\",\"payload\":null}");
             return new AiInvocationResult<>(
@@ -330,7 +333,7 @@ class AgentConversationServiceImplTest {
                     20,
                     30,
                     "claude-test");
-        }).when(articleAiGateway).chat(anyList(), any(NotebookSummary.class), any(AgentSceneType.class), any(), any(), any(), any(), any(StreamingControl.class));
+        }).when(articleAiGateway).chat(any(ArticleAiContext.class), any(), any(StreamingControl.class));
 
         ArgumentCaptor<Object> payloadCaptor = ArgumentCaptor.forClass(Object.class);
 
@@ -355,8 +358,8 @@ class AgentConversationServiceImplTest {
         request.setContent("帮我整理一个选题");
 
         doAnswer(invocation -> {
-            StreamingControl streamingControl = invocation.getArgument(7, StreamingControl.class);
-            java.util.function.Consumer<String> consumer = invocation.getArgument(6, java.util.function.Consumer.class);
+            StreamingControl streamingControl = invocation.getArgument(2, StreamingControl.class);
+            java.util.function.Consumer<String> consumer = invocation.getArgument(1, java.util.function.Consumer.class);
             consumer.accept("先");
             service.cancelChatByWebSocket("u-1", request);
             if (streamingControl.isCancelled()) {
@@ -371,7 +374,7 @@ class AgentConversationServiceImplTest {
                     20,
                     30,
                     "claude-test");
-        }).when(articleAiGateway).chat(anyList(), any(NotebookSummary.class), any(AgentSceneType.class), any(), any(), any(), any(), any(StreamingControl.class));
+        }).when(articleAiGateway).chat(any(ArticleAiContext.class), any(), any(StreamingControl.class));
 
         ArgumentCaptor<Object> payloadCaptor = ArgumentCaptor.forClass(Object.class);
 
@@ -395,7 +398,7 @@ class AgentConversationServiceImplTest {
 
         doAnswer(invocation -> {
             @SuppressWarnings("unchecked")
-            java.util.function.Consumer<String> consumer = invocation.getArgument(6, java.util.function.Consumer.class);
+            java.util.function.Consumer<String> consumer = invocation.getArgument(1, java.util.function.Consumer.class);
             consumer.accept("<agent_preview>先看受众</agent_preview>");
             return new AiInvocationResult<>(
                     AgentAssistantMessage.builder()
@@ -406,7 +409,7 @@ class AgentConversationServiceImplTest {
                     20,
                     30,
                     "claude-test");
-        }).when(articleAiGateway).chat(anyList(), any(NotebookSummary.class), any(AgentSceneType.class), any(), any(), any(), any(), any(StreamingControl.class));
+        }).when(articleAiGateway).chat(any(ArticleAiContext.class), any(), any(StreamingControl.class));
 
         AgentChatResponse response = service.chat(request);
 

@@ -6,7 +6,7 @@ import com.putl.agentservice.client.engine.ArticleAiRequest;
 import com.putl.agentservice.client.engine.ArticleAiRequestFactory;
 import com.putl.agentservice.client.engine.ArticleAiContext;
 import com.putl.agentservice.client.engine.PromptTemplateService;
-import com.putl.agentservice.config.AnthropicProperties;
+import com.putl.agentservice.config.AgentModelProperties;
 import com.putl.agentservice.constants.PromptTemplateConstants;
 import com.putl.agentservice.model.vo.NotebookSummary;
 import org.springframework.stereotype.Component;
@@ -23,7 +23,7 @@ public class NotebookSummarizeTask extends AbstractAnthropicArticleAiTask<Notebo
      * @param agentMessageAssembler 消息转换器
      * @param aiResponseParser      AI 响应解析器
      */
-    public NotebookSummarizeTask(AnthropicProperties properties,
+    public NotebookSummarizeTask(AgentModelProperties properties,
                                  ArticleAiRequestFactory requestFactory,
                                  PromptTemplateService promptTemplateService,
                                  AgentMessageAssembler agentMessageAssembler,
@@ -76,8 +76,11 @@ public class NotebookSummarizeTask extends AbstractAnthropicArticleAiTask<Notebo
      * @return 渲染后的提示词
      */
     private String buildNotebookPrompt(ArticleAiContext context) {
+        String plan = context.getWritingPlan() == null ? "" :
+                "\n\n当前用户可编辑计划 JSON:\n" + prettyJson(context.getWritingPlan());
         return "当前 notebook JSON:\n"
                 + prettyJson(normalizeNotebook(context.getNotebookSummary()))
+                + plan
                 + "\n\n会话记录:\n"
                 + agentMessageAssembler.toTranscript(context.getMessages())
                 + "\n\n请输出更新后的 notebook JSON。";

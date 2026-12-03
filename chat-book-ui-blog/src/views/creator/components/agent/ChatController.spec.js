@@ -18,7 +18,7 @@ const mockStore = vi.hoisted(() => ({
     hasPendingInteractiveForm: false,
     isDraftReady: true,
     currentScene: 'DISCUSS',
-    generateButtonLabel: '进入首稿生成',
+    canGenerateFirstDraft: false,
     sceneFooterHint: '继续讨论',
     creatingSession: false,
     interruptingChat: false,
@@ -74,7 +74,7 @@ describe('ChatController', () => {
         mockStore.hasPendingInteractiveForm = false;
         mockStore.isDraftReady = true;
         mockStore.currentScene = 'DISCUSS';
-        mockStore.generateButtonLabel = '进入首稿生成';
+        mockStore.canGenerateFirstDraft = false;
         mockStore.sceneFooterHint = '继续讨论';
         mockStore.creatingSession = false;
         mockStore.interruptingChat = false;
@@ -92,15 +92,18 @@ describe('ChatController', () => {
         expect(wrapper.get('.chat-toolbar').text()).not.toContain('讨论共创');
     });
 
-    it('omits an empty title row and keeps the draft action available for untitled conversations', () => {
+    it('offers first-draft generation for an untitled session only after plan confirmation', () => {
         mockStore.hasMessages = false;
         const empty = mount(ChatController);
         expect(empty.find('.chat-toolbar').exists()).toBe(false);
 
         mockStore.hasMessages = true;
+        expect(mount(ChatController).find('.primary-action-btn').exists()).toBe(false);
+
+        mockStore.canGenerateFirstDraft = true;
         const untitled = mount(ChatController);
         expect(untitled.find('.chat-toolbar h1').exists()).toBe(false);
-        expect(untitled.get('.primary-action-btn').text()).toBe('进入首稿生成');
+        expect(untitled.get('.primary-action-btn').text()).toBe('按计划生成首稿');
     });
 
     it('renders streaming assistant messages with streaming renderer only', () => {

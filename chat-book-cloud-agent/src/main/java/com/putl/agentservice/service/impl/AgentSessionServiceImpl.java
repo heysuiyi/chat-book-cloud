@@ -2,9 +2,10 @@ package com.putl.agentservice.service.impl;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import com.putl.agentservice.config.AnthropicProperties;
+import com.putl.agentservice.config.AgentModelProperties;
 import com.putl.agentservice.enums.AgentSceneType;
 import com.putl.agentservice.enums.AgentSessionStatus;
+import com.putl.agentservice.enums.NotebookMode;
 import com.putl.agentservice.mapper.AgentMessageMapper;
 import com.putl.agentservice.mapper.AgentSessionMapper;
 import com.putl.agentservice.mapper.entity.AgentMessageDO;
@@ -35,14 +36,14 @@ public class AgentSessionServiceImpl implements AgentSessionService {
     private final AgentMessageMapper agentMessageMapper;
     private final AgentNotebookService agentNotebookService;
     private final AgentNotebookCacheService agentNotebookCacheService;
-    private final AnthropicProperties anthropicProperties;
+    private final AgentModelProperties anthropicProperties;
     private final ArticleClient articleClient;
 
     public AgentSessionServiceImpl(AgentSessionMapper agentSessionMapper,
                                    AgentMessageMapper agentMessageMapper,
                                    AgentNotebookService agentNotebookService,
                                    AgentNotebookCacheService agentNotebookCacheService,
-                                   AnthropicProperties anthropicProperties,
+                                   AgentModelProperties anthropicProperties,
                                    ArticleClient articleClient) {
         this.agentSessionMapper = agentSessionMapper;
         this.agentMessageMapper = agentMessageMapper;
@@ -70,6 +71,8 @@ public class AgentSessionServiceImpl implements AgentSessionService {
                 .targetDraftId(request == null ? null : request.getTargetDraftId())
                 .title(sessionTitle)
                 .status(AgentSessionStatus.ACTIVE)
+                .notebookMode(request != null && request.getTargetDraftId() != null ? NotebookMode.WRITING : NotebookMode.CHAT)
+                .planVersion(0)
                 .notebookSummary(JsonUtil.toJsonString(notebook))
                 .model(anthropicProperties.activeModel().getChat())
                 .promptVersion("v1")
@@ -134,12 +137,18 @@ public class AgentSessionServiceImpl implements AgentSessionService {
         if (sessionId == null || sessionId <= 0 || userId <= 0) {
             throw new IllegalArgumentException("会话不存在或无权限访问");
         }
-        agentSessionMapper.update(
+        int updated = agentSessionMapper.update(
                 AgentSessionDO.builder().status(AgentSessionStatus.DELETED).build(),
                 Wrappers.<AgentSessionDO>lambdaUpdate()
                         .eq(AgentSessionDO::getId, sessionId)
                         .eq(AgentSessionDO::getUserId, userId)
                         .ne(AgentSessionDO::getStatus, AgentSessionStatus.DELETED));
+        if (updated == 0 && !agentSessionMapper.exists(Wrappers.<AgentSessionDO>lambdaQuery()
+                .eq(AgentSessionDO::getId, sessionId)
+                .eq(AgentSessionDO::getUserId, userId)
+                .eq(AgentSessionDO::getStatus, AgentSessionStatus.DELETED))) {
+            throw new IllegalArgumentException("会话不存在或无权限访问");
+        }
     }
 
     private Integer currentUserId() {

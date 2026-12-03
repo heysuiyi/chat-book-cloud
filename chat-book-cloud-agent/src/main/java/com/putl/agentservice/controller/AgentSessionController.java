@@ -1,6 +1,11 @@
 package com.putl.agentservice.controller;
 
 import com.putl.agentservice.model.dto.AgentChatRequest;
+import com.putl.agentservice.model.dto.ConfirmWritingPlanRequest;
+import com.putl.agentservice.model.dto.UpdateWritingPlanRequest;
+import com.putl.agentservice.model.vo.WritingNotebook;
+import com.putl.agentservice.service.impl.AgentWritingPlanService;
+import fun.amireux.chat.book.framework.common.context.UserContext;
 import com.putl.agentservice.model.dto.CreateAgentSessionRequest;
 import com.putl.agentservice.model.vo.AgentChatResponse;
 import com.putl.agentservice.model.vo.AgentSessionCreateResponse;
@@ -29,10 +34,14 @@ public class AgentSessionController {
     private final AgentSessionService agentSessionService;
     private final AgentConversationService agentConversationService;
 
+    private final AgentWritingPlanService writingPlans;
+
     public AgentSessionController(AgentSessionService agentSessionService,
-                                  AgentConversationService agentConversationService) {
+                                  AgentConversationService agentConversationService,
+                                  AgentWritingPlanService writingPlans) {
         this.agentSessionService = agentSessionService;
         this.agentConversationService = agentConversationService;
+        this.writingPlans = writingPlans;
     }
 
     @Operation(summary = "创建会话")
@@ -56,7 +65,21 @@ public class AgentSessionController {
     @Operation(summary = "获取会话详情")
     @GetMapping("/detail")
     public CommonResult<AgentSessionDetailResponse> detail(@RequestParam("sessionId") Integer sessionId) {
-        return CommonResult.success(agentSessionService.getSessionDetail(sessionId));
+        AgentSessionDetailResponse detail = agentSessionService.getSessionDetail(sessionId);
+        detail.setWritingNotebook(writingPlans.snapshot(detail.getSession()));
+        return CommonResult.success(detail);
+    }
+
+    @Operation(summary = "按版本保存用户编辑的计划书")
+    @PostMapping("/plan")
+    public CommonResult<WritingNotebook> savePlan(@RequestBody UpdateWritingPlanRequest request) {
+        return CommonResult.success(writingPlans.save(request, UserContext.getUserId()));
+    }
+
+    @Operation(summary = "确认指定计划版本并进入写作")
+    @PostMapping("/plan/confirm")
+    public CommonResult<WritingNotebook> confirmPlan(@RequestBody ConfirmWritingPlanRequest request) {
+        return CommonResult.success(writingPlans.confirm(request, UserContext.getUserId()));
     }
 
     @Operation(summary = "删除会话")

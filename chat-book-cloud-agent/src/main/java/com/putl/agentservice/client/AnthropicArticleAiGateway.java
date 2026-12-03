@@ -250,6 +250,29 @@ public class AnthropicArticleAiGateway implements ArticleAiGateway {
                         .build());
     }
 
+    @Override
+    public AiInvocationResult<AgentAssistantMessage> chat(ArticleAiContext context,
+                                                          Consumer<String> chunkConsumer, StreamingControl control) {
+        AgentSceneType scene = context.getSceneType() == null ? AgentSceneType.DISCUSS : context.getSceneType();
+        return executionEngine.execute(resolveChatTask(scene.toRuntimeScene()), context, chunkConsumer, control);
+    }
+
+    @Override
+    public AiInvocationResult<ArticleDraftResult> generateDraft(ArticleAiContext context,
+                                                                Consumer<String> chunkConsumer, StreamingControl control) {
+        return executionEngine.execute(articleDraftGenerateTask, context, chunkConsumer, control);
+    }
+
+    @Override
+    public AiInvocationResult<ArticleDraftResult> optimizeDraft(ArticleAiContext context) {
+        return executionEngine.execute(articleDraftOptimizeTask, context);
+    }
+
+    @Override
+    public AiInvocationResult<NotebookSummary> summarizeNotebook(ArticleAiContext context) {
+        return executionEngine.execute(notebookSummarizeTask, context);
+    }
+
     /**
      * 根据场景类型解析对应的聊天任务
      *

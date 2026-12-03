@@ -3,6 +3,8 @@ package com.putl.agentservice.client.engine;
 import com.putl.agentservice.enums.AgentSceneType;
 import com.putl.agentservice.mapper.entity.AgentMessageDO;
 import com.putl.agentservice.model.vo.NotebookSummary;
+import com.putl.agentservice.model.vo.WritingPlan;
+import com.putl.agentservice.model.vo.DraftEditTurn;
 import lombok.Builder;
 import lombok.Getter;
 
@@ -53,4 +55,13 @@ public class ArticleAiContext {
      * 当前文章内容
      */
     private final String currentContent;
+
+    /** Runtime 生成的本轮模式和任务指令。 */
+    private final String runtimeInstructions;
+
+    /** 当前计划数据，首稿任务使用已确认快照。 */
+    private final WritingPlan writingPlan;
+
+    /** 复杂改写单轮所需的可用动作及观察。 */
+    private final DraftEditTurn draftEditTurn;
 }

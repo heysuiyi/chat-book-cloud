@@ -19,9 +19,11 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
@@ -92,6 +94,13 @@ public class ArticlePageController {
     @PostMapping("/userArticlePage")
     public CommonResult<PageResult<ArticleListVO>> getUserArticlePage(@Valid @RequestBody PageRequestDTO request) {
         Integer userId = Integer.valueOf(UserContext.getUserId());
+        return CommonResult.success(articlePageService.getUserArticlePage(request.getPageNo(), request.getPageSize(), userId));
+    }
+
+    @Operation(summary = "获取作者已发布的文章")
+    @GetMapping("/authorArticlePage")
+    public CommonResult<PageResult<ArticleListVO>> getAuthorArticlePage(@RequestParam Integer userId,
+                                                                       @Valid PageRequestDTO request) {
         return CommonResult.success(articlePageService.getUserArticlePage(request.getPageNo(), request.getPageSize(), userId));
     }
 

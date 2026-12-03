@@ -33,7 +33,10 @@ vi.mock('@/composables/useSiteTheme.js', () => ({
 
 const router = createRouter({
     history: createWebHistory(),
-    routes: [{ path: '/article/:id', component: Article }]
+    routes: [
+        { path: '/article/:id', component: Article },
+        { path: '/people/:userId', name: 'PublicProfile', component: { template: '<div />' } }
+    ]
 });
 
 const buildLogicMock = () => ({
@@ -94,6 +97,7 @@ describe('Article.vue Sidebar Layout', () => {
         await wrapper.vm.$nextTick();
 
         expect(wrapper.find('.author-strip').text()).toContain('Test User');
+        expect(wrapper.get('.author-strip').attributes('href')).toBe('/people/2');
         expect(wrapper.get('.article-actions').text()).toContain('AI');
         expect(wrapper.get('.article-right').attributes('aria-label')).toBe('目录');
         expect(wrapper.get('.article-end').text()).toContain('Spring Boot');

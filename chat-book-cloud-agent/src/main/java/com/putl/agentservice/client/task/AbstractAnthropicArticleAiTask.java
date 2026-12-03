@@ -6,14 +6,14 @@ import com.putl.agentservice.client.engine.ArticleAiRequest;
 import com.putl.agentservice.client.engine.ArticleAiRequestFactory;
 import com.putl.agentservice.client.engine.ArticleAiTask;
 import com.putl.agentservice.client.engine.PromptTemplateService;
-import com.putl.agentservice.config.AnthropicProperties;
+import com.putl.agentservice.config.AgentModelProperties;
 import com.putl.agentservice.model.vo.NotebookSummary;
 
 import java.util.Map;
 
 abstract class AbstractAnthropicArticleAiTask<T> implements ArticleAiTask<T> {
 
-    protected final AnthropicProperties properties;
+    protected final AgentModelProperties properties;
     protected final ArticleAiRequestFactory requestFactory;
     protected final PromptTemplateService promptTemplateService;
     protected final AgentMessageAssembler agentMessageAssembler;
@@ -28,7 +28,7 @@ abstract class AbstractAnthropicArticleAiTask<T> implements ArticleAiTask<T> {
      * @param agentMessageAssembler 消息转换器
      * @param aiResponseParser      AI 响应解析器
      */
-    protected AbstractAnthropicArticleAiTask(AnthropicProperties properties,
+    protected AbstractAnthropicArticleAiTask(AgentModelProperties properties,
                                              ArticleAiRequestFactory requestFactory,
                                              PromptTemplateService promptTemplateService,
                                              AgentMessageAssembler agentMessageAssembler,

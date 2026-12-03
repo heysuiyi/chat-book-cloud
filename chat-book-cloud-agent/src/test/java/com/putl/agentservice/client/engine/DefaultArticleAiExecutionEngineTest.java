@@ -1,6 +1,6 @@
 package com.putl.agentservice.client.engine;
 
-import com.putl.agentservice.config.AnthropicProperties;
+import com.putl.agentservice.config.AgentModelProperties;
 import com.putl.agentservice.model.vo.AiInvocationResult;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -42,7 +42,7 @@ class DefaultArticleAiExecutionEngineTest {
 
     @Test
     void passesStreamingControlAndParsesCompleteTextWithMetadata() {
-        AnthropicProperties properties = new AnthropicProperties();
+        AgentModelProperties properties = new AgentModelProperties();
         properties.setProvider("codex");
         DefaultArticleAiExecutionEngine engine = new DefaultArticleAiExecutionEngine(factory, properties);
         ArticleAiRequest request = ArticleAiRequest.builder().model("configured-model").build();
@@ -70,8 +70,23 @@ class DefaultArticleAiExecutionEngineTest {
     }
 
     @Test
+    void combinesTaskPromptWithRuntimeInstructionsBeforeCallingProvider() {
+        DefaultArticleAiExecutionEngine engine = new DefaultArticleAiExecutionEngine(factory, new AgentModelProperties());
+        ArticleAiRequest request = ArticleAiRequest.builder().systemPrompt("静态任务格式").addUserMessage("计划数据").build();
+        when(anthropic.execute(org.mockito.ArgumentMatchers.any(ArticleAiRequest.class))).thenAnswer(invocation -> {
+            ArticleAiRequest sent = invocation.getArgument(0);
+            assertEquals("静态任务格式\n\n写作状态：生成首稿", sent.getSystemPrompt());
+            assertEquals("计划数据", sent.getMessages().get(0).getContent());
+            return new AiInvocationResult<>("42", 1, 1, 1, "test");
+        });
+
+        assertEquals(42, engine.execute(numberTask(request),
+                ArticleAiContext.builder().runtimeInstructions("写作状态：生成首稿").build()).getData());
+    }
+
+    @Test
     void skipsModelRequestWhenAlreadyCancelled() {
-        DefaultArticleAiExecutionEngine engine = new DefaultArticleAiExecutionEngine(factory, new AnthropicProperties());
+        DefaultArticleAiExecutionEngine engine = new DefaultArticleAiExecutionEngine(factory, new AgentModelProperties());
         StreamingControl control = mock(StreamingControl.class, CALLS_REAL_METHODS);
         when(control.isCancelled()).thenReturn(true);
 

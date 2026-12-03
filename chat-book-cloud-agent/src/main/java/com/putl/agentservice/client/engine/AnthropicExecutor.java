@@ -9,7 +9,6 @@ import com.anthropic.models.messages.MessageDeltaUsage;
 import com.anthropic.models.messages.RawContentBlockDelta;
 import com.anthropic.models.messages.RawMessageStreamEvent;
 import com.putl.agentservice.model.vo.AiInvocationResult;
-import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
 import java.time.Duration;
@@ -19,23 +18,26 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
-@Component
 public class AnthropicExecutor implements ArticleModelProvider {
 
     @Override
     public String id() {
-        return "anthropic";
+        return providerId;
     }
 
+    private final String providerId;
     private final AnthropicClient anthropicClient;
     private final AnthropicRequestFactory requestFactory;
 
     /**
      * 构造 Anthropic 执行器
      *
-     * @param anthropicClient Anthropic SDK 客户端
+     * @param providerId 厂商配置标识
+     * @param anthropicClient 该厂商独立的 Messages SDK 客户端
+     * @param requestFactory 该厂商的凭证及请求格式转换
      */
-    public AnthropicExecutor(AnthropicClient anthropicClient, AnthropicRequestFactory requestFactory) {
+    public AnthropicExecutor(String providerId, AnthropicClient anthropicClient, AnthropicRequestFactory requestFactory) {
+        this.providerId = providerId;
         this.anthropicClient = anthropicClient;
         this.requestFactory = requestFactory;
     }

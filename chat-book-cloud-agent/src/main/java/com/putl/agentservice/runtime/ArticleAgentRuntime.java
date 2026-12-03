@@ -2,6 +2,11 @@ package com.putl.agentservice.runtime;
 
 import com.putl.agentservice.client.ArticleAiGateway;
 import com.putl.agentservice.client.engine.StreamingControl;
+import com.putl.agentservice.client.engine.ArticleAiContext;
+import com.putl.agentservice.enums.NotebookMode;
+import com.putl.agentservice.enums.DraftEditMode;
+import com.putl.agentservice.model.vo.WritingNotebook;
+import com.putl.agentservice.model.vo.WritingPlan;
 import com.putl.agentservice.mapper.entity.AgentMessageDO;
 import com.putl.agentservice.mapper.entity.AgentSessionDO;
 import com.putl.agentservice.model.vo.AgentAssistantMessage;
@@ -27,10 +32,12 @@ public class ArticleAgentRuntime {
 
     private final AgentSceneRouter sceneRouter;
     private final ArticleAiGateway modelTasks;
+    private final DraftRewriteLoop rewriteLoop;
 
-    public ArticleAgentRuntime(AgentSceneRouter sceneRouter, ArticleAiGateway modelTasks) {
+    public ArticleAgentRuntime(AgentSceneRouter sceneRouter, ArticleAiGateway modelTasks, DraftRewriteLoop rewriteLoop) {
         this.sceneRouter = sceneRouter;
         this.modelTasks = modelTasks;
+        this.rewriteLoop = rewriteLoop;
     }
 
     /**
@@ -40,6 +47,7 @@ public class ArticleAgentRuntime {
      * @param session 当前会话，用于确定场景基线
      * @param messages 按时间排序的消息窗口，包含本轮已记录的用户消息
      * @param notebook 当前记事本摘要
+     * @param writingNotebook 进入本轮时读取的持久化状态及计划版本
      * @param draft 已关联的草稿详情，无草稿上下文时为空
      * @param chunkConsumer 模型增量的接收方，为空时使用同步请求
      * @param control 当前任务的取消信号
@@ -49,37 +57,96 @@ public class ArticleAgentRuntime {
     public ChatTurn chat(AgentSessionDO session,
                          List<AgentMessageDO> messages,
                          NotebookSummary notebook,
+                         WritingNotebook writingNotebook,
                          DraftDetailDTO draft,
                          Consumer<String> chunkConsumer,
                          StreamingControl control) {
         SceneDecision scene = sceneRouter.route(session, messages, notebook, draft != null);
-        AiInvocationResult<AgentAssistantMessage> reply = modelTasks.chat(
-                messages,
-                notebook,
-                scene.getCurrentScene(),
-                draft == null ? null : draft.getTitle(),
-                draft == null ? null : draft.getSummary(),
-                draft == null ? null : draft.getContent(),
-                chunkConsumer,
-                control);
+        String instructions = writingNotebook.mode() == NotebookMode.CHAT
+                ? "当前为聊天状态。帮助用户澄清写作目标、读者、素材和大纲，优先追问会改变文章方向的缺口。"
+                : "当前为写作状态。围绕已确认的计划和现有草稿讨论修改，明确拟修改的范围。";
+        AiInvocationResult<AgentAssistantMessage> reply = modelTasks.chat(ArticleAiContext.builder()
+                .messages(messages)
+                .notebookSummary(notebook)
+                .writingPlan(writingNotebook.plan())
+                .sceneType(scene.getCurrentScene())
+                .currentTitle(draft == null ? null : draft.getTitle())
+                .currentSummary(draft == null ? null : draft.getSummary())
+                .currentContent(draft == null ? null : draft.getContent())
+                .runtimeInstructions(instructions)
+                .build(), chunkConsumer, control);
         return new ChatTurn(scene, reply);
     }
 
     /**
      * 执行显式发起的首稿生成任务。
      *
-     * @param messages 按时间排序的会话材料
-     * @param notebook 本次生成使用的记事本摘要
+     * @param plan 调用方已校验版本的冻结计划。它是本次首稿的唯一素材输入
      * @param chunkConsumer 模型增量的接收方，为空时使用同步请求
      * @param control 当前任务的取消信号
      * @return 待服务层校验并保存的完整草稿数据
      * @throws RuntimeException 模型请求、解析失败或任务取消
      */
-    public AiInvocationResult<ArticleDraftResult> generateDraft(List<AgentMessageDO> messages,
-                                                                NotebookSummary notebook,
+    public AiInvocationResult<ArticleDraftResult> generateDraft(WritingPlan plan,
                                                                 Consumer<String> chunkConsumer,
                                                                 StreamingControl control) {
-        return modelTasks.generateDraft(messages, notebook, chunkConsumer, control);
+        return modelTasks.generateDraft(ArticleAiContext.builder()
+                .writingPlan(plan)
+                .runtimeInstructions("当前为写作状态，本轮任务为首稿生成。按已确认的计划完成文章，保留其目标、"
+                        + "目标读者、结构和风格。待确认问题不得写成确定的事实。使用任务指定的 JSON 格式。")
+                .build(), chunkConsumer, control);
+    }
+
+    /**
+     * 按任务种类编辑当前草稿。润色只发起一次模型请求，复杂改写交给有上限的循环。
+     * 返回的是候选内容，保存与采用由调用方在基准版本仍有效时执行。
+     *
+     * @param base 已验证归属和基准版本的草稿快照
+     * @param instruction 用户的写作请求
+     * @param mode 所选编辑任务类型
+     * @return 满足写入条件的候选全文
+     * @throws IllegalStateException 模型调用失败、候选无效或改写未通过校验
+     */
+    public ArticleDraftResult editDraft(DraftDetailDTO base, String instruction, DraftEditMode mode) {
+        if (mode == DraftEditMode.REWRITE) {
+            ArticleDraftResult original = new ArticleDraftResult(base.getTitle(), base.getSummary(), base.getContent());
+            return rewriteLoop.rewrite(original, base.getCurrentVersionNo(), instruction);
+        }
+        AiInvocationResult<ArticleDraftResult> response = modelTasks.optimizeDraft(ArticleAiContext.builder()
+                .currentTitle(base.getTitle())
+                .currentSummary(base.getSummary())
+                .currentContent(base.getContent())
+                .instruction(instruction)
+                .runtimeInstructions("当前为写作状态，本轮任务为单次润色。只调整用户指定的措辞和范围，保留其他内容。")
+                .build());
+        ArticleDraftResult candidate = response == null ? null : response.getData();
+        String invalid = DraftRewriteLoop.invalidCandidate(candidate);
+        if (invalid != null) {
+            throw new IllegalStateException(invalid);
+        }
+        return candidate;
+    }
+
+    /**
+     * 按当前模式整理本轮记事本候选。已有计划是结构化字段的基线。
+     *
+     * @param messages 本轮可用的对话窗口
+     * @param summary 原有记事本摘要
+     * @param notebook 整理开始时的状态和版本快照
+     * @return 刷新后的摘要，调用方决定是否提交为新计划版本
+     */
+    public NotebookSummary summarize(List<AgentMessageDO> messages, NotebookSummary summary,
+                                     WritingNotebook notebook) {
+        String instructions = notebook.mode() == NotebookMode.CHAT
+                ? "当前为聊天状态，本轮任务为更新写作计划。已有计划是用户可编辑的基线。"
+                    + "只依据用户已经确认的信息。只有新消息提供了新信息或明确要求更改时才更新已有字段。目标读者不明确时 audience 留空。"
+                : "当前为写作状态，本轮任务为记录草稿编辑进度和最新的修改要求。";
+        return modelTasks.summarizeNotebook(ArticleAiContext.builder()
+                .messages(messages)
+                .notebookSummary(summary)
+                .writingPlan(notebook.plan())
+                .runtimeInstructions(instructions)
+                .build()).getData();
     }
 
     /**

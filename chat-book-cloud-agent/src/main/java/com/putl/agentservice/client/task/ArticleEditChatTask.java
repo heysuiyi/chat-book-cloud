@@ -6,7 +6,7 @@ import com.putl.agentservice.client.engine.ArticleAiRequest;
 import com.putl.agentservice.client.engine.ArticleAiRequestFactory;
 import com.putl.agentservice.client.engine.ArticleAiContext;
 import com.putl.agentservice.client.engine.PromptTemplateService;
-import com.putl.agentservice.config.AnthropicProperties;
+import com.putl.agentservice.config.AgentModelProperties;
 import com.putl.agentservice.constants.PromptTemplateConstants;
 import com.putl.agentservice.model.vo.AgentAssistantMessage;
 import org.springframework.stereotype.Component;
@@ -17,7 +17,7 @@ import java.util.Map;
 @Component
 public class ArticleEditChatTask extends AbstractAnthropicArticleAiTask<AgentAssistantMessage> {
 
-    public ArticleEditChatTask(AnthropicProperties properties,
+    public ArticleEditChatTask(AgentModelProperties properties,
                                ArticleAiRequestFactory requestFactory,
                                PromptTemplateService promptTemplateService,
                                AgentMessageAssembler agentMessageAssembler,
@@ -41,10 +41,12 @@ public class ArticleEditChatTask extends AbstractAnthropicArticleAiTask<AgentAss
                 chatModel(),
                 chatMaxTokens(),
                 0.2,
-                renderTemplate(PromptTemplateConstants.ARTICLE_EDIT, Map.of(
-                        "notebook_json", prettyJson(normalizeNotebook(context.getNotebookSummary())),
-                        "draft_json", prettyJson(buildDraftSnapshot(context))
-                )));
+                loadTemplate(PromptTemplateConstants.ARTICLE_EDIT));
+        builder.addUserMessage("当前记事本数据:\n" + prettyJson(normalizeNotebook(context.getNotebookSummary()))
+                + "\n\n当前草稿数据:\n" + prettyJson(buildDraftSnapshot(context)));
+        if (context.getWritingPlan() != null) {
+            builder.addUserMessage("当前写作计划数据:\n" + prettyJson(context.getWritingPlan()));
+        }
         agentMessageAssembler.toArticleMessages(context.getMessages()).forEach(builder::addMessage);
         return builder.build();
     }

@@ -1,7 +1,10 @@
 package com.putl.agentservice.service.impl;
 
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
+import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import com.putl.agentservice.config.AnthropicProperties;
+import com.putl.agentservice.config.AgentModelProperties;
 import com.putl.agentservice.enums.AgentSceneType;
 import com.putl.agentservice.enums.AgentSessionStatus;
 import com.putl.agentservice.mapper.AgentMessageMapper;
@@ -15,6 +18,7 @@ import com.putl.agentservice.service.AgentNotebookService;
 import com.putl.articleservice.api.ArticleClient;
 import fun.amireux.chat.book.framework.common.context.UserContext;
 import fun.amireux.chat.book.framework.common.context.UserInfo;
+import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -29,6 +33,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -53,7 +59,7 @@ class AgentSessionServiceImplTest {
 
     @BeforeEach
     void setUp() {
-        AnthropicProperties properties = new AnthropicProperties();
+        AgentModelProperties properties = new AgentModelProperties();
         service = new AgentSessionServiceImpl(
                 agentSessionMapper,
                 agentMessageMapper,
@@ -126,5 +132,31 @@ class AgentSessionServiceImplTest {
         assertEquals("系统设计复盘", response.getSession().getTitle());
         assertEquals("系统设计复盘", response.getNotebook().getGoal());
         assertEquals(0, response.getMessages().size());
+    }
+
+    @Test
+    void deleteSessionShouldScopeTheUpdateToTheCurrentOwner() {
+        TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), "test"), AgentSessionDO.class);
+        when(agentSessionMapper.update(any(AgentSessionDO.class), any())).thenReturn(1);
+
+        service.deleteSession(102);
+
+        verify(agentSessionMapper).update(argThat(session -> session.getStatus() == AgentSessionStatus.DELETED),
+                argThat(wrapper -> {
+                    LambdaUpdateWrapper<AgentSessionDO> update = (LambdaUpdateWrapper<AgentSessionDO>) wrapper;
+                    String sql = update.getSqlSegment();
+                    return sql.contains("user_id") && sql.contains("status")
+                            && update.getParamNameValuePairs().containsValue(7)
+                            && update.getParamNameValuePairs().containsValue(102);
+                }));
+    }
+
+    @Test
+    void deleteSessionShouldAcceptRetriesButRejectUnknownSessions() {
+        when(agentSessionMapper.exists(any())).thenReturn(true, false);
+
+        service.deleteSession(102);
+
+        assertThrows(IllegalArgumentException.class, () -> service.deleteSession(999));
     }
 }

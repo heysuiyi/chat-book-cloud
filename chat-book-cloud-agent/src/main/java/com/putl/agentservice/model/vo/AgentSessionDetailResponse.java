@@ -29,4 +29,7 @@ public class AgentSessionDetailResponse {
 
     @Schema(description = "当前 notebook")
     private NotebookSummary notebook;
+
+    /** 记事本模式和当前计划书快照。 */
+    private WritingNotebook writingNotebook;
 }

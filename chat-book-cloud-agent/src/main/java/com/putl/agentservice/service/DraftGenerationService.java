@@ -13,26 +13,29 @@ import com.putl.agentservice.model.vo.DraftGenerateResponse;
 public interface DraftGenerationService {
 
     /**
-     * 同步生成文章草稿
+     * 使用认证用户已确认的计划书版本同步生成首稿。
+     * 重复提交同一版本可返回现有草稿。
      *
-     * @param request 草稿生成请求参数
-     * @return 生成的草稿内容
+     * @param request 会话 ID 和已确认的计划版本
+     * @return 已保存的草稿内容和来源计划版本
+     * @throws IllegalArgumentException 会话不可访问、计划未确认或版本不匹配
      */
     DraftGenerateResponse generateDraft(GenerateDraftRequest request);
 
     /**
-     * 通过WebSocket生成文章草稿（流式）
+     * 通过 WebSocket 启动首稿生成。增量是预览，完成事件携带已保存的草稿。
+     * 会话或版本校验失败时发送失败事件。
      *
-     * @param userId 用户ID
-     * @param request 草稿生成请求参数
+     * @param userId WebSocket 认证用户 ID
+     * @param request 会话 ID 和已确认的计划版本
      */
     void generateDraftByWebSocket(String userId, GenerateDraftRequest request);
 
     /**
-     * 取消WebSocket草稿生成
+     * 请求停止当前连接用户的首稿生成。已经提交的草稿可以在会话详情中恢复。
      *
-     * @param userId 用户ID
-     * @param request 草稿生成请求参数
+     * @param userId WebSocket 认证用户 ID
+     * @param request 通过会话 ID 定位运行
      */
     void cancelDraftGenerationByWebSocket(String userId, GenerateDraftRequest request);
 }

@@ -9,6 +9,7 @@ import lombok.Getter;
 @Getter
 @AllArgsConstructor
 public enum FriendRelationEnum {
+    Followed_By(-2, "对方已关注"),
     Not_Friend(-1, "陌生人"),
     Follow(0, "已关注"),
     Friend(1, "互相关注");

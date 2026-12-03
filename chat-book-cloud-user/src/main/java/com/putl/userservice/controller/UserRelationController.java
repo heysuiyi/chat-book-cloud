@@ -1,6 +1,8 @@
 package com.putl.userservice.controller;
 
 import com.putl.userservice.common.enums.FriendRelationEnum;
+import com.putl.userservice.controller.vo.FollowNotification;
+import com.putl.userservice.mapper.FollowNotificationMapper;
 import com.putl.userservice.service.UserFollowService;
 import com.putl.userservice.controller.vo.FriendProfile;
 import com.putl.userservice.service.UserService;
@@ -25,6 +27,7 @@ public class UserRelationController {
 
     private final UserFollowService userFollowService;
     private final UserService userService;
+    private final FollowNotificationMapper notificationMapper;
 
     @Operation(summary = "关注用户")
     @PostMapping("/follow/{followId}")
@@ -36,7 +39,22 @@ public class UserRelationController {
         }
         Integer userId = Integer.parseInt(userIdStr);
         String result = userFollowService.follow(userId, followId);
+        if ("用户不存在".equals(result)) {
+            return CommonResult.error(404, result);
+        }
+        if ("不能关注自己".equals(result) || "参数错误".equals(result)) {
+            return CommonResult.error(400, result);
+        }
         return CommonResult.success(result);
+    }
+
+    @GetMapping("/follow/notifications")
+    public CommonResult<List<FollowNotification>> getFollowNotifications() {
+        String userId = UserContext.getUserId();
+        if (userId == null) {
+            return CommonResult.error(401, "用户未登录");
+        }
+        return CommonResult.success(notificationMapper.findRecent(Integer.valueOf(userId)));
     }
 
     @Operation(summary = "取消关注")

@@ -24,6 +24,8 @@ public class ArticleDraftDO {
 
     private Integer sourceSessionId;
 
+    private Integer sourcePlanVersion;
+
     private String title;
 
     private String summary;

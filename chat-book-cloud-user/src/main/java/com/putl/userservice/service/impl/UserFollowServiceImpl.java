@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.putl.userservice.mapper.entity.UserFollowDO;
 import com.putl.userservice.common.enums.FriendRelationEnum;
+import com.putl.userservice.mapper.FollowNotificationMapper;
 import com.putl.userservice.mapper.UserFollowMapper;
 import com.putl.userservice.mapper.UserMapper;
 import com.putl.userservice.service.UserFollowService;
@@ -21,6 +22,7 @@ import java.util.List;
 public class UserFollowServiceImpl extends ServiceImpl<UserFollowMapper, UserFollowDO> implements UserFollowService {
 
     private final UserMapper userMapper;
+    private final FollowNotificationMapper notificationMapper;
 
     @Override
     @Transactional
@@ -32,6 +34,9 @@ public class UserFollowServiceImpl extends ServiceImpl<UserFollowMapper, UserFol
             return "不能关注自己";
         }
         if (userMapper.lockUserPair(userId, followId).size() != 2) {
+            return "用户不存在";
+        }
+        if (!Integer.valueOf(0).equals(userMapper.selectById(followId).getStatus())) {
             return "用户不存在";
         }
 
@@ -51,6 +56,7 @@ public class UserFollowServiceImpl extends ServiceImpl<UserFollowMapper, UserFol
         } else {
             baseMapper.restore(existing.getId(), status);
         }
+        notificationMapper.insert(userId, followId, mutual);
         if (mutual) {
             reverse.setStatus(1);
             baseMapper.updateById(reverse);
@@ -96,7 +102,11 @@ public class UserFollowServiceImpl extends ServiceImpl<UserFollowMapper, UserFol
                         .eq(UserFollowDO::getFollowId, targetUserId));
 
         if (myFollow == null) {
-            return FriendRelationEnum.Not_Friend;
+            boolean followedByTarget = baseMapper.exists(Wrappers.<UserFollowDO>lambdaQuery()
+                    .eq(UserFollowDO::getUserId, targetUserId)
+                    .eq(UserFollowDO::getFollowId, userId)
+                    .in(UserFollowDO::getStatus, 0, 1));
+            return followedByTarget ? FriendRelationEnum.Followed_By : FriendRelationEnum.Not_Friend;
         }
 
         // 使用 status 字段判断是否为好友

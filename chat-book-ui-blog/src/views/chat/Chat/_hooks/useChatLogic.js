@@ -8,7 +8,7 @@ import SocketService, { formatWsUrl } from '@/utils/websocket.js';
 
 const HISTORY_SIZE = 50;
 
-export function useChatLogic() {
+export function useChatLogic(conversationVisible = ref(true)) {
     const contacts = ref([]);
     const friends = computed(() => [...contacts.value].sort(
         (first, second) => (second.lastMessageId || 0) - (first.lastMessageId || 0)
@@ -172,13 +172,14 @@ export function useChatLogic() {
     async function scrollToBottom(request) {
         await nextTick();
         const viewport = messageList.value;
-        if (request === historyRequest && viewport) {
+        if (request === historyRequest && viewport && conversationVisible.value) {
             viewport.scrollTop = viewport.scrollHeight;
             handleMessageScroll();
         }
     }
 
     function handleMessageScroll() {
+        if (!conversationVisible.value) return;
         awayFromLatest.value = Boolean(messageList.value) && !isAtBottom();
         markVisibleMessages();
     }
@@ -189,7 +190,8 @@ export function useChatLogic() {
 
     async function markVisibleMessages() {
         const userId = selectedFriend.value?.userId;
-        if (disposed || !userId || document.hidden || historyLoading.value || !isAtBottom() || readsInFlight.has(userId)) return;
+        if (disposed || !conversationVisible.value || !userId || document.hidden || historyLoading.value
+            || !isAtBottom() || readsInFlight.has(userId)) return;
         const throughId = messages.value.findLast(message => message.sender === 'other')?.id;
         if (!throughId || throughId <= (readThrough.get(userId) || 0)) return;
         readsInFlight.add(userId);

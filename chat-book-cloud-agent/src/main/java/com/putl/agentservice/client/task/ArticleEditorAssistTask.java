@@ -6,7 +6,7 @@ import com.putl.agentservice.client.engine.ArticleAiRequest;
 import com.putl.agentservice.client.engine.ArticleAiRequestFactory;
 import com.putl.agentservice.client.engine.ArticleAiContext;
 import com.putl.agentservice.client.engine.PromptTemplateService;
-import com.putl.agentservice.config.AnthropicProperties;
+import com.putl.agentservice.config.AgentModelProperties;
 import com.putl.agentservice.constants.PromptTemplateConstants;
 import com.putl.agentservice.model.vo.EditorAssistResponse;
 import org.springframework.stereotype.Component;
@@ -14,7 +14,7 @@ import org.springframework.stereotype.Component;
 @Component
 public class ArticleEditorAssistTask extends AbstractAnthropicArticleAiTask<EditorAssistResponse> {
 
-    public ArticleEditorAssistTask(AnthropicProperties properties,
+    public ArticleEditorAssistTask(AgentModelProperties properties,
                                    ArticleAiRequestFactory requestFactory,
                                    PromptTemplateService promptTemplateService,
                                    AgentMessageAssembler agentMessageAssembler,

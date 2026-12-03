@@ -7,5 +7,4 @@ public interface AgentNotebookService {
 
     NotebookSummary initializeNotebook(String title, AgentSceneType initialScene);
 
-    NotebookSummary refreshNotebook(Integer sessionId);
 }

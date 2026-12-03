@@ -151,6 +151,9 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
     });
     const messages = ref([]);
     const notebook = ref(null);
+    const writingNotebook = ref(null);
+    const canGenerateFirstDraft = computed(() => writingNotebook.value?.mode === 'WRITING'
+        && Boolean(writingNotebook.value.planVersion) && !draft.value?.draftId);
     const currentScene = ref(AGENT_SCENE_TYPE.DISCUSS);
     const nextScene = ref(AGENT_SCENE_TYPE.DISCUSS);
     const draftReadiness = ref(AGENT_DRAFT_READINESS.NOT_READY);
@@ -182,6 +185,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
     let previewPlaybackTimer = null;
     let pendingCompletionPayload = null;
     let previewSettleTimer = null;
+    let draftRevisionRequest = null;
 
     // Computed
     const interactionResponseMap = computed(() => {
@@ -243,28 +247,19 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         }
         if (currentScene.value === AGENT_SCENE_TYPE.LEARN) {
             return isDraftReady.value
-                ? '知识点已逐步沉淀，可以继续学习，也可以切换到首稿生成。'
+                ? '知识点已逐步沉淀，可在写作计划中整理和确认。'
                 : '当前以知识解释和梳理为主，先把关键概念讲透。';
         }
         if (currentScene.value === AGENT_SCENE_TYPE.EDIT) {
             return '当前已进入编辑语境，可以继续描述你想润色、改写或补全的目标。';
         }
         if (currentScene.value === AGENT_SCENE_TYPE.DRAFT) {
-            return '当前材料已接近成稿条件，可以直接进入首稿生成，再回到编辑场景继续修改。';
+            return '材料已接近成稿条件，可以检查并确认写作计划。';
         }
         if (isDraftReady.value) {
-            return '讨论信息已经比较完整，可以继续打磨，也可以开始生成首稿。';
+            return '讨论信息已经比较完整，可以检查并确认写作计划。';
         }
-        return '当前以讨论为主，先补齐主题、事实和结构，再进入首稿生成。';
-    });
-    const generateButtonLabel = computed(() => {
-        if (currentScene.value === AGENT_SCENE_TYPE.EDIT || hasDraft.value) {
-            return '继续生成首稿';
-        }
-        if (isDraftReady.value || nextScene.value === AGENT_SCENE_TYPE.DRAFT || assistantAction.value === AGENT_ASSISTANT_ACTION.SUGGEST_DRAFT) {
-            return '进入首稿生成';
-        }
-        return '生成初稿';
+        return '讨论中的主题、事实和结构会整理到写作计划。';
     });
     
     // Core Status Enum computed for the Middle Canvas UI (DraftCanvas)
@@ -610,6 +605,21 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
     };
 
     // WebSocket setup
+    const applyWritingNotebook = (next) => {
+        if (!next || next.planVersion < (writingNotebook.value?.planVersion ?? 0)) return;
+        if (writingNotebook.value?.mode === 'WRITING' && next.mode !== 'WRITING') return;
+        writingNotebook.value = next;
+    };
+
+    const refreshWritingNotebook = async (id) => {
+        try {
+            const detail = await getAgentSessionDetail(id);
+            if (sessionId.value === id) applyWritingNotebook(detail.writingNotebook);
+        } catch (error) {
+            console.error('Failed to refresh the writing plan:', error);
+        }
+    };
+
     const resolveAgentSocketUrl = () => {
         const wsUrl = formatWsUrl(API_CONFIG.baseURL);
         return `${wsUrl}/api/agent/ws`;
@@ -657,6 +667,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
                 previewLength: payload.previewText?.length || 0
             });
             interruptingChat.value = false;
+            if (payload.sessionId === sessionId.value) applyWritingNotebook(payload.writingNotebook);
             applyScenePayload(payload);
             if (hasPendingPreviewPlayback()) {
                 pendingCompletionPayload = payload;
@@ -843,6 +854,13 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         resetDraftStreamingState();
     };
 
+    const resetDraftRevision = () => {
+        draftRevisionRequest = null;
+        optimizingDraft.value = false;
+        adoptingCandidate.value = false;
+        candidateDraft.value = null;
+    };
+
     // Actions
     const resetStudioState = () => {
         session.value = null;
@@ -850,13 +868,14 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         sessionTitle.value = DEFAULT_SESSION_TITLE;
         messages.value = [];
         notebook.value = null;
+        writingNotebook.value = null;
         currentScene.value = AGENT_SCENE_TYPE.DISCUSS;
         nextScene.value = AGENT_SCENE_TYPE.DISCUSS;
         draftReadiness.value = AGENT_DRAFT_READINESS.NOT_READY;
         assistantAction.value = AGENT_ASSISTANT_ACTION.ASK;
         switchReason.value = '';
         draft.value = null;
-        candidateDraft.value = null;
+        resetDraftRevision();
         interruptingChat.value = false;
         clearStreamingState({ resetRuntime: true });
         resetDraftStreamingState();
@@ -973,13 +992,11 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
                 ? detail.messages.map(normalizeMessage)
                 : [];
             notebook.value = detail.notebook ? normalizeNotebook(detail.notebook) : null;
+            writingNotebook.value = detail.writingNotebook ?? null;
             draft.value = detail.draft ? normalizeAgentDraft(detail.draft) : null;
-            candidateDraft.value = null;
+            resetDraftRevision();
             clearStreamingState({ resetRuntime: true });
             resetDraftStreamingState();
-            upsertSessionHistory(detail.session || {}, {
-                removeWhenFiltered: true
-            });
             applyScenePayload({
                 currentScene: detail.notebook?.currentScene ?? detail.session?.sceneType,
                 nextScene: detail.notebook?.currentScene ?? detail.session?.sceneType,
@@ -1017,6 +1034,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
                 updateTime: now
             };
             sessionTitle.value = title;
+            writingNotebook.value = { mode: 'CHAT', planVersion: 0, plan: null };
             notebook.value = normalizeNotebook({
                 goal: title,
                 currentScene: AGENT_SCENE_TYPE.DISCUSS,
@@ -1140,16 +1158,12 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             return;
         }
         if (deletingSessionId.value === sessionId.value) return;
-        if (hasPendingInteractiveForm.value) {
-            notify.warning('请先完成当前问题卡片，再生成初稿');
-            return;
-        }
         if (chatting.value) {
             notify.warning('当前回复尚未完成，请稍后再生成初稿');
             return;
         }
-        if (!isDraftReady.value && currentScene.value !== AGENT_SCENE_TYPE.EDIT) {
-            notify.warning('当前材料还没有准备到首稿阶段，建议先继续讨论或学习补齐关键信息');
+        if (!canGenerateFirstDraft.value) {
+            notify.warning('请先确认要用于首稿的计划书版本');
             return;
         }
 
@@ -1162,6 +1176,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         try {
             saveAgentGenerationIntent({
                 sessionId: sessionId.value,
+                planVersion: writingNotebook.value.planVersion,
                 source: 'agent-studio'
             });
             await router.push('/text');
@@ -1173,70 +1188,77 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         }
     };
 
-    const optimizeCurrentDraft = async (instruction) => {
-        if (!draft.value?.draftId) {
-            notify.warning('请先生成首稿');
+    const optimizeCurrentDraft = async (instruction, editMode = 'POLISH') => {
+        const editingSession = sessionId.value;
+        const base = draft.value;
+        if (!editingSession || !base?.draftId || !base.versionNo || writingNotebook.value?.mode !== 'WRITING') {
+            notify.warning('请先打开写作状态下的草稿');
             return;
         }
-        if (!instruction || !instruction.trim()) return;
+        if (!instruction?.trim() || optimizingDraft.value || adoptingCandidate.value) return;
 
+        const revision = Symbol();
+        draftRevisionRequest = revision;
         optimizingDraft.value = true;
         try {
             const response = await optimizeAgentDraft({
-                draftId: draft.value.draftId,
+                sessionId: editingSession,
+                draftId: base.draftId,
+                baseVersionNo: base.versionNo,
+                editMode,
                 instruction: instruction.trim()
             });
-            candidateDraft.value = normalizeAgentDraft({
-                draftId: response.draftId,
-                versionNo: response.candidateVersionNo,
-                title: response.title,
-                summary: response.summary,
-                content: response.content
-            });
-            
-            // Log as user instruction
-            messages.value.push(normalizeMessage({
-                id: `user-opt-${Date.now()}`,
-                role: 'USER',
-                messageType: AGENT_MESSAGE_TYPE.TEXT,
-                content: `(局部优化指令): ${instruction.trim()}`
-            }));
-            // Log as system acknowledgement
-            messages.value.push(normalizeMessage({
-                id: `system-opt-${Date.now()}`,
-                role: 'SYSTEM',
-                messageType: AGENT_MESSAGE_TYPE.TEXT,
-                content: '✅ 候选版本已生成，正显示在画布中。您可以点击画布顶部的确认或撤销按钮。'
-            }));
-            
+            if (draftRevisionRequest !== revision || sessionId.value !== editingSession || draft.value?.draftId !== response.draftId
+                || draft.value?.versionNo !== response.baseVersionNo) return;
+
+            candidateDraft.value = normalizeAgentDraft(response);
             notify.success('候选版本已生成');
         } catch (error) {
-            console.error('Failed to optimize agent draft:', error);
-            notify.error('生成候选版本失败，请稍后重试');
+            if (draftRevisionRequest === revision) {
+                notify.error(error?.message || '生成候选版本失败，请稍后重试');
+            }
         } finally {
-            optimizingDraft.value = false;
+            if (draftRevisionRequest === revision) {
+                draftRevisionRequest = null;
+                optimizingDraft.value = false;
+            }
         }
     };
 
     const adoptCandidateVersion = async () => {
-        if (!draft.value?.draftId || !candidateDraft.value?.versionNo) {
-            notify.warning('当前没有候选草稿可应用');
+        const editingSession = sessionId.value;
+        const candidate = candidateDraft.value;
+        const base = draft.value;
+        if (!editingSession || !candidate?.versionNo || !base?.draftId || base.versionNo !== candidate.baseVersionNo) {
+            notify.warning('候选的基准版本已变化，请重新修改');
             return;
         }
+        if (adoptingCandidate.value || optimizingDraft.value) return;
+
+        const revision = Symbol();
+        draftRevisionRequest = revision;
         adoptingCandidate.value = true;
         try {
             await adoptAgentDraftVersion({
-                draftId: draft.value.draftId,
-                versionNo: candidateDraft.value.versionNo
+                sessionId: editingSession,
+                draftId: base.draftId,
+                versionNo: candidate.versionNo,
+                baseVersionNo: candidate.baseVersionNo
             });
-            draft.value = { ...candidateDraft.value };
+            if (draftRevisionRequest !== revision || sessionId.value !== editingSession || draft.value !== base) return;
+
+            draft.value = { ...candidate };
             candidateDraft.value = null;
             notify.success('已应用新版本');
         } catch (error) {
-            console.error('Failed to adopt candidate version:', error);
-            notify.error('应用候选版本失败，请稍后重试');
+            if (draftRevisionRequest === revision) {
+                notify.error(error?.message || '应用候选版本失败，请稍后重试');
+            }
         } finally {
-            adoptingCandidate.value = false;
+            if (draftRevisionRequest === revision) {
+                draftRevisionRequest = null;
+                adoptingCandidate.value = false;
+            }
         }
     };
     
@@ -1333,6 +1355,10 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         sessionHeading,
         messages,
         notebook,
+        writingNotebook,
+        canGenerateFirstDraft,
+        applyWritingNotebook,
+        refreshWritingNotebook,
         currentScene,
         nextScene,
         draftReadiness,
@@ -1367,7 +1393,6 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         nextSceneLabel,
         currentSceneSubtitle,
         sceneFooterHint,
-        generateButtonLabel,
         hasSessionHistory,
         hasMoreSessionHistory,
         

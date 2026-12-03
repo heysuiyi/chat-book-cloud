@@ -42,6 +42,16 @@ export function getAgentSessionDetail(sessionId) {
     });
 }
 
+/** 保存编辑时读取的版本，冲突由服务端拒绝。 */
+export function saveAgentWritingPlan(payload) {
+    return request.post('/agent/session/plan', payload);
+}
+
+/** 冻结用户确认的已保存版本，进入写作状态。 */
+export function confirmAgentWritingPlan(payload) {
+    return request.post('/agent/session/plan/confirm', payload);
+}
+
 export function getAgentSessionPage(pageNo = 1, pageSize = 12, keyword = '') {
     return request.get('/agent/session/page', {
         params: { pageNo, pageSize, keyword }
@@ -60,12 +70,14 @@ export function generateAgentDraft(params) {
     });
 }
 
+/** 以已加载的草稿版本发起润色或多步改写，返回独立的候选版本。 */
 export function optimizeAgentDraft(params) {
     return request.post('/agent/draft/optimize', params, {
-        timeout: 60000
+        timeout: params.editMode === 'REWRITE' ? 300000 : 60000
     });
 }
 
+/** 明确提交显示给用户的候选版本与其基准。 */
 export function adoptAgentDraftVersion(params) {
     return request.post('/agent/draft/version/adopt', params);
 }
@@ -86,6 +98,7 @@ export function normalizeAgentDraft(source = {}) {
     return {
         draftId: source.draftId ?? null,
         versionNo: source.versionNo ?? source.currentVersionNo ?? source.candidateVersionNo ?? null,
+        baseVersionNo: source.baseVersionNo ?? null,
         title: source.title ?? '',
         summary: source.summary ?? '',
         content: source.content ?? ''
@@ -116,12 +129,13 @@ export function saveAgentDraftImport(draft) {
 }
 
 export function saveAgentGenerationIntent(intent) {
-    if (typeof window === 'undefined' || !intent?.sessionId) {
+    if (typeof window === 'undefined' || !intent?.sessionId || !intent?.planVersion) {
         return false;
     }
 
     const payload = {
         sessionId: Number(intent.sessionId),
+        planVersion: Number(intent.planVersion),
         source: intent.source || 'agent-studio',
         createdAt: intent.createdAt || new Date().toISOString()
     };
@@ -142,7 +156,7 @@ export function loadAgentGenerationIntent() {
 
     try {
         const payload = JSON.parse(raw);
-        if (!payload?.sessionId) {
+        if (!payload?.sessionId || !payload?.planVersion) {
             clearAgentGenerationIntent();
             return null;
         }

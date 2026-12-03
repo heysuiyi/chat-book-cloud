@@ -35,7 +35,7 @@ export function useArticleLogic(articleIdRef) {
       const self = await getUserBySelf();
       currentUser.value = self || null;
 
-      const currentUserId = Number(self?.id ?? self?.userId);
+      const currentUserId = Number(self?.userId ?? self?.id);
       const normalizedAuthorId = Number(authorId);
 
       if (!currentUserId || !normalizedAuthorId) {
@@ -144,6 +144,8 @@ export function useArticleLogic(articleIdRef) {
       }
 
       await loadAuthorContext(authorId);
+    } catch {
+      // The request interceptor displays the failure.
     } finally {
       authorActionLoading.value = false;
     }

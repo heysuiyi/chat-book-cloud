@@ -1,32 +1,30 @@
 <template>
     <div class="session-sidebar">
-        <UiButton
-            class="new-session-btn"
-            type="primary"
-            round
-            @click="handleNewSession"
-        >
-            <UiIcon><Plus /></UiIcon>
-            <span>新灵感对话</span>
-        </UiButton>
+        <div class="sidebar-actions">
+            <UiButton class="new-session-btn" text @click="handleNewSession">
+                <UiIcon aria-hidden="true"><PenLine /></UiIcon>
+                <span>新对话</span>
+            </UiButton>
 
-        <div class="search-shell">
             <UiInput
                 v-model="searchKeyword"
                 class="search-input"
+                size="small"
                 clearable
-                placeholder="搜索历史会话标题"
+                aria-label="搜索会话标题"
+                placeholder="搜索会话标题"
                 @input="handleSearchInput"
                 @clear="handleSearchClear"
             >
                 <template #prefix>
-                    <UiIcon><Search /></UiIcon>
+                    <UiIcon aria-hidden="true"><Search /></UiIcon>
                 </template>
             </UiInput>
         </div>
 
-        <div class="history-section">
-            <ul v-if="visibleSessions.length" class="session-list" aria-label="创作会话">
+        <section class="history-section" aria-labelledby="agent-session-list-title">
+            <h3 id="agent-session-list-title" class="session-list-title">会话列表</h3>
+            <ul v-if="visibleSessions.length" class="session-list">
                 <li
                     v-for="item in visibleSessions"
                     :key="item.id"
@@ -62,7 +60,7 @@
             </div>
 
             <div v-else-if="!visibleSessions.length" class="empty-hint">
-                {{ searchKeyword.trim() ? '没有匹配的历史会话。' : '还没有历史会话，先开始一段新对话。' }}
+                {{ searchKeyword.trim() ? '没有匹配的会话。' : '还没有会话，先开始一段新对话。' }}
             </div>
 
             <UiButton
@@ -74,7 +72,7 @@
             >
                 加载更多
             </UiButton>
-        </div>
+        </section>
     </div>
 </template>
 
@@ -85,27 +83,14 @@ import { UiIcon } from '@/components/ui/primitives.js';
 import { computed, inject, onBeforeUnmount, ref, watch } from 'vue';
 import { useAgentStudioStore } from '@/store/agentStudio.js';
 import { confirmAction } from '@/utils/feedback.js';
-import { Plus, MessageCircleMore as ChatDotRound, Search, Trash } from '@/components/ui/icons.js';
+import { MessageCircleMore as ChatDotRound, PenLine, Search, Trash } from '@/components/ui/icons.js';
 
 const store = useAgentStudioStore();
 const mobilePanel = inject('workspaceMobilePanel');
 const searchKeyword = ref('');
 let searchTimer = null;
 
-const activeSessionRecord = computed(() => {
-    if (!store.sessionId) {
-        return null;
-    }
-    return store.sessionHistory.find((item) => item.id === store.sessionId) ?? {
-        id: store.sessionId,
-        title: store.sessionTitle
-    };
-});
-
-const visibleSessions = computed(() => {
-    const history = store.sessionHistoryLoading ? [] : store.sessionHistory.filter((item) => item.id !== store.sessionId);
-    return activeSessionRecord.value ? [activeSessionRecord.value, ...history] : history;
-});
+const visibleSessions = computed(() => store.sessionHistoryLoading ? [] : store.sessionHistory);
 
 watch(() => store.sessionHistoryKeyword, (nextKeyword) => {
     searchKeyword.value = nextKeyword ?? '';
@@ -162,41 +147,48 @@ onBeforeUnmount(() => {
     flex-direction: column;
 }
 
+.sidebar-actions {
+    display: grid;
+    gap: 6px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--border-color-base);
+}
+
 .new-session-btn {
-    width: 100%;
-    height: 42px;
-    margin-bottom: 14px;
+    --control-hover-bg: var(--workspace-hover);
+    --control-hover-border: transparent;
+    justify-content: flex-start;
+    gap: 8px;
+    min-height: 36px;
+    padding-inline: 8px;
+    border-radius: 8px;
+    font-size: 13px;
     font-weight: 600;
-    background: linear-gradient(135deg, var(--color-primary), var(--color-primary-hover));
-    border: none;
-    box-shadow: 0 10px 20px rgba(var(--color-primary-rgb), 0.18);
 }
 
-.new-session-btn:hover {
-    background: linear-gradient(135deg, var(--color-primary-hover), var(--color-primary-active));
-}
-
-.search-shell {
-    margin-bottom: 18px;
+.new-session-btn .ui-icon {
+    color: var(--color-primary-active);
+    font-size: 15px;
 }
 
 .search-input :deep(.ui-input__wrapper) {
-    border-radius: 16px;
-    background: var(--bg-color-white);
-    box-shadow: 0 0 0 1px var(--border-color-base);
-    padding: 0 12px;
-}
-
-.search-input :deep(.ui-input__wrapper:focus-within) {
-    box-shadow:
-        0 0 0 1px var(--color-primary),
-        0 10px 18px rgba(var(--color-primary-rgb), 0.08);
+    --control-bg: var(--workspace-hover);
+    border-radius: 8px;
+    padding-inline: 8px;
 }
 
 .history-section {
     display: flex;
     flex-direction: column;
     gap: 2px;
+    margin-top: 12px;
+}
+
+.session-list-title {
+    margin: 0 8px 4px;
+    color: var(--text-color-secondary);
+    font-size: 12px;
+    font-weight: 650;
 }
 
 .session-list,
@@ -278,6 +270,7 @@ onBeforeUnmount(() => {
     opacity: 0;
     pointer-events: none;
     font-size: 15px;
+    transition: background-color 0.15s ease, color 0.15s ease;
 }
 
 .session-row:is(:hover, :focus-within) .delete-session-btn {

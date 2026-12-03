@@ -94,6 +94,12 @@ const routes = [
                 meta: { requiresAuth: true, section: 'articles' }
             },
             {
+                path: 'people/:userId',
+                name: 'PublicProfile',
+                component: () => import('@/views/user/PublicProfile.vue'),
+                meta: { section: 'articles' }
+            },
+            {
                 path: 'profile',
                 name: 'Profile',
                 component: () => import('@/views/user/UserProfile.vue'),
@@ -109,7 +115,20 @@ const routes = [
                 path: 'chat',
                 name: 'Chat',
                 component: () => import('@/views/chat/Chat.vue'),
-                meta: { requiresAuth: true, section: 'chat', showFooter: false }
+                meta: { requiresAuth: true, section: 'chat', showFooter: false },
+                children: [
+                    {
+                        path: 'people',
+                        alias: '/people',
+                        name: 'UserSearch',
+                        component: () => import('@/views/user/UserSearch.vue')
+                    },
+                    {
+                        path: 'people/:userId',
+                        name: 'ChatPublicProfile',
+                        component: () => import('@/views/user/PublicProfile.vue')
+                    }
+                ]
             },
             // ----- Search Layout Routes -----
             {

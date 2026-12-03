@@ -22,6 +22,9 @@ public class DraftGenerateResponse {
     @Schema(description = "版本号")
     private Integer versionNo;
 
+    /** 创建首稿时使用的已确认计划版本。 */
+    private Integer planVersion;
+
     @Schema(description = "标题")
     private String title;
 

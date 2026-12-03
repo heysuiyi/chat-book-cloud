@@ -37,6 +37,18 @@ export function getUserById(id) {
     return request.get('/user/byId', { params: { id } });
 }
 
+export function getPublicProfile(userId) {
+    return request.get(`/user/profile/${userId}`);
+}
+
+export function searchUsers(keyword, page) {
+    return request.get('/user/search', { params: { keyword, page } });
+}
+
+export function getFollowNotifications() {
+    return request.get('/user/follow/notifications');
+}
+
 export function updateUser(data) {
     return request.post('/user/update', data);
 }

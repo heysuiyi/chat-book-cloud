@@ -36,4 +36,7 @@ public class AgentChatResponse {
 
     @Schema(description = "首稿准备度")
     private DraftReadiness draftReadiness;
+
+    /** 本轮完成后的模式与计划版本。 */
+    private WritingNotebook writingNotebook;
 }

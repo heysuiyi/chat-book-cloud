@@ -1,14 +1,12 @@
 package com.putl.agentservice.service.impl;
 
-import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.putl.agentservice.client.engine.StreamingCancelledException;
 import com.putl.agentservice.client.engine.StreamingControl;
 import com.putl.agentservice.constants.AgentStreamEventConstants;
-import com.putl.agentservice.enums.AgentSessionStatus;
-import com.putl.agentservice.mapper.AgentMessageMapper;
-import com.putl.agentservice.mapper.AgentSessionMapper;
-import com.putl.agentservice.mapper.entity.AgentMessageDO;
 import com.putl.agentservice.mapper.entity.AgentSessionDO;
+import com.putl.agentservice.model.vo.WritingPlan;
+import com.putl.articleservice.api.dto.DraftDetailDTO;
+import fun.amireux.chat.book.framework.common.context.UserContext;
 import com.putl.agentservice.model.dto.GenerateDraftRequest;
 import com.putl.agentservice.model.vo.AiInvocationResult;
 import com.putl.agentservice.model.vo.ArticleDraftResult;
@@ -29,7 +27,6 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
-import java.util.List;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
@@ -40,8 +37,7 @@ import java.util.function.Consumer;
 @Service
 public class DraftGenerationServiceImpl implements DraftGenerationService {
 
-    private final AgentSessionMapper agentSessionMapper;
-    private final AgentMessageMapper agentMessageMapper;
+    private final AgentWritingPlanService writingPlans;
     private final ArticleAgentRuntime runtime;
     private final ArticleClient articleClient;
     private final AgentNotebookCacheService agentNotebookCacheService;
@@ -49,16 +45,14 @@ public class DraftGenerationServiceImpl implements DraftGenerationService {
     private final ActiveDraftGenerationRegistry activeDraftGenerationRegistry;
     private final Executor agentChatStreamExecutor;
 
-    public DraftGenerationServiceImpl(AgentSessionMapper agentSessionMapper,
-                                      AgentMessageMapper agentMessageMapper,
+    public DraftGenerationServiceImpl(AgentWritingPlanService writingPlans,
                                       ArticleAgentRuntime runtime,
                                       ArticleClient articleClient,
                                       AgentNotebookCacheService agentNotebookCacheService,
                                       MessagePublisher messagePublisher,
                                       ActiveDraftGenerationRegistry activeDraftGenerationRegistry,
                                       @Qualifier("agentChatStreamExecutor") Executor agentChatStreamExecutor) {
-        this.agentSessionMapper = agentSessionMapper;
-        this.agentMessageMapper = agentMessageMapper;
+        this.writingPlans = writingPlans;
         this.runtime = runtime;
         this.articleClient = articleClient;
         this.agentNotebookCacheService = agentNotebookCacheService;
@@ -69,7 +63,7 @@ public class DraftGenerationServiceImpl implements DraftGenerationService {
 
     @Override
     public DraftGenerateResponse generateDraft(GenerateDraftRequest request) {
-        return doGenerateDraft(request, StreamingControl.noop(), null, null);
+        return doGenerateDraft(UserContext.getUserId(), request, StreamingControl.noop(), null, null);
     }
 
     @Override
@@ -100,9 +94,10 @@ public class DraftGenerationServiceImpl implements DraftGenerationService {
         handle.onCancel(executionThread::interrupt);
         try {
             log.info("Starting agent draft generation. sessionId={}, userId={}", sessionId, handle.getUserId());
-            sendIfActive(handle, AgentStreamEventConstants.ARTIFACT_STARTED, payload(sessionId, "statusText", "正在整理会话上下文..."));
+            sendIfActive(handle, AgentStreamEventConstants.ARTIFACT_STARTED, payload(sessionId, "statusText", "正在读取已确认的计划书..."));
             sendIfActive(handle, AgentStreamEventConstants.ARTIFACT_STATUS, payload(sessionId, "statusText", "正在生成首稿内容..."));
             DraftGenerateResponse response = doGenerateDraft(
+                    handle.getUserId(),
                     request,
                     handle,
                     chunk -> {
@@ -116,6 +111,7 @@ public class DraftGenerationServiceImpl implements DraftGenerationService {
             handle.throwIfCancelled();
             sendIfActive(handle, AgentStreamEventConstants.ARTIFACT_COMPLETED, payload(sessionId,
                     "finalArtifact", finalArtifactPayload(response),
+                    "planVersion", response.getPlanVersion(),
                     "currentScene", response.getCurrentScene(),
                     "nextScene", response.getNextScene(),
                     "assistantAction", response.getAssistantAction(),
@@ -141,22 +137,19 @@ public class DraftGenerationServiceImpl implements DraftGenerationService {
         }
     }
 
-    private DraftGenerateResponse doGenerateDraft(GenerateDraftRequest request,
+    private DraftGenerateResponse doGenerateDraft(String userId, GenerateDraftRequest request,
                                                   StreamingControl streamingControl,
                                                   Consumer<String> chunkConsumer,
                                                   Runnable beforePersistHook) {
         StreamingControl safeStreamingControl = streamingControl == null ? StreamingControl.noop() : streamingControl;
         safeStreamingControl.throwIfCancelled();
-        AgentSessionDO session = requireSession(request);
-        List<AgentMessageDO> messages = agentMessageMapper.selectList(Wrappers.<AgentMessageDO>lambdaQuery()
-                .eq(AgentMessageDO::getSessionId, request.getSessionId())
-                .orderByAsc(AgentMessageDO::getId));
-        NotebookSummary notebook = agentNotebookCacheService.getNotebook(session.getId());
-        AiInvocationResult<ArticleDraftResult> result = runtime.generateDraft(
-                messages,
-                notebook,
-                chunkConsumer,
-                safeStreamingControl);
+        AgentSessionDO session = writingPlans.requireOwnedSession(request == null ? null : request.getSessionId(), userId);
+        Integer planVersion = request.getPlanVersion();
+        WritingPlan plan = writingPlans.requireConfirmedPlan(session, planVersion);
+        if (session.getTargetDraftId() != null) {
+            return existingDraft(session.getId(), session.getTargetDraftId(), planVersion);
+        }
+        AiInvocationResult<ArticleDraftResult> result = runtime.generateDraft(plan, chunkConsumer, safeStreamingControl);
         safeStreamingControl.throwIfCancelled();
         ArticleDraftResult draftResult = requireDraftResult(result, request.getSessionId());
 
@@ -166,11 +159,18 @@ public class DraftGenerationServiceImpl implements DraftGenerationService {
         }
 
         safeStreamingControl.throwIfCancelled();
-        CreateDraftResponse response = createDraft(session, draftResult);
+        AgentWritingPlanService.DraftCommit committed = writingPlans.commitFirstDraft(session.getId(), userId, planVersion, () -> {
+            safeStreamingControl.throwIfCancelled();
+            return createDraft(session, planVersion, draftResult);
+        });
+        if (committed.created() == null || committed.created().isReused()) {
+            return existingDraft(session.getId(), committed.draftId(), planVersion);
+        }
         SceneDecision sceneDecision = updateNotebookAfterDraftGeneration(session.getId());
         return DraftGenerateResponse.builder()
-                .draftId(response.getDraftId())
-                .versionNo(response.getVersionNo())
+                .draftId(committed.draftId())
+                .versionNo(committed.created().getVersionNo())
+                .planVersion(planVersion)
                 .title(draftResult.getTitle())
                 .summary(draftResult.getSummary())
                 .content(draftResult.getContent())
@@ -181,26 +181,37 @@ public class DraftGenerationServiceImpl implements DraftGenerationService {
                 .build();
     }
 
-    private AgentSessionDO requireSession(GenerateDraftRequest request) {
-        if (request == null || request.getSessionId() == null || request.getSessionId() <= 0) {
-            throw new IllegalArgumentException("会话不存在或已失效");
+    private DraftGenerateResponse existingDraft(Integer sessionId, Integer draftId, Integer planVersion) {
+        CommonResult<DraftDetailDTO> result = articleClient.getDraftDetail(draftId);
+        if (result == null || !result.isSuccess() || result.getData() == null) {
+            throw new IllegalStateException("无法读取已生成的草稿，请稍后重试");
         }
-        AgentSessionDO session = agentSessionMapper.selectById(request.getSessionId());
-        if (session == null || session.getStatus() == AgentSessionStatus.DELETED) {
-            throw new IllegalArgumentException("会话不存在或已失效");
-        }
-        return session;
+        DraftDetailDTO draft = result.getData();
+        SceneDecision scene = runtime.draftSaved(agentNotebookCacheService.getNotebook(sessionId));
+        return DraftGenerateResponse.builder()
+                .draftId(draftId)
+                .versionNo(draft.getCurrentVersionNo())
+                .planVersion(planVersion)
+                .title(draft.getTitle())
+                .summary(draft.getSummary())
+                .content(draft.getContent())
+                .currentScene(scene.getCurrentScene())
+                .nextScene(scene.getNextScene())
+                .assistantAction(scene.getAssistantAction())
+                .draftReadiness(scene.getDraftReadiness())
+                .build();
     }
 
-    private CreateDraftResponse createDraft(AgentSessionDO session, ArticleDraftResult result) {
+    private CreateDraftResponse createDraft(AgentSessionDO session, Integer planVersion, ArticleDraftResult result) {
         CreateDraftRequest createDraftRequest = new CreateDraftRequest();
         createDraftRequest.setUserId(session.getUserId());
         createDraftRequest.setSourceSessionId(session.getId());
+        createDraftRequest.setSourcePlanVersion(planVersion);
         createDraftRequest.setTitle(result.getTitle());
         createDraftRequest.setSummary(result.getSummary());
         createDraftRequest.setContent(result.getContent());
         createDraftRequest.setSourceType("CREATE");
-        createDraftRequest.setInstruction("Generate draft from agent session");
+        createDraftRequest.setInstruction("根据已确认的计划书 v" + planVersion + " 生成首稿");
 
         CommonResult<CreateDraftResponse> createDraftResult = articleClient.createDraft(createDraftRequest);
         if (createDraftResult == null) {
@@ -213,10 +224,6 @@ public class DraftGenerationServiceImpl implements DraftGenerationService {
         if (response.getDraftId() == null || response.getVersionNo() == null) {
             throw new IllegalStateException("文章草稿服务返回了不完整的保存结果");
         }
-        agentSessionMapper.updateById(AgentSessionDO.builder()
-                .id(session.getId())
-                .targetDraftId(response.getDraftId())
-                .build());
         return response;
     }
 

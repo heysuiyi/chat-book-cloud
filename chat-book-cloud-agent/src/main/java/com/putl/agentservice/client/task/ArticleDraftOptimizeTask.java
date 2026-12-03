@@ -6,7 +6,7 @@ import com.putl.agentservice.client.engine.ArticleAiRequest;
 import com.putl.agentservice.client.engine.ArticleAiRequestFactory;
 import com.putl.agentservice.client.engine.ArticleAiContext;
 import com.putl.agentservice.client.engine.PromptTemplateService;
-import com.putl.agentservice.config.AnthropicProperties;
+import com.putl.agentservice.config.AgentModelProperties;
 import com.putl.agentservice.constants.PromptTemplateConstants;
 import com.putl.agentservice.model.vo.ArticleDraftResult;
 import org.springframework.stereotype.Component;
@@ -23,7 +23,7 @@ public class ArticleDraftOptimizeTask extends AbstractAnthropicArticleAiTask<Art
      * @param agentMessageAssembler 消息转换器
      * @param aiResponseParser      AI 响应解析器
      */
-    public ArticleDraftOptimizeTask(AnthropicProperties properties,
+    public ArticleDraftOptimizeTask(AgentModelProperties properties,
                                     ArticleAiRequestFactory requestFactory,
                                     PromptTemplateService promptTemplateService,
                                     AgentMessageAssembler agentMessageAssembler,

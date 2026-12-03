@@ -31,5 +31,4 @@
 - 文本消息请按 `{"messageType":"text","content":"...","payload":null}` 的顺序直接输出，并尽早开始写 `content`。
 - interactive_form 请按 `{"messageType":"interactive_form","content":"...","payload":{...}}` 的顺序输出，引导语放进 `content`，不要写到 JSON 外。
 
-当前 notebook 摘要：
-{{notebook_json}}
+当前记事本摘要和写作计划通过消息中的上下文数据提供。

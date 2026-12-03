@@ -146,9 +146,9 @@ const keyword = ref('');
 const signedIn = ref(Boolean(getAccessToken()));
 const profile = ref(null);
 watch([() => route.path, section], ([, current], [, previous]) => {
-    const enteringConversations = current !== previous && (current === 'chat' || current === 'agent');
-    mobileOpen.value = compact.value && enteringConversations;
-    if (!compact.value && enteringConversations) desktopOpen.value = true;
+    const enteringSection = current !== previous;
+    mobileOpen.value = compact.value && enteringSection && (route.name === 'Chat' || current === 'agent');
+    if (!compact.value && enteringSection && (current === 'chat' || current === 'agent')) desktopOpen.value = true;
 }, { immediate: true });
 
 function resizeNavigation(event) {

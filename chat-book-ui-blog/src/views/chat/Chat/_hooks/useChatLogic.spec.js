@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { flushPromises } from '@vue/test-utils';
+import { ref } from 'vue';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { notify } from '@/utils/feedback.js';
 import { getChatHistory, getConversationPreviews, markAsRead } from '@/views/chat/_domain/chat.js';
@@ -33,6 +34,7 @@ vi.mock('@/views/user/_domain/user.js', () => ({ getFriendList: vi.fn() }));
 
 describe('friend conversations', () => {
     let chat;
+    const conversationVisible = ref(true);
     const incoming = { id: 42, from: '12', to: '7', content: 'hello', sentTime: '2026-12-03T08:30:00' };
 
     beforeEach(async () => {
@@ -41,7 +43,8 @@ describe('friend conversations', () => {
         getFriendList.mockResolvedValue([{ userId: 12, username: 'A' }, { userId: 15, username: 'B' }]);
         getConversationPreviews.mockResolvedValue([]);
         getChatHistory.mockResolvedValue([]);
-        chat = useChatLogic();
+        conversationVisible.value = true;
+        chat = useChatLogic(conversationVisible);
         chat.initChat();
         chat.messageList.value = { scrollTop: 0, scrollHeight: 100, clientHeight: 100 };
         await flushPromises();
@@ -89,5 +92,18 @@ describe('friend conversations', () => {
         expect(chat.messages.value).toMatchObject([{ id: 42, sender: 'other' }]);
         expect(markAsRead).toHaveBeenCalledExactlyOnceWith(12, 42);
         expect(chat.friends.value.map(friend => friend.userId)).toEqual([15, 12]);
+    });
+
+    it('marks messages as read only after returning to the conversation pane', async () => {
+        await chat.selectFriend(chat.friends.value[0]);
+        conversationVisible.value = false;
+        transport.listeners.get('CHAT')(incoming);
+        await flushPromises();
+        expect(chat.messages.value).toMatchObject([{ id: 42, sender: 'other' }]);
+        expect(markAsRead).not.toHaveBeenCalled();
+
+        conversationVisible.value = true;
+        await chat.jumpToLatest();
+        expect(markAsRead).toHaveBeenCalledExactlyOnceWith(12, 42);
     });
 });

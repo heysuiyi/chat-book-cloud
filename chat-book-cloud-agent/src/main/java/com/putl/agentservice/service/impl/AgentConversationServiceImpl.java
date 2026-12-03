@@ -7,8 +7,6 @@ import com.putl.agentservice.config.AgentChatProperties;
 import com.putl.agentservice.constants.AgentMessageTypeConstants;
 import com.putl.agentservice.constants.AgentStreamEventConstants;
 import com.putl.agentservice.enums.AgentMessageRole;
-import com.putl.agentservice.enums.AgentSessionStatus;
-import com.putl.agentservice.mapper.AgentSessionMapper;
 import com.putl.agentservice.mapper.AgentMessageMapper;
 import com.putl.agentservice.mapper.entity.AgentMessageDO;
 import com.putl.agentservice.mapper.entity.AgentSessionDO;
@@ -23,7 +21,10 @@ import com.putl.agentservice.model.vo.NotebookSummary;
 import com.putl.agentservice.model.vo.SceneDecision;
 import com.putl.agentservice.runtime.ArticleAgentRuntime;
 import com.putl.agentservice.service.AgentConversationService;
-import com.putl.agentservice.service.AgentNotebookService;
+import com.putl.agentservice.enums.NotebookMode;
+import com.putl.agentservice.model.vo.WritingNotebook;
+import com.putl.agentservice.model.vo.WritingPlan;
+import fun.amireux.chat.book.framework.common.context.UserContext;
 import com.putl.agentservice.service.AgentConversationWindowService;
 import com.putl.agentservice.service.AgentNotebookCacheService;
 import com.putl.articleservice.api.ArticleClient;
@@ -52,11 +53,10 @@ import java.util.concurrent.Executor;
 public class AgentConversationServiceImpl implements AgentConversationService {
 
     private final AgentMessageMapper agentMessageMapper;
-    private final AgentSessionMapper agentSessionMapper;
+    private final AgentWritingPlanService writingPlans;
     private final ArticleAgentRuntime runtime;
     private final AgentConversationWindowService agentConversationWindowService;
     private final AgentNotebookCacheService agentNotebookCacheService;
-    private final AgentNotebookService agentNotebookService;
     private final ArticleClient articleClient;
     private final AgentChatProperties agentChatProperties;
     private final Executor agentChatStreamExecutor;
@@ -64,22 +64,20 @@ public class AgentConversationServiceImpl implements AgentConversationService {
     private final ActiveChatStreamingRegistry activeChatStreamingRegistry;
 
     public AgentConversationServiceImpl(AgentMessageMapper agentMessageMapper,
-                                        AgentSessionMapper agentSessionMapper,
+                                        AgentWritingPlanService writingPlans,
                                         ArticleAgentRuntime runtime,
                                         AgentConversationWindowService agentConversationWindowService,
                                         AgentNotebookCacheService agentNotebookCacheService,
-                                        AgentNotebookService agentNotebookService,
                                         ArticleClient articleClient,
                                         AgentChatProperties agentChatProperties,
                                         ActiveChatStreamingRegistry activeChatStreamingRegistry,
                                         MessagePublisher messagePublisher,
                                         @Qualifier("agentChatStreamExecutor") Executor agentChatStreamExecutor) {
         this.agentMessageMapper = agentMessageMapper;
-        this.agentSessionMapper = agentSessionMapper;
+        this.writingPlans = writingPlans;
         this.runtime = runtime;
         this.agentConversationWindowService = agentConversationWindowService;
         this.agentNotebookCacheService = agentNotebookCacheService;
-        this.agentNotebookService = agentNotebookService;
         this.articleClient = articleClient;
         this.agentChatProperties = agentChatProperties;
         this.activeChatStreamingRegistry = activeChatStreamingRegistry;
@@ -89,7 +87,7 @@ public class AgentConversationServiceImpl implements AgentConversationService {
 
     @Override
     public AgentChatResponse chat(AgentChatRequest request) {
-        ChatExecutionResult result = executeChat(request, ignored -> { }, StreamingControl.noop(), new StreamingChatPreviewState());
+        ChatExecutionResult result = executeChat(UserContext.getUserId(), request, ignored -> { }, StreamingControl.noop(), new StreamingChatPreviewState());
         return AgentChatResponse.builder()
                 .reply(result.assistantMessage().getContent())
                 .message(toMessageVO(result.assistantMessage()))
@@ -98,13 +96,15 @@ public class AgentConversationServiceImpl implements AgentConversationService {
                 .switchReason(result.sceneDecision().getSwitchReason())
                 .assistantAction(result.sceneDecision().getAssistantAction())
                 .draftReadiness(result.sceneDecision().getDraftReadiness())
+                .writingNotebook(result.writingNotebook())
                 .build();
     }
 
     @Override
     public SseEmitter chatStream(AgentChatRequest request) {
         SseEmitter emitter = new SseEmitter(Math.max(1000L, agentChatProperties.getStreamTimeoutMs()));
-        agentChatStreamExecutor.execute(() -> doChatStream(request, emitter));
+        String userId = UserContext.getUserId();
+        agentChatStreamExecutor.execute(() -> doChatStream(userId, request, emitter));
         return emitter;
     }
 
@@ -124,12 +124,13 @@ public class AgentConversationServiceImpl implements AgentConversationService {
                 sessionId, userId, handle != null);
     }
 
-    private ChatExecutionResult executeChat(AgentChatRequest request,
+    private ChatExecutionResult executeChat(String userId, AgentChatRequest request,
                                             java.util.function.Consumer<String> previewConsumer,
                                             StreamingControl streamingControl,
                                             StreamingChatPreviewState previewState) {
         PreparedUserMessage preparedUserMessage = prepareUserMessage(request);
-        AgentSessionDO session = requireSession(request == null ? null : request.getSessionId());
+        AgentSessionDO session = writingPlans.requireOwnedSession(request == null ? null : request.getSessionId(), userId);
+        WritingNotebook writingNotebook = writingPlans.snapshot(session);
         NotebookSummary currentNotebook = agentNotebookCacheService.getNotebook(session.getId());
         DraftDetailDTO draftDetail = loadDraftDetail(session);
         List<AgentMessageDO> recentMessages = agentConversationWindowService.getRecentMessages(request.getSessionId());
@@ -147,6 +148,7 @@ public class AgentConversationServiceImpl implements AgentConversationService {
                 session,
                 messages,
                 currentNotebook,
+                writingNotebook,
                 draftDetail,
                 chunk -> handleStreamingChunk(chunk, previewConsumer, previewState),
                 streamingControl);
@@ -165,16 +167,14 @@ public class AgentConversationServiceImpl implements AgentConversationService {
                 aiReply.getTokenInput(),
                 aiReply.getTokenOutput(),
                 aiReply.getLatencyMs());
-        agentConversationWindowService.appendMessage(request.getSessionId(), messages, assistantMessage);
-        NotebookSummary stabilizedNotebook = safelyRefreshNotebook(
-                request.getSessionId(),
-                currentNotebook,
-                routedScene,
-                draftDetail != null);
-        SceneDecision finalizedScene = runtime.completeTurn(routedScene, stabilizedNotebook, draftDetail != null);
+        List<AgentMessageDO> completedMessages = agentConversationWindowService.appendMessage(
+                request.getSessionId(), messages, assistantMessage);
+        NotebookRefresh refreshed = refreshNotebook(session, writingNotebook, completedMessages,
+                currentNotebook, routedScene, draftDetail != null);
+        SceneDecision finalizedScene = runtime.completeTurn(routedScene, refreshed.summary(), draftDetail != null);
         StreamingChatSummary streamSummary = buildStreamSummary(previewState, resolution);
         logChatStreamTelemetry(request == null ? null : request.getSessionId(), aiReply, assistant, streamSummary);
-        return new ChatExecutionResult(aiReply, assistantMessage, finalizedScene, streamSummary);
+        return new ChatExecutionResult(aiReply, assistantMessage, finalizedScene, refreshed.writingNotebook(), streamSummary);
     }
 
     private AgentMessageDO saveMessage(Integer sessionId,
@@ -199,11 +199,11 @@ public class AgentConversationServiceImpl implements AgentConversationService {
         return message;
     }
 
-    private void doChatStream(AgentChatRequest request, SseEmitter emitter) {
+    private void doChatStream(String userId, AgentChatRequest request, SseEmitter emitter) {
         try {
             sendEvent(emitter, AgentStreamEventConstants.MESSAGE_STARTED, startPayload(request == null ? null : request.getSessionId()));
             StreamingChatPreviewState previewState = new StreamingChatPreviewState();
-            ChatExecutionResult result = executeChat(request, preview ->
+            ChatExecutionResult result = executeChat(userId, request, preview ->
                     sendEvent(emitter, AgentStreamEventConstants.MESSAGE_DELTA, payload(request == null ? null : request.getSessionId(), "delta", preview)),
                     StreamingControl.noop(),
                     previewState);
@@ -225,7 +225,7 @@ public class AgentConversationServiceImpl implements AgentConversationService {
         try {
             sendStart(userId, sessionId);
             StreamingChatPreviewState previewState = new StreamingChatPreviewState();
-            ChatExecutionResult result = executeChat(request, preview ->
+            ChatExecutionResult result = executeChat(userId, request, preview ->
                     sendDelta(userId, sessionId, preview), handle, previewState);
             messagePublisher.sendToUser(userId, WebSocketResult.of(AgentStreamEventConstants.MESSAGE_COMPLETED, donePayload(request, result)));
         } catch (StreamingCancelledException ex) {
@@ -430,6 +430,7 @@ public class AgentConversationServiceImpl implements AgentConversationService {
         payload.put("switchReason", defaultText(result.sceneDecision().getSwitchReason()));
         payload.put("assistantAction", result.sceneDecision().getAssistantAction());
         payload.put("draftReadiness", result.sceneDecision().getDraftReadiness());
+        payload.put("writingNotebook", result.writingNotebook());
         payload.put("usage", usagePayload(result.aiReply()));
         payload.put("telemetry", telemetryPayload(result.streamSummary()));
         return payload;
@@ -482,17 +483,6 @@ public class AgentConversationServiceImpl implements AgentConversationService {
         return StringUtils.hasText(value) ? value : defaultText(fallback);
     }
 
-    private AgentSessionDO requireSession(Integer sessionId) {
-        if (sessionId == null || sessionId <= 0) {
-            throw new IllegalArgumentException("会话不存在或已失效");
-        }
-        AgentSessionDO session = agentSessionMapper.selectById(sessionId);
-        if (session == null || session.getStatus() == AgentSessionStatus.DELETED) {
-            throw new IllegalArgumentException("会话不存在或已失效");
-        }
-        return session;
-    }
-
     private DraftDetailDTO loadDraftDetail(AgentSessionDO session) {
         if (session == null || session.getTargetDraftId() == null || session.getTargetDraftId() <= 0) {
             return null;
@@ -504,21 +494,25 @@ public class AgentConversationServiceImpl implements AgentConversationService {
         return draftResult.getData();
     }
 
-    private NotebookSummary safelyRefreshNotebook(Integer sessionId,
-                                                  NotebookSummary fallbackNotebook,
-                                                  SceneDecision sceneDecision,
-                                                  boolean hasDraftContext) {
+    private NotebookRefresh refreshNotebook(AgentSessionDO session, WritingNotebook writingNotebook,
+                                            List<AgentMessageDO> messages, NotebookSummary previous,
+                                            SceneDecision scene, boolean hasDraft) {
+        NotebookSummary summary = previous;
+        WritingNotebook plan = writingNotebook;
         try {
-            NotebookSummary refreshedNotebook = agentNotebookService.refreshNotebook(sessionId);
-            NotebookSummary stabilizedNotebook = runtime.updateNotebook(refreshedNotebook, sceneDecision, hasDraftContext);
-            agentNotebookCacheService.saveNotebook(sessionId, stabilizedNotebook);
-            return stabilizedNotebook;
+            NotebookSummary candidate = runtime.summarize(messages, previous, writingNotebook);
+            if (candidate != null) {
+                summary = candidate;
+                if (writingNotebook.mode() == NotebookMode.CHAT) {
+                    plan = writingPlans.propose(session, WritingPlan.fromNotebook(candidate));
+                }
+            }
         } catch (Exception ex) {
-            log.warn("Failed to refresh notebook after chat. sessionId={}, reason={}", sessionId, ex.getMessage(), ex);
-            NotebookSummary stabilizedNotebook = runtime.updateNotebook(fallbackNotebook, sceneDecision, hasDraftContext);
-            agentNotebookCacheService.saveNotebook(sessionId, stabilizedNotebook);
-            return stabilizedNotebook;
+            log.warn("Failed to refresh notebook after chat. sessionId={}", session.getId(), ex);
         }
+        NotebookSummary stabilized = runtime.updateNotebook(summary, scene, hasDraft);
+        agentNotebookCacheService.saveNotebook(session.getId(), stabilized);
+        return new NotebookRefresh(stabilized, plan);
     }
 
     private AgentAssistantMessage normalizeAssistantMessage(AgentAssistantMessage message) {
@@ -771,7 +765,11 @@ public class AgentConversationServiceImpl implements AgentConversationService {
     private record ChatExecutionResult(AiInvocationResult<AgentAssistantMessage> aiReply,
                                        AgentMessageDO assistantMessage,
                                        SceneDecision sceneDecision,
+                                       WritingNotebook writingNotebook,
                                        StreamingChatSummary streamSummary) {
+    }
+
+    private record NotebookRefresh(NotebookSummary summary, WritingNotebook writingNotebook) {
     }
 
     private record AssistantMessageResolution(AgentAssistantMessage message,

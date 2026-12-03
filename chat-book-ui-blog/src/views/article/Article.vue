@@ -99,6 +99,9 @@ const followLabel = computed(() => {
     if (authorRelation.value === 0) {
         return '已关注';
     }
+    if (authorRelation.value === -2) {
+        return '回关';
+    }
     return '关注';
 });
 

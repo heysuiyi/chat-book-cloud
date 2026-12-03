@@ -172,6 +172,10 @@ export function getUserArticlePage(pageNo, pageSize) {
     return request.post('/article/userArticlePage', { pageNo, pageSize });
 }
 
+export function getAuthorArticlePage(userId, pageNo, pageSize) {
+    return request.get('/article/authorArticlePage', { params: { userId, pageNo, pageSize } });
+}
+
 export function getCreatorDashboard() {
     return request.get('/article/creator/dashboard');
 }

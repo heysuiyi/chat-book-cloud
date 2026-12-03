@@ -7,10 +7,10 @@
                 class="primary-action-btn"
                 type="primary"
                 :loading="store.generatingDraft"
-                :disabled="!store.hasMessages || store.chatting || store.loadingSession || deletingActiveSession || store.hasPendingInteractiveForm || (!store.isDraftReady && store.currentScene !== 'EDIT')"
+                :disabled="store.chatting || store.loadingSession || deletingActiveSession || !store.canGenerateFirstDraft"
                 @click="store.createDraftFromSession"
             >
-                {{ store.generateButtonLabel }}
+                按计划生成首稿
             </UiButton>
         </div>
 
@@ -175,7 +175,7 @@ const writingStarters = [
     { label: '搭建提纲', icon: List, tone: 'blue', instruction: '帮我搭一个文章提纲，说明每一节要解决什么问题。' }
 ];
 const showWelcome = computed(() => !store.hasMessages && !store.loadingSession);
-const showDraftAction = computed(() => store.hasMessages || store.generatingDraft);
+const showDraftAction = computed(() => store.canGenerateFirstDraft || store.generatingDraft);
 const deletingActiveSession = computed(() => Boolean(store.deletingSessionId && store.deletingSessionId === store.sessionId));
 const inputDisabled = computed(() => (
     store.loadingSession || store.creatingSession || store.generatingDraft || store.hasPendingInteractiveForm || deletingActiveSession.value
@@ -336,8 +336,9 @@ onBeforeUnmount(() => {
     display: flex;
     align-items: center;
     gap: 12px;
-    min-height: 48px;
-    padding: 6px clamp(16px, 3vw, 32px);
+    min-height: var(--workspace-toolbar-min-height);
+    padding-block: var(--workspace-toolbar-padding-block);
+    padding-inline: clamp(16px, 3vw, 32px);
 }
 
 .chat-title {

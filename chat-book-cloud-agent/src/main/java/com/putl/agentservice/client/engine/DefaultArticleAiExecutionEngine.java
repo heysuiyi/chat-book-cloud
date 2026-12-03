@@ -1,6 +1,6 @@
 package com.putl.agentservice.client.engine;
 
-import com.putl.agentservice.config.AnthropicProperties;
+import com.putl.agentservice.config.AgentModelProperties;
 import com.putl.agentservice.model.vo.AiInvocationResult;
 import org.springframework.stereotype.Component;
 
@@ -15,7 +15,7 @@ public class DefaultArticleAiExecutionEngine implements ArticleAiExecutionEngine
 
     private final ArticleModelProvider provider;
 
-    public DefaultArticleAiExecutionEngine(ArticleModelProviderFactory factory, AnthropicProperties properties) {
+    public DefaultArticleAiExecutionEngine(ArticleModelProviderFactory factory, AgentModelProperties properties) {
         this.provider = factory.resolve(properties.getProvider());
     }
 
@@ -30,6 +30,10 @@ public class DefaultArticleAiExecutionEngine implements ArticleAiExecutionEngine
         StreamingControl control = streamingControl == null ? StreamingControl.noop() : streamingControl;
         control.throwIfCancelled();
         ArticleAiRequest request = task.createRequest(context);
+        if (context.getRuntimeInstructions() != null && !context.getRuntimeInstructions().isBlank()) {
+            String taskPrompt = request.getSystemPrompt() == null ? "" : request.getSystemPrompt();
+            request = request.withSystemPrompt(taskPrompt + "\n\n" + context.getRuntimeInstructions());
+        }
         AiInvocationResult<String> raw = chunkConsumer == null
                 ? provider.execute(request)
                 : provider.executeStream(request, chunkConsumer, control);

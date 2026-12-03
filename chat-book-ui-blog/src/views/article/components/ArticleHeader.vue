@@ -7,7 +7,8 @@
         </div>
 
         <div v-if="article.title" class="article-header-meta">
-            <div class="author-strip">
+            <component :is="article.userId ? RouterLink : 'div'" class="author-strip"
+                :to="article.userId ? { name: 'PublicProfile', params: { userId: article.userId } } : undefined">
                 <UiAvatar :size="36" :src="article.authorAvatar" class="author-avatar">
                     {{ (article.userName || '作').slice(0, 1) }}
                 </UiAvatar>
@@ -18,7 +19,7 @@
                         <span v-if="article.viewCount != null">阅读 {{ article.viewCount }}</span>
                     </div>
                 </div>
-            </div>
+            </component>
         </div>
     </header>
 </template>
@@ -26,6 +27,7 @@
 <script setup>
 import UiAvatar from '@/components/ui/UiAvatar.vue';
 import { computed } from 'vue';
+import { RouterLink } from 'vue-router';
 import { ARTICLE_TYPE_NAMES, CREATION_STATEMENT_NAMES } from '@/constants';
 import { boardForCategory, boardLocation } from '../_domain/boards.js';
 
@@ -56,6 +58,9 @@ const metaBadges = computed(() => {
 </script>
 
 <style scoped>
+a.author-strip { color: inherit; text-decoration: none; }
+a.author-strip:hover .author-name { text-decoration: underline; }
+
 .article-board-link {
     display: inline-block;
     margin-bottom: var(--space-3);

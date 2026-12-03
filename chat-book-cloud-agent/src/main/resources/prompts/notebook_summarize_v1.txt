@@ -2,7 +2,7 @@
 
 输出要求：
 1. 只输出 JSON，不要任何解释，不要 Markdown 代码块。
-2. JSON 结构必须严格为 {"goal":"...","currentScene":"DISCUSS|LEARN|DRAFT|EDIT|null","userIntent":"...","facts":["..."],"knowledgePoints":["..."],"openQuestions":["..."],"outline":["..."],"styleRules":["..."],"editingTargets":["..."],"draftReadiness":"NOT_READY|PARTIAL|READY|null","nextSuggestedAction":"ASK|TEACH|SUGGEST_DRAFT|GENERATE_DRAFT|EDIT_DRAFT|null","summary":"..."}。
+2. JSON 结构必须严格为 {"goal":"...","audience":"...","currentScene":"DISCUSS|LEARN|DRAFT|EDIT|null","userIntent":"...","facts":["..."],"knowledgePoints":["..."],"openQuestions":["..."],"outline":["..."],"styleRules":["..."],"editingTargets":["..."],"draftReadiness":"NOT_READY|PARTIAL|READY|null","nextSuggestedAction":"ASK|TEACH|SUGGEST_DRAFT|GENERATE_DRAFT|EDIT_DRAFT|null","summary":"..."}。
 3. facts 只保留已在会话中确认的信息；未确认内容不要放进 facts。
 4. knowledgePoints 记录当前适合继续学习、讲解或写作引用的核心知识点。
 5. openQuestions 记录仍需用户确认或待补证据的问题。

@@ -152,6 +152,7 @@ create table article_draft
     id                 int auto_increment primary key,
     user_id            int                                    not null comment '用户ID',
     source_session_id  int                                    null comment '来源会话ID',
+    source_plan_version int                                   null comment '已确认的来源计划版本',
     title              varchar(255) default ''                not null comment '当前标题',
     summary            text                                   null comment '当前摘要',
     content            longtext                               null comment '当前正文',
@@ -160,7 +161,8 @@ create table article_draft
     create_time        datetime     default CURRENT_TIMESTAMP not null comment '创建时间',
     update_time        datetime     default CURRENT_TIMESTAMP not null on update CURRENT_TIMESTAMP comment '更新时间',
     key idx_article_draft_user_id (user_id),
-    key idx_article_draft_source_session_id (source_session_id)
+    key idx_article_draft_source_session_id (source_session_id),
+    unique key uk_article_draft_source_plan (source_session_id, source_plan_version)
 )
     comment '文章草稿表' row_format = DYNAMIC;
 
@@ -169,6 +171,7 @@ create table article_draft_version
     id          int auto_increment primary key,
     draft_id    int                                    not null comment '草稿ID',
     version_no  int                                    not null comment '版本号',
+    base_version_no int                                 null comment '产生该候选内容时所使用的草稿版本',
     source_type varchar(16)                            not null comment 'CREATE/OPTIMIZE/USER_EDIT/MCP_CREATE',
     instruction text                                   null comment '生成或优化指令',
     title       varchar(255) default ''                not null comment '标题',

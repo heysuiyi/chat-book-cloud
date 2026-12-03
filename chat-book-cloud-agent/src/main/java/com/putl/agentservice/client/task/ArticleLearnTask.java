@@ -5,17 +5,16 @@ import com.putl.agentservice.client.engine.AiResponseParser;
 import com.putl.agentservice.client.engine.ArticleAiRequest;
 import com.putl.agentservice.client.engine.ArticleAiRequestFactory;
 import com.putl.agentservice.client.engine.ArticleAiContext;
-import com.putl.agentservice.config.AnthropicProperties;
+import com.putl.agentservice.config.AgentModelProperties;
 import com.putl.agentservice.constants.PromptTemplateConstants;
 import com.putl.agentservice.model.vo.AgentAssistantMessage;
 import org.springframework.stereotype.Component;
 
-import java.util.Map;
 
 @Component
 public class ArticleLearnTask extends AbstractAnthropicArticleAiTask<AgentAssistantMessage> {
 
-    public ArticleLearnTask(AnthropicProperties properties,
+    public ArticleLearnTask(AgentModelProperties properties,
                             ArticleAiRequestFactory requestFactory,
                             com.putl.agentservice.client.engine.PromptTemplateService promptTemplateService,
                             AgentMessageAssembler agentMessageAssembler,
@@ -39,9 +38,11 @@ public class ArticleLearnTask extends AbstractAnthropicArticleAiTask<AgentAssist
                 chatModel(),
                 chatMaxTokens(),
                 0.2,
-                renderTemplate(PromptTemplateConstants.ARTICLE_LEARN, Map.of(
-                        "notebook_json", prettyJson(normalizeNotebook(context.getNotebookSummary()))
-                )));
+                loadTemplate(PromptTemplateConstants.ARTICLE_LEARN));
+        builder.addUserMessage("当前记事本数据:\n" + prettyJson(normalizeNotebook(context.getNotebookSummary())));
+        if (context.getWritingPlan() != null) {
+            builder.addUserMessage("当前写作计划数据:\n" + prettyJson(context.getWritingPlan()));
+        }
         agentMessageAssembler.toArticleMessages(context.getMessages()).forEach(builder::addMessage);
         return builder.build();
     }

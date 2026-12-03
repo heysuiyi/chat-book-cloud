@@ -30,5 +30,4 @@
 - 当 `messageType` 为 `text` 时，`agent_preview` 与 JSON 里的 `content` 保持语义一致，能完全一致时就直接一致。
 - 当 `messageType` 为 `interactive_form` 时，`agent_preview` 保持一句简短引导语，结构化细节放在 `payload`。
 
-当前 notebook 摘要：
-{{notebook_json}}
+当前记事本摘要和写作计划通过消息中的上下文数据提供。

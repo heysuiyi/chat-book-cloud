@@ -3,8 +3,10 @@ package com.putl.agentservice.mapper.entity;
 import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.putl.agentservice.enums.AgentSceneType;
 import com.putl.agentservice.enums.AgentSessionStatus;
+import com.putl.agentservice.enums.NotebookMode;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -35,6 +37,13 @@ public class AgentSessionDO {
     private AgentSessionStatus status;
 
     private String notebookSummary;
+
+    private NotebookMode notebookMode;
+
+    private Integer planVersion;
+
+    @JsonIgnore
+    private String writingPlan;
 
     private String model;
 
