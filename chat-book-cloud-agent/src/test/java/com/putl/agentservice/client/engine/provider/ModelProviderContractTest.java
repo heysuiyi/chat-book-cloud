@@ -162,6 +162,32 @@ class ModelProviderContractTest {
         }
     }
 
+    @Test
+    void managedSnapshotReplacesStartupCredentialForAllProviders() {
+        var sdk = new MessagesProviderConfiguration();
+        var anthropic = sdk.anthropicClient(properties);
+        var miniMax = sdk.miniMaxClient(properties);
+        try {
+            for (ModelProvider provider : List.of(new OpenAiModelProvider(properties, json),
+                    new DeepSeekModelProvider(properties, json), sdk.anthropicProvider(anthropic, properties),
+                    sdk.miniMaxProvider(miniMax, properties))) {
+                var snapshot = new AgentModelProperties.Provider();
+                var defaults = properties.settings(provider.id());
+                snapshot.setBaseUrl(defaults.getBaseUrl());
+                snapshot.setApiKey("rotated-fixture-" + provider.id());
+                var request = ModelRequest.builder().model(defaults.getModel().getChat()).maxOutputTokens(5000)
+                        .addUserMessage("write").build();
+                assertEquals("visible", provider.execute(request, snapshot).getData());
+                String expected = "rotated-fixture-" + provider.id();
+                if (provider.id().equals("openai") || provider.id().equals("deepseek")) expected = "Bearer " + expected;
+                assertEquals(expected, seen.get(seen.size() - 1).auth());
+            }
+        } finally {
+            anthropic.close();
+            miniMax.close();
+        }
+    }
+
     private AiInvocationResult<String> invoke(DefaultModelTaskExecutor engine, String id, String model, String effort) {
         return engine.execute(new ModelTask<String>() {
             @Override public String taskCode() { return "fixture"; }

@@ -251,7 +251,7 @@ function clearSearch() {
 .quiet-button { display: inline-block; }
 .pagination { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 18px; }
 
-.article-browser :is(a, button, input, select):focus-visible {
+.article-browser :is(a, button, select):focus-visible {
     outline: 2px solid var(--color-primary);
     outline-offset: 2px;
 }

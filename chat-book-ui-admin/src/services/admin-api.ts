@@ -353,6 +353,37 @@ function mapInteractionReviewStats(stats: BackendInteractionReviewStats): Intera
   };
 }
 
+export type ModelTaskDefaults = { chat: string; notebook: string; generate: string; optimize: string };
+
+export type ManagedModelProvider = {
+  id: string; label: string; version: number; enabled: boolean; configured: boolean;
+  models: ModelTaskDefaults; manualModels: string[]; updatedBy?: string; updatedAt?: string;
+};
+
+export type ModelConfiguration = {
+  defaultProvider: string; defaultVersion: number; providers: ManagedModelProvider[];
+};
+
+export function getModelConfiguration() {
+  return requestBrowser<ModelConfiguration>("/agent/admin/model-config");
+}
+
+export function saveModelDefault(providerId: string, version: number) {
+  return requestBrowser<ModelConfiguration>("/agent/admin/model-config/default", {
+    method: "PUT", body: JSON.stringify({ providerId, version })
+  });
+}
+
+/** The write-only apiKey is only sent when the operator supplies a replacement. */
+export function saveModelProvider(id: string, value: {
+  version: number; enabled: boolean; models: ModelTaskDefaults; manualModels: string[];
+  apiKey?: string; clearApiKey: boolean;
+}) {
+  return requestBrowser<ManagedModelProvider>(`/agent/admin/model-config/providers/${encodeURIComponent(id)}`, {
+    method: "PUT", body: JSON.stringify(value)
+  });
+}
+
 export function loginAdmin(username: string, password: string) {
   return requestBrowser<LoginVO>(
     "/user/account/login/password",

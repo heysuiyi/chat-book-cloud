@@ -17,6 +17,14 @@ import java.util.*;
 @Slf4j
 public class JwtUtil {
 
+    /** Require a deployment-specific HS256 key shared by the issuer and its verifiers. */
+    public static String requireSigningSecret(String secret) {
+        if (secret == null || secret.isBlank() || secret.getBytes(java.nio.charset.StandardCharsets.UTF_8).length < 32) {
+            throw new IllegalStateException("CHAT_BOOK_JWT_SECRET must be a deployment-specific secret of at least 32 bytes");
+        }
+        return secret;
+    }
+
     public static final String TOKEN_TYPE_ACCESS  = "access";
     public static final String TOKEN_TYPE_REFRESH = "refresh";
 

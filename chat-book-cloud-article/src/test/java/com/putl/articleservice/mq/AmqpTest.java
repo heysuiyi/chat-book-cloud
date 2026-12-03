@@ -6,7 +6,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 
-@SpringBootTest
+@SpringBootTest(properties = "CHAT_BOOK_JWT_SECRET=local-test-only-jwt-credential-32-bytes")
 public class AmqpTest {
 
     @MockBean

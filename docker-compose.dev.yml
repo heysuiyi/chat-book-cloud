@@ -7,6 +7,7 @@ services:
     ports:
       - "8080:8080"
     environment:
+      CHAT_BOOK_JWT_SECRET: ${CHAT_BOOK_JWT_SECRET:-}
       SPRING_PROFILES_ACTIVE: dev
       NACOS_SERVER_ADDR: ${NACOS_SERVER_ADDR:-10.0.0.2:8848}
       NACOS_USERNAME: ${NACOS_USERNAME:-nacos}
@@ -32,6 +33,9 @@ services:
     ports:
       - "8087:8087"
     environment:
+      SYSTEM_CONFIG_KEY_DIRECTORY: /run/secrets/system-config
+      SYSTEM_CONFIG_ACTIVE_KEY_ID: ${SYSTEM_CONFIG_ACTIVE_KEY_ID:-}
+      CHAT_BOOK_JWT_SECRET: ${CHAT_BOOK_JWT_SECRET:-}
       SPRING_PROFILES_ACTIVE: dev
       NACOS_SERVER_ADDR: ${NACOS_SERVER_ADDR:-10.0.0.2:8848}
       NACOS_USERNAME: ${NACOS_USERNAME:-nacos}
@@ -67,6 +71,8 @@ services:
       ANTHROPIC_GENERATE_MODEL: ${ANTHROPIC_GENERATE_MODEL:-claude-sonnet-4-6}
       ANTHROPIC_OPTIMIZE_MODEL: ${ANTHROPIC_OPTIMIZE_MODEL:-claude-sonnet-4-6}
       ANTHROPIC_NOTEBOOK_MODEL: ${ANTHROPIC_NOTEBOOK_MODEL:-claude-sonnet-4-6}
+    volumes:
+      - ./deploy/secrets/system-config:/run/secrets/system-config:ro
     networks:
       - chat-book-net
 
@@ -78,6 +84,7 @@ services:
     ports:
       - "8083:8083"
     environment:
+      CHAT_BOOK_JWT_SECRET: ${CHAT_BOOK_JWT_SECRET:-}
       SPRING_PROFILES_ACTIVE: dev
       NACOS_SERVER_ADDR: ${NACOS_SERVER_ADDR:-10.0.0.2:8848}
       NACOS_USERNAME: ${NACOS_USERNAME:-nacos}
@@ -112,6 +119,7 @@ services:
     ports:
       - "8082:8082"
     environment:
+      CHAT_BOOK_JWT_SECRET: ${CHAT_BOOK_JWT_SECRET:-}
       SPRING_PROFILES_ACTIVE: dev
       NACOS_SERVER_ADDR: ${NACOS_SERVER_ADDR:-10.0.0.2:8848}
       NACOS_USERNAME: ${NACOS_USERNAME:-nacos}
@@ -163,6 +171,7 @@ services:
     ports:
       - "8084:8084"
     environment:
+      CHAT_BOOK_JWT_SECRET: ${CHAT_BOOK_JWT_SECRET:-}
       SPRING_PROFILES_ACTIVE: dev
       NACOS_SERVER_ADDR: ${NACOS_SERVER_ADDR:-10.0.0.2:8848}
       NACOS_USERNAME: ${NACOS_USERNAME:-nacos}
@@ -194,6 +203,7 @@ services:
     ports:
       - "8085:8085"
     environment:
+      CHAT_BOOK_JWT_SECRET: ${CHAT_BOOK_JWT_SECRET:-}
       SPRING_PROFILES_ACTIVE: dev
       NACOS_SERVER_ADDR: ${NACOS_SERVER_ADDR:-10.0.0.2:8848}
       NACOS_USERNAME: ${NACOS_USERNAME:-nacos}

@@ -19,6 +19,8 @@
       </dl>
     </section>
 
+    <ModelConfigPanel />
+
     <section class="panel">
       <div class="panel-header">
         <h2>服务与接口</h2>
@@ -37,6 +39,7 @@
 
 <script setup lang="ts">
 import { onMounted, ref } from "vue";
+import ModelConfigPanel from "@/views/ModelConfigPanel.vue";
 import { dashboardServices } from "@/data/admin-config";
 import { BrowserApiError, getDashboardSnapshot } from "@/services/admin-api";
 import type { DashboardSnapshot } from "@/types/admin";

@@ -4,6 +4,8 @@ import com.putl.agentservice.client.engine.request.ModelRequest;
 import com.putl.agentservice.client.engine.stream.StreamingCancelledException;
 import com.putl.agentservice.client.engine.stream.StreamingControl;
 import com.anthropic.client.AnthropicClient;
+import com.anthropic.client.okhttp.AnthropicOkHttpClient;
+import java.util.Objects;
 import com.anthropic.core.http.StreamResponse;
 import com.anthropic.errors.AnthropicServiceException;
 import com.anthropic.models.messages.ContentBlock;
@@ -13,6 +15,7 @@ import com.anthropic.models.messages.MessageDeltaUsage;
 import com.anthropic.models.messages.RawContentBlockDelta;
 import com.anthropic.models.messages.RawMessageStreamEvent;
 import com.putl.agentservice.config.ModelVendor;
+import com.putl.agentservice.config.AgentModelProperties;
 import com.putl.agentservice.model.vo.AiInvocationResult;
 import org.springframework.util.StringUtils;
 
@@ -24,11 +27,12 @@ import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
 /** Anthropic 和 MiniMax 共用的 Messages 请求及流式响应处理。 */
-abstract class MessagesModelClient {
+abstract class MessagesModelClient implements AutoCloseable {
 
     private final ModelVendor vendor;
     private final AnthropicClient anthropicClient;
     private final MessagesRequestFactory requestFactory;
+    private ManagedClient managedClient;
 
     /**
      * 构造使用指定厂商客户端的 Messages 执行器
@@ -50,11 +54,21 @@ abstract class MessagesModelClient {
      * @return AI 调用结果，包含响应文本、token 消耗和延迟
      */
     public AiInvocationResult<String> execute(ModelRequest request) {
-        MessageCreateParams params = requestFactory.toParams(request);
+        return execute(anthropicClient, requestFactory.toParams(request));
+    }
+
+    public AiInvocationResult<String> execute(ModelRequest request, AgentModelProperties.Provider snapshot) {
+        MessageCreateParams params = new MessagesRequestFactory(snapshot).toParams(request);
+        try (ClientLease lease = borrow(snapshot)) {
+            return execute(lease.entry.client, params);
+        }
+    }
+
+    private AiInvocationResult<String> execute(AnthropicClient client, MessageCreateParams params) {
         Instant startedAt = Instant.now();
         Message response;
         try {
-            response = anthropicClient.messages().create(params);
+            response = client.messages().create(params);
         } catch (AnthropicServiceException ex) {
             throw providerError(ex);
         }
@@ -70,7 +84,80 @@ abstract class MessagesModelClient {
     public AiInvocationResult<String> executeStream(ModelRequest request,
                                                     Consumer<String> chunkConsumer,
                                                     StreamingControl streamingControl) {
-        MessageCreateParams params = requestFactory.toParams(request);
+        return stream(anthropicClient, requestFactory.toParams(request), chunkConsumer, streamingControl);
+    }
+
+    public AiInvocationResult<String> executeStream(ModelRequest request, Consumer<String> chunkConsumer,
+                                                    StreamingControl streamingControl, AgentModelProperties.Provider snapshot) {
+        MessageCreateParams params = new MessagesRequestFactory(snapshot).toParams(request);
+        try (ClientLease lease = borrow(snapshot)) {
+            return stream(lease.entry.client, params, chunkConsumer, streamingControl);
+        }
+    }
+
+    /** Reuse matching SDK clients and let in-flight calls finish before releasing replaced clients. */
+    private synchronized ClientLease borrow(AgentModelProperties.Provider settings) {
+        var previous = managedClient;
+        if (previous == null || !previous.matches(settings)) {
+            Integer timeout = settings.getTimeoutMs();
+            var client = AnthropicOkHttpClient.builder().baseUrl(settings.getBaseUrl())
+                    .apiKey(settings.getApiKey()).timeout(Duration.ofMillis(Math.max(1000, timeout == null ? 300000 : timeout)))
+                    .build();
+            managedClient = new ManagedClient(client, settings.getBaseUrl(), settings.getApiKey(), timeout);
+            retire(previous);
+        }
+        managedClient.users++;
+        return new ClientLease(managedClient);
+    }
+
+    private void retire(ManagedClient client) {
+        if (client == null) return;
+        client.retired = true;
+        if (client.users == 0) client.client.close();
+    }
+
+    @Override
+    public synchronized void close() {
+        retire(managedClient);
+        managedClient = null;
+    }
+
+    private final class ClientLease implements AutoCloseable {
+        private final ManagedClient entry;
+        private ClientLease(ManagedClient entry) { this.entry = entry; }
+
+        @Override
+        public void close() {
+            synchronized (MessagesModelClient.this) {
+                entry.users--;
+                if (entry.users == 0 && entry.retired) entry.client.close();
+            }
+        }
+    }
+
+    private static final class ManagedClient {
+        private final AnthropicClient client;
+        private final String url;
+        private final String key;
+        private final Integer timeout;
+        private int users;
+        private boolean retired;
+
+        private ManagedClient(AnthropicClient client, String url, String key, Integer timeout) {
+            this.client = client;
+            this.url = url;
+            this.key = key;
+            this.timeout = timeout;
+        }
+
+        private boolean matches(AgentModelProperties.Provider settings) {
+            return Objects.equals(url, settings.getBaseUrl()) && Objects.equals(key, settings.getApiKey())
+                    && Objects.equals(timeout, settings.getTimeoutMs());
+        }
+    }
+
+    private AiInvocationResult<String> stream(AnthropicClient client, MessageCreateParams params,
+                                             Consumer<String> chunkConsumer, StreamingControl streamingControl) {
         Instant startedAt = Instant.now();
         StringBuilder content = new StringBuilder();
         AtomicInteger tokenInput = new AtomicInteger(0);
@@ -79,7 +166,7 @@ abstract class MessagesModelClient {
         Consumer<String> safeChunkConsumer = chunkConsumer == null ? ignored -> { } : chunkConsumer;
         StreamingControl safeStreamingControl = streamingControl == null ? StreamingControl.noop() : streamingControl;
         safeStreamingControl.throwIfCancelled();
-        try (StreamResponse<RawMessageStreamEvent> streamResponse = anthropicClient.messages().createStreaming(params)) {
+        try (StreamResponse<RawMessageStreamEvent> streamResponse = client.messages().createStreaming(params)) {
             safeStreamingControl.onCancel(streamResponse::close);
             var eventIterator = streamResponse.stream().iterator();
             while (eventIterator.hasNext()) {

@@ -6,6 +6,8 @@ import com.putl.agentservice.client.engine.provider.ModelProviderRegistry;
 import com.putl.agentservice.client.engine.request.ModelRequest;
 import com.putl.agentservice.client.engine.stream.StreamingControl;
 import com.putl.agentservice.config.AgentModelProperties;
+import com.putl.agentservice.configuration.ManagedModelConfiguration;
+import org.springframework.beans.factory.annotation.Autowired;
 import com.putl.agentservice.model.vo.AiInvocationResult;
 import com.putl.agentservice.model.dto.AgentModelSelection;
 import org.springframework.util.StringUtils;
@@ -23,9 +25,17 @@ public class DefaultModelTaskExecutor implements ModelTaskExecutor {
     private final ModelProviderRegistry providerRegistry;
     private final AgentModelProperties properties;
     private final ModelCatalogService catalog;
+    private final ManagedModelConfiguration managed;
 
     public DefaultModelTaskExecutor(ModelProviderRegistry providerRegistry, AgentModelProperties properties,
                                            ModelCatalogService catalog) {
+        this(providerRegistry, properties, catalog, null);
+    }
+
+    @Autowired
+    public DefaultModelTaskExecutor(ModelProviderRegistry providerRegistry, AgentModelProperties properties,
+                                    ModelCatalogService catalog, ManagedModelConfiguration managed) {
+        this.managed = managed;
         this.providerRegistry = providerRegistry;
         this.properties = properties;
         this.catalog = catalog;
@@ -48,14 +58,31 @@ public class DefaultModelTaskExecutor implements ModelTaskExecutor {
         }
         AgentModelSelection selection = context.getModelSelection();
         String providerId = selection != null && StringUtils.hasText(selection.providerId())
-                ? selection.providerId() : properties.defaultProviderId();
+                ? selection.providerId() : managed == null ? properties.defaultProviderId() : managed.defaultProvider();
         ModelProvider provider = providerRegistry.resolve(providerId);
-        if (selection != null) {
-            request = applySelection(provider.id(), selection, request);
+        var snapshot = managed == null ? null : managed.provider(provider.id());
+        if (snapshot != null && !snapshot.usable()) {
+            throw new IllegalStateException("所选厂商已禁用或 API Key 未配置");
         }
-        AiInvocationResult<String> raw = chunkConsumer == null
-                ? provider.execute(request)
-                : provider.executeStream(request, chunkConsumer, control);
+        if (selection != null) {
+            request = applySelection(provider.id(), selection, request, snapshot);
+        } else if (snapshot != null) {
+            var model = snapshot.settings().getModel();
+            String id = switch (task.taskCode()) {
+                case "article_generate" -> model.getGenerate();
+                case "notebook_summarize" -> model.getNotebook();
+                case "article_optimize", "article_editor_assist", "draft_edit_step", "draft_edit_review", "article_summary" -> model.getOptimize();
+                default -> model.getChat();
+            };
+            request = request.withModel(id, request.getEffort(), request.getThinkingMode(), request.getMaxOutputTokens());
+        }
+        AiInvocationResult<String> raw;
+        if (snapshot == null) {
+            raw = chunkConsumer == null ? provider.execute(request) : provider.executeStream(request, chunkConsumer, control);
+        } else {
+            raw = chunkConsumer == null ? provider.execute(request, snapshot.settings())
+                    : provider.executeStream(request, chunkConsumer, control, snapshot.settings());
+        }
         control.throwIfCancelled();
         return new AiInvocationResult<>(
                 task.parseResponse(raw.getData()),
@@ -65,11 +92,12 @@ public class DefaultModelTaskExecutor implements ModelTaskExecutor {
                 raw.getModel());
     }
 
-    private ModelRequest applySelection(String provider, AgentModelSelection selection, ModelRequest request) {
-        if (!catalog.configured(provider)) throw new IllegalArgumentException("所选厂商的 API Key 未配置");
+    private ModelRequest applySelection(String provider, AgentModelSelection selection, ModelRequest request,
+                                        ManagedModelConfiguration.ProviderSnapshot snapshot) {
+        if (snapshot == null && !catalog.configured(provider)) throw new IllegalArgumentException("所选厂商的 API Key 未配置");
         String id = StringUtils.hasText(selection.modelId()) ? selection.modelId().strip()
-                : properties.settings(provider).getModel().getChat();
-        ModelCatalogService.Model model = catalog.model(provider, id);
+                : (snapshot == null ? properties.settings(provider) : snapshot.settings()).getModel().getChat();
+        ModelCatalogService.Model model = catalog.model(provider, id, snapshot == null ? 0 : snapshot.version());
         String effort = StringUtils.hasText(selection.effort()) ? selection.effort() : null;
         if (effort != null && !model.efforts().contains(effort)) {
             throw new IllegalArgumentException("该模型不支持所选思考强度");

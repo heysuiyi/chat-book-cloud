@@ -518,6 +518,20 @@ npm run build
 
 ### Agent 服务说明
 
+管理员可在后台「系统接入 → Agent 模型配置」设置默认厂商、任务模型、手动模型目录和 API Key。
+已有库先执行 [Agent 配置迁移](chat-book-cloud-agent/src/main/resources/db/migrate-system-config.sql)。
+各后端服务使用同一份部署专用 `CHAT_BOOK_JWT_SECRET`，至少 32 字节。切换签名密钥后，原登录令牌需要重新签发。
+
+配置值使用 AES-256-GCM 加密后持久化到 MySQL。为 Agent 配置 `SYSTEM_CONFIG_ACTIVE_KEY_ID`
+和 `SYSTEM_CONFIG_KEY_DIRECTORY`。目录内的 `<key-id>.key` 文件保存 32 字节随机密钥的 Base64 表示。
+Compose 从 `deploy/secrets/system-config` 只读挂载，密钥文件由部署侧提供。
+轮换时先部署新密钥文件，再切换 active ID，然后在后台重新保存默认项和各厂商配置。
+密钥 ID 对应的文件内容保持固定，旧密钥保留到相关记录和备份不再需要解密。
+
+Redis 缓存加密的默认厂商配置和公开的模型目录，厂商调用前从 MySQL 读取启停状态和当前凭证。
+仅当配置表尚无该厂商记录时使用部署环境中的厂商配置。通过后台清除密钥后，环境里的旧凭证也不会被启用。
+
+
 - Agent 服务使用独立数据库 `chat_book_agent`
 - Prompt 模板位于 `chat-book-cloud-agent/src/main/resources/prompts/`
 - 流式聊天接口使用 `text/event-stream`

@@ -46,9 +46,14 @@ public class DeepSeekModelProvider implements ModelProvider {
 
     @Override
     public AiInvocationResult<String> execute(ModelRequest request) {
+        return execute(request, settings);
+    }
+
+    @Override
+    public AiInvocationResult<String> execute(ModelRequest request, AgentModelProperties.Provider snapshot) {
         Instant start = Instant.now();
         try {
-            HttpResponse<String> response = http.send(call(request, false), HttpResponse.BodyHandlers.ofString());
+            HttpResponse<String> response = http.send(call(request, false, snapshot), HttpResponse.BodyHandlers.ofString());
             requireSuccess(response.statusCode());
             JsonNode root = json.readTree(response.body());
             return result(request, root.path("choices").path(0).path("message").path("content").asText(""),
@@ -64,10 +69,16 @@ public class DeepSeekModelProvider implements ModelProvider {
     @Override
     public AiInvocationResult<String> executeStream(ModelRequest request, Consumer<String> chunkConsumer,
                                                     StreamingControl control) {
+        return executeStream(request, chunkConsumer, control, settings);
+    }
+
+    @Override
+    public AiInvocationResult<String> executeStream(ModelRequest request, Consumer<String> chunkConsumer,
+                                                    StreamingControl control, AgentModelProperties.Provider snapshot) {
         Instant start = Instant.now();
         try {
             control.throwIfCancelled();
-            HttpResponse<InputStream> response = http.send(call(request, true), HttpResponse.BodyHandlers.ofInputStream());
+            HttpResponse<InputStream> response = http.send(call(request, true, snapshot), HttpResponse.BodyHandlers.ofInputStream());
             try (InputStream body = response.body();
                  BufferedReader reader = new BufferedReader(new InputStreamReader(body, StandardCharsets.UTF_8))) {
                 control.onCancel(() -> close(body));
@@ -109,7 +120,7 @@ public class DeepSeekModelProvider implements ModelProvider {
         }
     }
 
-    private HttpRequest call(ModelRequest request, boolean stream) throws java.io.IOException {
+    private HttpRequest call(ModelRequest request, boolean stream, AgentModelProperties.Provider settings) throws java.io.IOException {
         if (!StringUtils.hasText(settings.getApiKey())) throw new IllegalStateException("DEEPSEEK_API_KEY 未配置");
         List<Map<String, String>> messages = new ArrayList<>();
         if (StringUtils.hasText(request.getSystemPrompt())) {

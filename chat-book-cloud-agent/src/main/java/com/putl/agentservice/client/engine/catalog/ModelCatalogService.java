@@ -4,6 +4,9 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.putl.agentservice.config.AgentModelProperties;
 import com.putl.agentservice.config.ModelVendor;
+import com.putl.agentservice.configuration.ManagedModelConfiguration;
+import com.putl.agentservice.configuration.ModelConfigurationCache;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
@@ -32,12 +35,22 @@ public class ModelCatalogService {
 
     private final AgentModelProperties properties;
     private final ObjectMapper json;
+    private final ManagedModelConfiguration managed;
+    private final ModelConfigurationCache shared;
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
     private final Map<String, CachedCatalog> cached = new ConcurrentHashMap<>();
 
     public ModelCatalogService(AgentModelProperties properties, ObjectMapper json) {
+        this(properties, json, null, null);
+    }
+
+    @Autowired
+    public ModelCatalogService(AgentModelProperties properties, ObjectMapper json,
+                               ManagedModelConfiguration managed, ModelConfigurationCache shared) {
         this.properties = properties;
         this.json = json;
+        this.managed = managed;
+        this.shared = shared;
     }
 
     /**
@@ -46,10 +59,12 @@ public class ModelCatalogService {
      * @return 固定厂商及其配置状态
      */
     public Providers providers() {
-        return new Providers(properties.defaultProviderId(), Arrays.stream(ModelVendor.values())
-                .map(vendor -> new Provider(vendor.id(), vendor.displayName(), configured(vendor.id()), vendor.dynamicCatalog(),
-                        model(vendor.id(), properties.settings(vendor.id()).getModel().getChat())))
-                .toList());
+        return new Providers(managed == null ? properties.defaultProviderId() : managed.defaultProvider(),
+                Arrays.stream(ModelVendor.values()).map(vendor -> {
+                    var snapshot = snapshot(vendor.id());
+                    return new Provider(vendor.id(), vendor.displayName(), snapshot.usable(), vendor.dynamicCatalog(),
+                            model(vendor.id(), snapshot.settings().getModel().getChat(), snapshot.version()));
+                }).toList());
     }
 
     /**
@@ -60,18 +75,31 @@ public class ModelCatalogService {
      */
     public Catalog list(String id) {
         ModelVendor vendor = ModelVendor.resolve(id);
-        if (!vendor.dynamicCatalog() || !configured(vendor.id())) return new Catalog("preset", presets(vendor.id()));
+        var snapshot = snapshot(vendor.id());
+        if (!vendor.dynamicCatalog() || !snapshot.usable()) return new Catalog("preset", presets(vendor.id(), snapshot));
         return cached.compute(vendor.id(), (key, old) -> {
             Instant now = Instant.now();
-            if (old != null && now.isBefore(old.expiresAt())) return old;
+            var distributed = sharedCatalog(key, snapshot.version());
+            if (distributed != null) return new CachedCatalog(snapshot.version(), distributed, now);
+            if (old != null && old.version() == snapshot.version() && now.isBefore(old.expiresAt())) return old;
+            Catalog result;
+            Duration ttl;
             try {
-                return new CachedCatalog(new Catalog("dynamic", discover(key)), now.plus(CACHE_TTL));
+                List<Model> discovered = discover(key, snapshot.settings());
+                Map<String, Model> merged = new LinkedHashMap<>();
+                discovered.forEach(model -> merged.put(model.id(), model));
+                snapshot.manualModels().forEach(idValue -> merged.putIfAbsent(idValue, fallbackModel(key, idValue)));
+                result = new Catalog("dynamic", List.copyOf(merged.values()));
+                ttl = CACHE_TTL;
             } catch (InterruptedException ex) {
                 Thread.currentThread().interrupt();
-                return new CachedCatalog(new Catalog("fallback", presets(key)), now.plusSeconds(10));
+                return new CachedCatalog(snapshot.version(), new Catalog("fallback", presets(key, snapshot)), now);
             } catch (IOException | RuntimeException ex) {
-                return new CachedCatalog(new Catalog("fallback", presets(key)), now.plusSeconds(30));
+                result = new Catalog("fallback", presets(key, snapshot));
+                ttl = Duration.ofSeconds(30);
             }
+            saveShared(key, snapshot.version(), result, ttl);
+            return new CachedCatalog(snapshot.version(), result, now.plus(ttl));
         }).catalog();
     }
 
@@ -85,11 +113,17 @@ public class ModelCatalogService {
      * @throws IllegalArgumentException 厂商或 ID 无效
      */
     public Model model(String provider, String id) {
+        return model(provider, id, snapshot(provider).version());
+    }
+
+    /** 查找与调用快照版本相同的目录，运行时不会触发远程拉取。 */
+    public Model model(String provider, String id, long version) {
         provider = ModelVendor.resolve(provider).id();
         if (id == null || !MODEL_ID.matcher(id).matches()) throw new IllegalArgumentException("模型 ID 格式无效");
         CachedCatalog entry = cached.get(provider);
-        if (entry != null) {
-            for (Model model : entry.catalog().models()) {
+        Catalog directory = entry != null && entry.version() == version ? entry.catalog() : sharedCatalog(provider, version);
+        if (directory != null) {
+            for (Model model : directory.models()) {
                 if (id.equals(model.id())) return model;
             }
         }
@@ -97,11 +131,35 @@ public class ModelCatalogService {
     }
 
     public boolean configured(String id) {
-        return StringUtils.hasText(properties.settings(id).getApiKey());
+        return snapshot(id).usable();
     }
 
-    private List<Model> discover(String provider) throws IOException, InterruptedException {
-        var settings = properties.settings(provider);
+    private ManagedModelConfiguration.ProviderSnapshot snapshot(String id) {
+        return managed == null ? new ManagedModelConfiguration.ProviderSnapshot(0, true,
+                properties.settings(ModelVendor.resolve(id).id()), List.of(), null, null) : managed.provider(id);
+    }
+
+    private Catalog sharedCatalog(String provider, long version) {
+        if (shared == null) return null;
+        return shared.get("catalog:" + provider + ":" + version).map(value -> {
+            try {
+                return json.readValue(value, Catalog.class);
+            } catch (IOException ex) {
+                return null;
+            }
+        }).orElse(null);
+    }
+
+    private void saveShared(String provider, long version, Catalog catalog, Duration ttl) {
+        if (shared == null) return;
+        try {
+            shared.put("catalog:" + provider + ":" + version, version, json.writeValueAsString(catalog), ttl);
+        } catch (IOException ignored) {
+            // The current request still has the fetched directory.
+        }
+    }
+
+    private List<Model> discover(String provider, AgentModelProperties.Provider settings) throws IOException, InterruptedException {
         String base = settings.getBaseUrl().replaceFirst("/+$", "");
         String endpoint = base + ("deepseek".equals(provider) || base.endsWith("/v1") ? "/models" : "/v1/models");
         Map<String, Model> models = new LinkedHashMap<>();
@@ -167,7 +225,7 @@ public class ModelCatalogService {
         return id.matches("(gpt-[456]|o[134]).*") && !id.matches(".*(audio|realtime|transcribe|search|tts).*");
     }
 
-    private List<Model> presets(String provider) {
+    private List<Model> presets(String provider, ManagedModelConfiguration.ProviderSnapshot snapshot) {
         List<String> ids = switch (provider) {
             case "minimax" -> List.of("MiniMax-M4", "MiniMax-M3.1-Flash", "MiniMax-M3", "MiniMax-M2.7");
             case "deepseek" -> List.of("deepseek-flash", "deepseek-v4-pro");
@@ -176,7 +234,8 @@ public class ModelCatalogService {
             default -> throw new IllegalArgumentException("未知模型厂商");
         };
         return java.util.stream.Stream.concat(
-                        java.util.stream.Stream.of(properties.settings(provider).getModel().getChat()), ids.stream())
+                        java.util.stream.Stream.of(snapshot.settings().getModel().getChat()),
+                        java.util.stream.Stream.concat(ids.stream(), snapshot.manualModels().stream()))
                 .filter(StringUtils::hasText).distinct().map(id -> fallbackModel(provider, id)).toList();
     }
 
@@ -239,5 +298,5 @@ public class ModelCatalogService {
      */
     public record Model(String id, String label, List<String> efforts, String thinkingMode, Integer maxOutputTokens) {}
 
-    private record CachedCatalog(Catalog catalog, Instant expiresAt) {}
+    private record CachedCatalog(long version, Catalog catalog, Instant expiresAt) {}
 }

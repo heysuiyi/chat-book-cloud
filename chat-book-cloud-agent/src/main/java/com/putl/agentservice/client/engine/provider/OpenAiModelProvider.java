@@ -46,16 +46,21 @@ public class OpenAiModelProvider implements ModelProvider {
         this.settings = properties.settings(ModelVendor.OPENAI.id());
         this.objectMapper = objectMapper;
         this.httpClient = HttpClient.newBuilder()
-                .connectTimeout(Duration.ofMillis(timeoutMs()))
+                .connectTimeout(Duration.ofMillis(timeoutMs(settings)))
                 .build();
     }
 
     @Override
     public AiInvocationResult<String> execute(ModelRequest request) {
+        return execute(request, settings);
+    }
+
+    @Override
+    public AiInvocationResult<String> execute(ModelRequest request, AgentModelProperties.Provider snapshot) {
         Instant startedAt = Instant.now();
         try {
             HttpResponse<String> response = httpClient.send(
-                    httpRequest(request, false),
+                    httpRequest(request, false, snapshot),
                     HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
             ensureSuccess(response.statusCode());
             JsonNode root = objectMapper.readTree(response.body());
@@ -78,6 +83,12 @@ public class OpenAiModelProvider implements ModelProvider {
     public AiInvocationResult<String> executeStream(ModelRequest request,
                                                     Consumer<String> chunkConsumer,
                                                     StreamingControl streamingControl) {
+        return executeStream(request, chunkConsumer, streamingControl, settings);
+    }
+
+    @Override
+    public AiInvocationResult<String> executeStream(ModelRequest request, Consumer<String> chunkConsumer,
+                                                    StreamingControl streamingControl, AgentModelProperties.Provider snapshot) {
         Instant startedAt = Instant.now();
         StringBuilder content = new StringBuilder();
         AtomicInteger tokenInput = new AtomicInteger(0);
@@ -88,7 +99,7 @@ public class OpenAiModelProvider implements ModelProvider {
         safeStreamingControl.throwIfCancelled();
         try {
             HttpResponse<InputStream> response = httpClient.send(
-                    httpRequest(request, true),
+                    httpRequest(request, true, snapshot),
                     HttpResponse.BodyHandlers.ofInputStream());
             try (InputStream body = response.body();
                  BufferedReader reader = new BufferedReader(new InputStreamReader(body, StandardCharsets.UTF_8))) {
@@ -145,11 +156,11 @@ public class OpenAiModelProvider implements ModelProvider {
         }
     }
 
-    private HttpRequest httpRequest(ModelRequest request, boolean stream) throws Exception {
-        validateApiKeyConfigured();
-        String body = objectMapper.writeValueAsString(buildPayload(request, stream));
-        return HttpRequest.newBuilder(responsesUri())
-                .timeout(Duration.ofMillis(timeoutMs()))
+    private HttpRequest httpRequest(ModelRequest request, boolean stream, AgentModelProperties.Provider settings) throws Exception {
+        validateApiKeyConfigured(settings);
+        String body = objectMapper.writeValueAsString(buildPayload(request, stream, settings));
+        return HttpRequest.newBuilder(responsesUri(settings))
+                .timeout(Duration.ofMillis(timeoutMs(settings)))
                 .header("Authorization", "Bearer " + settings.getApiKey())
                 .header("Content-Type", "application/json")
                 .header("Accept", stream ? "text/event-stream" : "application/json")
@@ -157,7 +168,7 @@ public class OpenAiModelProvider implements ModelProvider {
                 .build();
     }
 
-    private Map<String, Object> buildPayload(ModelRequest request, boolean stream) {
+    private Map<String, Object> buildPayload(ModelRequest request, boolean stream, AgentModelProperties.Provider settings) {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("model", request.getModel());
         payload.put("instructions", request.getSystemPrompt());
@@ -215,7 +226,7 @@ public class OpenAiModelProvider implements ModelProvider {
         return text;
     }
 
-    private URI responsesUri() {
+    private URI responsesUri(AgentModelProperties.Provider settings) {
         String baseUrl = settings.getBaseUrl();
         String normalized = StringUtils.hasText(baseUrl) ? baseUrl.stripTrailing() : "https://api.openai.com";
         while (normalized.endsWith("/")) {
@@ -225,7 +236,7 @@ public class OpenAiModelProvider implements ModelProvider {
         return URI.create(normalized + path);
     }
 
-    private void validateApiKeyConfigured() {
+    private void validateApiKeyConfigured(AgentModelProperties.Provider settings) {
         if (!StringUtils.hasText(settings.getApiKey())) {
             throw new IllegalStateException("OPENAI_API_KEY 未配置，无法调用 OpenAI Responses API");
         }
@@ -244,7 +255,7 @@ public class OpenAiModelProvider implements ModelProvider {
         }
     }
 
-    private long timeoutMs() {
+    private long timeoutMs(AgentModelProperties.Provider settings) {
         Integer configured = settings.getTimeoutMs();
         return configured == null ? 300000L : Math.max(1L, configured);
     }

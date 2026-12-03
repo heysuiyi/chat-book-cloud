@@ -4,6 +4,7 @@ import com.putl.agentservice.client.engine.request.ModelRequest;
 import com.putl.agentservice.client.engine.stream.StreamingCancelledException;
 import com.putl.agentservice.client.engine.stream.StreamingControl;
 import com.putl.agentservice.model.vo.AiInvocationResult;
+import com.putl.agentservice.config.AgentModelProperties;
 
 import java.util.function.Consumer;
 
@@ -43,4 +44,14 @@ public interface ModelProvider {
     AiInvocationResult<String> executeStream(ModelRequest request,
                                              Consumer<String> chunkConsumer,
                                              StreamingControl control);
+
+    /**
+     * 发起使用该次数据库快照的请求。snapshot 由调用方完成禁用和凭证检查，
+     * 适配器不得切换到启动时的凭证。
+     */
+    AiInvocationResult<String> execute(ModelRequest request, AgentModelProperties.Provider snapshot);
+
+    /** 使用同一次请求快照发起流式调用，取消及正文回调遵循通用流式契约。 */
+    AiInvocationResult<String> executeStream(ModelRequest request, Consumer<String> consumer,
+                                             StreamingControl control, AgentModelProperties.Provider snapshot);
 }
