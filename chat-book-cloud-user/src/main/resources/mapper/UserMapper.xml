@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.putl.userservice.mapper.UserMapper">
+    <sql id="userViewColumns">
+        p.id, u.id AS userId, p.username, u.email, p.photo, p.profile,
+        CASE WHEN p.role = 0 THEN 'user' ELSE 'admin' END AS role, u.status
+    </sql>
+
+    <select id="findUserView" resultType="com.putl.userservice.controller.vo.UserVO">
+        SELECT <include refid="userViewColumns"/>
+        FROM user u LEFT JOIN user_info p ON p.user_id = u.id
+        WHERE u.id = #{id}
+    </select>
+
+    <select id="findUserViews" resultType="com.putl.userservice.controller.vo.UserVO">
+        SELECT <include refid="userViewColumns"/>
+        FROM user u JOIN user_info p ON p.user_id = u.id
+        WHERE u.id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </select>
+
+    <select id="findUserPage" resultType="com.putl.userservice.controller.vo.UserVO">
+        SELECT <include refid="userViewColumns"/>
+        FROM user u JOIN user_info p ON p.user_id = u.id
+        <where>
+            <if test="status != null">AND u.status = #{status}</if>
+            <if test="role != null">AND p.role = #{role}</if>
+            <if test="keyword != null">
+                <bind name="pattern" value="'%' + keyword + '%'"/>
+                AND (u.email LIKE #{pattern} OR p.username LIKE #{pattern})
+            </if>
+        </where>
+        ORDER BY u.create_time DESC, u.id DESC
+    </select>
+</mapper>

@@ -5,8 +5,11 @@ import com.putl.articleservice.controller.vo.ArticleListVO;
 import com.putl.articleservice.enums.ArticleStatus;
 import com.putl.articleservice.mapper.ArticleMapper;
 import com.putl.articleservice.mapper.entity.ArticleDO;
+import com.putl.articleservice.service.AuthorTagService;
+import com.putl.articleservice.service.SystemTagService;
 import com.putl.articleservice.utils.PageResult;
 import com.putl.interactionservice.api.InteractionClient;
+import com.putl.userservice.api.UserClient;
 import fun.amireux.chat.book.framework.common.pojo.CommonResult;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -19,6 +22,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.Arrays;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -29,6 +33,8 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
@@ -63,7 +69,7 @@ class ArticlePagePageServiceImplTest {
         ReflectionTestUtils.setField(service, "interactionClient", interactionClient);
         ReflectionTestUtils.setField(service, "env", ENV);
 
-        when(redisTemplate.opsForZSet()).thenReturn(zSetOperations);
+        lenient().when(redisTemplate.opsForZSet()).thenReturn(zSetOperations);
     }
 
     @Test
@@ -214,6 +220,27 @@ class ArticlePagePageServiceImplTest {
         assertThat(result.getList()).extracting(ArticleListVO::getId)
             .containsExactly(25);
         verify(service, never()).getHotPage(1, 5);
+    }
+
+    @Test
+    void keepsListFieldsFromThePageQueryWithoutReloadingArticles() {
+        ReflectionTestUtils.setField(service, "userClient", mock(UserClient.class));
+        ReflectionTestUtils.setField(service, BaseAbstractArticle.class, "interactionClient", interactionClient, InteractionClient.class);
+        ReflectionTestUtils.setField(service, BaseAbstractArticle.class, "authorTagService", mock(AuthorTagService.class), AuthorTagService.class);
+        ReflectionTestUtils.setField(service, BaseAbstractArticle.class, "systemTagService", mock(SystemTagService.class), SystemTagService.class);
+        LocalDateTime updateTime = LocalDateTime.of(2026, 7, 20, 10, 0);
+        ArticleDO article = ArticleDO.builder().id(13).userId(3).contentType(1)
+                .status(ArticleStatus.PUBLISHED).updateTime(updateTime).build();
+        when(articleMapper.selectCustomizePage(any(), any())).thenReturn(new PageResult<>(List.of(article), 1L));
+
+        PageResult<ArticleListVO> result = service.getNewPage(1, 10);
+
+        assertThat(result.getList()).singleElement().satisfies(row -> {
+            assertThat(row.getContentType()).isEqualTo(1);
+            assertThat(row.getStatus()).isEqualTo(ArticleStatus.PUBLISHED.getStatus());
+            assertThat(row.getUpdateTime()).isEqualTo(updateTime);
+        });
+        verify(articleMapper, never()).selectBatchIds(anyList());
     }
 
     private void stubRankedArticleMapping() {

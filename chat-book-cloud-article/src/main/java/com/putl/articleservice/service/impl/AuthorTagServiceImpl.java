@@ -13,6 +13,7 @@ import com.putl.articleservice.mapper.entity.ArticleAuthorTagRelDO;
 import com.putl.articleservice.mapper.entity.AuthorTagDO;
 import com.putl.articleservice.service.AuthorTagService;
 import com.putl.articleservice.utils.PageResult;
+import com.putl.articleservice.utils.TagNameUtils;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DuplicateKeyException;
@@ -27,7 +28,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.function.Function;
 import java.util.stream.Collectors;
 
 @Slf4j
@@ -49,7 +49,7 @@ public class AuthorTagServiceImpl implements AuthorTagService {
         if (StringUtils.hasText(keyword)) {
             wrapper.and(w -> w.like(AuthorTagDO::getName, keyword.trim())
                     .or()
-                    .like(AuthorTagDO::getNormalizedName, normalizeTagName(keyword)));
+                    .like(AuthorTagDO::getNormalizedName, TagNameUtils.cleanAuthorTagName(keyword)));
         }
         wrapper.orderByDesc(AuthorTagDO::getUpdateTime).orderByDesc(AuthorTagDO::getId);
 
@@ -69,7 +69,7 @@ public class AuthorTagServiceImpl implements AuthorTagService {
         wrapper.eq(AuthorTagDO::getStatus, TagStatus.ACTIVE.name())
                 .and(w -> w.like(AuthorTagDO::getName, keyword.trim())
                         .or()
-                        .like(AuthorTagDO::getNormalizedName, normalizeTagName(keyword)))
+                        .like(AuthorTagDO::getNormalizedName, TagNameUtils.cleanAuthorTagName(keyword)))
                 .orderByDesc(AuthorTagDO::getUpdateTime)
                 .last("limit " + effectiveLimit);
         return toAuthorTagVOs(authorTagMapper.selectList(wrapper));
@@ -117,17 +117,10 @@ public class AuthorTagServiceImpl implements AuthorTagService {
 
     @Override
     public List<String> getArticleAuthorTags(Integer articleId) {
-        List<Integer> authorTagIds = articleAuthorTagRelMapper.selectAuthorTagIdsByArticleId(articleId);
-        if (authorTagIds == null || authorTagIds.isEmpty()) {
+        if (articleId == null) {
             return Collections.emptyList();
         }
-        Map<Integer, AuthorTagDO> tagMap = authorTagMapper.selectBatchIds(authorTagIds).stream()
-                .collect(Collectors.toMap(AuthorTagDO::getId, Function.identity(), (left, right) -> left));
-        return authorTagIds.stream()
-                .map(tagMap::get)
-                .filter(tag -> tag != null && TagStatus.ACTIVE.name().equals(tag.getStatus()))
-                .map(AuthorTagDO::getName)
-                .toList();
+        return getArticleAuthorTagMap(List.of(articleId)).getOrDefault(articleId, Collections.emptyList());
     }
 
     @Override
@@ -135,53 +128,7 @@ public class AuthorTagServiceImpl implements AuthorTagService {
         if (articleIds == null || articleIds.isEmpty()) {
             return Collections.emptyMap();
         }
-
-        Map<Integer, List<Integer>> articleTagIdMap = articleAuthorTagRelMapper.selectAuthorTagIdMapByArticleIds(articleIds);
-        if (articleTagIdMap.isEmpty()) {
-            return Collections.emptyMap();
-        }
-
-        Set<Integer> authorTagIds = articleTagIdMap.values().stream()
-                .flatMap(List::stream)
-                .collect(Collectors.toCollection(LinkedHashSet::new));
-        Map<Integer, AuthorTagDO> tagMap = authorTagMapper.selectBatchIds(authorTagIds).stream()
-                .collect(Collectors.toMap(AuthorTagDO::getId, Function.identity(), (left, right) -> left));
-
-        Map<Integer, List<String>> result = new LinkedHashMap<>();
-        for (Map.Entry<Integer, List<Integer>> entry : articleTagIdMap.entrySet()) {
-            List<String> names = entry.getValue().stream()
-                    .map(tagMap::get)
-                    .filter(tag -> tag != null && TagStatus.ACTIVE.name().equals(tag.getStatus()))
-                    .map(AuthorTagDO::getName)
-                    .toList();
-            result.put(entry.getKey(), names);
-        }
-        return result;
-    }
-
-    @Override
-    public List<Integer> getArticleIdsByAuthorTagName(String authorTagName) {
-        String cleanedName = cleanAuthorTagName(authorTagName);
-        if (!StringUtils.hasText(cleanedName)) {
-            return Collections.emptyList();
-        }
-
-        AuthorTagDO authorTag = authorTagMapper.selectOne(new LambdaQueryWrapper<AuthorTagDO>()
-                .eq(AuthorTagDO::getName, cleanedName)
-                .eq(AuthorTagDO::getStatus, TagStatus.ACTIVE.name())
-                .last("limit 1"));
-        if (authorTag == null) {
-            return Collections.emptyList();
-        }
-        return articleAuthorTagRelMapper.selectArticleIdsByAuthorTagId(authorTag.getId());
-    }
-
-    @Override
-    public List<Integer> getArticleIdsByAuthorTagIds(List<Integer> authorTagIds) {
-        if (authorTagIds == null || authorTagIds.isEmpty()) {
-            return Collections.emptyList();
-        }
-        return articleAuthorTagRelMapper.selectArticleIdsByAuthorTagIds(authorTagIds);
+        return articleAuthorTagRelMapper.selectArticleTagNameMap(articleIds);
     }
 
     private List<AuthorTagVO> toAuthorTagVOs(List<AuthorTagDO> tags) {
@@ -216,7 +163,7 @@ public class AuthorTagServiceImpl implements AuthorTagService {
 
         AuthorTagDO authorTagDO = AuthorTagDO.builder()
                 .name(tagName)
-                .normalizedName(normalizeTagName(tagName))
+                .normalizedName(TagNameUtils.cleanAuthorTagName(tagName))
                 .creatorId(creatorId)
                 .status(TagStatus.ACTIVE.name())
                 .build();
@@ -246,7 +193,7 @@ public class AuthorTagServiceImpl implements AuthorTagService {
         List<String> result = new ArrayList<>();
         Set<String> deduplicated = new LinkedHashSet<>();
         for (String rawTag : rawTags) {
-            String cleaned = cleanAuthorTagName(rawTag);
+            String cleaned = TagNameUtils.cleanAuthorTagName(rawTag);
             if (!StringUtils.hasText(cleaned)) {
                 continue;
             }
@@ -262,16 +209,5 @@ public class AuthorTagServiceImpl implements AuthorTagService {
             throw new BusinessException(400, "每篇文章最多只能设置5个作者标签");
         }
         return result;
-    }
-
-    private String cleanAuthorTagName(String rawTag) {
-        if (!StringUtils.hasText(rawTag)) {
-            return "";
-        }
-        return rawTag.trim().replaceAll("\\s+", " ");
-    }
-
-    private String normalizeTagName(String rawTag) {
-        return cleanAuthorTagName(rawTag);
     }
 }

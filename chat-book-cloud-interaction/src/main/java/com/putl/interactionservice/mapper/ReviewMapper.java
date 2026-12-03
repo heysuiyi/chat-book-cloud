@@ -2,28 +2,22 @@ package com.putl.interactionservice.mapper;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.putl.interactionservice.entity.ReviewDO;
-import com.putl.interactionservice.mapper.dto.ArticleCommentCountAggregate;
+import com.putl.interactionservice.controller.vo.ReviewAdminStatsVO;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 
-import java.util.List;
-
 @Mapper
 public interface ReviewMapper extends BaseMapper<ReviewDO> {
 
-    @Select({
-        "<script>",
-        "SELECT",
-        "  text_id AS articleId,",
-        "  COUNT(*) AS commentCount",
-        "FROM review",
-        "WHERE text_id IN",
-        "<foreach collection='articleIds' item='articleId' open='(' separator=',' close=')'>",
-        "  #{articleId}",
-        "</foreach>",
-        "GROUP BY text_id",
-        "</script>"
-    })
-    List<ArticleCommentCountAggregate> countByArticleIds(@Param("articleIds") List<Integer> articleIds);
+    @Select("""
+        SELECT COUNT(*) AS totalCount,
+               COUNT(CASE WHEN status = #{normal} THEN 1 END) AS normalCount,
+               COUNT(CASE WHEN status = #{hidden} THEN 1 END) AS hiddenCount,
+               COUNT(CASE WHEN status = #{deleted} THEN 1 END) AS deletedCount,
+               COUNT(CASE WHEN status IN (#{hidden}, #{deleted}) THEN 1 END) AS abnormalCount
+        FROM review
+        """)
+    ReviewAdminStatsVO selectAdminStats(@Param("normal") int normal, @Param("hidden") int hidden,
+                                       @Param("deleted") int deleted);
 }

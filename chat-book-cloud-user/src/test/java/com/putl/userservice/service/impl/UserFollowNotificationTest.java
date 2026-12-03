@@ -3,7 +3,6 @@ package com.putl.userservice.service.impl;
 import com.putl.userservice.mapper.FollowNotificationMapper;
 import com.putl.userservice.mapper.UserFollowMapper;
 import com.putl.userservice.mapper.UserMapper;
-import com.putl.userservice.mapper.entity.UserDO;
 import com.putl.userservice.mapper.entity.UserFollowDO;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -27,8 +26,8 @@ class UserFollowNotificationTest {
     @BeforeEach
     void setUp() {
         ReflectionTestUtils.setField(service, "baseMapper", relations);
-        when(users.lockUserPair(1, 2)).thenReturn(List.of(1, 2));
-        when(users.selectById(2)).thenReturn(UserDO.builder().id(2).status(0).build());
+        when(users.lockUserPair(1, 2)).thenReturn(
+                List.of(new UserMapper.LockedUser(1, 0), new UserMapper.LockedUser(2, 0)));
     }
 
     @Test
@@ -43,6 +42,15 @@ class UserFollowNotificationTest {
 
         assertThat(service.follow(1, 2)).isEqualTo("已关注");
         verifyNoInteractions(notifications);
+    }
+
+    @Test
+    void rejectsDisabledTargetUsingLockedStatus() {
+        when(users.lockUserPair(2, 1)).thenReturn(
+                List.of(new UserMapper.LockedUser(1, 1), new UserMapper.LockedUser(2, 0)));
+
+        assertThat(service.follow(2, 1)).isEqualTo("用户不存在");
+        verifyNoInteractions(relations, notifications);
     }
 
     @Test

@@ -2,10 +2,14 @@ package com.putl.interactionservice.controller.vo;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Builder;
+import lombok.AllArgsConstructor;
+import lombok.NoArgsConstructor;
 import lombok.Data;
 
 @Data
 @Builder
+@NoArgsConstructor
+@AllArgsConstructor
 @Schema(description = "文章数据信息")
 public class UserFootVO {
     @Schema(description = "文章id")

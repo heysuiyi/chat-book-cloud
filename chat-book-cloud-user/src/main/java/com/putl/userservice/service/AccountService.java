@@ -33,12 +33,7 @@ public class AccountService {
     public UserDO getUserByUsernameOrEmail(String username, String email) {
         UserDO userDO = null;
         if (StringUtils.isNotBlank(username)) {
-            UserInfoDO userInfo = userInfoMapper.selectOne(
-                    Wrappers.lambdaQuery(UserInfoDO.class).eq(UserInfoDO::getUsername, username)
-            );
-            if (userInfo != null) {
-                userDO = userMapper.selectById(userInfo.getUserId());
-            }
+            userDO = userMapper.findAccountByUsername(username);
         }
 
         if (userDO == null && StringUtils.isNotBlank(email)) {

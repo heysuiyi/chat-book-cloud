@@ -22,11 +22,8 @@ import org.springframework.util.StringUtils;
 
 import java.math.BigDecimal;
 import java.util.Collections;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
-import java.util.function.Function;
 import java.util.stream.Collectors;
 
 @Service
@@ -113,17 +110,10 @@ public class SystemTagServiceImpl implements SystemTagService {
 
     @Override
     public List<String> getArticleSystemTags(Integer articleId) {
-        List<Integer> systemTagIds = articleSystemTagRelMapper.selectSystemTagIdsByArticleId(articleId);
-        if (systemTagIds == null || systemTagIds.isEmpty()) {
+        if (articleId == null) {
             return Collections.emptyList();
         }
-        Map<Integer, SystemTagDO> tagMap = systemTagMapper.selectBatchIds(systemTagIds).stream()
-                .collect(Collectors.toMap(SystemTagDO::getId, Function.identity(), (left, right) -> left));
-        return systemTagIds.stream()
-                .map(tagMap::get)
-                .filter(tag -> tag != null && TagStatus.ACTIVE.name().equals(tag.getStatus()))
-                .map(SystemTagDO::getName)
-                .toList();
+        return getArticleSystemTagMap(List.of(articleId)).getOrDefault(articleId, Collections.emptyList());
     }
 
     @Override
@@ -131,53 +121,7 @@ public class SystemTagServiceImpl implements SystemTagService {
         if (articleIds == null || articleIds.isEmpty()) {
             return Collections.emptyMap();
         }
-        Map<Integer, List<Integer>> systemTagIdMap = articleSystemTagRelMapper.selectSystemTagIdMapByArticleIds(articleIds);
-        if (systemTagIdMap.isEmpty()) {
-            return Collections.emptyMap();
-        }
-        Set<Integer> systemTagIds = systemTagIdMap.values().stream()
-                .flatMap(List::stream)
-                .collect(Collectors.toCollection(LinkedHashSet::new));
-        Map<Integer, SystemTagDO> tagMap = systemTagMapper.selectBatchIds(systemTagIds).stream()
-                .collect(Collectors.toMap(SystemTagDO::getId, Function.identity(), (left, right) -> left));
-        return systemTagIdMap.entrySet().stream()
-                .collect(Collectors.toMap(
-                        Map.Entry::getKey,
-                        entry -> entry.getValue().stream()
-                                .map(tagMap::get)
-                                .filter(tag -> tag != null && TagStatus.ACTIVE.name().equals(tag.getStatus()))
-                                .map(SystemTagDO::getName)
-                                .toList()
-                ));
-    }
-
-    @Override
-    public List<Integer> getArticleIdsBySystemTagNames(List<String> systemTagNames) {
-        if (systemTagNames == null || systemTagNames.isEmpty()) {
-            return Collections.emptyList();
-        }
-
-        List<String> cleanedNames = systemTagNames.stream()
-                .filter(StringUtils::hasText)
-                .map(String::trim)
-                .distinct()
-                .toList();
-        if (cleanedNames.isEmpty()) {
-            return Collections.emptyList();
-        }
-
-        List<SystemTagDO> activeTags = systemTagMapper.selectList(new LambdaQueryWrapper<SystemTagDO>()
-                .in(SystemTagDO::getName, cleanedNames)
-                .eq(SystemTagDO::getStatus, TagStatus.ACTIVE.name()));
-        if (activeTags.isEmpty()) {
-            return Collections.emptyList();
-        }
-
-        List<Integer> systemTagIds = activeTags.stream()
-                .map(SystemTagDO::getId)
-                .distinct()
-                .toList();
-        return articleSystemTagRelMapper.selectArticleIdsBySystemTagIds(systemTagIds);
+        return articleSystemTagRelMapper.selectArticleTagNameMap(articleIds);
     }
 
     @Override
@@ -193,17 +137,10 @@ public class SystemTagServiceImpl implements SystemTagService {
             return;
         }
 
-        List<SystemTagDO> activeSystemTags = systemTagMapper.selectList(new LambdaQueryWrapper<SystemTagDO>()
-                .in(SystemTagDO::getId, systemTagIds)
-                .eq(SystemTagDO::getStatus, TagStatus.ACTIVE.name()));
-        if (activeSystemTags.isEmpty()) {
-            return;
-        }
-
-        List<ArticleSystemTagRelDO> relations = activeSystemTags.stream()
-                .map(tag -> ArticleSystemTagRelDO.builder()
+        List<ArticleSystemTagRelDO> relations = systemTagIds.stream()
+                .map(systemTagId -> ArticleSystemTagRelDO.builder()
                         .articleId(articleId)
-                        .systemTagId(tag.getId())
+                        .systemTagId(systemTagId)
                         .source(TagSource.RULE.name())
                         .confidence(DEFAULT_CONFIDENCE)
                         .build())

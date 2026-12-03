@@ -1,35 +1,36 @@
 package com.putl.interactionservice.service.impl;
 
-import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.putl.articleservice.api.ArticleClient;
 import com.putl.articleservice.api.dto.ArticleListVO;
 import com.putl.articleservice.api.dto.ArticleVO;
-import com.putl.interactionservice.entity.ArticleStatDO;
-import com.putl.interactionservice.entity.UserFootDO;
-import com.putl.interactionservice.mapper.ArticleStatMapper;
-import com.putl.interactionservice.mapper.ReviewMapper;
-import com.putl.interactionservice.mapper.UserFootMapper;
-import com.putl.interactionservice.mapper.dto.ArticleCommentCountAggregate;
-import com.putl.interactionservice.mapper.dto.ArticleFootStatAggregate;
-import com.putl.interactionservice.service.HotArticleRankService;
-import com.putl.interactionservice.service.UserFootService;
 import com.putl.interactionservice.controller.vo.NotificationVO;
 import com.putl.interactionservice.controller.vo.UserFootListVO;
 import com.putl.interactionservice.controller.vo.UserFootVO;
+import com.putl.interactionservice.entity.ArticleStatDO;
+import com.putl.interactionservice.entity.UserFootDO;
+import com.putl.interactionservice.mapper.ArticleStatMapper;
+import com.putl.interactionservice.mapper.UserFootMapper;
+import com.putl.interactionservice.service.HotArticleRankService;
+import com.putl.interactionservice.service.UserFootService;
 import com.putl.userservice.api.UserClient;
 import com.putl.userservice.api.dto.UserResult;
 import fun.amireux.chat.book.framework.common.pojo.CommonResult;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -38,12 +39,12 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class UserFootServiceImpl extends ServiceImpl<UserFootMapper, UserFootDO> implements UserFootService {
     private static final int ARTICLE_DOCUMENT_TYPE = 1;
+    private static final int STAT_BATCH_SIZE = 500;
 
     private final UserFootMapper userFootMapper;
     private final ArticleClient articleClient;
     private final UserClient userClient;
     private final ArticleStatMapper articleStatMapper;
-    private final ReviewMapper reviewMapper;
     private final HotArticleRankService hotArticleRankService;
 
     @Override
@@ -51,57 +52,19 @@ public class UserFootServiceImpl extends ServiceImpl<UserFootMapper, UserFootDO>
     public boolean addBrowse(Integer articleId, Integer userId) {
         if (articleId == null) return false;
         boolean shouldCountView = hotArticleRankService.tryAcquireViewToken(articleId, userId);
-        if (userId == null || userId <= 0) {
-            if (shouldCountView) {
-                incrementViewCount(articleId);
-                hotArticleRankService.recordView(articleId);
+        List<ArticleStatDO> baseline = shouldCountView ? snapshotMissingStat(articleId) : List.of();
+        if (userId != null && userId > 0) {
+            UserFootDO foot = ensureUserFoot(articleId, userId);
+            if (foot == null || foot.getReadStat() == null || foot.getReadStat() == 0) {
+                userFootMapper.update(articleFootUpdate(articleId, userId)
+                    .and(w -> w.isNull(UserFootDO::getReadStat).or().eq(UserFootDO::getReadStat, 0))
+                    .set(UserFootDO::getReadStat, 1)
+                    .set(UserFootDO::getUpdateTime, LocalDateTime.now()));
             }
-            return true;
-        }
-
-        UserFootDO foot = userFootMapper.selectOne(Wrappers.<UserFootDO>lambdaQuery()
-            .eq(UserFootDO::getDocumentId, articleId)
-            .eq(UserFootDO::getUserId, userId));
-
-        if (foot == null) {
-            ArticleVO article = getArticleDetail(articleId);
-            Integer documentUserId = article != null ? article.getUserId() : null;
-            UserFootDO build = UserFootDO.builder()
-                .userId(userId)
-                .documentId(articleId)
-                .documentUserId(documentUserId)
-                .collectionStat(0)
-                .commentStat(0)
-                .praiseStat(0)
-                .readStat(1)
-                .build();
-            try {
-                boolean saved = this.save(build);
-                if (saved && shouldCountView) {
-                    incrementViewCount(articleId);
-                    hotArticleRankService.recordView(articleId);
-                }
-                return saved;
-            } catch (DuplicateKeyException e) {
-                log.debug("Duplicate browse foot ignored, articleId: {}, userId: {}", articleId, userId);
-                if (shouldCountView) {
-                    incrementViewCount(articleId);
-                    hotArticleRankService.recordView(articleId);
-                }
-                return true;
-            }
-        }
-
-        Integer readStat = foot.getReadStat() == null ? 0 : foot.getReadStat();
-        if (readStat == 0) {
-            userFootMapper.update(Wrappers.<UserFootDO>lambdaUpdate()
-                .set(UserFootDO::getReadStat, 1)
-                .set(UserFootDO::getUpdateTime, LocalDateTime.now())
-                .eq(UserFootDO::getDocumentId, articleId)
-                .eq(UserFootDO::getUserId, userId));
         }
         if (shouldCountView) {
-            incrementViewCount(articleId);
+            insertMissingStats(baseline);
+            articleStatMapper.changeCounts(articleId, 1, 0, 0, 0);
             hotArticleRankService.recordView(articleId);
         }
         return true;
@@ -110,15 +73,15 @@ public class UserFootServiceImpl extends ServiceImpl<UserFootMapper, UserFootDO>
     @Override
     @Transactional
     public int updateCollection(Integer articleId, Integer userId) {
-        UserFootDO foot = ensureUserFoot(articleId, userId);
-        int current = foot.getCollectionStat() == null ? 0 : foot.getCollectionStat();
-        int status = current == 1 ? 0 : 1;
-        userFootMapper.update(Wrappers.<UserFootDO>lambdaUpdate()
-            .set(UserFootDO::getCollectionStat, status)
-            .set(UserFootDO::getUpdateTime, LocalDateTime.now())
-            .eq(UserFootDO::getDocumentId, articleId)
-            .eq(UserFootDO::getUserId, userId));
-        changeCollectCount(articleId, status == 1 ? 1 : -1);
+        List<ArticleStatDO> baseline = snapshotMissingStat(articleId);
+        ensureUserFoot(articleId, userId);
+        userFootMapper.update(articleFootUpdate(articleId, userId)
+            .setSql("collection_stat = CASE WHEN collection_stat = 1 THEN 0 ELSE 1 END")
+            .set(UserFootDO::getUpdateTime, LocalDateTime.now()));
+        int status = userFootMapper.selectOne(articleFootQuery(articleId, userId)
+            .select(UserFootDO::getCollectionStat)).getCollectionStat();
+        insertMissingStats(baseline);
+        articleStatMapper.changeCounts(articleId, 0, 0, 0, status == 1 ? 1 : -1);
         hotArticleRankService.recordCollection(articleId, status == 1);
         return status;
     }
@@ -136,73 +99,49 @@ public class UserFootServiceImpl extends ServiceImpl<UserFootMapper, UserFootDO>
     @Transactional
     public int updateComment(Integer articleId, Integer userId) {
         UserFootDO foot = ensureUserFoot(articleId, userId);
-        int current = foot.getCommentStat() == null ? 0 : foot.getCommentStat();
-        if (current == 1) {
-            return 1;
+        if (foot == null || !Objects.equals(foot.getCommentStat(), 1)) {
+            userFootMapper.update(articleFootUpdate(articleId, userId)
+                .and(w -> w.isNull(UserFootDO::getCommentStat).or().ne(UserFootDO::getCommentStat, 1))
+                .set(UserFootDO::getCommentStat, 1)
+                .set(UserFootDO::getUpdateTime, LocalDateTime.now()));
         }
-        userFootMapper.update(Wrappers.<UserFootDO>lambdaUpdate()
-            .set(UserFootDO::getCommentStat, 1)
-            .set(UserFootDO::getUpdateTime, LocalDateTime.now())
-            .eq(UserFootDO::getDocumentId, articleId)
-            .eq(UserFootDO::getUserId, userId));
         return 1;
     }
 
     @Override
     @Transactional
     public void recordComment(Integer articleId, Integer userId) {
+        List<ArticleStatDO> baseline = snapshotMissingStat(articleId);
         updateComment(articleId, userId);
-        changeCommentCount(articleId, 1);
+        insertMissingStats(baseline);
+        articleStatMapper.changeCounts(articleId, 0, 0, 1, 0);
         hotArticleRankService.recordComment(articleId);
     }
 
     @Override
     @Transactional
     public int updatePraise(Integer articleId, Integer userId) {
-        UserFootDO foot = ensureUserFoot(articleId, userId);
-        int current = foot.getPraiseStat() == null ? 0 : foot.getPraiseStat();
-        int status = current == 1 ? 0 : 1;
-        userFootMapper.update(Wrappers.<UserFootDO>lambdaUpdate()
-            .set(UserFootDO::getPraiseStat, status)
-            .set(UserFootDO::getUpdateTime, LocalDateTime.now())
-            .eq(UserFootDO::getDocumentId, articleId)
-            .eq(UserFootDO::getUserId, userId));
-        changePraiseCount(articleId, status == 1 ? 1 : -1);
+        List<ArticleStatDO> baseline = snapshotMissingStat(articleId);
+        ensureUserFoot(articleId, userId);
+        userFootMapper.update(articleFootUpdate(articleId, userId)
+            .setSql("praise_stat = CASE WHEN praise_stat = 1 THEN 0 ELSE 1 END")
+            .set(UserFootDO::getUpdateTime, LocalDateTime.now()));
+        int status = userFootMapper.selectOne(articleFootQuery(articleId, userId)
+            .select(UserFootDO::getPraiseStat)).getPraiseStat();
+        insertMissingStats(baseline);
+        articleStatMapper.changeCounts(articleId, 0, status == 1 ? 1 : -1, 0, 0);
         hotArticleRankService.recordPraise(articleId, status == 1);
         return status;
     }
 
     @Override
     public UserFootVO getUserFoot(Integer articleId, Integer userId) {
-        UserFootDO foot = userFootMapper.selectOne(Wrappers.<UserFootDO>lambdaQuery().eq(UserFootDO::getDocumentId, articleId).eq(UserFootDO::getUserId, userId));
-        ArticleStatDO stat = getArticleStat(articleId);
-        long viewCount = stat != null && stat.getViewCount() != null ? stat.getViewCount() : 0L;
-        if (foot == null) {
-            foot = UserFootDO.builder().praiseStat(0).collectionStat(0).build();
-        }
-        return UserFootVO.builder()
-            .articleId(articleId)
-            .userId(userId)
-            .praiseStat(foot.getPraiseStat())
-            .collectStat(foot.getCollectionStat())
-            .viewCount(viewCount)
-            .build();
+        return articleStatMapper.selectUserFoot(articleId, userId);
     }
 
     @Override
     public UserFootListVO getUserFootList(Integer articleId) {
-        ArticleStatDO stat = getArticleStat(articleId);
-        long viewCount = stat != null && stat.getViewCount() != null ? stat.getViewCount() : 0L;
-        long collectCount = stat != null && stat.getCollectCount() != null ? stat.getCollectCount() : 0L;
-        long praiseCount = stat != null && stat.getPraiseCount() != null ? stat.getPraiseCount() : 0L;
-        long commentCount = stat != null && stat.getCommentCount() != null ? stat.getCommentCount() : 0L;
-        return UserFootListVO.builder()
-            .articleId(articleId)
-            .viewCount(viewCount)
-            .collectCount(collectCount)
-            .praiseCount(praiseCount)
-            .commentCount(commentCount)
-            .build();
+        return toFootList(articleId, getArticleStat(articleId));
     }
 
     @Override
@@ -214,40 +153,28 @@ public class UserFootServiceImpl extends ServiceImpl<UserFootMapper, UserFootDO>
             .filter(Objects::nonNull)
             .distinct()
             .toList();
-        List<ArticleStatDO> stats = uniqueArticleIds.isEmpty()
-            ? Collections.emptyList()
-            : articleStatMapper.selectList(
-                Wrappers.<ArticleStatDO>lambdaQuery().in(ArticleStatDO::getArticleId, uniqueArticleIds));
-        Map<Integer, ArticleStatDO> statMap = stats.stream()
-                .collect(Collectors.toMap(ArticleStatDO::getArticleId, Function.identity()));
-
-        List<Integer> missingArticleIds = uniqueArticleIds.stream()
-            .filter(articleId -> !statMap.containsKey(articleId))
-            .toList();
-        if (!missingArticleIds.isEmpty()) {
-            statMap.putAll(rebuildMissingArticleStats(missingArticleIds));
+        Map<Integer, ArticleStatDO> statMap = new HashMap<>();
+        for (int start = 0; start < uniqueArticleIds.size(); start += STAT_BATCH_SIZE) {
+            List<Integer> batch = uniqueArticleIds.subList(start, Math.min(start + STAT_BATCH_SIZE, uniqueArticleIds.size()));
+            selectArticleStats(batch).forEach(stat -> statMap.put(stat.getArticleId(), stat));
+            List<Integer> missing = batch.stream().filter(id -> !statMap.containsKey(id)).toList();
+            if (!missing.isEmpty()) {
+                insertMissingStats(articleStatMapper.aggregateArticleStats(missing));
+                selectArticleStats(missing).forEach(stat -> statMap.put(stat.getArticleId(), stat));
+            }
         }
 
-        List<UserFootListVO> result = new ArrayList<>();
-        for (Integer articleId : articleIds) {
-            ArticleStatDO stat = statMap.get(articleId);
-            result.add(UserFootListVO.builder()
-                    .articleId(articleId)
-                    .viewCount(stat != null && stat.getViewCount() != null ? stat.getViewCount() : 0L)
-                    .collectCount(stat != null && stat.getCollectCount() != null ? stat.getCollectCount() : 0L)
-                    .praiseCount(stat != null && stat.getPraiseCount() != null ? stat.getPraiseCount() : 0L)
-                    .commentCount(stat != null && stat.getCommentCount() != null ? stat.getCommentCount() : 0L)
-                    .build());
-        }
-        return result;
+        return articleIds.stream().map(articleId -> toFootList(articleId, statMap.get(articleId))).toList();
     }
 
     @Override
     public CommonResult<List<ArticleListVO>> getHistory(Integer userId, Integer page, Integer size) {
-        Page<UserFootDO> pages = userFootMapper.selectPage(new Page<>(page, size), Wrappers.<UserFootDO>lambdaQuery()
+        Page<UserFootDO> pages = userFootMapper.selectPage(new Page<>(page, size, false), Wrappers.<UserFootDO>lambdaQuery()
+            .select(UserFootDO::getDocumentId)
             .eq(UserFootDO::getUserId, userId)
+            .eq(UserFootDO::getDocumentType, ARTICLE_DOCUMENT_TYPE)
             .eq(UserFootDO::getReadStat, 1)
-            .orderByDesc(UserFootDO::getUpdateTime, UserFootDO::getCreateTime));
+            .orderByDesc(UserFootDO::getUpdateTime, UserFootDO::getCreateTime, UserFootDO::getId));
         if (pages.getRecords().isEmpty()) {
             return CommonResult.success(List.of());
         }
@@ -257,59 +184,39 @@ public class UserFootServiceImpl extends ServiceImpl<UserFootMapper, UserFootDO>
             log.warn("Failed to fetch history articles from article service, userId: {}, articleIds: {}", userId, ids);
             return CommonResult.error(503, "浏览历史加载失败");
         }
-        return result;
+        Map<Integer, ArticleListVO> articles = result.getData().stream()
+            .collect(Collectors.toMap(ArticleListVO::getId, Function.identity(), (first, second) -> first));
+        return CommonResult.success(ids.stream().map(articles::get).filter(Objects::nonNull).toList());
     }
 
     @Override
     public List<NotificationVO> getNotifications(int userId) {
-        List<UserFootDO> praiseList = userFootMapper.selectList(Wrappers.<UserFootDO>lambdaQuery().eq(UserFootDO::getDocumentUserId, userId).eq(UserFootDO::getPraiseStat, 1));
-        List<UserFootDO> collectList = userFootMapper.selectList(Wrappers.<UserFootDO>lambdaQuery().eq(UserFootDO::getDocumentUserId, userId).eq(UserFootDO::getCollectionStat, 1));
-        List<UserFootDO> commentList = userFootMapper.selectList(Wrappers.<UserFootDO>lambdaQuery().eq(UserFootDO::getDocumentUserId, userId).eq(UserFootDO::getCommentStat, 1));
-        List<UserFootDO> browseList = userFootMapper.selectList(Wrappers.<UserFootDO>lambdaQuery().eq(UserFootDO::getDocumentUserId, userId).eq(UserFootDO::getReadStat, 1));
+        List<NotificationVO> notifications = userFootMapper.selectNotifications(userId);
+        if (notifications.isEmpty()) {
+            return notifications;
+        }
 
-        List<UserFootDO> allFeet = new ArrayList<>();
-        allFeet.addAll(praiseList);
-        allFeet.addAll(collectList);
-        allFeet.addAll(commentList);
-        allFeet.addAll(browseList);
-
-        if (allFeet.isEmpty()) return new ArrayList<>();
-
-        List<Integer> articleIds = allFeet.stream().map(UserFootDO::getDocumentId).distinct().collect(Collectors.toList());
+        List<Integer> articleIds = notifications.stream().map(NotificationVO::getArticleId).distinct().toList();
         CommonResult<List<ArticleListVO>> result = articleClient.selectIds(articleIds);
-        List<ArticleListVO> articles = (result != null && result.isSuccess()) ? result.getData() : Collections.emptyList();
+        Map<Integer, String> articleTitles = Map.of();
         if (result == null || !result.isSuccess() || result.getData() == null) {
             log.warn("Failed to fetch notification articles from article service, userId: {}, articleIds: {}", userId, articleIds);
-        }
-        Map<Integer, String> articleTitleMap = articles == null ? Map.of() : articles.stream()
+        } else {
+            articleTitles = result.getData().stream()
                 .filter(article -> article.getTitle() != null && !article.getTitle().isBlank())
-                .collect(Collectors.toMap(ArticleListVO::getId, ArticleListVO::getTitle, (a, b) -> a));
-        Map<Integer, String> senderNames = getNotificationSenderNames(allFeet);
+                .collect(Collectors.toMap(ArticleListVO::getId, ArticleListVO::getTitle, (first, second) -> first));
+        }
+        Map<Integer, String> senderNames = getNotificationSenderNames(notifications.stream()
+            .map(NotificationVO::getSenderId).distinct().toList());
 
-        List<NotificationVO> notifications = new ArrayList<>();
-        for (UserFootDO foot : praiseList) {
-            notifications.add(toNotification(foot, "PRAISE", articleTitleMap, senderNames));
+        for (NotificationVO notification : notifications) {
+            notification.setArticleTitle(articleTitles.get(notification.getArticleId()));
+            notification.setSenderName(senderNames.get(notification.getSenderId()));
         }
-        for (UserFootDO foot : collectList) {
-            notifications.add(toNotification(foot, "COLLECT", articleTitleMap, senderNames));
-        }
-        for (UserFootDO foot : commentList) {
-            notifications.add(toNotification(foot, "COMMENT", articleTitleMap, senderNames));
-        }
-        for (UserFootDO foot : browseList) {
-            notifications.add(toNotification(foot, "BROWSE", articleTitleMap, senderNames));
-        }
-
-        notifications.sort(Comparator.comparing(NotificationVO::getCreateTime, Comparator.nullsLast(Comparator.reverseOrder())));
         return notifications;
     }
 
-    private Map<Integer, String> getNotificationSenderNames(List<UserFootDO> feet) {
-        List<Integer> senderIds = feet.stream()
-                .map(UserFootDO::getUserId)
-                .filter(Objects::nonNull)
-                .distinct()
-                .toList();
+    private Map<Integer, String> getNotificationSenderNames(List<Integer> senderIds) {
         Map<Integer, String> names = new HashMap<>();
         if (senderIds.isEmpty()) {
             return names;
@@ -327,47 +234,32 @@ public class UserFootServiceImpl extends ServiceImpl<UserFootMapper, UserFootDO>
         return names;
     }
 
-    private NotificationVO toNotification(UserFootDO foot, String actionType,
-                                          Map<Integer, String> articleTitles, Map<Integer, String> senderNames) {
-        return NotificationVO.builder()
-                .id(foot.getId())
-                .senderId(foot.getUserId())
-                .senderName(senderNames.get(foot.getUserId()))
-                .actionType(actionType)
-                .articleId(foot.getDocumentId())
-                .articleTitle(articleTitles.get(foot.getDocumentId()))
-                .createTime(foot.getUpdateTime() != null ? foot.getUpdateTime() : foot.getCreateTime())
-                .build();
+    private LambdaQueryWrapper<UserFootDO> articleFootQuery(Integer articleId, Integer userId) {
+        return Wrappers.<UserFootDO>lambdaQuery()
+            .eq(UserFootDO::getUserId, userId)
+            .eq(UserFootDO::getDocumentId, articleId)
+            .eq(UserFootDO::getDocumentType, ARTICLE_DOCUMENT_TYPE);
     }
 
-    private boolean dataNULL(Integer articleId, Integer userId) {
-        UserFootDO foot = userFootMapper.selectOne(Wrappers.<UserFootDO>lambdaQuery().eq(UserFootDO::getDocumentId, articleId).eq(UserFootDO::getUserId, userId));
-        return foot == null;
+    private LambdaUpdateWrapper<UserFootDO> articleFootUpdate(Integer articleId, Integer userId) {
+        return Wrappers.<UserFootDO>lambdaUpdate()
+            .eq(UserFootDO::getUserId, userId)
+            .eq(UserFootDO::getDocumentId, articleId)
+            .eq(UserFootDO::getDocumentType, ARTICLE_DOCUMENT_TYPE);
     }
 
     private UserFootDO ensureUserFoot(Integer articleId, Integer userId) {
         if (articleId == null || userId == null) {
             throw new IllegalArgumentException("articleId/userId is null");
         }
-        UserFootDO foot = userFootMapper.selectOne(Wrappers.<UserFootDO>lambdaQuery()
-            .eq(UserFootDO::getDocumentId, articleId)
-            .eq(UserFootDO::getUserId, userId));
-        if (foot != null) {
-            return foot;
+        UserFootDO foot = userFootMapper.selectOne(articleFootQuery(articleId, userId)
+            .select(UserFootDO::getId, UserFootDO::getReadStat, UserFootDO::getCommentStat));
+        if (foot == null) {
+            ArticleVO article = getArticleDetail(articleId);
+            Integer authorId = article == null ? null : article.getUserId();
+            userFootMapper.insertMissingArticleFoot(articleId, userId, authorId);
         }
-        ArticleVO article = getArticleDetail(articleId);
-        Integer documentUserId = article != null ? article.getUserId() : null;
-        UserFootDO build = UserFootDO.builder()
-            .userId(userId)
-            .documentId(articleId)
-            .documentUserId(documentUserId)
-            .collectionStat(0)
-            .commentStat(0)
-            .praiseStat(0)
-            .readStat(0)
-            .build();
-        userFootMapper.insert(build);
-        return build;
+        return foot;
     }
 
     private ArticleStatDO getArticleStat(Integer articleId) {
@@ -384,112 +276,38 @@ public class UserFootServiceImpl extends ServiceImpl<UserFootMapper, UserFootDO>
         return result.getData();
     }
 
-    private ArticleStatDO ensureArticleStat(Integer articleId) {
-        ArticleStatDO stat = getArticleStat(articleId);
-        if (stat != null) return stat;
-        long viewCount = this.count(Wrappers.<UserFootDO>lambdaQuery()
-            .eq(UserFootDO::getDocumentId, articleId)
-            .eq(UserFootDO::getReadStat, 1));
-        if (viewCount == 0) {
-            viewCount = this.count(Wrappers.<UserFootDO>lambdaQuery().eq(UserFootDO::getDocumentId, articleId));
+    private List<ArticleStatDO> selectArticleStats(List<Integer> articleIds) {
+        return articleStatMapper.selectList(Wrappers.<ArticleStatDO>lambdaQuery()
+            .select(ArticleStatDO::getArticleId, ArticleStatDO::getViewCount, ArticleStatDO::getCollectCount,
+                ArticleStatDO::getPraiseCount, ArticleStatDO::getCommentCount)
+            .in(ArticleStatDO::getArticleId, articleIds));
+    }
+
+    // Snapshot the historical counts before changing feet or inserting the new review.
+    private List<ArticleStatDO> snapshotMissingStat(Integer articleId) {
+        if (articleId == null) {
+            throw new IllegalArgumentException("articleId is null");
         }
-        long praiseCount = this.count(Wrappers.<UserFootDO>lambdaQuery()
-            .eq(UserFootDO::getDocumentId, articleId)
-            .eq(UserFootDO::getPraiseStat, 1));
-        long collectCount = this.count(Wrappers.<UserFootDO>lambdaQuery()
-            .eq(UserFootDO::getDocumentId, articleId)
-            .eq(UserFootDO::getCollectionStat, 1));
-        long commentCount = reviewMapper.selectCount(Wrappers.<com.putl.interactionservice.entity.ReviewDO>lambdaQuery()
-            .eq(com.putl.interactionservice.entity.ReviewDO::getTextId, articleId));
-        ArticleStatDO build = ArticleStatDO.builder()
+        ArticleStatDO existing = articleStatMapper.selectOne(Wrappers.<ArticleStatDO>lambdaQuery()
+            .select(ArticleStatDO::getArticleId)
+            .eq(ArticleStatDO::getArticleId, articleId));
+        return existing == null ? articleStatMapper.aggregateArticleStats(List.of(articleId)) : List.of();
+    }
+
+    private void insertMissingStats(List<ArticleStatDO> stats) {
+        if (!stats.isEmpty()) {
+            articleStatMapper.insertMissingStats(stats);
+        }
+    }
+
+    private UserFootListVO toFootList(Integer articleId, ArticleStatDO stat) {
+        return UserFootListVO.builder()
             .articleId(articleId)
-            .viewCount(viewCount)
-            .praiseCount(praiseCount)
-            .commentCount(commentCount)
-            .collectCount(collectCount)
-            .createTime(LocalDateTime.now())
-            .updateTime(LocalDateTime.now())
+            .viewCount(stat == null ? 0L : defaultLong(stat.getViewCount()))
+            .collectCount(stat == null ? 0L : defaultLong(stat.getCollectCount()))
+            .praiseCount(stat == null ? 0L : defaultLong(stat.getPraiseCount()))
+            .commentCount(stat == null ? 0L : defaultLong(stat.getCommentCount()))
             .build();
-        try {
-            articleStatMapper.insert(build);
-        } catch (Exception ignored) {
-            // ignore duplicate insert in concurrent scenarios
-        }
-        return build;
-    }
-
-    private Map<Integer, ArticleStatDO> rebuildMissingArticleStats(List<Integer> missingArticleIds) {
-        Map<Integer, ArticleStatDO> rebuiltStats = new HashMap<>();
-        List<ArticleFootStatAggregate> footAggregates = userFootMapper.aggregateArticleStats(missingArticleIds);
-        if (footAggregates == null) {
-            footAggregates = Collections.emptyList();
-        }
-        Map<Integer, ArticleFootStatAggregate> footStatMap = footAggregates.stream()
-            .filter(Objects::nonNull)
-            .filter(item -> item.getArticleId() != null)
-            .collect(Collectors.toMap(ArticleFootStatAggregate::getArticleId, Function.identity(), (left, right) -> left));
-        List<ArticleCommentCountAggregate> commentAggregates = reviewMapper.countByArticleIds(missingArticleIds);
-        if (commentAggregates == null) {
-            commentAggregates = Collections.emptyList();
-        }
-        Map<Integer, Long> commentCountMap = commentAggregates.stream()
-            .filter(Objects::nonNull)
-            .filter(item -> item.getArticleId() != null)
-            .collect(Collectors.toMap(
-                ArticleCommentCountAggregate::getArticleId,
-                item -> defaultLong(item.getCommentCount()),
-                Long::max
-            ));
-
-        LocalDateTime now = LocalDateTime.now();
-        for (Integer articleId : missingArticleIds) {
-            ArticleFootStatAggregate aggregate = footStatMap.get(articleId);
-            long totalCount = aggregate == null ? 0L : defaultLong(aggregate.getTotalCount());
-            long readCount = aggregate == null ? 0L : defaultLong(aggregate.getReadCount());
-            ArticleStatDO rebuiltStat = ArticleStatDO.builder()
-                .articleId(articleId)
-                .viewCount(readCount > 0 ? readCount : totalCount)
-                .praiseCount(aggregate == null ? 0L : defaultLong(aggregate.getPraiseCount()))
-                .commentCount(commentCountMap.getOrDefault(articleId, 0L))
-                .collectCount(aggregate == null ? 0L : defaultLong(aggregate.getCollectCount()))
-                .createTime(now)
-                .updateTime(now)
-                .build();
-            try {
-                articleStatMapper.insert(rebuiltStat);
-            } catch (Exception e) {
-                log.debug("Concurrent articleStat insert ignored, articleId: {}", articleId, e);
-            }
-            rebuiltStats.put(articleId, rebuiltStat);
-        }
-        return rebuiltStats;
-    }
-
-    private void incrementViewCount(Integer articleId) {
-        ensureArticleStat(articleId);
-        articleStatMapper.update(null, new UpdateWrapper<ArticleStatDO>()
-            .eq("article_id", articleId)
-            .setSql("view_count = view_count + 1, update_time = NOW()"));
-    }
-
-    private void changePraiseCount(Integer articleId, int delta) {
-        changeCount(articleId, "praise_count", delta);
-    }
-
-    private void changeCollectCount(Integer articleId, int delta) {
-        changeCount(articleId, "collect_count", delta);
-    }
-
-    private void changeCommentCount(Integer articleId, int delta) {
-        changeCount(articleId, "comment_count", delta);
-    }
-
-    private void changeCount(Integer articleId, String column, int delta) {
-        if (delta == 0) return;
-        ensureArticleStat(articleId);
-        articleStatMapper.update(null, new UpdateWrapper<ArticleStatDO>()
-            .eq("article_id", articleId)
-            .setSql(column + " = GREATEST(" + column + " + (" + delta + "), 0), update_time = NOW()"));
     }
 
     private long defaultLong(Long value) {

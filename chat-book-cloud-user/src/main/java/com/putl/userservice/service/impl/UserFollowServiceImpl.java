@@ -2,11 +2,12 @@ package com.putl.userservice.service.impl;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
-import com.putl.userservice.mapper.entity.UserFollowDO;
 import com.putl.userservice.common.enums.FriendRelationEnum;
+import com.putl.userservice.controller.vo.FriendProfile;
 import com.putl.userservice.mapper.FollowNotificationMapper;
 import com.putl.userservice.mapper.UserFollowMapper;
 import com.putl.userservice.mapper.UserMapper;
+import com.putl.userservice.mapper.entity.UserFollowDO;
 import com.putl.userservice.service.UserFollowService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -33,10 +34,9 @@ public class UserFollowServiceImpl extends ServiceImpl<UserFollowMapper, UserFol
         if (userId.equals(followId)) {
             return "不能关注自己";
         }
-        if (userMapper.lockUserPair(userId, followId).size() != 2) {
-            return "用户不存在";
-        }
-        if (!Integer.valueOf(0).equals(userMapper.selectById(followId).getStatus())) {
+        List<UserMapper.LockedUser> lockedUsers = userMapper.lockUserPair(userId, followId);
+        if (lockedUsers.size() != 2 || lockedUsers.stream().noneMatch(
+                user -> followId.equals(user.id()) && Integer.valueOf(0).equals(user.status()))) {
             return "用户不存在";
         }
 
@@ -95,33 +95,16 @@ public class UserFollowServiceImpl extends ServiceImpl<UserFollowMapper, UserFol
             return FriendRelationEnum.Not_Friend;
         }
 
-        // 查询 userId → targetUserId 的关注记录
-        UserFollowDO myFollow = baseMapper.selectOne(
-                Wrappers.<UserFollowDO>lambdaQuery()
-                        .eq(UserFollowDO::getUserId, userId)
-                        .eq(UserFollowDO::getFollowId, targetUserId));
-
-        if (myFollow == null) {
-            boolean followedByTarget = baseMapper.exists(Wrappers.<UserFollowDO>lambdaQuery()
-                    .eq(UserFollowDO::getUserId, targetUserId)
-                    .eq(UserFollowDO::getFollowId, userId)
-                    .in(UserFollowDO::getStatus, 0, 1));
-            return followedByTarget ? FriendRelationEnum.Followed_By : FriendRelationEnum.Not_Friend;
-        }
-
-        // 使用 status 字段判断是否为好友
-        if (myFollow.getStatus() != null && myFollow.getStatus() == 1) {
-            return FriendRelationEnum.Friend;
-        }
-        return FriendRelationEnum.Follow;
+        return baseMapper.findRelation(userId, targetUserId);
     }
 
     @Override
     public List<Integer> getFriendList(Integer userId) {
-        List<UserFollowDO> list = baseMapper.selectList(
-                Wrappers.<UserFollowDO>lambdaQuery()
-                        .eq(UserFollowDO::getUserId, userId)
-                        .eq(UserFollowDO::getStatus, 1));
-        return list.stream().map(UserFollowDO::getFollowId).toList();
+        return baseMapper.findFriendIds(userId);
+    }
+
+    @Override
+    public List<FriendProfile> getFriendProfiles(Integer userId) {
+        return baseMapper.findFriendProfiles(userId);
     }
 }

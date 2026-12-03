@@ -16,6 +16,10 @@ create table article
     status        tinyint      default 0                 not null comment '文章状态 0-草稿、1待审核、2已发布、-1删除',
     create_time   datetime     default CURRENT_TIMESTAMP not null comment '创建时间',
     update_time   datetime     default CURRENT_TIMESTAMP not null comment '最后更新时间',
+    key idx_article_status_time (status, create_time, id),
+    key idx_article_category_status_time (category, status, create_time, id),
+    key idx_article_content_type_status_time (content_type, status, create_time, id),
+    key idx_article_user_status_time (user_id, status, create_time, id),
     key idx_article_user_status_id (user_id, status, id)
 )
     comment '文章表' row_format = DYNAMIC;
@@ -41,7 +45,7 @@ create table article_author_tag_rel
     author_tag_id  int                                    not null comment '作者标签ID',
     create_time    datetime                               not null default CURRENT_TIMESTAMP,
     unique key uk_article_author_tag (article_id, author_tag_id),
-    key idx_article_author_tag_rel_tag_id (author_tag_id),
+    key idx_article_author_tag_rel_tag_article (author_tag_id, article_id),
     constraint fk_article_author_tag_rel_article foreign key (article_id) references article(id) on delete cascade,
     constraint fk_article_author_tag_rel_tag foreign key (author_tag_id) references author_tag(id) on delete cascade
 ) comment '文章作者标签关联表' row_format = DYNAMIC;
@@ -59,6 +63,7 @@ create table system_tag
     create_time       datetime                               not null default CURRENT_TIMESTAMP,
     update_time       datetime                               not null default CURRENT_TIMESTAMP on update CURRENT_TIMESTAMP,
     unique key uk_system_tag_code (code),
+    key idx_system_tag_name_status (name, status),
     key idx_system_tag_dimension_status (dimension, status)
 ) comment '系统标签表' row_format = DYNAMIC;
 
@@ -72,7 +77,7 @@ create table article_system_tag_rel
     create_time    datetime                               not null default CURRENT_TIMESTAMP,
     update_time    datetime                               not null default CURRENT_TIMESTAMP on update CURRENT_TIMESTAMP,
     unique key uk_article_system_tag (article_id, system_tag_id),
-    key idx_article_system_tag_rel_tag_id (system_tag_id),
+    key idx_article_system_tag_rel_tag_article (system_tag_id, article_id),
     key idx_article_system_tag_rel_article_source (article_id, source),
     constraint fk_article_system_tag_rel_article foreign key (article_id) references article(id) on delete cascade,
     constraint fk_article_system_tag_rel_tag foreign key (system_tag_id) references system_tag(id) on delete cascade

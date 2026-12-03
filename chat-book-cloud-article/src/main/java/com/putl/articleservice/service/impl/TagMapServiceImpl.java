@@ -8,14 +8,15 @@ import com.putl.articleservice.enums.TagSource;
 import com.putl.articleservice.enums.TagStatus;
 import com.putl.articleservice.exception.BusinessException;
 import com.putl.articleservice.mapper.ArticleAuthorTagRelMapper;
+import com.putl.articleservice.mapper.ArticleSystemTagRelMapper;
 import com.putl.articleservice.mapper.AuthorTagMapper;
 import com.putl.articleservice.mapper.AuthorTagSystemTagMapMapper;
 import com.putl.articleservice.mapper.SystemTagMapper;
+import com.putl.articleservice.mapper.dto.MappedSystemTag;
 import com.putl.articleservice.mapper.dto.TagRelationCountDTO;
 import com.putl.articleservice.mapper.entity.AuthorTagDO;
 import com.putl.articleservice.mapper.entity.AuthorTagSystemTagMapDO;
 import com.putl.articleservice.mapper.entity.SystemTagDO;
-import com.putl.articleservice.service.SystemTagService;
 import com.putl.articleservice.service.TagMapService;
 import com.putl.articleservice.utils.PageResult;
 import lombok.RequiredArgsConstructor;
@@ -24,7 +25,9 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.math.BigDecimal;
-import java.util.*;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 @Service
@@ -37,37 +40,13 @@ public class TagMapServiceImpl implements TagMapService {
     private final SystemTagMapper systemTagMapper;
     private final AuthorTagSystemTagMapMapper authorTagSystemTagMapMapper;
     private final ArticleAuthorTagRelMapper articleAuthorTagRelMapper;
-    private final SystemTagService systemTagService;
+    private final ArticleSystemTagRelMapper articleSystemTagRelMapper;
 
     @Override
     public PageResult<TagMapVO> getPage(Integer pageNo, Integer pageSize, String keyword, Boolean mappedOnly) {
-        List<Integer> mappedAuthorTagIds = Collections.emptyList();
-        if (Boolean.TRUE.equals(mappedOnly)) {
-            mappedAuthorTagIds = authorTagSystemTagMapMapper.selectList(new LambdaQueryWrapper<AuthorTagSystemTagMapDO>()
-                            .eq(AuthorTagSystemTagMapDO::getStatus, TagStatus.ACTIVE.name()))
-                    .stream()
-                    .map(AuthorTagSystemTagMapDO::getAuthorTagId)
-                    .distinct()
-                    .toList();
-            if (mappedAuthorTagIds.isEmpty()) {
-                return PageResult.empty();
-            }
-        }
-
-        LambdaQueryWrapper<AuthorTagDO> wrapper = new LambdaQueryWrapper<>();
-        if (StringUtils.hasText(keyword)) {
-            wrapper.and(w -> w.like(AuthorTagDO::getName, keyword.trim())
-                    .or()
-                    .like(AuthorTagDO::getNormalizedName, keyword.trim()));
-        }
-        if (!mappedAuthorTagIds.isEmpty()) {
-            wrapper.in(AuthorTagDO::getId, mappedAuthorTagIds);
-        }
-        wrapper.eq(AuthorTagDO::getStatus, TagStatus.ACTIVE.name())
-                .orderByDesc(AuthorTagDO::getUpdateTime)
-                .orderByDesc(AuthorTagDO::getId);
-
-        Page<AuthorTagDO> page = authorTagMapper.selectPage(new Page<>(pageNo, pageSize), wrapper);
+        String search = StringUtils.hasText(keyword) ? keyword.trim() : null;
+        Page<AuthorTagDO> page = authorTagMapper.selectMappingPage(
+                new Page<>(pageNo, pageSize), search, Boolean.TRUE.equals(mappedOnly));
         return new PageResult<>(toTagMapVOs(page.getRecords()), page.getTotal());
     }
 
@@ -140,14 +119,9 @@ public class TagMapServiceImpl implements TagMapService {
         if (authorTagIds == null || authorTagIds.isEmpty()) {
             return;
         }
-        List<Integer> articleIds = articleAuthorTagRelMapper.selectArticleIdsByAuthorTagIds(authorTagIds.stream().distinct().toList());
-        if (articleIds == null || articleIds.isEmpty()) {
-            return;
-        }
-        for (Integer articleId : articleIds.stream().distinct().toList()) {
-            List<Integer> fullAuthorTagIds = articleAuthorTagRelMapper.selectAuthorTagIdsByArticleId(articleId);
-            systemTagService.syncAutoTags(articleId, fullAuthorTagIds);
-        }
+        List<Integer> distinctAuthorTagIds = authorTagIds.stream().distinct().toList();
+        articleSystemTagRelMapper.deleteAutoByMappedAuthorTagIds(distinctAuthorTagIds);
+        articleSystemTagRelMapper.insertAutoByMappedAuthorTagIds(distinctAuthorTagIds);
     }
 
     private List<TagMapVO> toTagMapVOs(List<AuthorTagDO> authorTags) {
@@ -158,23 +132,10 @@ public class TagMapServiceImpl implements TagMapService {
         Map<Integer, Long> articleCountMap = articleAuthorTagRelMapper.countByAuthorTagIds(authorTagIds).stream()
                 .collect(Collectors.toMap(TagRelationCountDTO::getTagId, TagRelationCountDTO::getArticleCount, (left, right) -> left));
 
-        List<AuthorTagSystemTagMapDO> mappings = authorTagSystemTagMapMapper.selectList(new LambdaQueryWrapper<AuthorTagSystemTagMapDO>()
-                .in(AuthorTagSystemTagMapDO::getAuthorTagId, authorTagIds)
-                .eq(AuthorTagSystemTagMapDO::getStatus, TagStatus.ACTIVE.name()));
-        Map<Integer, List<Integer>> mappingIdsByAuthorTagId = mappings.stream().collect(Collectors.groupingBy(
-                AuthorTagSystemTagMapDO::getAuthorTagId,
-                Collectors.mapping(AuthorTagSystemTagMapDO::getSystemTagId, Collectors.toList())
-        ));
-
-        Set<Integer> systemTagIds = mappings.stream()
-                .map(AuthorTagSystemTagMapDO::getSystemTagId)
-                .collect(Collectors.toCollection(LinkedHashSet::new));
-        Map<Integer, SystemTagVO> systemTagMap = systemTagIds.isEmpty()
-                ? Collections.emptyMap()
-                : systemTagMapper.selectBatchIds(systemTagIds).stream()
-                .collect(Collectors.toMap(
-                        SystemTagDO::getId,
-                        tag -> SystemTagVO.builder()
+        Map<Integer, List<SystemTagVO>> systemTagsByAuthorTagId = authorTagSystemTagMapMapper
+                .selectMappedSystemTags(authorTagIds).stream()
+                .collect(Collectors.groupingBy(MappedSystemTag::getAuthorTagId,
+                        Collectors.mapping(tag -> SystemTagVO.builder()
                                 .id(tag.getId())
                                 .name(tag.getName())
                                 .code(tag.getCode())
@@ -183,19 +144,14 @@ public class TagMapServiceImpl implements TagMapService {
                                 .status(tag.getStatus())
                                 .sort(tag.getSort())
                                 .recommendWeight(tag.getRecommendWeight())
-                                .build(),
-                        (left, right) -> left
-                ));
+                                .build(), Collectors.toList())));
 
         return authorTags.stream()
                 .map(authorTag -> TagMapVO.builder()
                         .authorTagId(authorTag.getId())
                         .authorTagName(authorTag.getName())
                         .articleCount(articleCountMap.getOrDefault(authorTag.getId(), 0L))
-                        .systemTags(mappingIdsByAuthorTagId.getOrDefault(authorTag.getId(), Collections.emptyList()).stream()
-                                .map(systemTagMap::get)
-                                .filter(java.util.Objects::nonNull)
-                                .toList())
+                        .systemTags(systemTagsByAuthorTagId.getOrDefault(authorTag.getId(), Collections.emptyList()))
                         .build())
                 .toList();
     }

@@ -10,7 +10,10 @@ create table user
     create_time datetime     default CURRENT_TIMESTAMP not null,
     update_time datetime     default CURRENT_TIMESTAMP not null on update CURRENT_TIMESTAMP,
     constraint user_pk_2
-        unique (email, password)
+        unique (email, password),
+    key idx_user_create_time (create_time, id),
+    key idx_user_status_create_time (status, create_time, id),
+    key idx_user_status_id (status, id)
 )
     comment '用户表';
 
@@ -34,6 +37,9 @@ create unique index uk_user_info_user_id
 
 create unique index uk_user_info_username
     on user_info (username);
+
+create index idx_user_info_role_user
+    on user_info (role, user_id);
 
 create table admin_operation_log
 (
@@ -65,7 +71,8 @@ create table user_follow
     update_time datetime                           null,
     deleted     tinyint  default 0                 null comment '逻辑删除',
     constraint uk_follow
-        unique (user_id, follow_id)
+        unique (user_id, follow_id),
+    key idx_user_follow_friends (user_id, deleted, status, id, follow_id)
 )
     comment '用户关注关系表' charset = utf8mb4;
 

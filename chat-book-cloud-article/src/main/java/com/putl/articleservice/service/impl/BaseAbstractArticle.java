@@ -7,7 +7,7 @@ import com.putl.interactionservice.api.dto.UserFootListVO;
 import com.putl.userservice.api.UserClient;
 import com.putl.userservice.api.dto.UserResult;
 import com.putl.articleservice.controller.vo.ArticleListVO;
-import com.putl.articleservice.controller.vo.ArticleVO;
+import com.putl.articleservice.enums.ArticleStatus;
 import com.putl.articleservice.mapper.ArticleMapper;
 import com.putl.articleservice.service.AuthorTagService;
 import com.putl.articleservice.service.SystemTagService;
@@ -55,27 +55,21 @@ public abstract class BaseAbstractArticle {
     private InteractionClient interactionClient;
 
     protected PageResult<ArticleListVO> toBean(Integer pageNo, Integer pageSize, Wrapper<ArticleDO> wrapper) {
-        PageResult<ArticleDO> articleDOPageResult = articleMapper.selectCustomizePage(new Page<>(pageNo, pageSize), wrapper);
-        List<ArticleListVO> bean = BeanUtil.toBean(articleDOPageResult.getList(), ArticleListVO.class);
-        PageResult<ArticleListVO> pageResult = new PageResult<>(bean, articleDOPageResult.getTotal());
-        batchSetArticleVO(pageResult.getList());
-        return pageResult;
+        return toBean(articleMapper.selectCustomizePage(new Page<>(pageNo, pageSize), wrapper));
+    }
+
+    protected PageResult<ArticleListVO> toBean(PageResult<ArticleDO> page) {
+        return new PageResult<>(toBean(page.getList()), page.getTotal());
     }
 
     protected List<ArticleListVO> toBean(List<ArticleDO> articleDOs) {
-        List<ArticleListVO> bean = BeanUtil.toBean(articleDOs, ArticleListVO.class);
-        batchSetArticleVO(bean);
-        return bean;
-    }
-
-    protected ArticleVO toBean(Wrapper<ArticleDO> wrapper) {
-        List<ArticleDO> articleList = articleMapper.selectList(wrapper);
-        if (articleList.isEmpty()) {
-            return null;
+        List<ArticleListVO> articles = BeanUtil.toBean(articleDOs, ArticleListVO.class);
+        for (int i = 0; i < articles.size(); i++) {
+            ArticleStatus status = articleDOs.get(i).getStatus();
+            articles.get(i).setStatus(status == null ? null : status.getStatus());
         }
-        ArticleDO article = articleList.get(0);
-
-        return BeanUtil.toBean(article, ArticleVO.class);
+        batchSetArticleVO(articles);
+        return articles;
     }
 
     /**
@@ -134,19 +128,6 @@ public abstract class BaseAbstractArticle {
             log.warn("批量获取文章统计数据失败, articleIds: {}", articleIds, e);
         }
 
-        // 批量查询 ArticleDO 补充 contentType / status / updateTime
-        Map<Integer, ArticleDO> articleDOMap = new HashMap<>();
-        if (!articleIds.isEmpty()) {
-            try {
-                List<ArticleDO> dos = articleMapper.selectBatchIds(articleIds);
-                for (ArticleDO d : dos) {
-                    articleDOMap.put(d.getId(), d);
-                }
-            } catch (Exception e) {
-                log.warn("批量获取文章DO失败, articleIds: {}", articleIds, e);
-            }
-        }
-
         // 批量查询标签 Map
         Map<Integer, List<String>> authorTagMap = new HashMap<>();
         Map<Integer, List<String>> systemTagMap = new HashMap<>();
@@ -180,13 +161,6 @@ public abstract class BaseAbstractArticle {
                 article.setCollectCount(0L);
             }
 
-            // 设置 contentType / status / updateTime / tags
-            ArticleDO articleDO = articleDOMap.get(article.getId());
-            if (articleDO != null) {
-                article.setContentType(articleDO.getContentType());
-                article.setStatus(articleDO.getStatus() != null ? articleDO.getStatus().getStatus() : null);
-                article.setUpdateTime(articleDO.getUpdateTime());
-            }
             article.setAuthorTags(authorTagMap.get(article.getId()));
             article.setSystemTags(systemTagMap.get(article.getId()));
         }

@@ -1,6 +1,7 @@
 package com.putl.articleservice.mapper;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
+import com.putl.articleservice.mapper.dto.MappedSystemTag;
 import com.putl.articleservice.mapper.entity.AuthorTagSystemTagMapDO;
 import org.apache.ibatis.annotations.Delete;
 import org.apache.ibatis.annotations.Insert;
@@ -15,10 +16,23 @@ public interface AuthorTagSystemTagMapMapper extends BaseMapper<AuthorTagSystemT
 
     @Select("""
             <script>
-            SELECT DISTINCT system_tag_id
-            FROM author_tag_system_tag_map
-            WHERE status = 'ACTIVE'
-              AND author_tag_id IN
+            SELECT m.author_tag_id, t.*
+            FROM author_tag_system_tag_map m
+            JOIN system_tag t ON t.id = m.system_tag_id
+            WHERE m.status = 'ACTIVE' AND m.author_tag_id IN
+            <foreach collection='authorTagIds' item='id' open='(' separator=',' close=')'>#{id}</foreach>
+            ORDER BY m.author_tag_id, m.system_tag_id
+            </script>
+            """)
+    List<MappedSystemTag> selectMappedSystemTags(@Param("authorTagIds") List<Integer> authorTagIds);
+
+    @Select("""
+            <script>
+            SELECT DISTINCT m.system_tag_id
+            FROM author_tag_system_tag_map m
+            JOIN system_tag t ON t.id = m.system_tag_id AND t.status = 'ACTIVE'
+            WHERE m.status = 'ACTIVE'
+              AND m.author_tag_id IN
             <foreach collection='authorTagIds' item='id' open='(' separator=',' close=')'>#{id}</foreach>
             </script>
             """)

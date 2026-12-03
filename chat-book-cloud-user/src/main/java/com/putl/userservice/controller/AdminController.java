@@ -118,7 +118,7 @@ public class AdminController {
         w.eq(operatorId != null, AdminOperationLogDO::getOperatorId, operatorId);
         w.ge(startTime != null, AdminOperationLogDO::getCreateTime, startTime);
         w.le(endTime != null, AdminOperationLogDO::getCreateTime, endTime);
-        w.orderByDesc(AdminOperationLogDO::getCreateTime);
+        w.orderByDesc(AdminOperationLogDO::getCreateTime, AdminOperationLogDO::getId);
         return CommonResult.success(adminOperationLogMapper.selectPage(new Page<>(page, size), w));
     }
 }

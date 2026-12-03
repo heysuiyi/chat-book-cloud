@@ -2,6 +2,7 @@ package com.putl.articleservice.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.putl.articleservice.controller.dto.AdminArticlePageRequestDTO;
 import com.putl.articleservice.controller.dto.MultiFilterPageRequestDTO;
 import com.putl.articleservice.controller.vo.ArticleListVO;
@@ -12,6 +13,7 @@ import com.putl.articleservice.service.ArticlePageService;
 import com.putl.articleservice.service.AuthorTagService;
 import com.putl.articleservice.service.SystemTagService;
 import com.putl.articleservice.utils.PageResult;
+import com.putl.articleservice.utils.TagNameUtils;
 import com.putl.interactionservice.api.InteractionClient;
 import fun.amireux.chat.book.framework.common.pojo.CommonResult;
 import fun.amireux.chat.book.framework.common.utils.InternalTokenUtil;
@@ -79,7 +81,7 @@ public class ArticlePagePageServiceImpl extends BaseAbstractArticle implements A
      */
     @Override
     public PageResult<ArticleListVO> getNewPage(Integer pageNo, Integer pageSize) {
-        return toBean(pageNo, pageSize, Wrappers.<ArticleDO>lambdaQuery().eq(ArticleDO::getStatus, ArticleStatus.PUBLISHED).orderByDesc(ArticleDO::getCreateTime));
+        return toBean(pageNo, pageSize, Wrappers.<ArticleDO>lambdaQuery().eq(ArticleDO::getStatus, ArticleStatus.PUBLISHED).orderByDesc(ArticleDO::getCreateTime, ArticleDO::getId));
     }
 
     /**
@@ -348,13 +350,13 @@ public class ArticlePagePageServiceImpl extends BaseAbstractArticle implements A
         return toBean(request.pageNo(), request.pageSize(), Wrappers.<ArticleDO>lambdaQuery()
                 .eq(ArticleDO::getStatus, ArticleStatus.PUBLISHED)
                 .ge(ArticleDO::getCreateTime, thirtyDaysAgo)
-                .orderByDesc(ArticleDO::getCreateTime));
+                .orderByDesc(ArticleDO::getCreateTime, ArticleDO::getId));
     }
 
     private PageResult<ArticleListVO> getTodayHotPageFallback(HotFallbackRequest request) {
         return toBean(request.pageNo(), request.pageSize(), Wrappers.<ArticleDO>lambdaQuery()
                 .eq(ArticleDO::getStatus, ArticleStatus.PUBLISHED)
-                .orderByDesc(ArticleDO::getCreateTime));
+                .orderByDesc(ArticleDO::getCreateTime, ArticleDO::getId));
     }
 
     private record HotFallbackRequest(Integer pageNo, Integer pageSize) {
@@ -376,7 +378,7 @@ public class ArticlePagePageServiceImpl extends BaseAbstractArticle implements A
         return toBean(pageNo, pageSize, Wrappers.<ArticleDO>lambdaQuery()
                 .eq(ArticleDO::getCategory, category)
                 .eq(ArticleDO::getStatus, ArticleStatus.PUBLISHED)
-                .orderByDesc(ArticleDO::getCreateTime));
+                .orderByDesc(ArticleDO::getCreateTime, ArticleDO::getId));
     }
 
     /**
@@ -392,7 +394,7 @@ public class ArticlePagePageServiceImpl extends BaseAbstractArticle implements A
         return toBean(pageNo, pageSize, Wrappers.<ArticleDO>lambdaQuery()
                 .eq(ArticleDO::getStatus, ArticleStatus.PUBLISHED)
                 .and(wrapper -> wrapper.like(ArticleDO::getTitle, like).or().like(ArticleDO::getAbstractText, like))
-                .orderByDesc(ArticleDO::getCreateTime));
+                .orderByDesc(ArticleDO::getCreateTime, ArticleDO::getId));
     }
 
     /**
@@ -417,7 +419,7 @@ public class ArticlePagePageServiceImpl extends BaseAbstractArticle implements A
                         .eq(ArticleDO::getStatus, ArticleStatus.PUBLISHED)
 //                .ge(ArticleDO::getCreateTime, weekStart)
 //                .le(ArticleDO::getCreateTime, weekEnd)
-                        .orderByDesc(ArticleDO::getCreateTime)
+                        .orderByDesc(ArticleDO::getCreateTime, ArticleDO::getId)
         );
     }
 
@@ -443,7 +445,7 @@ public class ArticlePagePageServiceImpl extends BaseAbstractArticle implements A
         return toBean(pageNo, pageSize, Wrappers.<ArticleDO>lambdaQuery()
                 .eq(ArticleDO::getStatus, ArticleStatus.PUBLISHED)
                 .ge(ArticleDO::getCreateTime, sevenDaysAgo)
-                .orderByDesc(ArticleDO::getCreateTime)
+                .orderByDesc(ArticleDO::getCreateTime, ArticleDO::getId)
         );
     }
 
@@ -457,7 +459,7 @@ public class ArticlePagePageServiceImpl extends BaseAbstractArticle implements A
      */
     @Override
     public PageResult<ArticleListVO> getUserHistoryPage(Integer pageNo, Integer pageSize, Integer userId) {
-        return toBean(pageNo, pageSize, Wrappers.<ArticleDO>lambdaQuery().eq(ArticleDO::getUserId, userId).orderByDesc(ArticleDO::getCreateTime));
+        return toBean(pageNo, pageSize, Wrappers.<ArticleDO>lambdaQuery().eq(ArticleDO::getUserId, userId).orderByDesc(ArticleDO::getCreateTime, ArticleDO::getId));
     }
 
     /**
@@ -498,7 +500,7 @@ public class ArticlePagePageServiceImpl extends BaseAbstractArticle implements A
         return toBean(pageNo, pageSize, Wrappers.<ArticleDO>lambdaQuery()
                 .eq(ArticleDO::getUserId, userId)
                 .eq(ArticleDO::getStatus, ArticleStatus.PUBLISHED)
-                .orderByDesc(ArticleDO::getCreateTime)
+                .orderByDesc(ArticleDO::getCreateTime, ArticleDO::getId)
         );
     }
 
@@ -515,7 +517,7 @@ public class ArticlePagePageServiceImpl extends BaseAbstractArticle implements A
         return toBean(pageNo, pageSize, Wrappers.<ArticleDO>lambdaQuery()
                 .eq(ArticleDO::getUserId, userId)
                 .eq(ArticleDO::getStatus, ArticleStatus.DRAFT)
-                .orderByDesc(ArticleDO::getCreateTime)
+                .orderByDesc(ArticleDO::getCreateTime, ArticleDO::getId)
         );
     }
 
@@ -530,7 +532,7 @@ public class ArticlePagePageServiceImpl extends BaseAbstractArticle implements A
     public PageResult<ArticleListVO> getAdminArticlePage(Integer pageNo, Integer pageSize) {
         return toBean(pageNo, pageSize, Wrappers.<ArticleDO>lambdaQuery()
                 .eq(ArticleDO::getStatus, ArticleStatus.PENDING_REVIEW)
-                .orderByDesc(ArticleDO::getCreateTime));
+                .orderByDesc(ArticleDO::getCreateTime, ArticleDO::getId));
     }
 
     /**
@@ -559,9 +561,9 @@ public class ArticlePagePageServiceImpl extends BaseAbstractArticle implements A
                     .or().like(ArticleDO::getAbstractText, request.getKeyword()));
         }
         if ("asc".equalsIgnoreCase(request.getOrderDirection())) {
-            wrapper.orderByAsc(ArticleDO::getCreateTime);
+            wrapper.orderByAsc(ArticleDO::getCreateTime, ArticleDO::getId);
         } else {
-            wrapper.orderByDesc(ArticleDO::getCreateTime);
+            wrapper.orderByDesc(ArticleDO::getCreateTime, ArticleDO::getId);
         }
         return toBean(request.getPageNo(), request.getPageSize(), wrapper);
     }
@@ -595,163 +597,66 @@ public class ArticlePagePageServiceImpl extends BaseAbstractArticle implements A
         return toBean(pageNo, pageSize, Wrappers.<ArticleDO>lambdaQuery()
                 .eq(ArticleDO::getContentType, contentType)
                 .eq(ArticleDO::getStatus, ArticleStatus.PUBLISHED)
-                .orderByDesc(ArticleDO::getCreateTime));
-    }
-
-    @Override
-    public PageResult<ArticleListVO> getTagPage(Integer pageNo, Integer pageSize, String authorTagName) {
-        List<Integer> articleIds = authorTagService.getArticleIdsByAuthorTagName(authorTagName);
-        if (articleIds == null || articleIds.isEmpty()) {
-            return new PageResult<>(Collections.emptyList(), 0L);
-        }
-        return toBean(pageNo, pageSize, Wrappers.<ArticleDO>lambdaQuery()
-                .in(ArticleDO::getId, articleIds)
-                .eq(ArticleDO::getStatus, ArticleStatus.PUBLISHED)
-                .orderByDesc(ArticleDO::getCreateTime));
-    }
-
-    @Override
-    public PageResult<ArticleListVO> getMultiFilterPage(MultiFilterPageRequestDTO request) {
-        List<Integer> articleIds = null;
-        String authorTagName = request.getAuthorTagName();
-        List<Integer> categories = request.getCategories();
-        String keyword = request.getKeyword();
-
-        // 如果有标签筛选，先获取标签关联的文章ID
-        if (StringUtils.hasText(authorTagName)) {
-            articleIds = authorTagService.getArticleIdsByAuthorTagName(authorTagName);
-            if (articleIds == null || articleIds.isEmpty()) {
-                return new PageResult<>(Collections.emptyList(), 0L);
-            }
-        }
-
-        // 构建查询条件
-        return toBean(request.getPageNo(), request.getPageSize(), Wrappers.<ArticleDO>lambdaQuery()
-                .eq(request.getContentType() != null, ArticleDO::getContentType, request.getContentType())
-                .eq(request.getCategory() != null, ArticleDO::getCategory, request.getCategory())
-                .in(categories != null && !categories.isEmpty(), ArticleDO::getCategory, categories)
-                .in(articleIds != null, ArticleDO::getId, articleIds)
-                .and(StringUtils.hasText(keyword), query -> query
-                        .like(ArticleDO::getTitle, keyword).or().like(ArticleDO::getAbstractText, keyword))
-                .eq(ArticleDO::getStatus, ArticleStatus.PUBLISHED)
                 .orderByDesc(ArticleDO::getCreateTime, ArticleDO::getId));
     }
 
     @Override
+    public PageResult<ArticleListVO> getTagPage(Integer pageNo, Integer pageSize, String authorTagName) {
+        String tagName = TagNameUtils.cleanAuthorTagName(authorTagName);
+        if (tagName.isEmpty()) {
+            return PageResult.empty();
+        }
+        Page<ArticleDO> page = articleMapper.selectPublicFilterPage(new Page<>(pageNo, pageSize),
+                null, null, null, null, tagName);
+        return toBean(new PageResult<>(page.getRecords(), page.getTotal()));
+    }
+
+    @Override
+    public PageResult<ArticleListVO> getMultiFilterPage(MultiFilterPageRequestDTO request) {
+        String tagName = TagNameUtils.cleanAuthorTagName(request.getAuthorTagName());
+        if (tagName.isEmpty() && StringUtils.hasText(request.getAuthorTagName())) {
+            return PageResult.empty();
+        }
+        String keyword = StringUtils.hasText(request.getKeyword()) ? request.getKeyword() : null;
+        Page<ArticleDO> page = articleMapper.selectPublicFilterPage(new Page<>(request.getPageNo(), request.getPageSize()),
+                request.getContentType(), request.getCategory(), request.getCategories(),
+                keyword, tagName.isEmpty() ? null : tagName);
+        return toBean(new PageResult<>(page.getRecords(), page.getTotal()));
+    }
+
+    @Override
     public PageResult<ArticleListVO> relatedPage(Integer articleId, Integer pageNo, Integer pageSize) {
-        // 获取当前文章
+        if (articleId == null) {
+            return PageResult.empty();
+        }
         ArticleDO currentArticle = articleMapper.selectById(articleId);
         if (currentArticle == null || currentArticle.getStatus() != ArticleStatus.PUBLISHED) {
-            return new PageResult<>(Collections.emptyList(), 0L);
+            return PageResult.empty();
         }
 
-        // 获取当前文章的作者标签 / 系统标签
-        List<String> currentAuthorTags = authorTagService.getArticleAuthorTags(articleId);
-        List<String> currentSystemTags = systemTagService.getArticleSystemTags(articleId);
-        if (currentAuthorTags.isEmpty() && currentSystemTags.isEmpty()) {
-            // 无标签时，基于分类和内容类型推荐
-            return toBean(pageNo, pageSize, Wrappers.<ArticleDO>lambdaQuery()
+        int currentPage = pageNo == null || pageNo < 1 ? 1 : pageNo;
+        int size = pageSize == null || pageSize < 1 ? 10 : pageSize;
+        List<String> authorTags = authorTagService.getArticleAuthorTags(articleId);
+        List<String> systemTags = systemTagService.getArticleSystemTags(articleId);
+        if (authorTags.isEmpty() && systemTags.isEmpty()) {
+            return toBean(currentPage, size, Wrappers.<ArticleDO>lambdaQuery()
                     .eq(ArticleDO::getStatus, ArticleStatus.PUBLISHED)
                     .ne(ArticleDO::getId, articleId)
                     .eq(currentArticle.getContentType() != null, ArticleDO::getContentType, currentArticle.getContentType())
                     .eq(currentArticle.getCategory() != null, ArticleDO::getCategory, currentArticle.getCategory())
-                    .orderByDesc(ArticleDO::getCreateTime));
+                    .orderByDesc(ArticleDO::getCreateTime, ArticleDO::getId));
         }
 
-        // 获取有共同标签的文章ID及其标签交集
-        Set<Integer> relatedArticleIds = new HashSet<>();
-        for (String authorTag : currentAuthorTags) {
-            List<Integer> articleIds = authorTagService.getArticleIdsByAuthorTagName(authorTag);
-            if (articleIds != null) {
-                relatedArticleIds.addAll(articleIds);
-            }
+        List<String> authorTagNames = authorTags.stream().map(TagNameUtils::cleanAuthorTagName)
+                .filter(StringUtils::hasText).distinct().toList();
+        List<String> systemTagNames = systemTags.stream().filter(StringUtils::hasText)
+                .map(String::trim).distinct().toList();
+        if (authorTagNames.isEmpty() && systemTagNames.isEmpty()) {
+            return PageResult.empty();
         }
-        relatedArticleIds.addAll(systemTagService.getArticleIdsBySystemTagNames(currentSystemTags));
-        relatedArticleIds.remove(articleId); // 排除当前文章
-
-        if (relatedArticleIds.isEmpty()) {
-            return new PageResult<>(Collections.emptyList(), 0L);
-        }
-
-        // 获取这些文章的标签 Map
-        Map<Integer, List<String>> articleAuthorTagMap = authorTagService.getArticleAuthorTagMap(new ArrayList<>(relatedArticleIds));
-        Map<Integer, List<String>> articleSystemTagMap = systemTagService.getArticleSystemTagMap(new ArrayList<>(relatedArticleIds));
-
-        // 批量获取相关文章，避免 N+1 查询
-        List<ArticleDO> relatedArticles = articleMapper.selectBatchIds(relatedArticleIds);
-        Map<Integer, ArticleDO> articleDOMap = relatedArticles.stream()
-                .collect(Collectors.toMap(ArticleDO::getId, Function.identity()));
-
-        // 排除当前文章，计算每篇文章的推荐得分
-        List<Map.Entry<Integer, Integer>> scoredArticles = new ArrayList<>(); // <articleId, score>
-        Set<String> currentAuthorTagSet = new LinkedHashSet<>(currentAuthorTags);
-        Set<String> currentSystemTagSet = new LinkedHashSet<>(currentSystemTags);
-        for (Integer relatedArticleId : relatedArticleIds) {
-            if (relatedArticleId.equals(articleId)) {
-                continue;
-            }
-            List<String> relatedAuthorTags = articleAuthorTagMap.getOrDefault(relatedArticleId, Collections.emptyList());
-            List<String> relatedSystemTags = articleSystemTagMap.getOrDefault(relatedArticleId, Collections.emptyList());
-
-            int score = 0;
-            for (String authorTag : relatedAuthorTags) {
-                if (currentAuthorTagSet.contains(authorTag)) {
-                    score += 3;
-                }
-            }
-            for (String systemTag : relatedSystemTags) {
-                if (currentSystemTagSet.contains(systemTag)) {
-                    score += 2;
-                }
-            }
-            // 相同内容类型：+1 分
-            ArticleDO relatedArticle = articleDOMap.get(relatedArticleId);
-            if (relatedArticle != null && relatedArticle.getStatus() == ArticleStatus.PUBLISHED) {
-                if (currentArticle.getContentType() != null &&
-                        currentArticle.getContentType().equals(relatedArticle.getContentType())) {
-                    score += 1;
-                }
-                // 相同分类：+1 分
-                if (currentArticle.getCategory() != null &&
-                        currentArticle.getCategory().equals(relatedArticle.getCategory())) {
-                    score += 1;
-                }
-                scoredArticles.add(Map.entry(relatedArticleId, score));
-            }
-        }
-
-        // 按得分降序，得分相同时按创建时间降序
-        scoredArticles.sort((a, b) -> {
-            int cmp = b.getValue().compareTo(a.getValue());
-            if (cmp != 0) return cmp;
-            ArticleDO articleA = articleDOMap.get(a.getKey());
-            ArticleDO articleB = articleDOMap.get(b.getKey());
-            if (articleA == null || articleB == null) return 0;
-            return articleB.getCreateTime().compareTo(articleA.getCreateTime());
-        });
-
-        long offset = Math.max((long) ((pageNo == null ? 1 : pageNo) - 1) * (pageSize == null ? 10 : pageSize), 0L);
-        int limit = pageSize == null || pageSize < 1 ? 10 : pageSize;
-
-        List<Integer> topArticleIds = scoredArticles.stream()
-                .skip(offset)
-                .limit(limit)
-                .map(Map.Entry::getKey)
-                .toList();
-
-        if (topArticleIds.isEmpty()) {
-            return new PageResult<>(Collections.emptyList(), (long) scoredArticles.size());
-        }
-
-        List<ArticleListVO> result = selectIds(topArticleIds);
-        // 保持排序顺序
-        Map<Integer, ArticleListVO> articleMap = result.stream()
-                .collect(Collectors.toMap(ArticleListVO::getId, v -> v));
-        List<ArticleListVO> orderedResult = topArticleIds.stream()
-                .map(articleMap::get)
-                .filter(Objects::nonNull)
-                .toList();
-
-        return new PageResult<>(orderedResult, (long) scoredArticles.size());
+        Page<ArticleDO> page = new Page<>(currentPage, size);
+        page.setCountId("countRelatedArticles");
+        articleMapper.selectRelatedPage(page, currentArticle, authorTagNames, systemTagNames, authorTags, systemTags);
+        return toBean(new PageResult<>(page.getRecords(), page.getTotal()));
     }
 }

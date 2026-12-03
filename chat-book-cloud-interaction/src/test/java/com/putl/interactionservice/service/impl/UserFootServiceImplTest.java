@@ -7,13 +7,9 @@ import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.putl.interactionservice.controller.vo.UserFootListVO;
 import com.putl.interactionservice.entity.ArticleStatDO;
 import com.putl.interactionservice.mapper.ArticleStatMapper;
-import com.putl.interactionservice.mapper.ReviewMapper;
-import com.putl.interactionservice.mapper.dto.ArticleCommentCountAggregate;
-import com.putl.interactionservice.mapper.dto.ArticleFootStatAggregate;
 import com.putl.interactionservice.service.HotArticleRankService;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeEach;
-import org.mockito.ArgumentCaptor;
 import org.springframework.test.util.ReflectionTestUtils;
 import com.putl.articleservice.api.ArticleClient;
 import com.putl.articleservice.api.dto.ArticleListVO;
@@ -35,6 +31,7 @@ import org.springframework.cloud.openfeign.support.SpringMvcContract;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import java.util.List;
+import java.util.Arrays;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -60,20 +57,20 @@ class UserFootServiceImplTest {
     @Mock
     private ArticleStatMapper articleStatMapper;
     @Mock
-    private ReviewMapper reviewMapper;
-    @Mock
     private HotArticleRankService hotArticleRankService;
     @InjectMocks
     private UserFootServiceImpl service;
 
     @BeforeEach
     void setUp() {
+        MapperBuilderAssistant assistant = new MapperBuilderAssistant(new MybatisConfiguration(), "");
+        TableInfoHelper.initTableInfo(assistant, UserFootDO.class);
+        TableInfoHelper.initTableInfo(assistant, ArticleStatDO.class);
         ReflectionTestUtils.setField(service, "baseMapper", userFootMapper);
     }
 
     @Test
     void getsOnlyActiveArticleCollectionIdsForTheCurrentUser() {
-        TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), ""), UserFootDO.class);
         given(userFootMapper.<Integer>selectObjs(any())).willAnswer(invocation -> {
             LambdaQueryWrapper<UserFootDO> query = invocation.getArgument(0);
             assertThat(query.getSqlSelect()).isEqualTo("document_id");
@@ -98,23 +95,19 @@ class UserFootServiceImplTest {
                 .commentCount(6L)
                 .collectCount(3L)
                 .build();
-        ArticleFootStatAggregate footAggregate = new ArticleFootStatAggregate();
-        footAggregate.setArticleId(missingArticleId);
-        footAggregate.setTotalCount(15L);
-        footAggregate.setReadCount(0L);
-        footAggregate.setPraiseCount(7L);
-        footAggregate.setCollectCount(4L);
-        ArticleCommentCountAggregate commentAggregate = new ArticleCommentCountAggregate();
-        commentAggregate.setArticleId(missingArticleId);
-        commentAggregate.setCommentCount(5L);
+        ArticleStatDO rebuiltStat = ArticleStatDO.builder().articleId(missingArticleId)
+            .viewCount(15L).praiseCount(7L).commentCount(5L).collectCount(4L).build();
+        ArticleStatDO persistedStat = ArticleStatDO.builder().articleId(missingArticleId)
+            .viewCount(16L).praiseCount(7L).commentCount(5L).collectCount(4L).build();
 
-        given(articleStatMapper.selectList(any())).willReturn(List.of(existingStat));
-        given(userFootMapper.aggregateArticleStats(any())).willReturn(List.of(footAggregate));
-        given(reviewMapper.countByArticleIds(any())).willReturn(List.of(commentAggregate));
+        given(articleStatMapper.selectList(any())).willReturn(List.of(existingStat), List.of(persistedStat));
+        given(articleStatMapper.aggregateArticleStats(List.of(missingArticleId))).willReturn(List.of(rebuiltStat));
 
-        List<UserFootListVO> result = service.getUserFootListByArticleIds(List.of(existingArticleId, missingArticleId));
+        List<UserFootListVO> result = service.getUserFootListByArticleIds(
+            Arrays.asList(existingArticleId, missingArticleId, null, missingArticleId));
 
-        assertThat(result).hasSize(2);
+        assertThat(result).extracting(UserFootListVO::getArticleId)
+            .containsExactly(existingArticleId, missingArticleId, null, missingArticleId);
         assertThat(result.get(0).getArticleId()).isEqualTo(existingArticleId);
         assertThat(result.get(0).getViewCount()).isEqualTo(88L);
         assertThat(result.get(0).getPraiseCount()).isEqualTo(12L);
@@ -122,19 +115,14 @@ class UserFootServiceImplTest {
         assertThat(result.get(0).getCollectCount()).isEqualTo(3L);
 
         assertThat(result.get(1).getArticleId()).isEqualTo(missingArticleId);
-        assertThat(result.get(1).getViewCount()).isEqualTo(15L);
+        assertThat(result.get(1).getViewCount()).isEqualTo(16L);
         assertThat(result.get(1).getPraiseCount()).isEqualTo(7L);
         assertThat(result.get(1).getCommentCount()).isEqualTo(5L);
         assertThat(result.get(1).getCollectCount()).isEqualTo(4L);
 
-        ArgumentCaptor<ArticleStatDO> statCaptor = ArgumentCaptor.forClass(ArticleStatDO.class);
-        verify(articleStatMapper).insert(statCaptor.capture());
-        ArticleStatDO rebuiltStat = statCaptor.getValue();
-        assertThat(rebuiltStat.getArticleId()).isEqualTo(missingArticleId);
-        assertThat(rebuiltStat.getViewCount()).isEqualTo(15L);
-        assertThat(rebuiltStat.getPraiseCount()).isEqualTo(7L);
-        assertThat(rebuiltStat.getCommentCount()).isEqualTo(5L);
-        assertThat(rebuiltStat.getCollectCount()).isEqualTo(4L);
+        assertThat(result.get(2).getViewCount()).isZero();
+        assertThat(result.get(3)).isEqualTo(result.get(1));
+        verify(articleStatMapper).insertMissingStats(List.of(rebuiltStat));
     }
 
     @Test
@@ -166,7 +154,7 @@ class UserFootServiceImplTest {
 
     @Test
     void notificationsResolveTitlesAndBatchSenderNamesAcrossActions() {
-        when(userFootMapper.selectList(any())).thenReturn(List.of(), List.of(FOOT), List.of(), List.of(FOOT));
+        when(userFootMapper.selectNotifications(1)).thenReturn(List.of(notification("COLLECT"), notification("BROWSE")));
         when(articleClient.selectIds(List.of(42))).thenReturn(CommonResult.success(List.of(ARTICLE)));
         when(userClient.getUsersByIds(List.of(7))).thenReturn(CommonResult.success(
                 List.of(UserResult.builder().id(7).username("小林").build())));
@@ -179,6 +167,7 @@ class UserFootServiceImplTest {
             assertThat(notification.getArticleTitle()).isEqualTo(ARTICLE.getTitle());
         });
         verify(userClient).getUsersByIds(List.of(7));
+        verify(articleClient).selectIds(List.of(42));
     }
 
     @Test
@@ -212,7 +201,7 @@ class UserFootServiceImplTest {
 
     @Test
     void userLookupFailureKeepsTheNotificationAndItsArticleTitle() {
-        when(userFootMapper.selectList(any())).thenReturn(List.of(), List.of(FOOT), List.of(), List.of());
+        when(userFootMapper.selectNotifications(1)).thenReturn(List.of(notification("COLLECT")));
         when(articleClient.selectIds(List.of(42))).thenReturn(CommonResult.success(List.of(ARTICLE)));
         when(userClient.getUsersByIds(List.of(7))).thenReturn(CommonResult.error(500, "User service unavailable"));
 
@@ -220,5 +209,10 @@ class UserFootServiceImplTest {
             assertThat(notification.getSenderName()).isNull();
             assertThat(notification.getArticleTitle()).isEqualTo(ARTICLE.getTitle());
         });
+    }
+
+    private NotificationVO notification(String action) {
+        return NotificationVO.builder()
+            .id(FOOT.getId()).senderId(FOOT.getUserId()).articleId(FOOT.getDocumentId()).actionType(action).build();
     }
 }

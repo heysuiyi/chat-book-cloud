@@ -20,7 +20,4 @@ public interface AuthorTagService {
 
     Map<Integer, List<String>> getArticleAuthorTagMap(List<Integer> articleIds);
 
-    List<Integer> getArticleIdsByAuthorTagName(String authorTagName);
-
-    List<Integer> getArticleIdsByAuthorTagIds(List<Integer> authorTagIds);
 }

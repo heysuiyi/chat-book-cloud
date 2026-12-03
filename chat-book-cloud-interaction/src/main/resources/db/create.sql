@@ -34,14 +34,17 @@ create table review
 create index idx_parent_id
     on review (parent_id);
 
-create index idx_text_id
-    on review (text_id);
+create index idx_review_article_time
+    on review (text_id, create_time, id);
 
-create index idx_user_id
-    on review (user_id);
+create index idx_review_user_time
+    on review (user_id, create_time, id);
 
-create index idx_review_status
-    on review (status);
+create index idx_review_status_time
+    on review (status, create_time, id);
+
+create index idx_review_time
+    on review (create_time, id);
 
 create table user_foot
 (
@@ -62,11 +65,17 @@ create table user_foot
 )
     comment '用户足迹表' collate = utf8mb4_unicode_ci;
 
-create index idx_document_user
-    on user_foot (document_user_id);
+create index idx_foot_author_type
+    on user_foot (document_user_id, document_type);
 
-create index idx_document_id
-    on user_foot (document_id);
+create index idx_foot_document_type
+    on user_foot (document_id, document_type);
+
+create index idx_foot_user_history
+    on user_foot (user_id, document_type, read_stat, update_time, create_time, id);
+
+create index idx_foot_user_collection
+    on user_foot (user_id, document_type, collection_stat, document_id);
 
 create table article_stat
 (

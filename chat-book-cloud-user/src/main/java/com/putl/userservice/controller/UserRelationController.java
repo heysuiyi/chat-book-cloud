@@ -2,10 +2,9 @@ package com.putl.userservice.controller;
 
 import com.putl.userservice.common.enums.FriendRelationEnum;
 import com.putl.userservice.controller.vo.FollowNotification;
+import com.putl.userservice.controller.vo.FriendProfile;
 import com.putl.userservice.mapper.FollowNotificationMapper;
 import com.putl.userservice.service.UserFollowService;
-import com.putl.userservice.controller.vo.FriendProfile;
-import com.putl.userservice.service.UserService;
 import fun.amireux.chat.book.framework.common.context.UserContext;
 import fun.amireux.chat.book.framework.common.pojo.CommonResult;
 import io.swagger.v3.oas.annotations.Operation;
@@ -26,7 +25,6 @@ import java.util.List;
 public class UserRelationController {
 
     private final UserFollowService userFollowService;
-    private final UserService userService;
     private final FollowNotificationMapper notificationMapper;
 
     @Operation(summary = "关注用户")
@@ -103,11 +101,6 @@ public class UserRelationController {
             return CommonResult.error(401, "用户未登录");
         }
         Integer userId = Integer.parseInt(userIdStr);
-        List<Integer> friendIds = userFollowService.getFriendList(userId);
-
-        List<FriendProfile> profiles = userService.selectByIds(friendIds).stream()
-                .map(user -> new FriendProfile(user.getUserId(), user.getUsername(), user.getPhoto(), user.getProfile()))
-                .toList();
-        return CommonResult.success(profiles);
+        return CommonResult.success(userFollowService.getFriendProfiles(userId));
     }
 }

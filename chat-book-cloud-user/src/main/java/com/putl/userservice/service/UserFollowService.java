@@ -1,6 +1,7 @@
 package com.putl.userservice.service;
 
 import com.putl.userservice.common.enums.FriendRelationEnum;
+import com.putl.userservice.controller.vo.FriendProfile;
 
 import java.util.List;
 
@@ -39,4 +40,6 @@ public interface UserFollowService {
      * @return 好友用户ID列表
      */
     List<Integer> getFriendList(Integer userId);
+
+    List<FriendProfile> getFriendProfiles(Integer userId);
 }

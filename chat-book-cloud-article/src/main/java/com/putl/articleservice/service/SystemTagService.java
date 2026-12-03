@@ -23,8 +23,6 @@ public interface SystemTagService {
 
     Map<Integer, List<String>> getArticleSystemTagMap(List<Integer> articleIds);
 
-    List<Integer> getArticleIdsBySystemTagNames(List<String> systemTagNames);
-
     void syncAutoTags(Integer articleId, List<Integer> authorTagIds);
 
     void updateArticleSystemTagsByAdmin(Integer articleId, List<Integer> systemTagIds);

@@ -1,7 +1,7 @@
 package com.putl.articleservice.mapper;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
-import com.putl.articleservice.mapper.dto.ArticleSystemTagPair;
+import com.putl.articleservice.mapper.dto.ArticleTagName;
 import com.putl.articleservice.mapper.dto.TagRelationCountDTO;
 import com.putl.articleservice.mapper.entity.ArticleSystemTagRelDO;
 import org.apache.ibatis.annotations.Delete;
@@ -12,42 +12,57 @@ import org.apache.ibatis.annotations.Select;
 
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Collectors;
 
 @Mapper
 public interface ArticleSystemTagRelMapper extends BaseMapper<ArticleSystemTagRelDO> {
 
-    @Select("SELECT system_tag_id FROM article_system_tag_rel WHERE article_id = #{articleId}")
-    List<Integer> selectSystemTagIdsByArticleId(@Param("articleId") Integer articleId);
-
-    @Select("SELECT article_id FROM article_system_tag_rel WHERE system_tag_id = #{systemTagId}")
-    List<Integer> selectArticleIdsBySystemTagId(@Param("systemTagId") Integer systemTagId);
-
-    @Select("""
-            <script>
+    String AFFECTED_ARTICLES = """
             SELECT DISTINCT article_id
-            FROM article_system_tag_rel
-            WHERE system_tag_id IN
-            <foreach collection='systemTagIds' item='id' open='(' separator=',' close=')'>#{id}</foreach>
+            FROM article_author_tag_rel
+            WHERE author_tag_id IN
+            <foreach collection='authorTagIds' item='id' open='(' separator=',' close=')'>#{id}</foreach>
+            """;
+
+    @Delete("""
+            <script>
+            DELETE r FROM article_system_tag_rel r
+            JOIN (
+            """ + AFFECTED_ARTICLES + """
+            ) affected ON affected.article_id = r.article_id
+            WHERE r.source &lt;&gt; 'ADMIN'
             </script>
             """)
-    List<Integer> selectArticleIdsBySystemTagIds(@Param("systemTagIds") List<Integer> systemTagIds);
+    void deleteAutoByMappedAuthorTagIds(@Param("authorTagIds") List<Integer> authorTagIds);
+
+    @Insert("""
+            <script>
+            INSERT IGNORE INTO article_system_tag_rel (article_id, system_tag_id, source, confidence)
+            SELECT DISTINCT affected.article_id, t.id, 'RULE', 1.00
+            FROM (
+            """ + AFFECTED_ARTICLES + """
+            ) affected
+            JOIN article_author_tag_rel r ON r.article_id = affected.article_id
+            JOIN author_tag_system_tag_map m ON m.author_tag_id = r.author_tag_id AND m.status = 'ACTIVE'
+            JOIN system_tag t ON t.id = m.system_tag_id AND t.status = 'ACTIVE'
+            ORDER BY affected.article_id, t.id
+            </script>
+            """)
+    void insertAutoByMappedAuthorTagIds(@Param("authorTagIds") List<Integer> authorTagIds);
 
     @Select("""
             <script>
-            SELECT article_id, system_tag_id
-            FROM article_system_tag_rel
-            WHERE article_id IN
+            SELECT r.article_id, t.name AS tag_name
+            FROM article_system_tag_rel r
+            LEFT JOIN system_tag t ON t.id = r.system_tag_id AND t.status = 'ACTIVE'
+            WHERE r.article_id IN
             <foreach collection='articleIds' item='id' open='(' separator=',' close=')'>#{id}</foreach>
+            ORDER BY r.article_id, r.system_tag_id
             </script>
             """)
-    List<ArticleSystemTagPair> selectArticleSystemTagPairs(@Param("articleIds") List<Integer> articleIds);
+    List<ArticleTagName> selectArticleTagNames(@Param("articleIds") List<Integer> articleIds);
 
-    default Map<Integer, List<Integer>> selectSystemTagIdMapByArticleIds(List<Integer> articleIds) {
-        return selectArticleSystemTagPairs(articleIds).stream().collect(Collectors.groupingBy(
-                ArticleSystemTagPair::getArticleId,
-                Collectors.mapping(ArticleSystemTagPair::getSystemTagId, Collectors.toList())
-        ));
+    default Map<Integer, List<String>> selectArticleTagNameMap(List<Integer> articleIds) {
+        return ArticleTagName.groupByArticle(selectArticleTagNames(articleIds));
     }
 
     @Select("""

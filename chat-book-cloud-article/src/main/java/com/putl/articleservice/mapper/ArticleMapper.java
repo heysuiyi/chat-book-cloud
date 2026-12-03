@@ -9,6 +9,8 @@ import com.putl.articleservice.utils.PageResult;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
+import java.util.List;
+
 /**
  * [Article]表数据库访问层  文章表
  *
@@ -16,6 +18,20 @@ import org.apache.ibatis.annotations.Param;
  */
 @Mapper
 public interface ArticleMapper extends BaseMapper<ArticleDO> {
+
+    Page<ArticleDO> selectPublicFilterPage(Page<ArticleDO> page,
+                                           @Param("contentType") Integer contentType,
+                                           @Param("category") Integer category,
+                                           @Param("categories") List<Integer> categories,
+                                           @Param("keyword") String keyword,
+                                           @Param("tagName") String tagName);
+
+    Page<ArticleDO> selectRelatedPage(Page<ArticleDO> page,
+                                     @Param("source") ArticleDO source,
+                                     @Param("authorTagNames") List<String> authorTagNames,
+                                     @Param("systemTagNames") List<String> systemTagNames,
+                                     @Param("authorTags") List<String> authorTags,
+                                     @Param("systemTags") List<String> systemTags);
 
     default PageResult<ArticleDO> selectCustomizePage(Page<ArticleDO> page, @Param(Constants.WRAPPER) Wrapper<ArticleDO> queryWrapper) {
         Page<ArticleDO> pageDO = selectPage(page, queryWrapper);

@@ -23,6 +23,7 @@ import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.interceptor.TransactionAspectSupport;
 import org.springframework.util.StringUtils;
 
 import java.time.LocalDateTime;
@@ -80,11 +81,13 @@ public class ReviewServiceImpl extends ServiceImpl<ReviewMapper, ReviewDO> imple
         bean.setTextId(reviewVO.getArticleId());
         bean.setParentId(reviewVO.getParentId());
         bean.setContent(reviewVO.getContent());
-        boolean saved = reviewMapper.insert(bean) == 1;
-        if (saved) {
-            userFootService.recordComment(reviewVO.getArticleId(), Integer.parseInt(userId));
+        // Seed historical statistics before the new review is visible to the aggregation query.
+        userFootService.recordComment(bean.getTextId(), bean.getUserId());
+        if (reviewMapper.insert(bean) == 1) {
+            return true;
         }
-        return saved;
+        TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
+        return false;
     }
 
     private ReviewListVO getReviewVO(ReviewDO item, Map<Integer, UserResult> userMap) {
@@ -118,7 +121,7 @@ public class ReviewServiceImpl extends ServiceImpl<ReviewMapper, ReviewDO> imple
         }
         w.ge(startTime != null, ReviewDO::getCreateTime, startTime);
         w.le(endTime != null, ReviewDO::getCreateTime, endTime);
-        w.orderByDesc(ReviewDO::getCreateTime);
+        w.orderByDesc(ReviewDO::getCreateTime, ReviewDO::getId);
         IPage<ReviewDO> result = reviewMapper.selectPage(new Page<>(page, size), w);
         Map<Integer, UserResult> userMap = getUserMap(result.getRecords().stream()
                 .map(ReviewDO::getUserId)
@@ -132,17 +135,8 @@ public class ReviewServiceImpl extends ServiceImpl<ReviewMapper, ReviewDO> imple
 
     @Override
     public ReviewAdminStatsVO getAdminStats() {
-        long normalCount = countByStatus(ReviewStatus.NORMAL);
-        long hiddenCount = countByStatus(ReviewStatus.HIDDEN);
-        long deletedCount = countByStatus(ReviewStatus.DELETED);
-        long totalCount = reviewMapper.selectCount(null);
-        return ReviewAdminStatsVO.builder()
-                .totalCount(totalCount)
-                .normalCount(normalCount)
-                .hiddenCount(hiddenCount)
-                .deletedCount(deletedCount)
-                .abnormalCount(hiddenCount + deletedCount)
-                .build();
+        return reviewMapper.selectAdminStats(ReviewStatus.NORMAL.getCode(), ReviewStatus.HIDDEN.getCode(),
+                ReviewStatus.DELETED.getCode());
     }
 
     @Override
@@ -197,11 +191,6 @@ public class ReviewServiceImpl extends ServiceImpl<ReviewMapper, ReviewDO> imple
             return Collections.emptyMap();
         }
         return userMap;
-    }
-
-    private long countByStatus(ReviewStatus status) {
-        return reviewMapper.selectCount(Wrappers.<ReviewDO>lambdaQuery()
-                .eq(ReviewDO::getStatus, status.getCode()));
     }
 
     private ReviewVO toReviewVO(ReviewDO item, Map<Integer, UserResult> userMap) {

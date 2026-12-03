@@ -1,7 +1,5 @@
 package com.putl.userservice.service.impl;
 
-
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
@@ -29,17 +27,17 @@ import org.springframework.util.StringUtils;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
-import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.function.Function;
-import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
 @Slf4j
 public class UserServiceImpl extends ServiceImpl<UserMapper, UserDO> implements UserService {
+    private static final int USER_VIEW_BATCH_SIZE = 500;
+
     private final UserMapper userMapper;
     private final UserInfoService userInfoService;
     private final UserInfoMapper userInfoMapper;
@@ -48,23 +46,26 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, UserDO> implements 
     @Override
     @Cacheable(value = "userCache", key = "#id", unless = "#result == null")
     public UserVO selectById(int id) {
-        UserDO user = this.getById(id);
+        UserVO user = userMapper.findUserView(id);
         if (user == null) {
             throw new RuntimeException("用户账号信息未找到(user缺失)，请联系管理员");
         }
-        UserInfoDO userInfo = ensureUserInfoExists(id);
-        log.debug("userInfo = {}", userInfo);
-        String role = (userInfo.getRole() == RoleEnum.USER) ? "user" : "admin";
-        return UserVO.builder()
-                .id(userInfo.getId())
+        if (user.getId() != null) {
+            return user;
+        }
+
+        log.warn("user_info missing for userId={}, creating a default profile", id);
+        userInfoService.save(UserInfoDO.builder()
                 .userId(id)
-                .username(userInfo.getUsername())
-                .email(user.getEmail())
-                .photo(userInfo.getPhoto())
-                .profile(userInfo.getProfile())
-                .role(role)
-                .status(user.getStatus())
-                .build();
+                .username("user_" + id)
+                .role(RoleEnum.USER)
+                .build());
+
+        user = userMapper.findUserView(id);
+        if (user == null || user.getId() == null) {
+            throw new RuntimeException("用户信息未找到(user_info创建失败)，请联系管理员");
+        }
+        return user;
     }
 
     @Override
@@ -75,39 +76,25 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, UserDO> implements 
             unless = "#result == null || #result.isEmpty()"
     )
     public List<UserVO> selectByIds(List<Integer> ids) {
-        if (ids == null || ids.isEmpty()) {
-            return new ArrayList<>();
-        }
-        // 批量查询用户信息
-        List<UserInfoDO> userInfos = userInfoMapper.selectList(
-                Wrappers.<UserInfoDO>lambdaQuery().in(UserInfoDO::getUserId, ids));
-        Map<Integer, UserInfoDO> userInfoMap = userInfos.stream()
-                .collect(Collectors.toMap(UserInfoDO::getUserId, Function.identity()));
-
-        // 批量查询账号信息
-        List<UserDO> users = this.listByIds(ids);
-        Map<Integer, UserDO> userMap = users.stream()
-                .collect(Collectors.toMap(UserDO::getId, Function.identity()));
-
-        // 组装结果
         List<UserVO> result = new ArrayList<>();
-        for (Integer id : ids) {
-            UserInfoDO userInfo = userInfoMap.get(id);
-            UserDO user = userMap.get(id);
-            if (userInfo == null || user == null) {
-                continue;
+        if (ids == null || ids.isEmpty()) {
+            return result;
+        }
+
+        List<Integer> distinctIds = ids.stream().filter(Objects::nonNull).distinct().toList();
+        Map<Integer, UserVO> usersById = new HashMap<>();
+        for (int start = 0; start < distinctIds.size(); start += USER_VIEW_BATCH_SIZE) {
+            int end = start + Math.min(USER_VIEW_BATCH_SIZE, distinctIds.size() - start);
+            for (UserVO user : userMapper.findUserViews(distinctIds.subList(start, end))) {
+                usersById.put(user.getUserId(), user);
             }
-            String role = (userInfo.getRole() == RoleEnum.USER) ? "user" : "admin";
-            result.add(UserVO.builder()
-                    .id(userInfo.getId())
-                    .userId(id)
-                    .username(userInfo.getUsername())
-                    .email(user.getEmail())
-                    .photo(userInfo.getPhoto())
-                    .profile(userInfo.getProfile())
-                    .role(role)
-                    .status(user.getStatus())
-                    .build());
+        }
+
+        for (Integer id : ids) {
+            UserVO user = usersById.get(id);
+            if (user != null) {
+                result.add(user);
+            }
         }
         return result;
     }
@@ -116,45 +103,8 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, UserDO> implements 
     public IPage<UserVO> selectPage(Integer page, Integer size, String keyword, String role, Integer status) {
         String normalizedKeyword = StringUtils.hasText(keyword) ? keyword.trim() : null;
         RoleEnum roleEnum = parseRole(role);
-        List<Integer> roleMatchedIds = roleEnum != null ? queryUserIdsByRole(roleEnum) : Collections.emptyList();
-        if (roleEnum != null && roleMatchedIds.isEmpty()) {
-            return emptyUserPage(page, size);
-        }
-
-        List<Integer> usernameMatchedIds = normalizedKeyword != null
-                ? queryUserIdsByUsername(normalizedKeyword, roleEnum)
-                : Collections.emptyList();
-
-        LambdaQueryWrapper<UserDO> queryWrapper = Wrappers.<UserDO>lambdaQuery()
-                .eq(status != null, UserDO::getStatus, status)
-                .orderByDesc(UserDO::getCreateTime);
-
-        if (roleEnum != null) {
-            queryWrapper.in(UserDO::getId, roleMatchedIds);
-        }
-
-        if (normalizedKeyword != null) {
-            queryWrapper.and(wrapper -> {
-                wrapper.like(UserDO::getEmail, normalizedKeyword);
-                if (!usernameMatchedIds.isEmpty()) {
-                    wrapper.or().in(UserDO::getId, usernameMatchedIds);
-                }
-            });
-        }
-
-        Page<UserDO> userPage = userMapper.selectPage(new Page<>(page, size), queryWrapper);
-        List<Integer> ids = userPage.getRecords().stream().map(UserDO::getId).toList();
-        List<UserVO> userVOList = selectByIds(ids);
-        Map<Integer, UserVO> userVOMap = userVOList.stream()
-                .collect(Collectors.toMap(UserVO::getUserId, Function.identity()));
-        // 保持原有分页顺序
-        List<UserVO> orderedList = userPage.getRecords().stream()
-                .map(record -> userVOMap.get(record.getId()))
-                .filter(Objects::nonNull)
-                .toList();
-        Page<UserVO> resultPage = new Page<>(userPage.getCurrent(), userPage.getSize(), userPage.getTotal());
-        resultPage.setRecords(orderedList);
-        return resultPage;
+        return userMapper.findUserPage(new Page<>(page, size), normalizedKeyword,
+                roleEnum == null ? null : roleEnum.getCode(), status);
     }
 
     @Override
@@ -263,50 +213,5 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, UserDO> implements 
             return null;
         }
         return RoleEnum.valueOf(role.trim().toUpperCase());
-    }
-
-    private List<Integer> queryUserIdsByRole(RoleEnum roleEnum) {
-        return userInfoMapper.selectList(Wrappers.<UserInfoDO>lambdaQuery()
-                        .eq(UserInfoDO::getRole, roleEnum))
-                .stream()
-                .map(UserInfoDO::getUserId)
-                .distinct()
-                .toList();
-    }
-
-    private List<Integer> queryUserIdsByUsername(String keyword, RoleEnum roleEnum) {
-        return userInfoMapper.selectList(Wrappers.<UserInfoDO>lambdaQuery()
-                        .eq(roleEnum != null, UserInfoDO::getRole, roleEnum)
-                        .like(UserInfoDO::getUsername, keyword))
-                .stream()
-                .map(UserInfoDO::getUserId)
-                .distinct()
-                .toList();
-    }
-
-    private IPage<UserVO> emptyUserPage(Integer page, Integer size) {
-        Page<UserVO> emptyPage = new Page<>(page, size, 0);
-        emptyPage.setRecords(Collections.emptyList());
-        return emptyPage;
-    }
-
-    private UserInfoDO ensureUserInfoExists(int userId) {
-        UserInfoDO userInfo = userInfoService.getByUserId(userId);
-        if (userInfo != null) {
-            return userInfo;
-        }
-
-        log.warn("user_info missing for userId={}, creating a default profile", userId);
-        userInfoService.save(UserInfoDO.builder()
-                .userId(userId)
-                .username("user_" + userId)
-                .role(RoleEnum.USER)
-                .build());
-
-        userInfo = userInfoService.getByUserId(userId);
-        if (userInfo == null) {
-            throw new RuntimeException("用户信息未找到(user_info创建失败)，请联系管理员");
-        }
-        return userInfo;
     }
 }
