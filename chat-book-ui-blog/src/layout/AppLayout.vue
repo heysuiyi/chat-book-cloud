@@ -13,7 +13,7 @@
 </template>
 
 <script setup>
-import { provide, ref } from 'vue';
+import { computed, provide, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import SiteFooter from '@/components/common/SiteFooter.vue';
 import WorkspaceNavigation from './WorkspaceNavigation.vue';
@@ -24,6 +24,8 @@ provide('workspaceMobilePanel', {
     open: () => navigation.value?.openMobilePanel(),
     close: () => navigation.value?.closeMobilePanel()
 });
+provide('refreshChatUnread', () => navigation.value?.refreshChatUnread());
+provide('workspaceAccountProfile', computed(() => navigation.value?.profile));
 </script>
 
 <style scoped>

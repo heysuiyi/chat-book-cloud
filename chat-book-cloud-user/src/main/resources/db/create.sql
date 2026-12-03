@@ -19,12 +19,13 @@ create table user_info
     user_id     int          default 0                                                                            not null comment '用户id',
     username    varchar(64)  default ''                                                                           not null comment '用户名',
     photo       varchar(255) default 'https://haowallpaper.com/link/common/file/getCroppingImg/15539078305452352' not null comment '用户头像、照片',
-    profile     varchar(255) default '这个人很懒，什么也没写'                                                      not null comment '个人简介',
+    -- UTF-8 bytes for 这个人很懒，什么也没写, independent of the SQL client's encoding.
+    profile     varchar(255) default _utf8mb4 0xE8BF99E4B8AAE4BABAE5BE88E68792EFBC8CE4BB80E4B988E4B99FE6B2A1E58699 not null comment '个人简介',
     role        tinyint      default 0                                                                            not null comment '角色(0普通用户，1管理员)',
     create_time datetime     default (now())                                                                      not null comment '创建时间',
     update_time datetime     default (now())                                                                      not null comment '最后一次修改时间'
 )
-    comment '用户信息表' row_format = DYNAMIC;
+    comment '用户信息表' row_format = DYNAMIC default charset = utf8mb4;
 
 create unique index uk_user_info_user_id
     on user_info (user_id);

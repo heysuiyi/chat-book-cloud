@@ -71,29 +71,28 @@
             </div>
 
             <footer class="chat-footer">
-                <div class="chat-column">
-                    <div ref="composerRef" class="input-wrapper">
-                        <UiInput
-                            v-model="inputValue"
-                            type="textarea"
-                            resize="none"
-                            :autosize="{ minRows: 2, maxRows: 6 }"
-                            :maxlength="messageMaxLength"
-                            aria-label="创作消息"
-                            :placeholder="inputPlaceholder"
-                            @keydown.enter="handleInputEnter"
-                            :disabled="inputDisabled"
-                        />
-                        <div class="input-actions">
+                <div ref="composerColumn" class="chat-column">
+                    <MessageComposer
+                        v-model="inputValue"
+                        :max-length="messageMaxLength"
+                        label="创作消息"
+                        :placeholder="inputPlaceholder"
+                        :disabled="inputDisabled"
+                        :send-disabled="store.chatting || store.interruptingChat"
+                        :sending="store.creatingSession"
+                        @send="handleSend"
+                    >
+                        <template #leading>
                             <UiDropdown v-if="showWelcome" placement="top-start" @command="applyWritingStarter">
                                 <UiButton
                                     class="writing-starters-trigger"
                                     text
                                     aria-haspopup="menu"
+                                    aria-label="写作起点"
+                                    title="写作起点"
                                     :disabled="inputDisabled"
                                 >
                                     <UiIcon aria-hidden="true"><Plus /></UiIcon>
-                                    <span>写作起点</span>
                                 </UiButton>
                                 <template #dropdown>
                                     <div class="ui-dropdown-menu writing-starters-menu" role="menu" aria-label="写作起点">
@@ -112,9 +111,10 @@
                                     </div>
                                 </template>
                             </UiDropdown>
-                            <ModelPicker />
+                        </template>
+                        <template #trailing><ModelPicker /></template>
+                        <template v-if="store.chatting" #send-button>
                             <UiButton
-                                v-if="store.chatting"
                                 class="composer-action interrupt-btn"
                                 round
                                 aria-label="打断回复"
@@ -124,21 +124,8 @@
                             >
                                 <UiIcon v-if="!store.interruptingChat" aria-hidden="true"><Square /></UiIcon>
                             </UiButton>
-                            <UiButton
-                                v-else
-                                class="composer-action send-btn"
-                                type="primary"
-                                round
-                                aria-label="发送"
-                                title="发送"
-                                :loading="store.creatingSession"
-                                :disabled="!canSend"
-                                @click="handleSend"
-                            >
-                                <UiIcon v-if="!store.creatingSession" aria-hidden="true"><ArrowUp /></UiIcon>
-                            </UiButton>
-                        </div>
-                    </div>
+                        </template>
+                    </MessageComposer>
                     <p v-if="footerHint" class="footer-hint" role="status">{{ footerHint }}</p>
                 </div>
             </footer>
@@ -150,21 +137,21 @@
 import UiButton from '@/components/ui/UiButton.vue';
 import UiDropdown from '@/components/ui/UiDropdown.vue';
 import UiDropdownItem from '@/components/ui/UiDropdownItem.vue';
-import UiInput from '@/components/ui/UiInput.vue';
 import { UiIcon, UiSkeleton } from '@/components/ui/primitives.js';
 import { computed, ref, watch, nextTick, onBeforeUnmount } from 'vue';
 import { useAgentStudioStore } from '@/store/agentStudio.js';
 import { buildRichTextHtml } from '@/components/common/rich-text/content-pipeline.js';
 import RichTextViewer from '@/components/common/rich-text/RichTextViewer.vue';
+import MessageComposer from '@/components/common/MessageComposer.vue';
 import ModelPicker from '@/views/creator/components/agent/ModelPicker.vue';
 import InteractiveFormCard from '@/views/creator/components/agent/InteractiveFormCard.vue';
 import StreamingMessageRenderer from '@/views/creator/components/agent/StreamingMessageRenderer.vue';
-import { ArrowUp, Compass, List, PenLine as EditPen, Plus, Square, WandSparkles } from '@/components/ui/icons.js';
+import { Compass, List, PenLine as EditPen, Plus, Square, WandSparkles } from '@/components/ui/icons.js';
 
 const store = useAgentStudioStore();
 const inputValue = ref('');
 const chatBodyRef = ref(null);
-const composerRef = ref(null);
+const composerColumn = ref(null);
 const shouldAutoFollow = ref(true);
 let scheduledScrollTimer = null;
 const AUTO_SCROLL_THRESHOLD_PX = 40;
@@ -182,9 +169,6 @@ const deletingActiveSession = computed(() => Boolean(store.deletingSessionId && 
 const inputDisabled = computed(() => (
     store.loadingSession || store.creatingSession || store.generatingDraft || store.hasPendingInteractiveForm || deletingActiveSession.value
 ));
-const canSend = computed(() => (
-    !inputDisabled.value && !store.chatting && !store.interruptingChat && Boolean(inputValue.value.trim())
-));
 const inputPlaceholder = computed(() => {
     if (store.hasPendingInteractiveForm) return '请先完成上方问题卡片';
     return showWelcome.value ? '写下你想探讨的主题或问题…' : '继续你的讨论…';
@@ -198,33 +182,14 @@ const footerHint = computed(() => {
 });
 
 const handleSend = () => {
-    if (!canSend.value) return;
-    
     const content = inputValue.value;
     inputValue.value = '';
 
     store.sendMessage(content);
 };
 
-const handleInputEnter = (event) => {
-    if (event.isComposing || event.keyCode === 229 || event.altKey || event.metaKey || event.shiftKey) return;
-
-    event.preventDefault();
-    if (!event.ctrlKey) {
-        handleSend();
-        return;
-    }
-
-    const textarea = event.currentTarget;
-    const { value, selectionStart, selectionEnd, maxLength } = textarea;
-    if (value.length - (selectionEnd - selectionStart) >= maxLength) return;
-
-    textarea.setRangeText('\n', selectionStart, selectionEnd, 'end');
-    inputValue.value = textarea.value;
-};
-
 const applyWritingStarter = async (instruction) => {
-    const textarea = composerRef.value?.querySelector('textarea');
+    const textarea = composerColumn.value?.querySelector('textarea');
     if (!textarea) return;
 
     const topic = '写作主题';
@@ -610,85 +575,24 @@ onBeforeUnmount(() => {
 }
 
 .is-empty .chat-footer {
+    --message-composer-border: var(--chat-accent-border);
     margin-bottom: auto;
     padding-top: 24px;
     padding-bottom: clamp(36px, 9dvh, 100px);
 }
 
-.input-wrapper {
-    padding: 10px 12px;
-    border: 1px solid var(--border-color-base);
-    border-radius: 18px;
-    background: var(--bg-color-white);
-    box-shadow: var(--box-shadow-base);
-    transition: border-color 0.2s ease;
-}
-
-.is-empty .input-wrapper {
-    border-color: var(--chat-accent-border);
-}
-
-.input-wrapper:has(textarea:focus) {
-    border-color: var(--color-primary);
-}
-
-.input-wrapper :deep(.ui-textarea__inner) {
-    max-height: 30dvh;
-    padding: 4px;
-    border: 0;
-    background: transparent;
-    box-shadow: none;
-    color: var(--text-color-primary);
-    font-size: 14px;
-    line-height: 1.6;
-}
-
-.input-wrapper :deep(.ui-textarea__inner:focus-visible) {
-    outline: none;
-}
-
-@media (forced-colors: active) {
-    .input-wrapper:has(textarea:focus) {
-        border-color: Highlight;
-    }
-}
-
-.input-wrapper :deep(.ui-textarea__inner::placeholder) {
-    color: var(--text-color-secondary);
-}
-
-.input-actions {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin-top: 5px;
-}
-
 .writing-starters-trigger {
-    --control-bg: var(--chat-accent-surface);
-    --control-hover-bg: var(--color-primary-light);
-    --control-hover-border: var(--chat-accent-border);
-    gap: 5px;
+    --control-bg: transparent;
+    --control-hover-bg: transparent;
+    --control-hover-border: transparent;
+    width: 30px;
     min-height: 30px;
-    padding-inline: 8px;
-    border-radius: 8px;
+    padding: 0;
     color: var(--chat-accent-text);
-    font-size: 13px;
-    font-weight: 600;
 }
 
 .writing-starters-trigger .ui-icon {
     font-size: 14px;
-}
-
-.composer-action {
-    flex: none;
-    width: 32px;
-    min-height: 32px;
-    margin: 0;
-    margin-inline-start: auto;
-    padding: 0;
-    font-size: 16px;
 }
 
 .interrupt-btn {
@@ -704,12 +608,6 @@ onBeforeUnmount(() => {
 
 .interrupt-btn :deep(svg) {
     fill: currentColor;
-}
-
-.send-btn:disabled {
-    border-color: transparent;
-    background: var(--bg-color-base);
-    color: var(--text-color-secondary);
 }
 
 .writing-starters-menu {
@@ -756,13 +654,8 @@ onBeforeUnmount(() => {
 }
 
 @media (pointer: coarse) {
-    .writing-starters-trigger,
-    .composer-action {
+    .writing-starters-trigger {
         min-height: 36px;
-    }
-
-    .composer-action {
-        width: 36px;
     }
 }
 

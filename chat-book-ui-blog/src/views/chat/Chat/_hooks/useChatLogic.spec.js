@@ -35,6 +35,7 @@ vi.mock('@/views/user/_domain/user.js', () => ({ getFriendList: vi.fn() }));
 describe('friend conversations', () => {
     let chat;
     const conversationVisible = ref(true);
+    const refreshChatUnread = vi.fn();
     const incoming = { id: 42, from: '12', to: '7', content: 'hello', sentTime: '2026-12-03T08:30:00' };
 
     beforeEach(async () => {
@@ -44,7 +45,7 @@ describe('friend conversations', () => {
         getConversationPreviews.mockResolvedValue([]);
         getChatHistory.mockResolvedValue([]);
         conversationVisible.value = true;
-        chat = useChatLogic(conversationVisible);
+        chat = useChatLogic(conversationVisible, refreshChatUnread);
         chat.initChat();
         chat.messageList.value = { scrollTop: 0, scrollHeight: 100, clientHeight: 100 };
         await flushPromises();
@@ -84,6 +85,7 @@ describe('friend conversations', () => {
         const selecting = chat.selectFriend(chat.friends.value[0]);
         transport.listeners.get('CHAT')(incoming);
         transport.listeners.get('CHAT')({ ...incoming, id: 44, from: '15' });
+        expect(refreshChatUnread).toHaveBeenCalledTimes(2);
         expect(markAsRead).not.toHaveBeenCalled();
 
         finishHistory([{ ...incoming, senderId: 12, sender: 'other' }]);
@@ -91,6 +93,7 @@ describe('friend conversations', () => {
         await flushPromises();
         expect(chat.messages.value).toMatchObject([{ id: 42, sender: 'other' }]);
         expect(markAsRead).toHaveBeenCalledExactlyOnceWith(12, 42);
+        expect(refreshChatUnread).toHaveBeenCalledTimes(3);
         expect(chat.friends.value.map(friend => friend.userId)).toEqual([15, 12]);
     });
 

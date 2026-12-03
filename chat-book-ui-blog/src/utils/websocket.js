@@ -55,6 +55,7 @@ export default class SocketService {
         this.options = Object.assign({
             reconnectInterval: 3000,     // 3s between reconnection attempts
             maxReconnectAttempts: 10,    // Maximum number of reconnection attempts
+            notifyOnReconnectFailure: true,
             heartbeatInterval: 30000,    // 30s heartbeat interval
             heartbeatMessage: { type: 'PING' } // Heartbeat payload
         }, options);
@@ -161,8 +162,7 @@ export default class SocketService {
             }, this.options.reconnectInterval);
         } else {
             console.error('WebSocket reconnection failed: Max attempts reached.');
-            // Optional: Notify user
-            notify.error('网络连接已断开，请刷新页面重试');
+            if (this.options.notifyOnReconnectFailure) notify.error('网络连接已断开，请刷新页面重试');
         }
     }
 

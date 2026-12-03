@@ -9,7 +9,9 @@ import UserSearch from './UserSearch.vue';
 import PublicProfile from './PublicProfile.vue';
 import Message from '@/views/chat/Message.vue';
 import appRouter from '@/router/index.js';
-import { searchUsers, followUser, getFriendRelation } from './_domain/user.js';
+import { searchUsers, followUser, getFriendRelation, getUserBySelf } from './_domain/user.js';
+
+const sendFriendMessage = vi.hoisted(() => vi.fn());
 
 vi.mock('@/utils/http.js', () => ({ checkLogin: () => true }));
 vi.mock('@/utils/token.js', () => ({ getAccessToken: () => 'test-token' }));
@@ -20,8 +22,10 @@ vi.mock('@/views/chat/Chat/_hooks/useChatLogic.js', () => ({
         const friend = { userId: 5, username: '小陈' };
         const selectedFriend = ref(null);
         return {
-            friends: ref([friend]), selectedFriend, messages: ref([]), messageList: ref(null), newMessage: ref(''),
+            friends: ref([friend]), selectedFriend, messageList: ref(null), newMessage: ref(''),
+            messages: ref([{ id: 1, sender: 'self', content: '你好', sentTime: '2026-12-03T21:14:00' }]),
             selectFriend: () => { selectedFriend.value = friend; },
+            connected: ref(true), sendMessage: sendFriendMessage,
             awayFromLatest: ref(false), jumpToLatest: vi.fn(),
             initChat: vi.fn(), destroyChat: vi.fn()
         };
@@ -51,6 +55,9 @@ vi.mock('./_domain/user.js', () => {
 enableAutoUnmount(afterEach);
 
 it.each([false, true])('查找、查看资料和返回只切换聊天内容区域（窄屏：%s）', async (compact) => {
+    sendFriendMessage.mockClear();
+    const photo = compact ? undefined : '/my-avatar.png';
+    getUserBySelf.mockResolvedValueOnce({ id: 14, userId: 5, username: 'chat_test', photo });
     vi.stubGlobal('matchMedia', () => ({ matches: compact, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
     vi.stubGlobal('scrollTo', vi.fn());
     localStorage.setItem('token', 'test-token');
@@ -89,6 +96,20 @@ it.each([false, true])('查找、查看资料和返回只切换聊天内容区�
         await vi.waitFor(() => expect(wrapper.get('.chat-thread').isVisible()).toBe(true));
         expect(wrapper.get('.chat-thread h1').text()).toBe('小陈');
         expect(wrapper.get('.chat-thread textarea').element.value).toBe('还没发出的消息');
+        const ownAvatar = wrapper.get('.thread-message--self .message-avatar');
+        const accountAvatar = wrapper.get('button[aria-label="账户菜单"] .ui-avatar');
+        if (photo) {
+            expect(ownAvatar.get('img').attributes('src')).toBe(photo);
+            expect(accountAvatar.get('img').attributes('src')).toBe(photo);
+        } else {
+            expect(ownAvatar.text()).toBe('c');
+            expect(accountAvatar.text()).toBe('c');
+        }
+        const composer = wrapper.get('.chat-thread .message-composer');
+        expect(composer.find('[aria-label="模型和思考强度"]').exists()).toBe(false);
+        expect(composer.text()).not.toContain('Shift + Enter');
+        await composer.get('button[aria-label="发送"]').trigger('click');
+        expect(sendFriendMessage).toHaveBeenCalledExactlyOnceWith();
     } finally {
         localStorage.removeItem('token');
         vi.unstubAllGlobals();

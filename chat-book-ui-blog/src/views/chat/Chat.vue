@@ -67,7 +67,7 @@
                             <div v-if="day" class="thread-day" role="separator" :aria-label="day">
                                 <span aria-hidden="true">{{ day }}</span>
                             </div>
-                            <ChatMessage :message="message" :grouped="grouped" :clock="clock" />
+                            <ChatMessage :message="message" :grouped="grouped" :clock="clock" :account-profile="accountProfile" />
                         </template>
                     </div>
                 </div>
@@ -86,19 +86,20 @@
             </div>
 
             <div v-if="selectedFriend" class="composer-area">
-                <form class="chat-composer" @submit.prevent="sendMessage">
-                    <textarea v-model="newMessage" maxlength="500" rows="2" aria-label="消息内容"
-                        :placeholder="`发消息给 ${selectedFriend.username}`" @keydown.enter="handleEnter"></textarea>
-                    <div class="composer-footer">
-                        <span class="composer-shortcut">Enter 发送 · Shift + Enter 换行</span>
+                <MessageComposer
+                    v-model="newMessage"
+                    class="chat-composer"
+                    :max-length="500"
+                    label="消息内容"
+                    :placeholder="`发消息给 ${selectedFriend.username}`"
+                    :send-disabled="!connected"
+                    :sending="sending"
+                    @send="sendMessage"
+                >
+                    <template #trailing>
                         <span class="composer-count">{{ newMessage.length }}/500</span>
-                        <button class="chat-button chat-send" type="submit"
-                            :disabled="!connected || sending || !newMessage.trim()">
-                            <span>{{ sending ? '发送中…' : '发送' }}</span>
-                            <UiIcon aria-hidden="true"><Promotion /></UiIcon>
-                        </button>
-                    </div>
-                </form>
+                    </template>
+                </MessageComposer>
             </div>
         </section>
     </div>
@@ -106,10 +107,11 @@
 
 <script setup>
 import UiAvatar from '@/components/ui/UiAvatar.vue';
+import MessageComposer from '@/components/common/MessageComposer.vue';
 import { UiIcon } from '@/components/ui/primitives.js';
 import { computed, inject, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { ArrowDown, ArrowLeft, ArrowUp, MessageCircleMore as ChatDotRound, MessageCircle as ChatRound, Send as Promotion, Search } from '@/components/ui/icons.js';
+import { ArrowDown, ArrowLeft, ArrowUp, MessageCircleMore as ChatDotRound, MessageCircle as ChatRound, Search } from '@/components/ui/icons.js';
 import ChatUserCard from './components/ChatUserCard.vue';
 import ChatMessage from './components/ChatMsgCard.vue';
 import { useChatLogic } from './Chat/_hooks/useChatLogic.js';
@@ -122,8 +124,9 @@ const {
     friends, friendsLoading, friendsFailed, messages, historyLoading, historyFailed, selectedFriend,
     messageList, newMessage, connected, sending, hasOlder, olderLoading, loadFriends, selectFriend,
     closeConversation, loadOlderMessages, awayFromLatest, handleMessageScroll, jumpToLatest, sendMessage, initChat, destroyChat
-} = useChatLogic(conversationVisible);
+} = useChatLogic(conversationVisible, inject('refreshChatUnread', null));
 const mobilePanel = inject('workspaceMobilePanel');
+const accountProfile = inject('workspaceAccountProfile', null);
 const query = ref('');
 const threadTitle = ref(null);
 const discoveryPane = ref(null);
@@ -178,12 +181,6 @@ function clearSearch(event) {
     event.preventDefault();
     event.stopPropagation();
     query.value = '';
-}
-
-function handleEnter(event) {
-    if (event.shiftKey || event.isComposing) return;
-    event.preventDefault();
-    sendMessage();
 }
 
 onMounted(initChat);
@@ -255,7 +252,6 @@ onUnmounted(destroyChat);
     min-height: var(--workspace-toolbar-min-height);
     padding-block: var(--workspace-toolbar-padding-block);
     padding-inline: var(--chat-inset);
-    border-bottom: 1px solid var(--chat-border);
 }
 .thread-heading h1 { min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 18px; line-height: 1.3; font-weight: 700; }
 .thread-heading h1:focus { outline: none; }
@@ -277,7 +273,8 @@ onUnmounted(destroyChat);
 .connection-status.is-connected::before { background: #279168; }
 .chat-back { display: none; }
 
-.thread-body { position: relative; display: flex; flex: 1; flex-direction: column; min-height: 0; background: var(--chat-canvas); }
+.thread-body, .composer-area { background: var(--chat-canvas); }
+.thread-body { position: relative; display: flex; flex: 1; flex-direction: column; min-height: 0; }
 .chat-messages {
     flex: 1;
     min-height: 0;
@@ -287,7 +284,7 @@ onUnmounted(destroyChat);
     overscroll-behavior: contain;
     padding: 22px var(--chat-inset);
 }
-.chat-message-stream { display: flex; flex-direction: column; justify-content: flex-end; width: min(100%, 1000px); min-height: 100%; margin-inline: auto; }
+.chat-message-stream { display: flex; flex-direction: column; width: min(100%, 1000px); margin-inline: auto; }
 .thread-day {
     display: flex;
     align-items: center;
@@ -299,6 +296,7 @@ onUnmounted(destroyChat);
     white-space: nowrap;
 }
 .thread-day::before, .thread-day::after { content: ''; flex: 1; height: 1px; background: var(--chat-border); }
+.thread-day:first-child { margin-top: 0; }
 .older-messages { align-self: center; }
 .jump-to-latest {
     position: absolute;
@@ -341,36 +339,17 @@ onUnmounted(destroyChat);
 .composer-area {
     flex-shrink: 0;
     padding: 12px var(--chat-inset) max(14px, env(safe-area-inset-bottom));
-    border-top: 1px solid var(--chat-border);
-    background: var(--chat-paper);
 }
 .chat-composer {
     width: min(100%, 1000px);
     margin-inline: auto;
-    padding: 9px 10px 8px;
-    border: 1px solid var(--chat-border);
-    border-radius: 14px;
-    background: var(--chat-canvas);
 }
-.chat-composer:focus-within { border-color: var(--color-primary); }
-.chat-composer textarea {
-    display: block;
-    width: 100%;
-    max-height: 112px;
-    padding: 4px;
-    resize: vertical;
-    border: 0;
-    outline: 0;
-    background: transparent;
-    color: var(--text-color-primary);
-    font: inherit;
-    font-size: 15px;
-    line-height: 1.5;
+.composer-count {
+    color: var(--text-color-secondary);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
 }
-.chat-composer textarea::placeholder { color: var(--text-color-secondary); }
-.composer-footer { display: flex; align-items: center; justify-content: flex-end; gap: 10px; color: var(--text-color-secondary); font-size: 12px; }
-.composer-shortcut { margin-right: auto; padding-inline-start: 4px; }
-.composer-count { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .chat-button {
     align-items: center;
     justify-content: center;
@@ -393,16 +372,6 @@ onUnmounted(destroyChat);
 .chat-button--quiet:hover, .jump-to-latest:hover { background: var(--workspace-selection); }
 .chat-button:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
 .chat-button:disabled { cursor: default; }
-.chat-send {
-    display: inline-flex;
-    min-width: 75px;
-    border: 1px solid transparent;
-    background: var(--chat-accent);
-    color: #fff;
-    white-space: nowrap;
-}
-.chat-send:not(:disabled):hover { background: color-mix(in srgb, var(--chat-accent) 85%, #000); }
-.chat-send:disabled { background: var(--chat-tint); color: var(--text-color-secondary); }
 
 .thread-empty__open { display: none; }
 @media (max-width: 820px) {
@@ -420,10 +389,7 @@ onUnmounted(destroyChat);
     .thread-heading { gap: 8px; }
     .thread-heading h1 { font-size: 16px; }
     .chat-messages { padding-block: 12px; }
-    .composer-area { padding-block-start: 8px; }
-    .chat-composer textarea { font-size: 16px; }
-    .composer-shortcut { display: none; }
-    .chat-send { min-height: 40px; }
+    .composer-area { --message-composer-font-size: 16px; padding-block-start: 8px; }
     .thread-empty__open { display: inline-flex; margin-top: 16px; }
 }
 

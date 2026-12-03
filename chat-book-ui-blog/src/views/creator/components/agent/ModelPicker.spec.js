@@ -49,6 +49,25 @@ describe('Agent model and thinking control', () => {
         expect(picker.find('[role="dialog"]').exists()).toBe(false);
     });
 
+    it('displays a readable Claude name while retaining the provider model ID', async () => {
+        const claude = { id: 'claude-sonnet-4-6', label: 'claude-sonnet-4-6', efforts: ['low'] };
+        api.providers.mockResolvedValue({ defaultProviderId: 'anthropic', providers: [
+            { id: 'anthropic', label: 'Anthropic', configured: true, defaultModel: claude }
+        ] });
+        api.models.mockResolvedValue({ source: 'preset', models: [claude] });
+
+        const pinia = createPinia();
+        const picker = mount(ModelPicker, { global: { plugins: [pinia], stubs: ['RouterLink'] } });
+        await useAgentModelsStore(pinia).ensureProviders();
+        await picker.get('.model-trigger').trigger('click');
+        await flushPromises();
+        expect(picker.get('.model-trigger-label').text()).toBe('Claude Sonnet 4.6');
+        expect(picker.get('.model-trigger-effort').text()).toBe('默认');
+        await picker.get('input[type="range"]').setValue('1');
+        expect(picker.get('.model-trigger-effort').text()).toBe('低');
+        expect(useAgentModelsStore(pinia).requestSelection.modelId).toBe('claude-sonnet-4-6');
+    });
+
     it('loads the vendor catalog on the settings page and persists a manually entered model', async () => {
         const pinia = createPinia();
         const settings = mount(AgentModelSettings, { global: { plugins: [pinia], stubs: ['RouterLink'] } });

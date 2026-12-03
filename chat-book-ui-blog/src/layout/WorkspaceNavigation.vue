@@ -8,8 +8,13 @@
             <nav class="rail-links" aria-label="主导航">
                 <RouterLink v-for="item in sections" :key="item.id" class="rail-link" :to="{ name: item.route }"
                     active-class="" exact-active-class="" :class="{ 'is-selected': section === item.id }"
-                    :aria-label="item.label" :title="item.label">
-                    <UiIcon aria-hidden="true"><component :is="item.icon" /></UiIcon>
+                    :aria-label="item.label" :title="item.label"
+                    :aria-describedby="item.id === 'chat' && hasUnreadChat ? 'workspace-chat-unread' : undefined">
+                    <UiIcon aria-hidden="true">
+                        <component :is="item.icon" />
+                        <span v-if="item.id === 'chat' && hasUnreadChat" class="rail-unread-dot"></span>
+                    </UiIcon>
+                    <span v-if="item.id === 'chat' && hasUnreadChat" id="workspace-chat-unread" hidden>有未读消息</span>
                 </RouterLink>
             </nav>
 
@@ -26,7 +31,7 @@
                 </button>
                 <UiDropdown v-if="signedIn" class="rail-account" placement="right-end" @command="accountAction">
                     <button class="rail-utility" type="button" aria-label="账户菜单" title="账户菜单">
-                        <UiAvatar :size="28" :src="profile?.photo">{{ profile?.username?.slice(0, 1) || '我' }}</UiAvatar>
+                        <AccountAvatar :size="28" :profile="profile" />
                     </button>
                     <template #dropdown>
                         <div class="ui-dropdown-menu">
@@ -103,7 +108,7 @@
 </template>
 
 <script setup>
-import UiAvatar from '@/components/ui/UiAvatar.vue';
+import AccountAvatar from '@/components/common/AccountAvatar.vue';
 import UiButton from '@/components/ui/UiButton.vue';
 import UiDropdown from '@/components/ui/UiDropdown.vue';
 import UiDropdownItem from '@/components/ui/UiDropdownItem.vue';
@@ -114,8 +119,11 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router';
 import { Bell, Box, MessageCircleMore as ChatDotRound, Clock, BookOpen as Collection, Compass, ChartNoAxesCombined as DataAnalysis, FileText as Document, Files as DocumentCopy, PenLine as EditPen, PanelLeftOpen as Expand, PanelLeftClose as Fold, Folder, House, WandSparkles as MagicStick, Monitor, Search, Star, User, UserRoundPlus } from '@/components/ui/icons.js';
 import { articleBoards, boardLocation } from '@/views/article/_domain/boards.js';
+import { getUnreadCount } from '@/views/chat/_domain/chat.js';
 import { getUserBySelf } from '@/views/user/_domain/user.js';
+import { API_CONFIG } from '@/config/index.js';
 import { getAccessToken, logoutAndRevoke } from '@/utils/token.js';
+import SocketService, { formatWsUrl } from '@/utils/websocket.js';
 
 const sections = [
     { id: 'articles', label: '首页', route: 'Home', icon: House, panel: '首页导航' },
@@ -155,11 +163,31 @@ const searchOpen = ref(false);
 const keyword = ref('');
 const signedIn = ref(Boolean(getAccessToken()));
 const profile = ref(null);
+const hasUnreadChat = ref(false);
+let unreadRequest = 0;
 watch([() => route.path, section], ([, current], [, previous]) => {
     const enteringSection = current !== previous;
     mobileOpen.value = compact.value && enteringSection && (route.name === 'Chat' || current === 'agent');
     if (!compact.value && enteringSection && (current === 'chat' || current === 'agent')) desktopOpen.value = true;
 }, { immediate: true });
+
+async function refreshChatUnread() {
+    const request = ++unreadRequest;
+    if (!signedIn.value || !getAccessToken()) {
+        hasUnreadChat.value = false;
+        return;
+    }
+    try {
+        const count = await getUnreadCount();
+        if (request === unreadRequest) hasUnreadChat.value = count > 0;
+    } catch {
+        // Retain the last unread state until the next successful refresh.
+    }
+}
+
+function refreshVisibleChatUnread() {
+    if (!document.hidden) refreshChatUnread();
+}
 
 function resizeNavigation(event) {
     compact.value = event.matches;
@@ -168,6 +196,7 @@ function resizeNavigation(event) {
 
 onMounted(async () => {
     compactQuery.addEventListener('change', resizeNavigation);
+    document.addEventListener('visibilitychange', refreshVisibleChatUnread);
     if (signedIn.value) {
         try {
             profile.value = await getUserBySelf();
@@ -177,7 +206,24 @@ onMounted(async () => {
     }
 });
 
-onBeforeUnmount(() => compactQuery.removeEventListener('change', resizeNavigation));
+watch([signedIn, () => section.value === 'chat'], ([authenticated, inChat], _, onCleanup) => {
+    refreshChatUnread();
+    // The chat view already listens for messages while its section is open.
+    if (!authenticated || inChat) return;
+    const address = formatWsUrl(API_CONFIG.baseURL || '/');
+    const socket = new SocketService(address + '/api/chat/ws', getAccessToken, { notifyOnReconnectFailure: false });
+    socket.onOpen(refreshChatUnread);
+    socket.on('CHAT', refreshChatUnread);
+    socket.on('chat', refreshChatUnread);
+    socket.connect();
+    onCleanup(() => socket.close());
+}, { immediate: true });
+
+onBeforeUnmount(() => {
+    unreadRequest++;
+    compactQuery.removeEventListener('change', resizeNavigation);
+    document.removeEventListener('visibilitychange', refreshVisibleChatUnread);
+});
 
 async function togglePanel() {
     if (!compact.value) {
@@ -204,7 +250,7 @@ function closeMobilePanel() {
     panelToggle.value?.focus();
 }
 
-defineExpose({ openMobilePanel, closeMobilePanel });
+defineExpose({ openMobilePanel, closeMobilePanel, refreshChatUnread, profile });
 
 function search() {
     const value = keyword.value.trim();
@@ -216,6 +262,7 @@ function search() {
 async function accountAction(command) {
     if (command === 'logout') {
         await logoutAndRevoke();
+        signedIn.value = false;
         await router.push({ name: 'Login' });
         return;
     }
@@ -269,6 +316,16 @@ async function accountAction(command) {
 .rail-links, .rail-bottom { display: grid; width: 100%; gap: 4px; }
 .rail-link, .rail-utility { font-size: 20px; }
 .rail-link { height: 46px; }
+.rail-link .ui-icon { position: relative; }
+.rail-unread-dot {
+    position: absolute;
+    inset: -2px -2px auto auto;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--color-primary);
+    box-shadow: 0 0 0 1px var(--workspace-rail-surface);
+}
 .rail-link.is-selected { background: var(--workspace-selection); color: var(--color-primary-active); }
 .rail-utility { height: 36px; }
 .rail-bottom { margin-top: auto; }

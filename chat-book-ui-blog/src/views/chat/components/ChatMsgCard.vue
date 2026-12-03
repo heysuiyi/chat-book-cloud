@@ -1,7 +1,9 @@
 <template>
     <div class="thread-message" :class="{ 'thread-message--self': message.sender === 'self', 'thread-message--grouped': grouped }">
-        <UiAvatar v-if="!grouped" class="message-avatar" :size="32" :src="message.avatar" aria-hidden="true">
-            {{ message.sender === 'self' ? '我' : message.name?.slice(0, 1) }}
+        <AccountAvatar v-if="!grouped && message.sender === 'self'" class="message-avatar" :size="32"
+            :profile="accountProfile" :fallback-src="message.avatar" aria-hidden="true" />
+        <UiAvatar v-else-if="!grouped" class="message-avatar" :size="32" :src="message.avatar" aria-hidden="true">
+            {{ message.name?.slice(0, 1) }}
         </UiAvatar>
         <div class="message-content">
             <span class="visually-hidden">{{ message.sender === 'self' ? '我' : message.name }}</span>
@@ -13,8 +15,10 @@
 
 <script setup>
 import UiAvatar from '@/components/ui/UiAvatar.vue';
+import AccountAvatar from '@/components/common/AccountAvatar.vue';
 defineProps({
     message: { type: Object, required: true },
+    accountProfile: Object,
     grouped: Boolean,
     clock: { type: String, default: '' }
 });
@@ -25,8 +29,7 @@ defineProps({
 .thread-message--self { flex-direction: row-reverse; }
 .thread-message--grouped { margin-top: 5px; padding-left: 41px; }
 .thread-message--grouped.thread-message--self { padding: 0 41px 0 0; }
-.message-avatar {
-    flex-shrink: 0;
+.thread-message:not(.thread-message--self) .message-avatar {
     background: var(--chat-tint);
     color: var(--chat-accent);
     font-size: 13px;

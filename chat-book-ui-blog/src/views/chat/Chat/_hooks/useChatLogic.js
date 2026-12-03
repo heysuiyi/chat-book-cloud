@@ -8,7 +8,7 @@ import SocketService, { formatWsUrl } from '@/utils/websocket.js';
 
 const HISTORY_SIZE = 50;
 
-export function useChatLogic(conversationVisible = ref(true)) {
+export function useChatLogic(conversationVisible = ref(true), refreshChatUnread) {
     const contacts = ref([]);
     const friends = computed(() => [...contacts.value].sort(
         (first, second) => (second.lastMessageId || 0) - (first.lastMessageId || 0)
@@ -102,7 +102,7 @@ export function useChatLogic(conversationVisible = ref(true)) {
                 content: row.content,
                 sentTime: row.sentTime,
                 name: row.senderUsername || friend.username,
-                avatar: row.senderPhoto || (sender === 'self' ? localStorage.getItem('avatar') : friend.photo)
+                avatar: row.senderPhoto || (sender === 'other' ? friend.photo : undefined)
             });
         }
         messages.value = [...byId.values()].sort((first, second) => first.id - second.id);
@@ -204,6 +204,7 @@ export function useChatLogic(conversationVisible = ref(true)) {
             readsInFlight.delete(userId);
         }
         refreshPreviews();
+        refreshChatUnread?.();
         markVisibleMessages();
     }
 
@@ -218,6 +219,7 @@ export function useChatLogic(conversationVisible = ref(true)) {
 
     function handleIncoming(data) {
         if (!data?.id) return;
+        refreshChatUnread?.();
         const friend = contacts.value.find(item => String(item.userId) === String(data.from));
         if (!friend) {
             loadFriends();
@@ -232,6 +234,7 @@ export function useChatLogic(conversationVisible = ref(true)) {
         socket = new SocketService(address + '/api/chat/ws', getAccessToken);
         socket.onOpen(() => {
             connected.value = true;
+            refreshChatUnread?.();
             if (selectedFriend.value) selectFriend(selectedFriend.value, true);
             if (contacts.value.length || friendsFailed.value) loadFriends();
         });

@@ -31,7 +31,9 @@ const mockStore = vi.hoisted(() => ({
     submitInteractiveForm: vi.fn()
 }));
 
-vi.mock('./ModelPicker.vue', () => ({ default: { template: '<div />' } }));
+vi.mock('./ModelPicker.vue', () => ({
+    default: { template: '<button type="button" aria-label="模型和思考强度" />' }
+}));
 
 vi.mock('@/store/agentStudio.js', () => ({
     useAgentStudioStore: () => mockStore
@@ -249,6 +251,7 @@ describe('ChatController', () => {
 
     it('inserts a line break at the selection with Ctrl+Enter and sends with Enter', async () => {
         const wrapper = mount(ChatController);
+        expect(wrapper.get('.message-composer').find('[aria-label="模型和思考强度"]').exists()).toBe(true);
         const input = wrapper.get('textarea');
 
         await input.setValue('第一行，第二行');
