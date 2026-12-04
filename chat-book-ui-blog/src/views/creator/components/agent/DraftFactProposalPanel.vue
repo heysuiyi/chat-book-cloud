@@ -47,7 +47,7 @@
                 <label>已确认的章节 facts JSON<textarea readonly rows="5" :value="exportJson" /></label>
                 <div class="fact-actions">
                     <UiButton size="small" :disabled="locked" @click="copyFacts">复制已确认标注</UiButton>
-                    <span class="fact-note">粘贴到书稿清单中对应章节的 facts 字段。</span>
+                    <RouterLink class="fact-note" :to="{ name: 'BookCheck' }">前往书稿检查导入</RouterLink>
                 </div>
                 <p v-if="copyMessage" class="fact-note" role="status">{{ copyMessage }}</p>
             </div>

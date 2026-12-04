@@ -143,7 +143,8 @@ const homeLinks = [
 ];
 const creationLinks = [
     { route: 'CreativeHome', label: '数据统计', icon: DataAnalysis },
-    { route: 'Content', label: '内容管理', icon: Document }
+    { route: 'Content', label: '内容管理', icon: Document },
+    { route: 'BookCheck', label: '书稿检查', icon: Collection }
 ];
 const sectionLinks = { articles: homeLinks, create: creationLinks };
 

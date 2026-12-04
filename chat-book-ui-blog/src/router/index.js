@@ -150,6 +150,12 @@ const routes = [
                 meta: creativeMeta
             },
             {
+                path: 'creative/books/check',
+                name: 'BookCheck',
+                component: () => import('@/views/creator/BookCheck.vue'),
+                meta: creativeMeta
+            },
+            {
                 path: 'creative/drafts',
                 name: 'Drafts',
                 component: () => import('@/views/creator/DraftBox.vue'),

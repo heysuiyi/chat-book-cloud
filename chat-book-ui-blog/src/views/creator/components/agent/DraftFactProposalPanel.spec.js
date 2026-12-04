@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { flushPromises, mount } from '@vue/test-utils';
+import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils';
 import { createPinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import request from '@/utils/http.js';
@@ -52,7 +52,7 @@ describe('DraftFactProposalPanel', () => {
         store = useAgentStudioStore(pinia);
         request.get.mockResolvedValue({ session: { id: 11 }, writingNotebook: { mode: 'WRITING' }, draft });
         await store.hydrateSession(11);
-        revision = mount(DraftRevisionPanel, { global: { plugins: [pinia] } });
+        revision = mount(DraftRevisionPanel, { global: { plugins: [pinia], stubs: { RouterLink: RouterLinkStub } } });
         panel = revision.get('.fact-panel');
         await fillEntry(panel.get('fieldset'));
     });
