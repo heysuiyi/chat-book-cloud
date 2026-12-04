@@ -150,7 +150,9 @@ flowchart LR
 
 书稿检查和冻结回执中的 `chapterEvidence` 绑定当前已采用章稿版本。优先读取作者保存的独立审稿（`origin: REVIEW`），其次读取和章稿版本精确匹配的成功修复（`origin: REPAIR`）。每条记录保存章稿版本、审稿归档或修复操作 ID、规则版本和证据指纹，以及可逐字回查的断言、UTF-16 原稿区间、解释和引文。服务端核对原文范围与已采用章稿，确认引文来自当时的资料摘录。
 
-作者可在创作界面勾选「存为书稿依据」，或在审稿请求中传入 `archiveForBook: true`。至少一条断言有可追溯引文时，服务端锁定当前草稿，核对作者和版本，再保存并返回 `archiveId`。同版后续归档供下一次书稿检查使用。书稿已冻结的引文快照可继续回查，普通改稿产生新版本后，作者可为新版重新审稿。升级前在 Article 数据库执行 [独立审稿迁移](../chat-book-cloud-article/src/main/resources/db/migrate-draft-review.sql)。
+作者可在创作界面勾选「存为书稿依据」，或在审稿请求中传入 `archiveForBook: true`。报告包含可追溯引文，或本次审稿返回空的断言清单时，服务端锁定当前草稿，核对作者和版本，再保存并返回 `archiveId`。没有断言的报告可用于记录移除可核实陈述后的复查。同版后续归档供下一次书稿检查使用。现有 Article 数据库需已执行 [独立审稿迁移](../chat-book-cloud-article/src/main/resources/db/migrate-draft-review.sql)。
+
+缺少当版报告时，沿已采用稿件的 `baseVersionNo` 查找上一次证据。标题、摘要与原始 Markdown 逐字相同才沿用该报告。追溯中 `versionNo` 是本次章稿版本，`reviewedVersionNo` 是原审稿对应的章稿版本。旧冻结回执缺少该字段时按自身章稿版本读取。已审稿的上下文变化时，清单以 `EVIDENCE_REVIEW_REQUIRED` 标出章号、原审稿版及当前版，暂停冻结直至新版复查存档。审稿规则 `evidence-support-v2` 将标题和摘要作为理解正文断言的上下文，问题区间仍指向 Markdown 正文。
 
 清单可通过 `sources: [{"sourceId":"benchmark","version":"v2"}]` 登记共享来源当前版本。已追溯的引文仍使用旧版时，检查在引用章节报告 `SOURCE_CHANGED`，指出旧版和登记版本并阻止新冻结。来源 ID 由调用方跨章统一使用。已冻结版本保存原回执、引文和 Markdown，可按原 `editionId` 回查。 [证据追溯实现](../chat-book-cloud-article/src/main/java/com/putl/articleservice/service/BookEvidenceTrace.java) · [验收样稿](writing-harness-book-fixture.md#共享来源修订与历史追溯)
 

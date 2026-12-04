@@ -5,6 +5,7 @@ import com.putl.articleservice.mapper.ArticleBookEditionMapper;
 import com.putl.articleservice.mapper.ArticleDraftMapper;
 import com.putl.articleservice.mapper.ArticleDraftRepairRunMapper;
 import com.putl.articleservice.mapper.ArticleDraftReviewMapper;
+import com.putl.articleservice.mapper.ArticleDraftVersionMapper;
 import com.putl.articleservice.mapper.entity.ArticleBookEditionDO;
 import com.putl.articleservice.mapper.entity.ArticleDraftDO;
 import com.putl.articleservice.mapper.entity.ArticleDraftRepairRunDO;
@@ -57,7 +58,8 @@ class BookManuscriptServiceTest {
     private final ArticleDraftMapper drafts = mock(ArticleDraftMapper.class);
     private final ArticleBookEditionMapper editions = mock(ArticleBookEditionMapper.class);
     private final ArticleDraftRepairRunMapper repairs = mock(ArticleDraftRepairRunMapper.class);
-    private final BookEvidenceTrace evidenceTrace = new BookEvidenceTrace(repairs, mock(ArticleDraftReviewMapper.class));
+    private final BookEvidenceTrace evidenceTrace = new BookEvidenceTrace(repairs, mock(ArticleDraftReviewMapper.class),
+            mock(ArticleDraftVersionMapper.class));
     private final BookManuscriptService books = new BookManuscriptService(drafts, editions, evidenceTrace);
     private final ArticleDraftDO overview = draft(101, 1, "说明消息生产、投递和消费。\n");
     private final ArticleDraftDO consumer = draft(102, 2, "消费者按 orderId 去重。\n");

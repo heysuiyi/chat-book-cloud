@@ -36,7 +36,7 @@ public class DraftReviewArchive {
             throw new IllegalArgumentException("草稿不可访问或版本已变化，请重新审稿");
         }
         if (BookEvidenceTrace.archivedReview(draft, request.inputJson(), request.reportJson()) == null) {
-            throw new IllegalArgumentException("审稿报告缺少与当前草稿匹配的可追溯引文");
+            throw new IllegalArgumentException("审稿报告与当前草稿不匹配，或缺少可追溯引文");
         }
         var existing = reviews.selectOne(Wrappers.<ArticleDraftReviewDO>lambdaQuery()
                 .eq(ArticleDraftReviewDO::getDraftId, request.draftId())

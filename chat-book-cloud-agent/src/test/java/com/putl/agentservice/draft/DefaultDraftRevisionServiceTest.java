@@ -56,6 +56,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
@@ -162,6 +163,8 @@ class DefaultDraftRevisionServiceTest {
             var modelRequest = reviewTask.createRequest(call.getArgument(1));
             var input = JsonUtil.getObjectMapper().readTree(modelRequest.getMessages().get(0).getContent());
             assertEquals(content, input.path("content").asText());
+            assertEquals("原标题", input.path("title").asText());
+            assertEquals("原摘要", input.path("summary").asText());
             assertEquals(source.excerpt(), input.path("evidence").get(0).path("excerpt").asText());
             var assessment = reviewTask.parseResponse("""
                     {"findings":[{"claim":"方案 A 将延迟降低 40%。","status":"INSUFFICIENT",
@@ -175,7 +178,7 @@ class DefaultDraftRevisionServiceTest {
 
         assertEquals(24, report.draftId());
         assertEquals(4, report.baseVersionNo());
-        assertEquals("evidence-support-v1", report.ruleVersion());
+        assertEquals("evidence-support-v2", report.ruleVersion());
         var finding = report.findings().get(0);
         assertEquals(content.indexOf(claim), finding.startOffset());
         assertEquals(claim, content.substring(finding.startOffset(), finding.endOffset()));
@@ -214,6 +217,20 @@ class DefaultDraftRevisionServiceTest {
         assertEquals(7, saved.getValue().userId());
         assertEquals("archive-24", report.archiveId());
         verify(articles, never()).createDraftVersion(any());
+    }
+
+    @Test
+    void archivesAnExplicitReviewWithNoClaims() throws Exception {
+        loadReviewDraft("先来看看消费机制。");
+        reviewReturns();
+        when(articles.saveDraftReview(any())).thenReturn(CommonResult.success("archive-24"));
+        var report = service.reviewDraft(new ReviewDraftRequest(11, 24, 4, null, true));
+
+        var saved = ArgumentCaptor.forClass(SaveDraftReviewRequest.class);
+        verify(articles).saveDraftReview(saved.capture());
+        assertTrue(JsonUtil.getObjectMapper().readTree(saved.getValue().inputJson()).path("evidence").isEmpty());
+        assertTrue(report.findings().isEmpty());
+        assertEquals("archive-24", report.archiveId());
     }
 
     @Test

@@ -2,6 +2,8 @@ package com.putl.articleservice.service.impl;
 
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.extension.spring.MybatisSqlSessionFactoryBean;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.putl.articleservice.api.dto.CreateDraftRequest;
 import com.putl.articleservice.api.dto.CreateDraftVersionRequest;
 import com.putl.articleservice.api.dto.DraftRepairRunResult;
@@ -21,6 +23,7 @@ import com.putl.articleservice.model.book.BookManuscript.SourceRevision;
 import com.putl.articleservice.model.book.BookManuscript.Term;
 import com.putl.articleservice.model.book.BookManuscript.TermReference;
 import com.putl.articleservice.model.book.BookManuscriptCheck.Code;
+import com.putl.articleservice.model.book.BookManuscriptCheck.Issue;
 import com.putl.articleservice.model.book.BookChapterEvidence.Origin;
 import com.putl.articleservice.model.book.BookTerminologyFinding;
 import com.putl.articleservice.service.BookManuscriptService;
@@ -295,28 +298,97 @@ class WritingPersistenceMysqlTest {
             assertEquals(1, drafts.getDraftDetail(draftId).getCurrentVersionNo());
             assertEquals(1, candidateCount(new JdbcTemplate(datasource), draftId));
 
-            var candidate = new CreateDraftVersionRequest();
-            candidate.setDraftId(draftId);
-            candidate.setBaseVersionNo(1);
-            candidate.setSourceType("OPTIMIZE");
-            candidate.setTitle("消费");
-            candidate.setContent(claim + " 补充背景。");
-            int next = drafts.createDraftVersion(candidate).getVersionNo();
-            var adoption = new DraftVersionAdoptRequest();
-            adoption.setDraftId(draftId);
-            adoption.setBaseVersionNo(1);
-            adoption.setVersionNo(next);
-            drafts.adoptVersion(adoption);
+            String latestArchive = books.check(701, updated).chapterEvidence().get(0).operationId();
+            String operation = UUID.randomUUID().toString();
+            var unusedRepair = new RepairEvidenceFixture(operation, draftId, 1, claim, claim,
+                    "v3", "未采用候选的证据：" + claim, claim);
+            drafts.startDraftRepair(new StartDraftRepairRequest(draftId, 1, operation, unusedRepair.inputJson()));
+            var unusedCandidate = new CreateDraftVersionRequest();
+            unusedCandidate.setDraftId(draftId);
+            unusedCandidate.setBaseVersionNo(1);
+            unusedCandidate.setSourceType("OPTIMIZE");
+            unusedCandidate.setTitle("消费");
+            unusedCandidate.setContent(claim);
+            int abandoned = drafts.finishDraftRepair(new FinishDraftRepairRequest(draftId, operation,
+                    unusedRepair.resultJson(), unusedCandidate)).candidateVersionNo();
+
+            int renamed = candidate(drafts, draftId, 1, "改了标题", claim);
+            adopt(drafts, draftId, 1, renamed);
+            var titleChanged = auditPlan(draftId, renamed, "v2");
+            assertEquals(Code.EVIDENCE_REVIEW_REQUIRED, books.check(701, titleChanged).issues().get(0).code());
+            assertThrows(IllegalArgumentException.class, () -> adopt(drafts, draftId, 1, abandoned));
+
+            int restored = candidate(drafts, draftId, renamed, "消费", claim);
+            adopt(drafts, draftId, renamed, restored);
             assertThrows(IllegalArgumentException.class, () -> archive.save(old));
-            var current = new BookManuscript(plan.bookId(), plan.title(), List.of(),
-                    List.of(new Chapter("consumer", "消费", draftId, next, null, null)));
-            assertTrue(books.check(701, current).chapterEvidence().isEmpty());
+            var restoredPlan = auditPlan(draftId, restored, "v2");
+            var carried = books.freeze(701, restoredPlan).chapterEvidence().get(0);
+            assertEquals(latestArchive, carried.operationId());
+            assertEquals(restored, carried.versionNo());
+            assertEquals(1, carried.reviewedVersionNo());
+            assertEquals(claim, carried.claims().get(0).claim());
+            assertEquals(Code.SOURCE_CHANGED, books.check(701, auditPlan(draftId, restored, "v3")).issues().get(0).code());
+
+            int amended = candidate(drafts, draftId, restored, "消费", claim + " 这里改用不同的负载口径。");
+            adopt(drafts, draftId, restored, amended);
+            int unchangedAmendment = candidate(drafts, draftId, amended, "消费", claim + " 这里改用不同的负载口径。");
+            adopt(drafts, draftId, amended, unchangedAmendment);
+            var current = auditPlan(draftId, unchangedAmendment, "v2");
+            var pending = books.check(701, current);
+            assertTrue(pending.chapterEvidence().isEmpty());
+            assertEquals(List.of(new Issue(Code.EVIDENCE_REVIEW_REQUIRED, "consumer", Integer.toString(draftId),
+                    "1", Integer.toString(unchangedAmendment))), pending.issues());
+            assertThrows(IllegalArgumentException.class, () -> books.freeze(701, current));
+
+            var refreshed = new RepairEvidenceFixture("audit", draftId, unchangedAmendment, claim, claim,
+                    "v2", "新版试验录：" + claim, claim);
+            archive.save(new SaveDraftReviewRequest(draftId, unchangedAmendment, 701, refreshed.inputJson(), refreshed.reportJson()));
+            assertEquals(unchangedAmendment, books.freeze(701, current).chapterEvidence().get(0).reviewedVersionNo());
+
+            int removed = candidate(drafts, draftId, unchangedAmendment, "消费", "先来看看消费机制。");
+            adopt(drafts, draftId, unchangedAmendment, removed);
+            var noClaimsPlan = auditPlan(draftId, removed, "v2");
+            assertFalse(books.check(701, noClaimsPlan).ready());
+            var noFindings = (ObjectNode) new ObjectMapper().readTree(refreshed.reportJson());
+            noFindings.put("baseVersionNo", removed).putArray("findings");
+            archive.save(new SaveDraftReviewRequest(draftId, removed, 701, refreshed.inputJson(), noFindings.toString()));
+            assertTrue(books.freeze(701, noClaimsPlan).chapterEvidence().isEmpty());
         }
+        new JdbcTemplate(datasource).update("""
+                UPDATE article_book_edition
+                SET manifest_json = JSON_REMOVE(manifest_json, '$.chapterEvidence[0].reviewedVersionNo')
+                WHERE id = ?
+                """, firstEdition);
         try (var restarted = serviceContext(datasource)) {
             var books = restarted.getBean(BookManuscriptService.class);
-            assertEquals("v1", books.getEdition(701, firstEdition).chapterEvidence().get(0)
-                    .claims().get(0).evidence().get(0).version());
+            var original = books.getEdition(701, firstEdition).chapterEvidence().get(0);
+            assertEquals(1, original.reviewedVersionNo());
+            assertEquals("v1", original.claims().get(0).evidence().get(0).version());
         }
+    }
+
+    private BookManuscript auditPlan(int draftId, int versionNo, String sourceVersion) {
+        return new BookManuscript("queue-audit", "固定负载", List.of(),
+                List.of(new Chapter("consumer", "消费", draftId, versionNo, null, null)),
+                List.of(new SourceRevision(RepairEvidenceFixture.SOURCE, sourceVersion)));
+    }
+
+    private int candidate(DraftService drafts, int draftId, int baseVersion, String title, String content) {
+        var request = new CreateDraftVersionRequest();
+        request.setDraftId(draftId);
+        request.setBaseVersionNo(baseVersion);
+        request.setSourceType("OPTIMIZE");
+        request.setTitle(title);
+        request.setContent(content);
+        return drafts.createDraftVersion(request).getVersionNo();
+    }
+
+    private void adopt(DraftService drafts, int draftId, int baseVersion, int versionNo) {
+        var request = new DraftVersionAdoptRequest();
+        request.setDraftId(draftId);
+        request.setBaseVersionNo(baseVersion);
+        request.setVersionNo(versionNo);
+        drafts.adoptVersion(request);
     }
 
     private int createChapter(DraftService drafts, String title, String content) {
@@ -353,7 +425,7 @@ class WritingPersistenceMysqlTest {
         context.registerBean(BookManuscriptService.class, () -> new BookManuscriptService(
                 template.getMapper(ArticleDraftMapper.class), template.getMapper(ArticleBookEditionMapper.class),
                 new BookEvidenceTrace(template.getMapper(ArticleDraftRepairRunMapper.class),
-                        template.getMapper(ArticleDraftReviewMapper.class))));
+                        template.getMapper(ArticleDraftReviewMapper.class), template.getMapper(ArticleDraftVersionMapper.class))));
         context.registerBean(DraftReviewArchive.class, () -> new DraftReviewArchive(
                 template.getMapper(ArticleDraftMapper.class), template.getMapper(ArticleDraftReviewMapper.class)));
         context.refresh();

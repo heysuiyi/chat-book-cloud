@@ -10,7 +10,8 @@ public record BookManuscriptCheck(boolean ready, Map<String, String> termRevisio
 
     public enum Code {
         DRAFT_UNAVAILABLE, DRAFT_VERSION_CHANGED, DRAFT_EMPTY,
-        TERM_MISSING, TERM_CHANGED, CHAPTER_MISSING, CHAPTER_ORDER, CHAPTER_CHANGED, SOURCE_CHANGED
+        TERM_MISSING, TERM_CHANGED, CHAPTER_MISSING, CHAPTER_ORDER, CHAPTER_CHANGED, SOURCE_CHANGED,
+        EVIDENCE_REVIEW_REQUIRED
     }
 
     public record Issue(Code code, String chapterId, String referenceId, String expected, String actual) {

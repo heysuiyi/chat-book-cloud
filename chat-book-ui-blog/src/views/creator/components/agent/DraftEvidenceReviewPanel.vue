@@ -24,7 +24,7 @@
 
         <section v-if="report" class="review-result" aria-label="审稿结果">
             <h4>审稿结果 <span class="review-note">v{{ report.baseVersionNo }}</span></h4>
-            <p v-if="report.archiveId" class="review-note">已保存为本版书稿依据。</p>
+            <p v-if="report.archiveId" class="review-note">{{ report.findings.length ? '已保存为本版书稿依据。' : '已保存本版复查记录。' }}</p>
             <p v-else-if="store.draftReview.archiveForBook" class="review-note">本次审稿缺少可存档的证据项。</p>
             <p v-if="evidenceChanged" class="review-note">资料已编辑，请重新审稿后提交修复。</p>
             <p v-if="!report.findings.length" class="review-note">本次审稿未报告可核实的断言。</p>

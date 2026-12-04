@@ -90,10 +90,12 @@ public class DefaultDraftRevisionService implements DraftRevisionService {
         DraftDetailDTO draft = requireBaseDraft(request.sessionId(), request.draftId(), request.baseVersionNo());
         DraftReviewReport report = evidenceReview.review(draft, request.evidence());
         if (!Boolean.TRUE.equals(request.archiveForBook())
-                || report.findings().stream().noneMatch(finding -> finding.status() == SupportStatus.SUPPORTED)) {
+                || (!report.findings().isEmpty()
+                && report.findings().stream().noneMatch(finding -> finding.status() == SupportStatus.SUPPORTED))) {
             return report;
         }
-        String input = JsonUtil.toJsonString(new ReviewArchiveInput(report.evidenceFingerprint(), request.evidence()));
+        String input = JsonUtil.toJsonString(new ReviewArchiveInput(report.evidenceFingerprint(),
+                request.evidence() == null ? List.of() : request.evidence()));
         var saved = articleClient.saveDraftReview(new SaveDraftReviewRequest(draft.getDraftId(), draft.getCurrentVersionNo(),
                 draft.getUserId(), input, JsonUtil.toJsonString(report)));
         if (saved == null || !saved.isSuccess() || !StringUtils.hasText(saved.getData())) {

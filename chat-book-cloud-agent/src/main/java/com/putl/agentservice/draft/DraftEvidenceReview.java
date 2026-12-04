@@ -56,8 +56,8 @@ public class DraftEvidenceReview {
         if (focus != null && !fingerprint.equals(expectedFingerprint)) {
             throw new IllegalArgumentException("审稿资料已变化，请重新审稿后再修复");
         }
-        var invocation = engine.execute(task, ModelTaskContext.builder().currentContent(content)
-                .reviewEvidence(ordered).reviewFocus(focus).build());
+        var invocation = engine.execute(task, ModelTaskContext.builder().currentTitle(draft.getTitle()).currentSummary(draft.getSummary())
+                .currentContent(content).reviewEvidence(ordered).reviewFocus(focus).build());
         var assessment = invocation == null ? null : invocation.getData();
         if (assessment == null || assessment.findings() == null) {
             throw new IllegalStateException("模型未返回完整的审稿结果");
