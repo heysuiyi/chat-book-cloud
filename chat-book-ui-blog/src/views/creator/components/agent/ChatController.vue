@@ -2,16 +2,19 @@
     <div class="chat-controller" :style="{ '--chat-scrollbar-inset': `${scrollbarInset}px` }">
         <div v-if="store.sessionHeading || showDraftAction" class="chat-toolbar">
             <h1 v-if="store.sessionHeading" class="chat-title" :title="store.sessionHeading">{{ store.sessionHeading }}</h1>
-            <UiButton
-                v-if="showDraftAction"
-                class="primary-action-btn"
-                type="primary"
-                :loading="store.generatingDraft"
-                :disabled="store.chatting || store.loadingSession || deletingActiveSession || !store.canGenerateFirstDraft"
-                @click="store.createDraftFromSession"
-            >
-                按计划生成首稿
-            </UiButton>
+            <div v-if="showDraftAction" class="draft-actions">
+                <UiButton
+                    v-if="store.writingNotebook?.plan?.outline?.length"
+                    :disabled="draftActionLocked || store.generatingDraft"
+                    @click="store.createDraftFromSession(SECTIONAL_FIRST_DRAFT_MODE)"
+                >
+                    按节生成首稿
+                </UiButton>
+                <UiButton class="primary-action-btn" type="primary" :loading="store.generatingDraft"
+                    :disabled="draftActionLocked" @click="store.createDraftFromSession()">
+                    按计划生成首稿
+                </UiButton>
+            </div>
         </div>
 
         <div class="chat-main" :class="{ 'is-empty': showWelcome }">
@@ -162,6 +165,7 @@ import StreamingMessageRenderer from '@/views/creator/components/agent/Streaming
 import Check from '@lucide/vue/dist/esm/icons/check.mjs';
 import Copy from '@lucide/vue/dist/esm/icons/copy.mjs';
 import { notify } from '@/utils/feedback.js';
+import { SECTIONAL_FIRST_DRAFT_MODE } from '@/views/creator/_domain/agent.js';
 import { ArrowDown, Compass, List, Plus, Square, WandSparkles } from '@/components/ui/icons.js';
 
 const store = useAgentStudioStore();
@@ -187,6 +191,8 @@ const writingStarters = [
 const showWelcome = computed(() => !store.hasMessages && !store.loadingSession);
 const showDraftAction = computed(() => store.canGenerateFirstDraft || store.generatingDraft);
 const deletingActiveSession = computed(() => Boolean(store.deletingSessionId && store.deletingSessionId === store.sessionId));
+const draftActionLocked = computed(() => store.chatting || store.loadingSession || deletingActiveSession.value
+    || !store.canGenerateFirstDraft);
 const inputDisabled = computed(() => (
     store.loadingSession || store.creatingSession || store.generatingDraft || generatingPlan.value || store.hasPendingInteractiveForm || deletingActiveSession.value
 ));
@@ -360,6 +366,8 @@ onBeforeUnmount(cancelScheduledAutoScroll);
     margin-inline-start: auto;
     border-radius: 8px;
 }
+
+.draft-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; justify-content: flex-end; margin-inline-start: auto; }
 
 .primary-action-btn,
 .send-btn {

@@ -25,6 +25,8 @@ export const AGENT_DRAFT_READINESS = Object.freeze({
     READY: 'READY'
 });
 
+export const SECTIONAL_FIRST_DRAFT_MODE = 'SECTIONAL';
+
 const EDITOR_IMPORT_KEY = 'chat-book-agent-editor-import';
 const EDITOR_GENERATION_KEY = 'chat-book-agent-editor-generation';
 
@@ -162,6 +164,7 @@ export function saveAgentGenerationIntent(intent) {
     const payload = {
         sessionId: Number(intent.sessionId),
         planVersion: Number(intent.planVersion),
+        ...(intent.generationMode === SECTIONAL_FIRST_DRAFT_MODE ? { generationMode: intent.generationMode } : {}),
         source: intent.source || 'agent-studio',
         createdAt: intent.createdAt || new Date().toISOString()
     };

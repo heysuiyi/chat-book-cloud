@@ -16,7 +16,8 @@ import {
     extractArticleSummary,
     loadAgentDraftImport,
     loadAgentGenerationIntent,
-    normalizeAgentDraft
+    normalizeAgentDraft,
+    SECTIONAL_FIRST_DRAFT_MODE
 } from '@/views/creator/_domain/agent.js';
 import {
     AGENT_RUNTIME_COMMAND
@@ -735,7 +736,7 @@ export function useEditorLogic() {
         return agentSocketReadyPromise;
     };
 
-    const startAgentDraftGeneration = async (sessionId, planVersion) => {
+    const startAgentDraftGeneration = async (sessionId, planVersion, generationMode) => {
         if (!sessionId || aiGenerating.value) {
             return;
         }
@@ -752,7 +753,8 @@ export function useEditorLogic() {
 
         try {
             const service = await ensureAgentSocketReady();
-            const sent = service.send(AGENT_RUNTIME_COMMAND.ARTIFACT_GENERATE, { sessionId, planVersion });
+            const sent = service.send(AGENT_RUNTIME_COMMAND.ARTIFACT_GENERATE, { sessionId, planVersion,
+                ...(generationMode === SECTIONAL_FIRST_DRAFT_MODE ? { generationMode } : {}) });
             if (!sent) {
                 throw new Error('Agent WebSocket 未连接');
             }
@@ -846,7 +848,7 @@ export function useEditorLogic() {
         if (generationIntent?.sessionId) {
             clearAgentGenerationIntent();
             resetForAgentGeneration();
-            startAgentDraftGeneration(generationIntent.sessionId, generationIntent.planVersion);
+            startAgentDraftGeneration(generationIntent.sessionId, generationIntent.planVersion, generationIntent.generationMode);
             return;
         }
 

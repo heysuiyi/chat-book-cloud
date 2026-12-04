@@ -4,6 +4,7 @@ import com.putl.agentservice.enums.AgentSceneType;
 import com.putl.agentservice.mapper.entity.AgentMessageDO;
 import com.putl.agentservice.model.vo.NotebookSummary;
 import com.putl.agentservice.model.vo.WritingPlan;
+import com.putl.agentservice.model.vo.FirstDraftSection;
 import com.putl.agentservice.model.vo.DraftRewriteTurn;
 import com.putl.agentservice.model.dto.AgentModelSelection;
 import com.putl.agentservice.model.dto.ProposeDraftFactsRequest.Fact;
@@ -65,6 +66,8 @@ public class ModelTaskContext {
 
     /** 当前计划数据，首稿任务使用已确认快照。 */
     private final WritingPlan writingPlan;
+
+    private final FirstDraftSection firstDraftSection;
 
     /** 复杂改写的原稿、候选及校验意见。 */
     private final DraftRewriteTurn draftEditTurn;

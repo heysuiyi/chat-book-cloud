@@ -13,4 +13,11 @@ public class GenerateDraftRequest {
     /** 用户已确认的计划版本。生成首稿时必填，停止请求按会话定位。 */
     @Schema(description = "已确认的计划书版本")
     private Integer planVersion;
+
+    @Schema(description = "首稿生成方式，省略时一次生成")
+    private GenerationMode generationMode;
+
+    public enum GenerationMode {
+        SINGLE, SECTIONAL
+    }
 }

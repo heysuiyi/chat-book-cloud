@@ -80,6 +80,7 @@ vi.mock('@/views/article/_domain/article.js', () => ({
 }));
 
 vi.mock('@/views/creator/_domain/agent.js', () => ({
+    SECTIONAL_FIRST_DRAFT_MODE: 'SECTIONAL',
     buildStreamingDraftPreview: vi.fn(() => null),
     loadAgentDraftImport: mockLoadAgentDraftImport,
     clearAgentDraftImport: mockClearAgentDraftImport,
@@ -220,6 +221,17 @@ describe('Text.vue Three-Column Layout', () => {
         expect(mockClearAgentGenerationIntent).toHaveBeenCalled();
         expect(wrapper.find('.ai-generation-banner').exists()).toBe(true);
         expect(wrapper.text()).toContain('停止生成');
+    });
+
+    it('passes the sectional generation intent through to the editor socket', async () => {
+        wrapper.unmount();
+        mockLoadAgentGenerationIntent.mockReturnValue({ sessionId: 12, planVersion: 5, generationMode: 'SECTIONAL' });
+
+        wrapper = mount(Text);
+        await flushPromises();
+
+        expect(mockSocketSend).toHaveBeenCalledWith(AGENT_RUNTIME_COMMAND.ARTIFACT_GENERATE,
+            { sessionId: 12, planVersion: 5, generationMode: 'SECTIONAL' });
     });
 
     it('sends backend stop request when stopping agent generation', async () => {

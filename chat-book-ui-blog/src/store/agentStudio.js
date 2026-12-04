@@ -1188,7 +1188,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         }
     };
 
-    const createDraftFromSession = async () => {
+    const createDraftFromSession = async (generationMode) => {
         if (!sessionId.value) {
             notify.warning('请先开始一段主题讨论');
             return;
@@ -1213,6 +1213,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             saveAgentGenerationIntent({
                 sessionId: sessionId.value,
                 planVersion: writingNotebook.value.planVersion,
+                generationMode,
                 source: 'agent-studio'
             });
             await router.push('/text');

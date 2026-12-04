@@ -10,18 +10,30 @@ import com.putl.agentservice.enums.AgentAssistantAction;
 import com.putl.agentservice.enums.AgentSceneType;
 import com.putl.agentservice.enums.DraftReadiness;
 import com.putl.agentservice.client.engine.ModelTaskContext;
+import com.putl.agentservice.client.engine.ModelTaskExecutor;
+import com.putl.agentservice.client.engine.request.AgentMessageAssembler;
+import com.putl.agentservice.client.engine.request.ModelRequestFactory;
+import com.putl.agentservice.client.engine.request.PromptTemplateService;
+import com.putl.agentservice.client.engine.response.ModelResponseParser;
+import com.putl.agentservice.client.task.ArticleSummaryTask;
+import com.putl.agentservice.client.task.FirstDraftTask;
+import com.putl.agentservice.config.AgentModelProperties;
+import com.putl.agentservice.prompt.PromptTemplateLoader;
 import com.putl.agentservice.model.vo.WritingPlan;
-import java.util.function.Supplier;
 import com.putl.agentservice.mapper.entity.AgentSessionDO;
 import com.putl.agentservice.model.dto.GenerateDraftRequest;
+import com.putl.agentservice.model.dto.GenerateDraftRequest.GenerationMode;
 import com.putl.agentservice.model.vo.AiInvocationResult;
 import com.putl.agentservice.model.vo.ArticleDraftResult;
+import com.putl.agentservice.model.vo.ArticleSummaryResponse;
 import com.putl.agentservice.model.vo.NotebookSummary;
 import com.putl.agentservice.model.vo.SceneDecision;
 import com.putl.agentservice.notebook.NotebookSummaryStore;
 import com.putl.articleservice.api.ArticleClient;
 import com.putl.articleservice.api.dto.CreateDraftResponse;
+import com.putl.articleservice.api.dto.CreateDraftRequest;
 import fun.amireux.chat.book.framework.common.pojo.CommonResult;
+import fun.amireux.chat.book.framework.common.utils.JsonUtil;
 import fun.amireux.chat.book.framework.websocket.server.MessagePublisher;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -35,14 +47,19 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
-import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -67,6 +84,15 @@ class DefaultFirstDraftServiceTest {
     @Mock
     private ChatSceneRouter agentSceneRouter;
 
+    @Mock
+    private ModelTaskExecutor sectionEngine;
+
+    private final FirstDraftTask sectionTask = new FirstDraftTask(new AgentModelProperties(), new ModelRequestFactory(),
+            new PromptTemplateService(new PromptTemplateLoader()), new AgentMessageAssembler(), new ModelResponseParser());
+
+    @Mock
+    private ArticleSummaryTask summaryTask;
+
     private DraftGenerationRegistry activeDraftGenerationRegistry;
     private DefaultFirstDraftService service;
 
@@ -82,11 +108,12 @@ class DefaultFirstDraftServiceTest {
                 notebookSummaryStore,
                 messagePublisher,
                 activeDraftGenerationRegistry,
+                new SectionalFirstDraft(sectionEngine, sectionTask, summaryTask),
                 directExecutor);
 
         when(writingPlans.requireOwnedSession(anyInt(), org.mockito.ArgumentMatchers.nullable(String.class)))
                 .thenReturn(AgentSessionDO.builder().id(11).userId(1).build());
-        when(writingPlans.requireConfirmedPlan(any(AgentSessionDO.class), anyInt()))
+        org.mockito.Mockito.lenient().when(writingPlans.requireConfirmedPlan(any(AgentSessionDO.class), anyInt()))
                 .thenReturn(new WritingPlan("已确认目标", "", List.of("结构"), null, null, null));
         org.mockito.Mockito.lenient().when(writingPlans.commitFirstDraft(anyInt(),
                 org.mockito.ArgumentMatchers.nullable(String.class), anyInt(), any())).thenAnswer(invocation -> {
@@ -152,6 +179,111 @@ class DefaultFirstDraftServiceTest {
         assertTrue(allPayloads.stream().map(String::valueOf).anyMatch(payload -> payload.contains("\"summary\":\"\"")));
         assertTrue(allPayloads.stream().map(String::valueOf).anyMatch(payload -> payload.contains("\"currentScene\":\"DRAFT\"")));
         assertTrue(allPayloads.stream().map(String::valueOf).anyMatch(payload -> payload.contains("\"nextScene\":\"EDIT\"")));
+    }
+
+    @Test
+    void sectionalGenerationStreamsCompletedSectionsAndSavesOneAssembledDraft() throws Exception {
+        WritingPlan plan = new WritingPlan("队列使用指南", "开发者", List.of("解释投递", "解释重试"),
+                List.of("固定负载", "重试使用事件 ID"), List.of("给出例子"), List.of("吞吐量未知"));
+        when(writingPlans.requireConfirmedPlan(any(AgentSessionDO.class), anyInt())).thenReturn(plan);
+        when(agentSceneRouter.draftGeneratedDecision(any(NotebookSummary.class))).thenReturn(SceneDecision.builder()
+                .currentScene(AgentSceneType.DRAFT).nextScene(AgentSceneType.EDIT)
+                .assistantAction(AgentAssistantAction.EDIT_DRAFT).draftReadiness(DraftReadiness.READY).build());
+        when(agentSceneRouter.applyDecision(any(NotebookSummary.class), any(SceneDecision.class), eq(true)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+        when(agentSceneRouter.finalizeDecision(any(SceneDecision.class), any(NotebookSummary.class), eq(true)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+        String body = "## 投递\n\n投递 \"订单\": 示例。\n\n## 重试\n\n使用事件 ID。";
+        when(sectionEngine.execute(eq(sectionTask), any(ModelTaskContext.class), isNull(), any())).thenAnswer(call -> {
+            ModelTaskContext context = call.getArgument(1);
+            assertEquals(plan, context.getWritingPlan());
+            var section = context.getFirstDraftSection();
+            assertEquals("section-" + section.position(), section.id());
+            assertEquals(plan.outline().get(section.position() - 1), section.objective());
+            assertEquals(2, section.total());
+            var modelRequest = sectionTask.createRequest(context);
+            var input = JsonUtil.getObjectMapper().readTree(modelRequest.getMessages().get(0).getContent());
+            assertEquals(section.objective(), input.path("section").path("objective").asText());
+            assertEquals("吞吐量未知", input.path("plan").path("openQuestions").get(0).asText());
+            assertTrue(modelRequest.getSystemPrompt().contains("只写 section.objective"));
+            if (section.position() == 1) {
+                assertEquals("", section.previousSummary());
+                return sectionResult("投递", "介绍投递条件", "投递 \"订单\": 示例。");
+            }
+            assertEquals("介绍投递条件", section.previousSummary());
+            return sectionResult("重试", "介绍重试", "使用事件 ID。");
+        });
+        when(sectionEngine.execute(eq(summaryTask), any(ModelTaskContext.class), isNull(), any())).thenAnswer(call -> {
+            ModelTaskContext context = call.getArgument(1);
+            assertEquals(body, context.getCurrentContent());
+            return new AiInvocationResult<>(new ArticleSummaryResponse("投递和重试指南"), 1, 2, 3, "test");
+        });
+        when(articleClient.createDraft(any())).thenReturn(CommonResult.success(CreateDraftResponse.builder()
+                .draftId(101).versionNo(1).build()));
+
+        service.generateDraftByWebSocket("1", sectionalRequest());
+
+        var saved = ArgumentCaptor.forClass(CreateDraftRequest.class);
+        verify(articleClient).createDraft(saved.capture());
+        assertEquals(2, saved.getValue().getSourcePlanVersion());
+        assertEquals("队列使用指南", saved.getValue().getTitle());
+        assertEquals("投递和重试指南", saved.getValue().getSummary());
+        assertEquals(body, saved.getValue().getContent());
+        assertTrue(saved.getValue().getInstruction().contains("按节"));
+        verifyNoInteractions(modelTaskGateway);
+
+        ArgumentCaptor<Object> events = ArgumentCaptor.forClass(Object.class);
+        verify(messagePublisher, atLeastOnce()).sendToUser(eq("1"), events.capture());
+        var mapper = JsonUtil.getObjectMapper();
+        var preview = new StringBuilder();
+        var sectionIds = new java.util.ArrayList<String>();
+        for (var event : events.getAllValues()) {
+            var json = mapper.readTree(String.valueOf(event));
+            var data = json.path("data");
+            if (json.path("type").asText().equals(AgentStreamEventConstants.ARTIFACT_DELTA)) {
+                preview.append(data.path("chunk").asText());
+            }
+            if (data.has("sectionId")) sectionIds.add(data.path("sectionId").asText());
+        }
+        assertEquals(List.of("section-1", "section-2"), sectionIds);
+        assertEquals(body, mapper.readTree(preview.toString()).path("content").asText());
+    }
+
+    @Test
+    void aMissingLaterSectionDoesNotSaveAPartialArticle() {
+        when(writingPlans.requireConfirmedPlan(any(AgentSessionDO.class), anyInt())).thenReturn(
+                new WritingPlan("主题", "", List.of("第一节", "第二节"), null, null, null));
+        when(sectionEngine.execute(eq(sectionTask), any(ModelTaskContext.class), isNull(), any()))
+                .thenReturn(sectionResult("首节", "", "正文"))
+                .thenReturn(sectionResult("次节", "", ""));
+        var error = assertThrows(IllegalStateException.class, () -> service.generateDraft(sectionalRequest()));
+        assertTrue(error.getMessage().contains("第 2 节"));
+        verify(writingPlans, never()).commitFirstDraft(anyInt(), any(), anyInt(), any());
+        verifyNoInteractions(articleClient);
+    }
+
+    @Test
+    void cancellingASectionSkipsTheRestOfTheArticle() {
+        when(sectionEngine.execute(eq(sectionTask), any(ModelTaskContext.class), isNull(), any())).thenAnswer(call -> {
+            service.cancelDraftGenerationByWebSocket("1", sectionalRequest());
+            return sectionResult("首节", "", "正文");
+        });
+        service.generateDraftByWebSocket("1", sectionalRequest());
+
+        verify(sectionEngine, never()).execute(eq(summaryTask), any(ModelTaskContext.class), isNull(), any());
+        verifyNoInteractions(articleClient);
+    }
+
+    private GenerateDraftRequest sectionalRequest() {
+        var request = new GenerateDraftRequest();
+        request.setSessionId(11);
+        request.setPlanVersion(2);
+        request.setGenerationMode(GenerationMode.SECTIONAL);
+        return request;
+    }
+
+    private AiInvocationResult<ArticleDraftResult> sectionResult(String title, String summary, String content) {
+        return new AiInvocationResult<>(new ArticleDraftResult(title, summary, content), 1, 2, 3, "test");
     }
 
     @Test

@@ -79,6 +79,7 @@ describe('ChatController', () => {
         mockStore.isDraftReady = true;
         mockStore.currentScene = 'DISCUSS';
         mockStore.canGenerateFirstDraft = false;
+        mockStore.writingNotebook = null;
         mockStore.sceneFooterHint = '继续讨论';
         mockStore.creatingSession = false;
         mockStore.interruptingChat = false;
@@ -108,6 +109,16 @@ describe('ChatController', () => {
         const untitled = mount(ChatController);
         expect(untitled.find('.chat-toolbar h1').exists()).toBe(false);
         expect(untitled.get('.primary-action-btn').text()).toBe('按计划生成首稿');
+    });
+
+    it('starts sectional generation only when the confirmed plan has an outline', async () => {
+        mockStore.canGenerateFirstDraft = true;
+        mockStore.writingNotebook = { mode: 'WRITING', planVersion: 3, plan: { outline: ['首节', '次节'] } };
+        const wrapper = mount(ChatController);
+        const sectional = wrapper.findAll('button').find(button => button.text() === '按节生成首稿');
+        await sectional.trigger('click');
+        await wrapper.get('.primary-action-btn').trigger('click');
+        expect(mockStore.createDraftFromSession.mock.calls).toEqual([['SECTIONAL'], []]);
     });
 
     it('renders streaming assistant messages with streaming renderer only', () => {
