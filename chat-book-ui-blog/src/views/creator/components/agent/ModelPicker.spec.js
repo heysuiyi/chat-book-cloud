@@ -25,21 +25,35 @@ describe('Agent model and thinking control', () => {
         api.models.mockImplementation(id => Promise.resolve({ source: 'dynamic', models: [id === 'openai' ? alternate : model] }));
     });
 
-    it('finds a model by provider and applies its thinking strength in the same dialog', async () => {
+    it('adjusts effort with the slider and returns to it after choosing a model', async () => {
         const pinia = createPinia();
         const picker = mount(ModelPicker, { global: { plugins: [pinia], stubs: { Teleport: true } } });
         const store = useAgentModelsStore(pinia);
 
         await picker.get('.model-trigger').trigger('click');
         await flushPromises();
-        expect(picker.get('[role="dialog"]').attributes('aria-label')).toBe('模型与思考强度');
+        expect(picker.get('[role="dialog"]').attributes('aria-label')).toBe('思考强度');
+        expect(picker.find('input[type="search"]').exists()).toBe(false);
+        await picker.get('input[type="range"]').setValue('1');
+        expect(store.requestSelection.effort).toBe('low');
+
+        await picker.get('.model-heading').trigger('click');
+        await flushPromises();
+        expect(picker.get('[role="dialog"]').attributes('aria-label')).toBe('选择模型');
         await picker.get('input[type="search"]').setValue('OpenAI');
         expect(picker.findAll('.model-item').map(item => item.text())).toEqual(['GPT 5.4']);
         await picker.get('.model-item').trigger('click');
 
-        expect(picker.get('.model-header').text()).toContain('GPT 5.4');
+        expect(picker.get('[role="dialog"]').attributes('aria-label')).toBe('思考强度');
+        expect(picker.get('.model-heading').text()).toContain('GPT 5.4');
         expect(store.requestSelection).toEqual({ providerId: 'openai', modelId: 'gpt-5.4', effort: null });
-        await picker.get('input[value="medium"]').setValue(true);
+        await picker.get('input[type="range"]').setValue('2');
+        expect(store.requestSelection.effort).toBe('medium');
+        expect(picker.get('input[type="range"]').attributes('aria-valuetext')).toBe('中');
+
+        await picker.get('.model-heading').trigger('click');
+        await picker.get('[role="dialog"]').trigger('keydown', { key: 'Escape' });
+        expect(picker.get('[role="dialog"]').attributes('aria-label')).toBe('思考强度');
         expect(store.requestSelection.effort).toBe('medium');
 
         await picker.trigger('keydown', { key: 'Escape' });
@@ -60,9 +74,9 @@ describe('Agent model and thinking control', () => {
         await picker.get('.model-trigger').trigger('click');
         await flushPromises();
         expect(picker.get('.model-trigger-label').text()).toBe('Claude Sonnet 4.6');
-        expect(picker.get('.model-header').text()).toContain('Claude Sonnet 4.6');
+        expect(picker.get('.model-heading').text()).toContain('Claude Sonnet 4.6');
         expect(picker.get('.model-trigger-effort').text()).toBe('默认');
-        await picker.get('input[value="low"]').setValue(true);
+        await picker.get('input[type="range"]').setValue('1');
         expect(picker.get('.model-trigger-effort').text()).toBe('低');
         expect(useAgentModelsStore(pinia).requestSelection.modelId).toBe('claude-sonnet-4-6');
     });
