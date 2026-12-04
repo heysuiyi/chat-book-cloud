@@ -3,11 +3,14 @@ package com.putl.articleservice.service;
 import com.putl.articleservice.controller.BookManuscriptController;
 import com.putl.articleservice.mapper.ArticleBookEditionMapper;
 import com.putl.articleservice.mapper.ArticleDraftMapper;
+import com.putl.articleservice.mapper.ArticleDraftRepairRunMapper;
 import com.putl.articleservice.mapper.entity.ArticleBookEditionDO;
 import com.putl.articleservice.mapper.entity.ArticleDraftDO;
+import com.putl.articleservice.mapper.entity.ArticleDraftRepairRunDO;
 import com.putl.articleservice.model.book.BookManuscript;
 import com.putl.articleservice.model.book.BookManuscript.Chapter;
 import com.putl.articleservice.model.book.BookManuscript.ChapterReference;
+import com.putl.articleservice.model.book.BookManuscript.SourceRevision;
 import com.putl.articleservice.model.book.BookManuscript.Term;
 import com.putl.articleservice.model.book.BookManuscript.TermReference;
 import com.putl.articleservice.model.book.BookManuscriptCheck.Code;
@@ -52,7 +55,9 @@ class BookManuscriptServiceTest {
     private static final Term NEW_KEY = new Term("idempotency-key", "幂等键", "按 eventId 去重。");
     private final ArticleDraftMapper drafts = mock(ArticleDraftMapper.class);
     private final ArticleBookEditionMapper editions = mock(ArticleBookEditionMapper.class);
-    private final BookManuscriptService books = new BookManuscriptService(drafts, editions);
+    private final ArticleDraftRepairRunMapper repairs = mock(ArticleDraftRepairRunMapper.class);
+    private final BookEvidenceTrace evidenceTrace = new BookEvidenceTrace(repairs);
+    private final BookManuscriptService books = new BookManuscriptService(drafts, editions, evidenceTrace);
     private final ArticleDraftDO overview = draft(101, 1, "说明消息生产、投递和消费。\n");
     private final ArticleDraftDO consumer = draft(102, 2, "消费者按 orderId 去重。\n");
     private final ArticleDraftDO retry = draft(103, 3, "重试沿用原 orderId。\n");
@@ -130,7 +135,7 @@ class BookManuscriptServiceTest {
         consumer.setContent("消费者按 eventId 去重。\n");
         consumer.setCurrentVersionNo(5);
         assertFalse(books.check(7, manuscript).ready());
-        assertArrayEquals(bytes, new BookManuscriptService(drafts, editions).download(7, edition.editionId()));
+        assertArrayEquals(bytes, new BookManuscriptService(drafts, editions, evidenceTrace).download(7, edition.editionId()));
         assertEquals(edition, books.getEdition(7, edition.editionId()));
 
         var mvc = MockMvcBuilders.standaloneSetup(new BookManuscriptController(books))
@@ -203,6 +208,7 @@ class BookManuscriptServiceTest {
         when(editions.selectOne(any())).thenReturn(stored);
         assertEquals("original", books.getEdition(7, "old").sha256());
         assertEquals(List.of(), books.getEdition(7, "old").terminologyFindings());
+        assertEquals(List.of(), books.getEdition(7, "old").chapterEvidence());
     }
 
     @Test
@@ -220,6 +226,83 @@ class BookManuscriptServiceTest {
 
         assertEquals(termRevision(first), termRevision(reordered));
         assertNotEquals(termRevision(first), termRevision(changed));
+    }
+
+    @Test
+    void exposesOnlyQuotesFromTheExactAdoptedRepairVersion() {
+        String claim = "按 eventId 去重。";
+        consumer.setContent("📨\n" + claim);
+        String revision = termRevision(OLD_KEY);
+        var manuscript = plan(OLD_KEY, revision, 2, 2);
+        var current = new RepairEvidenceFixture("current", 102, 1, consumer.getContent(), claim,
+                "v1", "原文说明：" + claim, claim);
+        var wrongVersion = new RepairEvidenceFixture("pending", 102, 2, consumer.getContent(), claim, "v2", claim, claim);
+        when(repairs.selectList(any())).thenReturn(List.of(storedRepair(wrongVersion, 3), storedRepair(current, 2)));
+
+        var evidence = books.check(7, manuscript).chapterEvidence();
+
+        assertEquals(1, evidence.size());
+        assertEquals("consumer", evidence.get(0).chapterId());
+        assertEquals(2, evidence.get(0).versionNo());
+        assertEquals("current", evidence.get(0).operationId());
+        var finding = evidence.get(0).claims().get(0);
+        assertEquals(3, finding.startOffset());
+        assertEquals(claim, consumer.getContent().substring(finding.startOffset(), finding.endOffset()));
+        assertEquals(List.of(RepairEvidenceFixture.SOURCE), finding.evidence().stream().map(quote -> quote.sourceId()).toList());
+        assertEquals(claim, finding.evidence().get(0).quote());
+    }
+
+    @Test
+    void marksOnlyChaptersCitingTheUpdatedSourceAndKeepsTheFrozenQuotes() {
+        var base = plan(OLD_KEY, termRevision(OLD_KEY), 2, 2);
+        var previous = new BookManuscript(base.bookId(), base.title(), base.glossary(), base.chapters(),
+                List.of(new SourceRevision(RepairEvidenceFixture.SOURCE, "v1")));
+        var updated = new BookManuscript(base.bookId(), base.title(), base.glossary(), base.chapters(),
+                List.of(new SourceRevision(RepairEvidenceFixture.SOURCE, "v2")));
+        var one = new RepairEvidenceFixture("review-consumer", 102, 1, consumer.getContent(),
+                consumer.getContent().strip(), "v1", "试验原文", "试验原文");
+        var two = new RepairEvidenceFixture("review-retry", 103, 2, retry.getContent(),
+                retry.getContent().strip(), "v1", "重试原文", "重试原文");
+        when(repairs.selectList(any())).thenReturn(List.of(storedRepair(one, 2), storedRepair(two, 3)));
+        when(editions.insert(any(ArticleBookEditionDO.class))).thenReturn(1);
+        var edition = books.freeze(7, previous);
+        var saved = ArgumentCaptor.forClass(ArticleBookEditionDO.class);
+        verify(editions).insert(saved.capture());
+        when(editions.selectOne(any())).thenReturn(saved.getValue());
+
+        var result = books.check(7, updated);
+
+        assertFalse(result.ready());
+        assertEquals(List.of(
+                new Issue(Code.SOURCE_CHANGED, "consumer", RepairEvidenceFixture.SOURCE, "v1", "v2"),
+                new Issue(Code.SOURCE_CHANGED, "retry", RepairEvidenceFixture.SOURCE, "v1", "v2")), result.issues());
+        assertThrows(IllegalArgumentException.class, () -> books.freeze(7, updated));
+        when(repairs.selectList(any())).thenReturn(List.of());
+        assertEquals(edition, books.getEdition(7, edition.editionId()));
+        assertEquals("重试原文", edition.chapterEvidence().get(1).claims().get(0).evidence().get(0).quote());
+    }
+
+    @Test
+    void excludesUnverifiableQuotesAndRepairResultsForDifferentText() {
+        var base = plan(OLD_KEY, termRevision(OLD_KEY), 2, 2);
+        var forged = new RepairEvidenceFixture("forged", 102, 1, consumer.getContent(), consumer.getContent().strip(),
+                "v1", "输入摘录", "输入未出现的引文");
+        var different = new RepairEvidenceFixture("old-body", 103, 2, "替换前的正文", "替换前的正文",
+                "v1", "实际引文", "实际引文");
+        when(repairs.selectList(any())).thenReturn(List.of(storedRepair(forged, 2), storedRepair(different, 3)));
+
+        assertTrue(books.check(7, base).chapterEvidence().isEmpty());
+    }
+
+    private ArticleDraftRepairRunDO storedRepair(RepairEvidenceFixture fixture, int version) {
+        var run = new ArticleDraftRepairRunDO();
+        run.setDraftId(fixture.draftId());
+        run.setBaseVersionNo(fixture.baseVersionNo());
+        run.setCandidateVersionNo(version);
+        run.setOperationId(fixture.operationId());
+        run.setInputJson(fixture.inputJson());
+        run.setResultJson(fixture.resultJson());
+        return run;
     }
 
     private BookTerminologyFinding finding(BookTerminologyFinding.Code code, String chapter, ArticleDraftDO draft, String text) {

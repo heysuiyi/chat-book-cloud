@@ -146,6 +146,12 @@ flowchart LR
 
 每章对同一术语的同一词形只报告首次出现，返回章节、草稿 ID、版本、命中文本及原始 Markdown 的 UTF-16 区间。匹配区分大小写，识别中英文相邻的标识符，并避免把 `orderIdCache` 中的 `orderId` 当作独立命中。检查覆盖原始正文，包括代码片段和引用，所以这些发现供作者复查。`ready` 取决于草稿版本和声明的依赖问题。冻结回执随原清单保存术语发现，作者凭版本 ID 读取冻结时保存的回执与 Markdown。 [术语检查实现](../chat-book-cloud-article/src/main/java/com/putl/articleservice/service/BookTerminologyCheck.java)
 
+### 跨章证据追溯
+
+书稿检查和冻结回执中的 `chapterEvidence` 来自与当前已采用章稿精确匹配的成功修复运行，关联键为 `draftId` 和 `candidateVersionNo`。每条记录保存章稿版本、修复操作 ID、复验规则版本和证据指纹，以及可逐字回查的断言、UTF-16 原稿区间、解释和引文。服务端核对章稿正文与修复结果相同，引用来自当时的资料摘录。记录范围为成功复验且被采用的修复，其他章稿可通过已有审稿接口继续核对。
+
+清单可通过 `sources: [{"sourceId":"benchmark","version":"v2"}]` 登记共享来源当前版本。已追溯的引文仍使用旧版时，检查在引用章节报告 `SOURCE_CHANGED`，指出旧版和登记版本并阻止新冻结。来源 ID 由调用方跨章统一使用。已冻结版本保存原回执、引文和 Markdown，可按原 `editionId` 回查。 [证据追溯实现](../chat-book-cloud-article/src/main/java/com/putl/articleservice/service/BookEvidenceTrace.java) · [验收样稿](writing-harness-book-fixture.md#共享来源修订与历史追溯)
+
 ## 按节首稿接入与评估
 
 已有草稿的审稿与修复闭环通过验收后，再把校验和返修步骤接到按节首稿生成流程。

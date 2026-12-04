@@ -6,9 +6,11 @@ import com.putl.articleservice.mapper.ArticleBookEditionMapper;
 import com.putl.articleservice.mapper.ArticleDraftMapper;
 import com.putl.articleservice.mapper.entity.ArticleBookEditionDO;
 import com.putl.articleservice.mapper.entity.ArticleDraftDO;
+import com.putl.articleservice.model.book.BookChapterEvidence;
 import com.putl.articleservice.model.book.BookEdition;
 import com.putl.articleservice.model.book.BookManuscript;
 import com.putl.articleservice.model.book.BookManuscript.Chapter;
+import com.putl.articleservice.model.book.BookManuscript.SourceRevision;
 import com.putl.articleservice.model.book.BookManuscript.Term;
 import com.putl.articleservice.model.book.BookManuscriptCheck;
 import com.putl.articleservice.model.book.BookManuscriptCheck.Code;
@@ -22,6 +24,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
@@ -37,10 +40,12 @@ public class BookManuscriptService {
 
     private final ArticleDraftMapper drafts;
     private final ArticleBookEditionMapper editions;
+    private final BookEvidenceTrace evidenceTrace;
 
-    public BookManuscriptService(ArticleDraftMapper drafts, ArticleBookEditionMapper editions) {
+    public BookManuscriptService(ArticleDraftMapper drafts, ArticleBookEditionMapper editions, BookEvidenceTrace evidenceTrace) {
         this.drafts = drafts;
         this.editions = editions;
+        this.evidenceTrace = evidenceTrace;
     }
 
     public BookManuscriptCheck check(Integer userId, BookManuscript manuscript) {
@@ -54,7 +59,7 @@ public class BookManuscriptService {
         }
         String markdown = render(manuscript, snapshot.drafts());
         var edition = new BookEdition(UUID.randomUUID().toString(), "markdown-v1", sha256(markdown), manuscript,
-                snapshot.check().termRevisions(), snapshot.check().terminologyFindings());
+                snapshot.check().termRevisions(), snapshot.check().terminologyFindings(), snapshot.check().chapterEvidence());
         var stored = new ArticleBookEditionDO();
         stored.setId(edition.editionId());
         stored.setUserId(userId);
@@ -93,6 +98,13 @@ public class BookManuscriptService {
             termRevisions.put(term.termId(), sha256(JsonUtil.toJsonString(term)));
         }
         var terminology = new BookTerminologyCheck(manuscript.glossary());
+        Map<String, String> sourceVersions = new HashMap<>();
+        for (SourceRevision source : manuscript.sources()) {
+            if (!StringUtils.hasText(source.sourceId()) || !StringUtils.hasText(source.version())
+                    || sourceVersions.putIfAbsent(source.sourceId(), source.version()) != null) {
+                throw new IllegalArgumentException("共享来源须提供唯一 ID 和版本");
+            }
+        }
         Map<String, Chapter> byChapterId = new LinkedHashMap<>();
         Map<String, Integer> order = new HashMap<>();
         for (Chapter chapter : manuscript.chapters()) {
@@ -111,16 +123,34 @@ public class BookManuscriptService {
                 .stream().collect(Collectors.toMap(ArticleDraftDO::getId, Function.identity()));
         List<Issue> issues = new ArrayList<>();
         List<BookTerminologyFinding> findings = new ArrayList<>();
+        List<Chapter> adopted = new ArrayList<>();
         for (Chapter chapter : manuscript.chapters()) {
             ArticleDraftDO draft = ownedDrafts.get(chapter.draftId());
             if (checkDraft(chapter, draft, issues)) {
                 findings.addAll(terminology.find(chapter, draft.getContent()));
+                adopted.add(chapter);
             }
             checkTerms(chapter, termRevisions, issues);
             checkPrerequisites(chapter, byChapterId, order, issues);
         }
+        List<BookChapterEvidence> chapterEvidence = evidenceTrace.capture(adopted, ownedDrafts);
+        for (BookChapterEvidence trace : chapterEvidence) {
+            checkSources(trace, sourceVersions, issues);
+        }
+        issues.sort(Comparator.comparingInt(issue -> order.get(issue.chapterId())));
         return new CheckedDrafts(new BookManuscriptCheck(issues.isEmpty(), termRevisions, List.copyOf(issues),
-                List.copyOf(findings)), ownedDrafts);
+                List.copyOf(findings), chapterEvidence), ownedDrafts);
+    }
+
+    private void checkSources(BookChapterEvidence trace, Map<String, String> sourceVersions, List<Issue> issues) {
+        trace.claims().stream().flatMap(claim -> claim.evidence().stream())
+                .map(quote -> new SourceRevision(quote.sourceId(), quote.version())).distinct()
+                .forEach(source -> {
+                    String current = sourceVersions.get(source.sourceId());
+                    if (current != null && !current.equals(source.version())) {
+                        issues.add(new Issue(Code.SOURCE_CHANGED, trace.chapterId(), source.sourceId(), source.version(), current));
+                    }
+                });
     }
 
     private boolean checkDraft(Chapter chapter, ArticleDraftDO draft, List<Issue> issues) {

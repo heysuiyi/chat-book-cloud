@@ -5,11 +5,12 @@ import java.util.Map;
 
 /** 书稿清单的版本和引用检查，问题按章节顺序返回。 */
 public record BookManuscriptCheck(boolean ready, Map<String, String> termRevisions, List<Issue> issues,
-                                  List<BookTerminologyFinding> terminologyFindings) {
+                                  List<BookTerminologyFinding> terminologyFindings,
+                                  List<BookChapterEvidence> chapterEvidence) {
 
     public enum Code {
         DRAFT_UNAVAILABLE, DRAFT_VERSION_CHANGED, DRAFT_EMPTY,
-        TERM_MISSING, TERM_CHANGED, CHAPTER_MISSING, CHAPTER_ORDER, CHAPTER_CHANGED
+        TERM_MISSING, TERM_CHANGED, CHAPTER_MISSING, CHAPTER_ORDER, CHAPTER_CHANGED, SOURCE_CHANGED
     }
 
     public record Issue(Code code, String chapterId, String referenceId, String expected, String actual) {

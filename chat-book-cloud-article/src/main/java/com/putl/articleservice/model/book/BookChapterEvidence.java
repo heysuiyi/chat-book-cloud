@@ -1,0 +1,13 @@
+package com.putl.articleservice.model.book;
+
+import java.util.List;
+
+/** 已采用章稿版本能回查的修复复验依据。区间为该版 Markdown 的 UTF-16 左闭右开区间。 */
+public record BookChapterEvidence(String chapterId, Integer draftId, Integer versionNo, String operationId,
+                                  String ruleVersion, String evidenceFingerprint, List<Claim> claims) {
+    public record Claim(int startOffset, int endOffset, String claim, String explanation, List<Quote> evidence) {
+    }
+
+    public record Quote(String sourceId, String version, String locator, String quote) {
+    }
+}

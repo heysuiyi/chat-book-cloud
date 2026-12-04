@@ -24,3 +24,9 @@
 真实数据库测试将第 1 章扩为含中英文和表情符号的长样稿，冻结超过 1 MiB 的 Markdown。重启服务后重放旧版本，比较下载字节和原冻结回执中的术语发现。
 
 自动化验证覆盖三章样稿、同一术语影响两个章节、前置版本变化以及重启服务后重放旧稿。 [三章检查测试](../chat-book-cloud-article/src/test/java/com/putl/articleservice/service/BookManuscriptServiceTest.java) · [MySQL 持久化测试](../chat-book-cloud-article/src/test/java/com/putl/articleservice/service/impl/WritingPersistenceMysqlTest.java)
+
+## 共享来源修订与历史追溯
+
+1. 为消费章和重试章的定点复验提交共享来源 `benchmark` 的 `v1` 摘录，并采用通过复验的候选。概览章保留原草稿。用采用后的版本建立清单，在 `sources` 登记 `benchmark@v1`。
+2. 检查 `chapterEvidence`，确认消费章和重试章的记录指向已采用版本、具体断言区间和原始引文。冻结后保存 `editionId` 和下载文件的 SHA-256。
+3. 将同一清单的共享来源登记为 `benchmark@v2`，检查应为引用旧版的章稿报告 `SOURCE_CHANGED`。通过旧 `editionId` 读取回执和 Markdown，确认仍能回查 `v1` 的引文，下载内容对应原 SHA-256。

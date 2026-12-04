@@ -6,11 +6,17 @@ import java.util.List;
 import java.util.Objects;
 
 /** 书稿清单。章节顺序及每章引用的术语和前置章节版本由作者确认。 */
-public record BookManuscript(String bookId, String title, List<Term> glossary, List<Chapter> chapters) {
+public record BookManuscript(String bookId, String title, List<Term> glossary, List<Chapter> chapters,
+                             @JsonInclude(JsonInclude.Include.NON_EMPTY) List<SourceRevision> sources) {
 
     public BookManuscript {
         glossary = snapshot(glossary);
         chapters = snapshot(chapters);
+        sources = snapshot(sources);
+    }
+
+    public BookManuscript(String bookId, String title, List<Term> glossary, List<Chapter> chapters) {
+        this(bookId, title, glossary, chapters, List.of());
     }
 
     public record Term(String termId, String name, String definition,
@@ -42,6 +48,10 @@ public record BookManuscript(String bookId, String title, List<Term> glossary, L
     }
 
     public record ChapterReference(String chapterId, Integer draftId, Integer versionNo) {
+    }
+
+    /** 已登记的共享来源及本书希望采用的版本。 */
+    public record SourceRevision(String sourceId, String version) {
     }
 
     private static <T> List<T> snapshot(List<T> values) {
