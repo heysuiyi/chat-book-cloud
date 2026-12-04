@@ -4,9 +4,11 @@ import com.putl.agentservice.model.dto.AdoptDraftVersionRequest;
 import com.putl.agentservice.model.dto.ExtractSummaryRequest;
 import com.putl.agentservice.model.dto.GenerateDraftRequest;
 import com.putl.agentservice.model.dto.OptimizeDraftRequest;
+import com.putl.agentservice.model.dto.ProposeDraftFactsRequest;
 import com.putl.agentservice.model.dto.RepairDraftRequest;
 import com.putl.agentservice.model.dto.ReviewDraftRequest;
 import com.putl.agentservice.model.vo.ArticleSummaryResponse;
+import com.putl.agentservice.model.vo.DraftFactProposalReport;
 import com.putl.agentservice.model.vo.DraftGenerateResponse;
 import com.putl.agentservice.model.vo.DraftOptimizeResponse;
 import com.putl.agentservice.model.vo.DraftRepairResponse;
@@ -51,6 +53,12 @@ public class DraftWorkflowController {
     @PostMapping("/review")
     public CommonResult<DraftReviewReport> review(@RequestBody ReviewDraftRequest request) {
         return CommonResult.success(draftRevisionService.reviewDraft(request));
+    }
+
+    @Operation(summary = "为指定章稿版本提议数值事实标注")
+    @PostMapping("/facts/propose")
+    public CommonResult<DraftFactProposalReport> proposeFacts(@RequestBody ProposeDraftFactsRequest request) {
+        return CommonResult.success(draftRevisionService.proposeFacts(request));
     }
 
     @Operation(summary = "定点修复审稿断言并复验候选")

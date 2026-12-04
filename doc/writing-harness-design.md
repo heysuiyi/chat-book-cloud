@@ -160,7 +160,13 @@ flowchart LR
 
 作者可在书稿清单的章节项中增加 `facts`。每条标注包含 `factId`、`scope`、`unit`、`value`、`versionNo`、`startOffset`、`endOffset` 和 `quote`。调用方使用一致的事实 ID、口径和单位，口径应区分实验、适用条件和时间。数值以字符串提交，支持带符号的十进制。区间以当前已采用章稿的原始 Markdown 为准，使用 UTF-16 左闭右开下标。书稿检查会核对审阅版号、逐字引语及其中的完整数值。过期或无效标注通过 `issues` 返回。
 
-相同事实 ID、口径及单位的标注才参与同一组比较。不同章稿的值发生分歧时，`factConflicts` 返回该组的章节 ID、草稿 ID、版本、原句区间及数值，`ready` 设为 false 并阻止冻结。数值按十进制比较，`40` 与 `40.0` 等值。单位需由作者统一，当前 API 由调用方提供标注，自动抽取、单位换算和未标注语义冲突留待评估。成功冻结的清单保存原标注；早期没有 `facts` 的清单按空列表读取。 [W3C Data Cube](https://www.w3.org/TR/vocab-data-cube/) · [事实冲突验收样稿](writing-harness-book-fixture.md#跨章数值事实冲突)
+相同事实 ID、口径及单位的标注才参与同一组比较。不同章稿的值发生分歧时，`factConflicts` 返回该组的章节 ID、草稿 ID、版本、原句区间及数值，`ready` 设为 false 并阻止冻结。数值按十进制比较，`40` 与 `40.0` 等值。单位需由作者统一。成功冻结的清单保存原标注，早期没有 `facts` 的清单按空列表读取。 [W3C Data Cube](https://www.w3.org/TR/vocab-data-cube/) · [事实冲突验收样稿](writing-harness-book-fixture.md#跨章数值事实冲突)
+
+#### 章稿事实标注提议
+
+`POST /api/agent/draft/facts/propose` 接收关联的 `sessionId`、`draftId`、`baseVersionNo` 及事实目录 `catalogue`。目录声明唯一的 `factId`、`scope`、`unit` 组合，`description` 指明测量对象、适用条件和应排除的陈述。模型按目录从正文提议原句与数值。
+
+服务端核对事实组合、原句的唯一位置和完整十进制数值，用原始 Markdown 计算区间。被拒绝的模型条目在 `rejected` 给出下标及原因。返回 `proposals` 可在作者核实口径、单位与原句后复制到对应章稿的 `facts`。提议接口只读，调用前后核对关联关系与章稿版本。报告还包含规则版本及模型返回的用量与时延，供后续评测。 [提议评测样稿](writing-harness-book-fixture.md#章稿事实提议评测)
 
 ## 按节首稿接入与评估
 

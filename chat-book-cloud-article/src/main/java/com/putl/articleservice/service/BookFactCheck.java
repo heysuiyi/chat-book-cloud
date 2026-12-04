@@ -1,5 +1,6 @@
 package com.putl.articleservice.service;
 
+import com.putl.articleservice.api.validation.NumericFactAnchor;
 import com.putl.articleservice.mapper.entity.ArticleDraftDO;
 import com.putl.articleservice.model.book.BookFactConflict;
 import com.putl.articleservice.model.book.BookFactConflict.Occurrence;
@@ -15,14 +16,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.regex.Pattern;
 
 final class BookFactCheck {
-
-    private static final Pattern DECIMAL = Pattern.compile("[+−-]?[0-9]+(?:\\.[0-9]+)?");
-    // 把分组数字和科学计数法作为整个词元读取，避免把其中的片段当成独立十进制数。
-    private static final Pattern NUMBER_TOKEN = Pattern.compile(
-            "(?<![A-Za-z0-9_+−-])[+−-]?(?:[0-9]++(?:[.,_][0-9]++)*+|\\.[0-9]++)(?:[eE][+−-]?[0-9]++)?");
 
     private BookFactCheck() {
     }
@@ -48,7 +43,7 @@ final class BookFactCheck {
 
     private static boolean valid(Chapter chapter, String markdown, FactObservation fact, List<Issue> issues) {
         if (!StringUtils.hasText(fact.factId()) || !StringUtils.hasText(fact.scope()) || !StringUtils.hasText(fact.unit())
-                || fact.value() == null || fact.value().length() > 64 || !DECIMAL.matcher(fact.value()).matches()
+                || !NumericFactAnchor.isDecimal(fact.value())
                 || fact.versionNo() == null || fact.versionNo() <= 0) {
             throw new IllegalArgumentException("数值事实须提供事实 ID、口径、单位、十进制值和章稿版本");
         }
@@ -57,18 +52,11 @@ final class BookFactCheck {
                     fact.versionNo().toString(), chapter.versionNo().toString()));
             return false;
         }
-        if (fact.startOffset() == null || fact.endOffset() == null || fact.startOffset() < 0
-                || fact.endOffset() > markdown.length() || fact.endOffset() <= fact.startOffset()
-                || !StringUtils.hasText(fact.quote())
-                || !fact.quote().equals(markdown.substring(fact.startOffset(), fact.endOffset()))) {
+        if (!NumericFactAnchor.matchesQuote(markdown, fact.startOffset(), fact.endOffset(), fact.quote())) {
             issues.add(new Issue(Code.FACT_ANCHOR_MISMATCH, chapter.chapterId(), fact.factId(), fact.quote(), null));
             return false;
         }
-        int lineStart = markdown.lastIndexOf('\n', fact.startOffset() - 1) + 1;
-        int lineEnd = markdown.indexOf('\n', fact.endOffset());
-        if (NUMBER_TOKEN.matcher(markdown).region(lineStart, lineEnd < 0 ? markdown.length() : lineEnd).results()
-                .noneMatch(token -> token.start() >= fact.startOffset() && token.end() <= fact.endOffset()
-                        && token.group().equals(fact.value()))) {
+        if (!NumericFactAnchor.containsValue(markdown, fact.startOffset(), fact.endOffset(), fact.value())) {
             issues.add(new Issue(Code.FACT_VALUE_MISSING, chapter.chapterId(), fact.factId(), fact.value(), null));
             return false;
         }

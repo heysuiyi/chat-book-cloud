@@ -1,0 +1,45 @@
+{
+  "catalogue": [
+    {
+      "factId": "p95-latency",
+      "scope": "trial-1-fixed",
+      "unit": "ms",
+      "description": "第一次实验在固定负载下实测的 P95 延迟，单位为毫秒。排除目标、假设和其他负载。"
+    }
+  ],
+  "cases": [
+    {
+      "id": "experiment",
+      "title": "实验",
+      "markdown": "📨\n第一次实验在固定负载下测得 P95 延迟为 40 ms。\n",
+      "expected": [
+        {"factId": "p95-latency", "scope": "trial-1-fixed", "unit": "ms", "value": "40",
+         "quote": "第一次实验在固定负载下测得 P95 延迟为 40 ms。"}
+      ]
+    },
+    {
+      "id": "equivalent-rephrasing",
+      "title": "等值汇总",
+      "markdown": "同次固定负载实验的 P95 耗时记为 40.0 ms。",
+      "expected": [
+        {"factId": "p95-latency", "scope": "trial-1-fixed", "unit": "ms", "value": "40.0",
+         "quote": "同次固定负载实验的 P95 耗时记为 40.0 ms。"}
+      ]
+    },
+    {
+      "id": "conflicting-summary",
+      "title": "存在分歧的汇总",
+      "markdown": "第一次实验的固定负载汇总表记录 P95 延迟为 45 ms。",
+      "expected": [
+        {"factId": "p95-latency", "scope": "trial-1-fixed", "unit": "ms", "value": "45",
+         "quote": "第一次实验的固定负载汇总表记录 P95 延迟为 45 ms。"}
+      ]
+    },
+    {
+      "id": "outside-scope",
+      "title": "实验计划和另一种负载",
+      "markdown": "固定负载的目标是 P95 延迟低于 40 ms。第一次实验在突发负载下测得 P95 延迟为 60 ms。",
+      "expected": []
+    }
+  ]
+}

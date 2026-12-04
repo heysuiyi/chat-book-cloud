@@ -3,9 +3,11 @@ package com.putl.agentservice.draft;
 import com.putl.agentservice.model.dto.AdoptDraftVersionRequest;
 import com.putl.agentservice.model.dto.ExtractSummaryRequest;
 import com.putl.agentservice.model.dto.OptimizeDraftRequest;
+import com.putl.agentservice.model.dto.ProposeDraftFactsRequest;
 import com.putl.agentservice.model.dto.RepairDraftRequest;
 import com.putl.agentservice.model.dto.ReviewDraftRequest;
 import com.putl.agentservice.model.vo.ArticleSummaryResponse;
+import com.putl.agentservice.model.vo.DraftFactProposalReport;
 import com.putl.agentservice.model.vo.DraftOptimizeResponse;
 import com.putl.agentservice.model.vo.DraftRepairResponse;
 import com.putl.agentservice.model.vo.DraftReviewReport;
@@ -25,6 +27,9 @@ public interface DraftRevisionService {
 
     /** 对作者指定的当前草稿快照进行只读证据审查。 */
     DraftReviewReport reviewDraft(ReviewDraftRequest request);
+
+    /** 为当前已采用稿件提议待作者确认的书稿数值标注。 */
+    DraftFactProposalReport proposeFacts(ProposeDraftFactsRequest request);
 
     /** 复验作者的定点修复，通过后保存待采用候选。 */
     DraftRepairResponse repairDraft(RepairDraftRequest request);

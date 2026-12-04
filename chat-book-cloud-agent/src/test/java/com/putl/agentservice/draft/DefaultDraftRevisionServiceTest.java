@@ -11,6 +11,7 @@ import com.putl.agentservice.client.engine.request.ModelRequestFactory;
 import com.putl.agentservice.client.engine.request.PromptTemplateService;
 import com.putl.agentservice.client.engine.response.ModelResponseParser;
 import com.putl.agentservice.client.task.DraftEvidenceReviewTask;
+import com.putl.agentservice.client.task.DraftFactProposalTask;
 import com.putl.agentservice.client.task.DraftEvidenceReviewTask.Assessment;
 import com.putl.agentservice.client.task.DraftEvidenceReviewTask.ClaimAssessment;
 import com.putl.agentservice.client.task.DraftEvidenceReviewTask.Quote;
@@ -20,11 +21,14 @@ import com.putl.agentservice.enums.NotebookMode;
 import com.putl.agentservice.mapper.entity.AgentSessionDO;
 import com.putl.agentservice.model.dto.AdoptDraftVersionRequest;
 import com.putl.agentservice.model.dto.OptimizeDraftRequest;
+import com.putl.agentservice.model.dto.ProposeDraftFactsRequest;
+import com.putl.agentservice.model.dto.ProposeDraftFactsRequest.Fact;
 import com.putl.agentservice.model.dto.RepairDraftRequest;
 import com.putl.agentservice.model.dto.ReviewDraftRequest;
 import com.putl.agentservice.model.dto.ReviewDraftRequest.Evidence;
 import com.putl.agentservice.model.vo.AiInvocationResult;
 import com.putl.agentservice.model.vo.ArticleDraftResult;
+import com.putl.agentservice.model.vo.DraftFactProposalReport.Reason;
 import com.putl.agentservice.model.vo.DraftOptimizeResponse;
 import com.putl.agentservice.model.vo.DraftRepairResponse.Verification;
 import com.putl.agentservice.model.vo.DraftReviewReport;
@@ -90,8 +94,11 @@ class DefaultDraftRevisionServiceTest {
     private final DraftEvidenceReviewTask reviewTask = new DraftEvidenceReviewTask(new AgentModelProperties(),
             new ModelRequestFactory(), new PromptTemplateService(new PromptTemplateLoader()),
             new AgentMessageAssembler(), new ModelResponseParser());
+    private final DraftFactProposalTask factTask = new DraftFactProposalTask(new AgentModelProperties(),
+            new ModelRequestFactory(), new PromptTemplateService(new PromptTemplateLoader()),
+            new AgentMessageAssembler(), new ModelResponseParser());
     private final DefaultDraftRevisionService service = new DefaultDraftRevisionService(runtime, tasks, plans, articles,
-            new DraftEvidenceReview(reviewExecutor, reviewTask));
+            new DraftEvidenceReview(reviewExecutor, reviewTask), new DraftFactProposals(reviewExecutor, factTask));
     private final ArticleDraftResult candidate = new ArticleDraftResult("新标题", "", "新正文");
 
     @BeforeEach
@@ -400,6 +407,106 @@ class DefaultDraftRevisionServiceTest {
     private ClaimAssessment supportedReplacement() {
         return new ClaimAssessment(REPLACEMENT, SupportStatus.SUPPORTED, "使用了与原文相同的指标和负载条件。",
                 List.of(new Quote("benchmark", SOURCE_QUOTE)));
+    }
+
+    @Test
+    void returnsVersionedBookFactAnnotationsFromTheLabelledFixture() throws Exception {
+        var mapper = JsonUtil.getObjectMapper();
+        try (var fixture = getClass().getResourceAsStream("/writing/chapter-numeric-facts.json")) {
+            var json = mapper.readTree(fixture);
+            var catalogue = List.of(mapper.treeToValue(json.path("catalogue").get(0), Fact.class));
+            for (var example : json.path("cases")) {
+                String markdown = example.path("markdown").asText();
+                String title = example.path("title").asText();
+                when(articles.getDraftDetail(24)).thenReturn(CommonResult.success(DraftDetailDTO.builder()
+                        .draftId(24).userId(7).currentVersionNo(4).title(title).content(markdown).build()));
+                when(reviewExecutor.execute(eq(factTask), any(ModelTaskContext.class))).thenAnswer(call -> {
+                    var request = factTask.createRequest(call.getArgument(1));
+                    var input = mapper.readTree(request.getMessages().get(0).getContent());
+                    assertEquals(markdown, input.path("content").asText());
+                    assertEquals(title, input.path("title").asText());
+                    assertEquals(json.path("catalogue"), input.path("catalogue"));
+                    var modelResponse = mapper.createObjectNode();
+                    modelResponse.set("candidates", example.path("expected"));
+                    return new AiInvocationResult<>(factTask.parseResponse(modelResponse.toString()), 100, 24, 30, "test");
+                });
+                var report = service.proposeFacts(new ProposeDraftFactsRequest(11, 24, 4, catalogue));
+                assertEquals(example.path("expected").size(), report.proposals().size(), example.path("id").asText());
+                assertTrue(report.rejected().isEmpty());
+                assertEquals(100, report.usage().tokenInput());
+                for (var proposal : report.proposals()) {
+                    var expected = example.path("expected").get(0);
+                    assertEquals(expected.path("factId").asText(), proposal.factId());
+                    assertEquals(expected.path("scope").asText(), proposal.scope());
+                    assertEquals(expected.path("unit").asText(), proposal.unit());
+                    assertEquals(expected.path("value").asText(), proposal.value());
+                    assertEquals(expected.path("quote").asText(), proposal.quote());
+                    assertEquals(4, proposal.versionNo());
+                    assertEquals(markdown.indexOf(proposal.quote()), proposal.startOffset());
+                    assertEquals(proposal.quote(), markdown.substring(proposal.startOffset(), proposal.endOffset()));
+                }
+            }
+            verify(articles, times(json.path("cases").size() * 2)).getDraftDetail(24);
+        }
+        verify(articles, never()).createDraftVersion(any());
+        verify(articles, never()).saveDraftReview(any());
+    }
+
+    @Test
+    void reportsRejectedModelProposalsAndYieldsOnlyCopyableApiAnnotations() throws Exception {
+        loadReviewDraft("📨\n固定负载实测为 40 ms。\n重复 30 ms。\n重复 30 ms。\n样例 400 ms。");
+        var candidates = factTask.parseResponse("""
+                {"candidates":[
+                  {"factId":"latency","scope":"fixed","unit":"ms","value":"40","quote":"固定负载实测为 40 ms。"},
+                  {"factId":"latency","scope":"burst","unit":"ms","value":"40","quote":"固定负载实测为 40 ms。"},
+                  {"factId":"latency","scope":"fixed","unit":"ms","value":"20","quote":"固定负载实测为 20 ms。"},
+                  {"factId":"latency","scope":"fixed","unit":"ms","value":"30","quote":"重复 30 ms。"},
+                  {"factId":"latency","scope":"fixed","unit":"ms","value":"40","quote":"样例 40"}
+                ]}""");
+        when(reviewExecutor.execute(eq(factTask), any(ModelTaskContext.class)))
+                .thenReturn(new AiInvocationResult<>(candidates, 90, 45, 12, "test"));
+
+        var request = new ProposeDraftFactsRequest(11, 24, 4, List.of(new Fact("latency", "fixed", "ms", "固定负载实测")));
+        var report = service.proposeFacts(request);
+        assertEquals(List.of(Reason.UNKNOWN_FACT, Reason.QUOTE_NOT_FOUND, Reason.QUOTE_AMBIGUOUS, Reason.VALUE_NOT_IN_QUOTE),
+                report.rejected().stream().map(item -> item.reason()).toList());
+        assertEquals(1, report.proposals().size());
+
+        var mvc = MockMvcBuilders.standaloneSetup(new DraftWorkflowController(mock(FirstDraftService.class), service)).build();
+        mvc.perform(post("/agent/draft/facts/propose").contentType(MediaType.APPLICATION_JSON)
+                        .content(JsonUtil.toJsonString(request)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.ruleVersion").value(DraftFactProposalTask.RULE_VERSION))
+                .andExpect(jsonPath("$.data.proposals[0].startOffset").value(3))
+                .andExpect(jsonPath("$.data.proposals[0].versionNo").value(4))
+                .andExpect(jsonPath("$.data.rejected[3].index").value(4));
+    }
+
+    @Test
+    void rejectsUnlinkedForeignAndStaleDraftsBeforeCallingTheProposalModel() {
+        var catalogue = List.of(new Fact("latency", "fixed", "ms", "固定负载实测"));
+        assertThrows(IllegalArgumentException.class, () -> service.proposeFacts(new ProposeDraftFactsRequest(11, 25, 4, catalogue)));
+        assertThrows(IllegalArgumentException.class, () -> service.proposeFacts(new ProposeDraftFactsRequest(11, 24, 3, catalogue)));
+        when(articles.getDraftDetail(24)).thenReturn(CommonResult.success(DraftDetailDTO.builder()
+                .draftId(24).userId(8).currentVersionNo(4).content("其他作者的稿件").build()));
+        assertThrows(IllegalArgumentException.class, () -> service.proposeFacts(new ProposeDraftFactsRequest(11, 24, 4, catalogue)));
+        verifyNoInteractions(reviewExecutor);
+    }
+
+    @Test
+    void detectsAdoptionDuringProposalAndRejectsDuplicateCatalogueKeys() {
+        var fact = new Fact("latency", "fixed", "ms", "固定负载实测");
+        assertThrows(IllegalArgumentException.class, () -> service.proposeFacts(
+                new ProposeDraftFactsRequest(11, 24, 4, List.of(fact, fact))));
+        verifyNoInteractions(reviewExecutor);
+        var newer = DraftDetailDTO.builder().draftId(24).userId(7).currentVersionNo(5).content("新版本").build();
+        when(reviewExecutor.execute(eq(factTask), any(ModelTaskContext.class))).thenAnswer(call -> {
+            when(articles.getDraftDetail(24)).thenReturn(CommonResult.success(newer));
+            return new AiInvocationResult<>(new DraftFactProposalTask.Assessment(List.of()), 1, 1, 1, "test");
+        });
+        var failure = assertThrows(IllegalArgumentException.class,
+                () -> service.proposeFacts(new ProposeDraftFactsRequest(11, 24, 4, List.of(fact))));
+        assertTrue(failure.getMessage().contains("基准版本已变化"));
     }
 
     private void loadReviewDraft(String content) {

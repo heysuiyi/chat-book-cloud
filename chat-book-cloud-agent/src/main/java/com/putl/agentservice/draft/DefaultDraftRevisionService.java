@@ -7,11 +7,13 @@ import com.putl.agentservice.mapper.entity.AgentSessionDO;
 import com.putl.agentservice.model.dto.AdoptDraftVersionRequest;
 import com.putl.agentservice.model.dto.ExtractSummaryRequest;
 import com.putl.agentservice.model.dto.OptimizeDraftRequest;
+import com.putl.agentservice.model.dto.ProposeDraftFactsRequest;
 import com.putl.agentservice.model.dto.RepairDraftRequest;
 import com.putl.agentservice.model.dto.ReviewDraftRequest;
 import com.putl.agentservice.model.vo.AiInvocationResult;
 import com.putl.agentservice.model.vo.ArticleDraftResult;
 import com.putl.agentservice.model.vo.ArticleSummaryResponse;
+import com.putl.agentservice.model.vo.DraftFactProposalReport;
 import com.putl.agentservice.model.vo.DraftOptimizeResponse;
 import com.putl.agentservice.model.vo.DraftRepairResponse;
 import com.putl.agentservice.model.vo.DraftRepairResponse.Change;
@@ -49,15 +51,17 @@ public class DefaultDraftRevisionService implements DraftRevisionService {
     private final WritingPlanService writingPlans;
     private final ArticleClient articleClient;
     private final DraftEvidenceReview evidenceReview;
+    private final DraftFactProposals factProposals;
 
     public DefaultDraftRevisionService(WritingAgentRuntime runtime, ModelTaskGateway modelTaskGateway,
                                         WritingPlanService writingPlans, ArticleClient articleClient,
-                                        DraftEvidenceReview evidenceReview) {
+                                        DraftEvidenceReview evidenceReview, DraftFactProposals factProposals) {
         this.runtime = runtime;
         this.modelTaskGateway = modelTaskGateway;
         this.writingPlans = writingPlans;
         this.articleClient = articleClient;
         this.evidenceReview = evidenceReview;
+        this.factProposals = factProposals;
     }
 
     @Override
@@ -106,6 +110,17 @@ public class DefaultDraftRevisionService implements DraftRevisionService {
     }
 
     private record ReviewArchiveInput(String evidenceFingerprint, List<ReviewDraftRequest.Evidence> evidence) {
+    }
+
+    @Override
+    public DraftFactProposalReport proposeFacts(ProposeDraftFactsRequest request) {
+        if (request == null || request.baseVersionNo() == null || request.baseVersionNo() <= 0) {
+            throw new IllegalArgumentException("请指定事实标注的草稿基准版本");
+        }
+        var draft = requireBaseDraft(request.sessionId(), request.draftId(), request.baseVersionNo());
+        var report = factProposals.propose(draft, request.catalogue());
+        requireBaseDraft(request.sessionId(), request.draftId(), request.baseVersionNo());
+        return report;
     }
 
     @Override
