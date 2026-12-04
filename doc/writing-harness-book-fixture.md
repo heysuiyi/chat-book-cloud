@@ -87,3 +87,46 @@ python3 chat-book-cloud-agent/tools/evaluate_numeric_facts.py \
 1. 打开「书稿检查」并提交对齐的章稿清单。检查通过后，点击「冻结书稿」保存该次清单，打开返回的冻结回执。修改清单后须重新检查，冻结期间服务端仍会校验章稿版本。
 2. 展开历史回执中的章节，核对当时的草稿版本、标注原句和审稿依据。复制版本 ID，可在「回查历史版本」再次打开回执。
 3. 下载 Markdown，对文件运行 `sha256sum` 并核对回执的 SHA-256。采用新版章稿后，以旧版本 ID 再下载一次，核对字节和引文。
+
+## 从书级计划到三章首稿
+
+以投递、重试、案例作为三章，向 `POST /api/agent/book/plan/preview` 提交以下书级计划。
+
+```json
+{
+  "bookId": "delivery-guide",
+  "title": "消息可靠性指南",
+  "goal": "解释应用怎样发现、恢复和验证投递失败",
+  "audience": "后端开发者",
+  "materials": ["案例约定。每次重试继续使用原事件 ID。"],
+  "styleRules": ["区分项目约定与普遍结论。"],
+  "chapters": [
+    {"chapterId": "send", "title": "投递", "goal": "说明投递和失败信号", "outline": ["区分收到请求与完成投递"]},
+    {"chapterId": "retry", "title": "重试", "goal": "说明恢复策略", "outline": ["解释重试时机", "解释沿用事件 ID 的作用"], "prerequisites": ["send"]},
+    {"chapterId": "case", "title": "案例", "goal": "用统一案例串起完整流程", "outline": ["按事件时间线复盘失败和恢复"], "prerequisites": ["send", "retry"]}
+  ]
+}
+```
+
+1. 为三章各建一个 Agent 会话。取预览返回的各章 `plan`，分别提交到 `POST /api/agent/session/plan`，再通过 `POST /api/agent/session/plan/confirm` 确认保存后的版本。
+2. 按目录顺序调用 `POST /api/agent/book/draft/generate`。请求体含 `book`、`chapterId`、`sessionId`、`planVersion`。其中 `book` 是上述同一输入。先用第一章会话请求第二章，应返回章计划不匹配。
+3. 模拟第二章第二节中断。以原参数重新请求第二章，检查首节复用和第二节补写。再次提交第一章，核对 `draftId` 不变。若作者已经采用新版本，回执显示当前版本。
+4. 把三章回执中的 `chapterId`、`title`、`draftId`、`versionNo` 按顺序放入整书检查清单。用 `prerequisiteChapterIds` 在该批回执中查找前置章节的草稿 ID 和版本，填写清单 `prerequisites`。再按整书检查流程验证版本和引用。
+
+### 固定前置章版号并检查受影响章节
+
+用投递 → 重试 → 案例的依赖链验证间接影响。将案例的 `prerequisites` 改为只包含 `retry`。
+
+1. 生成「投递」后，给「重试」计划补上 `prerequisiteVersions`，其中包含 `chapterId: "send"` 和投递章回执的 `draftId`、`versionNo`。重新预览并确认「重试」的投影，再生成章稿。对「案例」重复流程，固定「重试」的回执版号。
+2. 组装书稿清单时，把各回执的 `prerequisites` 原样带入。用初始清单执行整书检查。
+3. 在工作台采用一个新版「投递」，随后直接检查原清单。报告应指出「投递」的采用版已变化、「重试」的前置版已变化，以及「案例」的前置章待复验。冻结应被拒绝。
+4. 用原来固定旧版号的「重试」请求重新生成，应该在模型调用前被拒绝。作者可复验下游章稿，再决定更新哪些引用并重新提交整书检查。
+
+### 对照新版前置章的实际原文复验
+
+准备两个已确认并生成章稿的会话。前置章 `basics` 的已采用第 4 版正文为 `🧪\n活跃用户以完成任务为准。\n以下为例。`，其中 `\n` 表示换行。下游章 `methods` 的计划沿用前置第 3 版，当前正文是「本例沿用旧定义，活跃用户按登录统计。」。
+
+1. 将生成 `methods` 时的书级计划、章节 ID、会话 ID 和确认计划版本提交到 `POST /api/agent/book/draft/recheck`，加上下游 `draftId`、`baseVersionNo` 和 `excerpts`。摘录项提交 `chapterId: "basics"`、前置章草稿 ID、`versionNo: 4`、`startOffset: 3` 和 `endOffset: 16`。这段范围避开开头的表情符号，含定义句及句末换行。
+2. 使用模拟模型返回「活跃用户按登录统计。」、`INSUFFICIENT` 和前置原句「活跃用户以完成任务为准。」。核对返回的下游断言区间、前置章版号、`draft:<ID>#utf16=3-16` 和资料指纹。
+3. 改用过期版号、截断表情符号的区间或不在前置章正文里的模型引文，应分别拒绝。模型运行期间采用新版时，重走整书检查并以当前版号复验。
+4. 作者可拿回执的 `evidence`、`report.evidenceFingerprint` 和要修复的断言进入现有定点修复流程。采用候选并核实其他相关说法后，再更新书稿清单引用。

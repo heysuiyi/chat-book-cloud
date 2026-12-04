@@ -66,7 +66,9 @@
             <ul class="check-list">
                 <li v-for="(item, index) in report.issues" :key="index">
                     <strong>{{ chapterName(item.chapterId) }}</strong> · {{ issueLabel(item.code) }}
-                    <div v-if="item.referenceId" class="check-note">关联项 {{ item.referenceId }}</div>
+                    <div v-if="item.referenceId" class="check-note">
+                        关联项 {{ item.code?.startsWith('CHAPTER_') ? chapterName(item.referenceId) : item.referenceId }}
+                    </div>
                     <div v-if="item.expected != null || item.actual != null" class="check-note">
                         预期 {{ item.expected ?? '—' }} · 当前 {{ item.actual ?? '—' }}
                     </div>
@@ -155,6 +157,7 @@ function issueLabel(code) {
         CHAPTER_MISSING: '缺少前置章节',
         CHAPTER_ORDER: '前置章节顺序不符',
         CHAPTER_CHANGED: '前置章稿版本已变化',
+        CHAPTER_RECHECK_REQUIRED: '前置章稿待复验',
         SOURCE_CHANGED: '共享来源版本已变化',
         EVIDENCE_REVIEW_REQUIRED: '章稿证据需要复查',
         FACT_VERSION_CHANGED: '数值标注版本已过期',

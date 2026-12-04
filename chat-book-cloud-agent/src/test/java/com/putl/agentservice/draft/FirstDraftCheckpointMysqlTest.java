@@ -4,8 +4,8 @@ import com.putl.agentservice.client.engine.ModelTaskContext;
 import com.putl.agentservice.client.engine.ModelTaskExecutor;
 import com.putl.agentservice.client.engine.stream.StreamingControl;
 import com.putl.agentservice.client.task.ArticleSummaryTask;
-import com.putl.agentservice.client.task.FirstDraftSectionReviewTask;
-import com.putl.agentservice.client.task.FirstDraftSectionReviewTask.Assessment;
+import com.putl.agentservice.client.task.DraftEvidenceReviewTask;
+import com.putl.agentservice.client.task.DraftEvidenceReviewTask.Assessment;
 import com.putl.agentservice.client.task.FirstDraftTask;
 import com.putl.agentservice.mapper.FirstDraftSectionMapper;
 import com.putl.agentservice.mapper.FirstDraftSectionMapper.Key;
@@ -19,6 +19,8 @@ import org.apache.ibatis.session.Configuration;
 import org.apache.ibatis.session.SqlSessionFactoryBuilder;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mybatis.spring.SqlSessionTemplate;
 import org.mybatis.spring.transaction.SpringManagedTransactionFactory;
 import org.springframework.core.io.ClassPathResource;
@@ -54,13 +56,11 @@ class FirstDraftCheckpointMysqlTest {
         var firstTask = mock(FirstDraftTask.class);
         var summaryTask = mock(ArticleSummaryTask.class);
         var firstEngine = mock(ModelTaskExecutor.class);
-        var reviewTask = mock(FirstDraftSectionReviewTask.class);
-        allowSections(firstEngine, reviewTask);
         var first = new ArticleDraftResult("投递", "按序投递", "🧪 按序提交。");
         when(firstEngine.execute(eq(firstTask), any(ModelTaskContext.class), isNull(), any()))
                 .thenReturn(new AiInvocationResult<>(first, 1, 1, 1, "fixture"))
                 .thenThrow(new IllegalStateException("第二节中断"));
-        var failed = new SectionalFirstDraft(firstEngine, firstTask, reviewTask, summaryTask, original);
+        var failed = new SectionalFirstDraft(firstEngine, firstTask, summaryTask, original, review(firstEngine));
         assertThrows(IllegalStateException.class, () ->
                 failed.generate(sessionId, planVersion, plan, StreamingControl.noop(), null, null));
         var firstKey = new Key(sessionId, planVersion, SectionalFirstDraft.RULE_VERSION, 1);
@@ -69,7 +69,6 @@ class FirstDraftCheckpointMysqlTest {
 
         var restartedMapper = mapper(dataSource());
         var resumedEngine = mock(ModelTaskExecutor.class);
-        allowSections(resumedEngine, reviewTask);
         when(resumedEngine.execute(eq(firstTask), any(ModelTaskContext.class), isNull(), any())).thenAnswer(call -> {
             ModelTaskContext context = call.getArgument(1);
             assertEquals(2, context.getFirstDraftSection().position());
@@ -78,7 +77,7 @@ class FirstDraftCheckpointMysqlTest {
         });
         when(resumedEngine.execute(eq(summaryTask), any(ModelTaskContext.class), isNull(), any()))
                 .thenReturn(new AiInvocationResult<>(new ArticleSummaryResponse("投递与重试"), 1, 1, 1, "fixture"));
-        var resumed = new SectionalFirstDraft(resumedEngine, firstTask, reviewTask, summaryTask, restartedMapper);
+        var resumed = new SectionalFirstDraft(resumedEngine, firstTask, summaryTask, restartedMapper, review(resumedEngine));
         var progress = new ArrayList<SectionalFirstDraft.SectionProgress>();
         var preview = new StringBuilder();
         var result = resumed.generate(sessionId, planVersion, plan, StreamingControl.noop(), progress::add, preview::append);
@@ -86,7 +85,7 @@ class FirstDraftCheckpointMysqlTest {
         assertEquals(List.of(true, false), progress.stream().map(SectionalFirstDraft.SectionProgress::reused).toList());
         assertEquals("## 投递\n\n🧪 按序提交。\n\n## 重试\n\n重试保留事件 ID。", result.getData().getContent());
         assertEquals(result.getData(), JsonUtil.getObjectMapper().readValue(preview.toString(), ArticleDraftResult.class));
-        assertEquals(2, result.getTokenInput());
+        assertEquals(3, result.getTokenInput());
         assertNull(restartedMapper.find(new Key(sessionId, planVersion + 1, SectionalFirstDraft.RULE_VERSION, 1)));
         assertNull(restartedMapper.find(new Key(sessionId, planVersion, SectionalFirstDraft.LEGACY_RULE_VERSION, 1)));
     }
@@ -120,23 +119,22 @@ class FirstDraftCheckpointMysqlTest {
         }
     }
 
-    @Test
-    void promotesAValidLegacyPrefixAndRebuildsSectionsAfterTheFirstDivergence() {
+    @ParameterizedTest
+    @ValueSource(strings = {"sectional-v1", "sectional-v2", "sectional-v3"})
+    void promotesAValidLegacyPrefixAndRebuildsSectionsAfterTheFirstDivergence(String legacyVersion) {
         var checkpoints = migratedMapper();
         int sessionId = ThreadLocalRandom.current().nextInt(100_000, Integer.MAX_VALUE);
         int version = 7;
         var first = new ArticleDraftResult("已核验的旧首节", "首节摘要", "旧首节的正文。");
         var second = new ArticleDraftResult("需要返修的旧节", "旧摘要", "二级标题\n----");
         var third = new ArticleDraftResult("依赖旧摘要的末节", "旧末节摘要", "过期正文。");
-        checkpoints.saveIfAbsent(new Key(sessionId, version, SectionalFirstDraft.LEGACY_RULE_VERSION, 1), first);
-        checkpoints.saveIfAbsent(new Key(sessionId, version, SectionalFirstDraft.LEGACY_RULE_VERSION, 2), second);
-        checkpoints.saveIfAbsent(new Key(sessionId, version, SectionalFirstDraft.LEGACY_RULE_VERSION, 3), third);
+        checkpoints.saveIfAbsent(new Key(sessionId, version, legacyVersion, 1), first);
+        checkpoints.saveIfAbsent(new Key(sessionId, version, legacyVersion, 2), second);
+        checkpoints.saveIfAbsent(new Key(sessionId, version, legacyVersion, 3), third);
         var plan = new WritingPlan("旧计划", "", List.of("首节", "次节", "末节"), null, null, null);
         var draftTask = mock(FirstDraftTask.class);
         var summaryTask = mock(ArticleSummaryTask.class);
         var engine = mock(ModelTaskExecutor.class);
-        var reviewTask = mock(FirstDraftSectionReviewTask.class);
-        allowSections(engine, reviewTask);
         var regenerated = new ArrayList<Integer>();
         when(engine.execute(eq(draftTask), any(ModelTaskContext.class), isNull(), any())).thenAnswer(call -> {
             ModelTaskContext context = call.getArgument(1);
@@ -151,20 +149,22 @@ class FirstDraftCheckpointMysqlTest {
         });
         when(engine.execute(eq(summaryTask), any(ModelTaskContext.class), isNull(), any()))
                 .thenReturn(new AiInvocationResult<>(new ArticleSummaryResponse("新合稿摘要"), 1, 1, 1, "fixture"));
-        var runner = new SectionalFirstDraft(engine, draftTask, reviewTask, summaryTask, checkpoints);
+        var runner = new SectionalFirstDraft(engine, draftTask, summaryTask, checkpoints, review(engine));
 
         var result = runner.generate(sessionId, version, plan, StreamingControl.noop(), null, null);
 
         assertEquals(List.of(2, 3), regenerated);
         assertEquals(first, checkpoints.find(new Key(sessionId, version, SectionalFirstDraft.RULE_VERSION, 1)));
-        assertEquals(second, checkpoints.find(new Key(sessionId, version, SectionalFirstDraft.LEGACY_RULE_VERSION, 2)));
+        assertEquals(second, checkpoints.find(new Key(sessionId, version, legacyVersion, 2)));
         assertEquals("## 已核验的旧首节\n\n旧首节的正文。\n\n## 新次节\n\n新次节正文。\n\n## 新末节\n\n新末节正文。",
                 result.getData().getContent());
     }
 
-    private void allowSections(ModelTaskExecutor engine, FirstDraftSectionReviewTask reviewTask) {
-        when(engine.execute(eq(reviewTask), any(ModelTaskContext.class), isNull(), any()))
-                .thenReturn(new AiInvocationResult<>(new Assessment(List.of()), 0, 0, 0, "fixture"));
+    private SectionContentReview review(ModelTaskExecutor engine) {
+        var task = mock(DraftEvidenceReviewTask.class);
+        when(engine.execute(eq(task), any(ModelTaskContext.class), isNull(), any()))
+                .thenReturn(new AiInvocationResult<>(new Assessment(List.of(), true, "覆盖目标"), 1, 1, 1, "fixture"));
+        return new SectionContentReview(engine, task);
     }
 
     private FirstDraftSectionMapper migratedMapper() {

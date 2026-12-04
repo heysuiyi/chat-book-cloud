@@ -1,5 +1,7 @@
 package com.putl.agentservice.draft;
 
+import com.putl.agentservice.book.BookDraftService;
+import com.putl.agentservice.book.BookWritingPlan;
 import com.putl.agentservice.chat.ChatSceneRouter;
 import com.putl.agentservice.notebook.WritingPlanService;
 import com.putl.agentservice.client.engine.stream.StreamingCancelledException;
@@ -17,10 +19,9 @@ import com.putl.agentservice.client.engine.request.PromptTemplateService;
 import com.putl.agentservice.client.engine.response.ModelResponseParser;
 import com.putl.agentservice.client.task.ArticleSummaryTask;
 import com.putl.agentservice.client.task.DraftEvidenceReviewTask;
+import com.putl.agentservice.client.task.DraftEvidenceReviewTask.Assessment;
 import com.putl.agentservice.client.task.DraftEvidenceReviewTask.ClaimAssessment;
 import com.putl.agentservice.client.task.DraftEvidenceReviewTask.Quote;
-import com.putl.agentservice.client.task.FirstDraftSectionReviewTask;
-import com.putl.agentservice.client.task.FirstDraftSectionReviewTask.Assessment;
 import com.putl.agentservice.client.task.FirstDraftTask;
 import com.putl.agentservice.config.AgentModelProperties;
 import com.putl.agentservice.prompt.PromptTemplateLoader;
@@ -36,7 +37,6 @@ import com.putl.agentservice.model.vo.ArticleDraftResult;
 import com.putl.agentservice.model.vo.ArticleSummaryResponse;
 import com.putl.agentservice.model.vo.DraftReviewReport.EvidenceReference;
 import com.putl.agentservice.model.vo.DraftReviewReport.SupportStatus;
-import com.putl.agentservice.model.vo.FirstDraftSection.Issue;
 import com.putl.agentservice.model.vo.FirstDraftSection.Issue.Code;
 import com.putl.agentservice.model.vo.NotebookSummary;
 import com.putl.agentservice.model.vo.SceneDecision;
@@ -61,9 +61,9 @@ import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
-import java.util.stream.IntStream;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -106,12 +106,12 @@ class DefaultFirstDraftServiceTest {
 
     private final FirstDraftTask sectionTask = new FirstDraftTask(new AgentModelProperties(), new ModelRequestFactory(),
             new PromptTemplateService(new PromptTemplateLoader()), new AgentMessageAssembler(), new ModelResponseParser());
-    private final FirstDraftSectionReviewTask reviewTask = new FirstDraftSectionReviewTask(new AgentModelProperties(),
-            new ModelRequestFactory(), new PromptTemplateService(new PromptTemplateLoader()),
-            new AgentMessageAssembler(), new ModelResponseParser());
 
     @Mock
     private ArticleSummaryTask summaryTask;
+
+    @Mock
+    private DraftEvidenceReviewTask evidenceTask;
 
     private final Map<Key, ArticleDraftResult> checkpointRows = new HashMap<>();
     private DraftGenerationRegistry activeDraftGenerationRegistry;
@@ -129,7 +129,7 @@ class DefaultFirstDraftServiceTest {
                 notebookSummaryStore,
                 messagePublisher,
                 activeDraftGenerationRegistry,
-                new SectionalFirstDraft(sectionEngine, sectionTask, reviewTask, summaryTask, new FirstDraftSectionMapper() {
+                new SectionalFirstDraft(sectionEngine, sectionTask, summaryTask, new FirstDraftSectionMapper() {
                     @Override
                     public ArticleDraftResult find(Key key) {
                         return checkpointRows.get(key);
@@ -139,8 +139,11 @@ class DefaultFirstDraftServiceTest {
                     public void saveIfAbsent(Key key, ArticleDraftResult draft) {
                         checkpointRows.putIfAbsent(key, draft);
                     }
-                }),
+                }, new SectionContentReview(sectionEngine, evidenceTask)),
                 directExecutor);
+
+        org.mockito.Mockito.lenient().when(sectionEngine.execute(eq(evidenceTask), any(ModelTaskContext.class), isNull(), any()))
+                .thenReturn(new AiInvocationResult<>(new Assessment(List.of(), true, "覆盖节目标"), 1, 1, 1, "test"));
 
         when(writingPlans.requireOwnedSession(anyInt(), org.mockito.ArgumentMatchers.nullable(String.class)))
                 .thenReturn(AgentSessionDO.builder().id(11).userId(1).build());
@@ -154,8 +157,6 @@ class DefaultFirstDraftServiceTest {
         });
         org.mockito.Mockito.lenient().when(notebookSummaryStore.getNotebook(anyInt()))
                 .thenReturn(NotebookSummary.builder().build());
-        org.mockito.Mockito.lenient().when(sectionEngine.execute(eq(reviewTask), any(ModelTaskContext.class), isNull(), any()))
-                .thenReturn(assessment(List.of()));
     }
 
     @Test
@@ -323,7 +324,6 @@ class DefaultFirstDraftServiceTest {
         service.generateDraftByWebSocket("1", sectionalRequest());
 
         verify(sectionEngine, times(2)).execute(eq(sectionTask), any(ModelTaskContext.class), isNull(), any());
-        verify(sectionEngine, times(1)).execute(eq(reviewTask), any(ModelTaskContext.class), isNull(), any());
         var saved = ArgumentCaptor.forClass(CreateDraftRequest.class);
         verify(articleClient).createDraft(saved.capture());
         assertEquals("## 原节标题\n\n### 小标题\n正文。", saved.getValue().getContent());
@@ -353,6 +353,79 @@ class DefaultFirstDraftServiceTest {
     }
 
     @Test
+    void repairsUncoveredObjectivesAndUnsupportedClaimsBeforeSaving() {
+        String excerpt = "固定负载测试的 P95 延迟下降 40%。";
+        String overclaim = "所有负载的 P95 延迟下降 40%。";
+        String missing = "生产故障率降低一半。";
+        when(writingPlans.requireConfirmedPlan(any(AgentSessionDO.class), anyInt())).thenReturn(
+                new WritingPlan("性能说明", "", List.of("交代测试条件"), List.of(excerpt), null, null));
+        when(sectionEngine.execute(eq(sectionTask), any(ModelTaskContext.class), isNull(), any()))
+                .thenReturn(sectionResult("性能", "", overclaim + "\n" + missing))
+                .thenAnswer(call -> {
+                    ModelTaskContext context = call.getArgument(1);
+                    var issues = context.getFirstDraftSectionRepair().issues();
+                    assertEquals(List.of(Code.OBJECTIVE_NOT_COVERED, Code.MATERIAL_INSUFFICIENT, Code.MATERIAL_MISSING),
+                            issues.stream().map(issue -> issue.code()).toList());
+                    assertEquals(1, issues.get(1).bodyLine());
+                    assertEquals(overclaim, issues.get(1).claim());
+                    assertEquals(excerpt, issues.get(1).evidence().get(0).quote());
+                    assertEquals(2, issues.get(2).bodyLine());
+                    return sectionResult("性能", "", excerpt);
+                });
+        when(sectionEngine.execute(eq(evidenceTask), any(ModelTaskContext.class), isNull(), any())).thenAnswer(call -> {
+            ModelTaskContext context = call.getArgument(1);
+            assertEquals("交代测试条件", context.getFirstDraftSection().objective());
+            var sources = context.getReviewEvidence();
+            assertEquals(1, sources.size());
+            assertEquals("plan-v2", sources.get(0).version());
+            assertEquals(excerpt, sources.get(0).excerpt());
+            var quote = new Quote(sources.get(0).sourceId(), excerpt);
+            var assessment = context.getCurrentContent().equals(excerpt)
+                    ? new Assessment(List.of(new ClaimAssessment(excerpt, SupportStatus.SUPPORTED, "符合条件", List.of(quote))), true, "已交代条件")
+                    : new Assessment(List.of(new ClaimAssessment(overclaim, SupportStatus.INSUFFICIENT, "仅覆盖固定负载", List.of(quote)),
+                            new ClaimAssessment(missing, SupportStatus.MISSING, "材料没有故障率", List.of())), false, "缺少测试条件");
+            return new AiInvocationResult<>(assessment, 1, 1, 1, "test");
+        });
+        when(sectionEngine.execute(eq(summaryTask), any(ModelTaskContext.class), isNull(), any()))
+                .thenReturn(new AiInvocationResult<>(new ArticleSummaryResponse("摘要"), 1, 2, 3, "test"));
+        when(articleClient.createDraft(any())).thenReturn(CommonResult.success(CreateDraftResponse.builder()
+                .draftId(109).versionNo(1).build()));
+        when(agentSceneRouter.draftGeneratedDecision(any(NotebookSummary.class))).thenReturn(SceneDecision.builder()
+                .currentScene(AgentSceneType.DRAFT).build());
+        when(agentSceneRouter.applyDecision(any(NotebookSummary.class), any(SceneDecision.class), eq(true)))
+                .thenAnswer(call -> call.getArgument(0));
+        when(agentSceneRouter.finalizeDecision(any(SceneDecision.class), any(NotebookSummary.class), eq(true)))
+                .thenAnswer(call -> call.getArgument(0));
+
+        service.generateDraft(sectionalRequest());
+
+        var saved = ArgumentCaptor.forClass(CreateDraftRequest.class);
+        verify(articleClient).createDraft(saved.capture());
+        assertEquals("## 性能\n\n" + excerpt, saved.getValue().getContent());
+        assertEquals(excerpt, checkpointRows.get(new Key(11, 2, SectionalFirstDraft.RULE_VERSION, 1)).getContent());
+    }
+
+    @Test
+    void rejectsInventedEvidenceEvenWhenReviewerCallsItSupported() {
+        when(writingPlans.requireConfirmedPlan(any(AgentSessionDO.class), anyInt())).thenReturn(
+                new WritingPlan("性能说明", "", List.of("说明性能"), List.of("只记录启动耗时"), null, null));
+        String claim = "性能翻倍。";
+        when(sectionEngine.execute(eq(sectionTask), any(ModelTaskContext.class), isNull(), any()))
+                .thenReturn(sectionResult("性能", "", claim));
+        when(sectionEngine.execute(eq(evidenceTask), any(ModelTaskContext.class), isNull(), any()))
+                .thenReturn(new AiInvocationResult<>(new Assessment(List.of(new ClaimAssessment(claim, SupportStatus.SUPPORTED,
+                        "错误的引文", List.of(new Quote("plan-material-1", claim)))), true, "达到目标"), 1, 1, 1, "test"));
+
+        service.generateDraftByWebSocket("1", sectionalRequest());
+
+        var events = ArgumentCaptor.forClass(Object.class);
+        verify(messagePublisher, atLeastOnce()).sendToUser(eq("1"), events.capture());
+        assertTrue(String.valueOf(events.getAllValues().get(events.getAllValues().size() - 1)).contains("REVIEW_UNVERIFIABLE"));
+        assertTrue(checkpointRows.isEmpty());
+        verifyNoInteractions(articleClient);
+    }
+
+    @Test
     void replaysACheckpointThroughTheExistingWebSocketRequest() {
         var previous = new ArticleDraftResult("已完成的节", "前序摘要", "存档正文");
         checkpointRows.put(new Key(11, 2, SectionalFirstDraft.RULE_VERSION, 1), previous);
@@ -370,7 +443,6 @@ class DefaultFirstDraftServiceTest {
         service.generateDraftByWebSocket("1", sectionalRequest());
 
         verify(sectionEngine, never()).execute(eq(sectionTask), any(ModelTaskContext.class), isNull(), any());
-        verify(sectionEngine, never()).execute(eq(reviewTask), any(ModelTaskContext.class), isNull(), any());
         var events = ArgumentCaptor.forClass(Object.class);
         verify(messagePublisher, atLeastOnce()).sendToUser(eq("1"), events.capture());
         assertTrue(events.getAllValues().stream().map(String::valueOf).anyMatch(event -> event.contains("\"sectionReused\":true")));
@@ -380,83 +452,93 @@ class DefaultFirstDraftServiceTest {
     }
 
     @Test
-    void repairsCoverageAndUnsupportedClaimsBeforeReleasingTheSection() throws Exception {
-        var plan = new WritingPlan("性能报告", "", List.of("解释实测延迟和适用条件"),
-                List.of("实测环境是测试集，P95 下降 20%"), null, List.of("生产延迟待验证"));
-        when(writingPlans.requireConfirmedPlan(any(AgentSessionDO.class), anyInt())).thenReturn(plan);
-        var issues = List.of(new Issue(Code.OBJECTIVE_GAP, null, "解释指标和适用条件"),
-                new Issue(Code.UNSUPPORTED_CLAIM, 1, "当前材料仅支持测试集的 P95"),
-                new Issue(Code.MATERIAL_GAP, null, "说明生产环境尚未测量"));
-        var revised = sectionResult("实测延迟", "测试集 P95 下降 20%", "仅在测试集观测到 P95 下降 20%，生产延迟待验证。");
-        when(sectionEngine.execute(eq(sectionTask), any(ModelTaskContext.class), isNull(), any()))
-                .thenReturn(sectionResult("实测延迟", "", "生产延迟下降 40%。"))
-                .thenAnswer(call -> {
-                    ModelTaskContext context = call.getArgument(1);
-                    assertEquals(issues, context.getFirstDraftSectionRepair().issues());
-                    return revised;
-                });
-        when(sectionEngine.execute(eq(reviewTask), any(ModelTaskContext.class), isNull(), any()))
-                .thenAnswer(call -> {
-                    ModelTaskContext context = call.getArgument(1);
-                    var input = JsonUtil.getObjectMapper().readTree(reviewTask.createRequest(context).getMessages().get(0).getContent());
-                    assertEquals("解释实测延迟和适用条件", input.get("objective").asText());
-                    assertEquals("实测环境是测试集，P95 下降 20%", input.get("materials").get(0).asText());
-                    assertEquals("生产延迟待验证", input.get("openQuestions").get(0).asText());
-                    assertTrue(checkpointRows.isEmpty());
-                    return assessment(context.getCurrentContent().contains("40%") ? issues : List.of());
-                });
-        when(sectionEngine.execute(eq(summaryTask), any(ModelTaskContext.class), isNull(), any()))
-                .thenReturn(new AiInvocationResult<>(new ArticleSummaryResponse("限于测试集"), 1, 2, 3, "test"));
-        when(articleClient.createDraft(any())).thenReturn(CommonResult.success(CreateDraftResponse.builder()
-                .draftId(109).versionNo(1).build()));
-        when(agentSceneRouter.draftGeneratedDecision(any(NotebookSummary.class))).thenReturn(SceneDecision.builder()
-                .currentScene(AgentSceneType.DRAFT).build());
+    void cancellingASectionSkipsTheRestOfTheArticle() {
+        when(sectionEngine.execute(eq(sectionTask), any(ModelTaskContext.class), isNull(), any())).thenAnswer(call -> {
+            service.cancelDraftGenerationByWebSocket("1", sectionalRequest());
+            return sectionResult("首节", "", "正文");
+        });
+        service.generateDraftByWebSocket("1", sectionalRequest());
+
+        verify(sectionEngine, never()).execute(eq(summaryTask), any(ModelTaskContext.class), isNull(), any());
+        assertTrue(checkpointRows.isEmpty());
+        verifyNoInteractions(articleClient);
+    }
+
+    private GenerateDraftRequest sectionalRequest() {
+        var request = new GenerateDraftRequest();
+        request.setSessionId(11);
+        request.setPlanVersion(2);
+        request.setGenerationMode(GenerationMode.SECTIONAL);
+        return request;
+    }
+
+    @Test
+    void bookChapterRetryReusesCommittedChapterAndCompletedSection() {
+        var book = new BookWritingPlan("delivery", "消息投递", "说明消息可靠性", "开发者",
+                List.of("公共材料"), List.of("保留条件"), List.of(
+                new BookWritingPlan.Chapter("send", "投递", "说明投递", List.of("投递入口"), null, null),
+                new BookWritingPlan.Chapter("retry", "重试", "说明重试", List.of("前置条件", "实际重试"),
+                        null, List.of("send")),
+                new BookWritingPlan.Chapter("case", "案例", "应用概念", List.of("综合案例"), null, List.of("retry"))));
+        var books = new BookDraftService(writingPlans, service, articleClient,
+                new DraftEvidenceReview(sectionEngine, evidenceTask));
+        var plans = books.preview(book).chapters();
+        Map<Integer, AgentSessionDO> chapterSessions = Map.of(
+                11, AgentSessionDO.builder().id(11).userId(1).build(),
+                12, AgentSessionDO.builder().id(12).userId(1).build(),
+                13, AgentSessionDO.builder().id(13).userId(1).build());
+        when(writingPlans.requireOwnedSession(anyInt(), org.mockito.ArgumentMatchers.nullable(String.class)))
+                .thenAnswer(call -> chapterSessions.get(call.<Integer>getArgument(0)));
+        when(writingPlans.requireConfirmedPlan(any(AgentSessionDO.class), eq(2))).thenAnswer(call -> {
+            AgentSessionDO session = call.getArgument(0);
+            return plans.get(session.getId() - 11).plan();
+        });
+        when(agentSceneRouter.draftGeneratedDecision(any(NotebookSummary.class))).thenReturn(SceneDecision.builder().build());
         when(agentSceneRouter.applyDecision(any(NotebookSummary.class), any(SceneDecision.class), eq(true)))
                 .thenAnswer(call -> call.getArgument(0));
         when(agentSceneRouter.finalizeDecision(any(SceneDecision.class), any(NotebookSummary.class), eq(true)))
                 .thenAnswer(call -> call.getArgument(0));
 
-        service.generateDraftByWebSocket("1", sectionalRequest());
+        var requestedSections = new java.util.ArrayList<String>();
+        when(sectionEngine.execute(eq(sectionTask), any(ModelTaskContext.class), isNull(), any())).thenAnswer(call -> {
+            ModelTaskContext context = call.getArgument(1);
+            String objective = context.getFirstDraftSection().objective();
+            if ("实际重试".equals(objective) && !requestedSections.contains(objective)) {
+                requestedSections.add(objective);
+                throw new IllegalStateException("模型连接中断");
+            }
+            requestedSections.add(objective);
+            return sectionResult(objective, "说明 " + objective, "正文 " + objective);
+        });
+        when(sectionEngine.execute(eq(summaryTask), any(ModelTaskContext.class), isNull(), any()))
+                .thenReturn(new AiInvocationResult<>(new ArticleSummaryResponse("章摘要"), 1, 2, 3, "test"));
+        when(articleClient.createDraft(any())).thenAnswer(call -> {
+            CreateDraftRequest request = call.getArgument(0);
+            int draftId = 100 + request.getSourceSessionId();
+            chapterSessions.get(request.getSourceSessionId()).setTargetDraftId(draftId);
+            return CommonResult.success(CreateDraftResponse.builder().draftId(draftId).versionNo(1).build());
+        });
+        var existingDraft = new DraftDetailDTO();
+        existingDraft.setCurrentVersionNo(1);
+        when(articleClient.getDraftDetail(111)).thenReturn(CommonResult.success(existingDraft));
 
-        verify(sectionEngine, times(2)).execute(eq(reviewTask), any(ModelTaskContext.class), isNull(), any());
-        verify(articleClient).createDraft(any());
-        assertEquals(revised.getData(), checkpointRows.get(new Key(11, 2, SectionalFirstDraft.RULE_VERSION, 1)));
-        var events = ArgumentCaptor.forClass(Object.class);
-        verify(messagePublisher, atLeastOnce()).sendToUser(eq("1"), events.capture());
-        assertTrue(events.getAllValues().stream().map(String::valueOf).noneMatch(event -> event.contains("40%")));
-    }
+        var first = new BookDraftService.GenerateChapterRequest(book, "send", 11, 2);
+        var second = new BookDraftService.GenerateChapterRequest(book, "retry", 12, 2);
+        var third = new BookDraftService.GenerateChapterRequest(book, "case", 13, 2);
+        assertThrows(IllegalArgumentException.class, () -> books.generate(
+                new BookDraftService.GenerateChapterRequest(book, "retry", 11, 2)));
+        var savedFirst = books.generate(first);
+        assertThrows(IllegalStateException.class, () -> books.generate(second));
+        assertEquals(savedFirst, books.generate(first));
+        var savedSecond = books.generate(second);
+        var savedThird = books.generate(third);
 
-    @Test
-    void keepsAnUnresolvedLegacyCheckpointOutOfTheNewRun() {
-        var oldKey = new Key(11, 2, SectionalFirstDraft.STRUCTURAL_RULE_VERSION, 1);
-        var previous = new ArticleDraftResult("已完成的节", "", "生产延迟下降 40%。");
-        checkpointRows.put(oldKey, previous);
-        when(sectionEngine.execute(eq(sectionTask), any(ModelTaskContext.class), isNull(), any()))
-                .thenReturn(sectionResult("同一结论", "", "生产延迟下降 40%。"));
-        when(sectionEngine.execute(eq(reviewTask), any(ModelTaskContext.class), isNull(), any()))
-                .thenReturn(assessment(List.of(new Issue(Code.UNSUPPORTED_CLAIM, 1, "没有生产数据"))));
-
-        service.generateDraftByWebSocket("1", sectionalRequest());
-
-        verify(sectionEngine, times(3)).execute(eq(reviewTask), any(ModelTaskContext.class), isNull(), any());
-        verify(sectionEngine, times(2)).execute(eq(sectionTask), any(ModelTaskContext.class), isNull(), any());
-        assertEquals(Map.of(oldKey, previous), checkpointRows);
-        verifyNoInteractions(articleClient);
-        var events = ArgumentCaptor.forClass(Object.class);
-        verify(messagePublisher, atLeastOnce()).sendToUser(eq("1"), events.capture());
-        assertTrue(events.getAllValues().stream().map(String::valueOf).anyMatch(event -> event.contains("UNSUPPORTED_CLAIM")));
-    }
-
-    @Test
-    void malformedContentReviewCannotPassTheCheckpoint() {
-        when(sectionEngine.execute(eq(sectionTask), any(ModelTaskContext.class), isNull(), any()))
-                .thenReturn(sectionResult("节标题", "", "正文"));
-        when(sectionEngine.execute(eq(reviewTask), any(ModelTaskContext.class), isNull(), any()))
-                .thenReturn(assessment(null));
-
-        assertThrows(IllegalStateException.class, () -> service.generateDraft(sectionalRequest()));
-        assertTrue(checkpointRows.isEmpty());
-        verifyNoInteractions(articleClient);
+        assertEquals(List.of(111, 112, 113), List.of(savedFirst.draftId(), savedSecond.draftId(), savedThird.draftId()));
+        assertEquals(1, savedSecond.versionNo());
+        assertEquals(List.of("send"), savedSecond.prerequisiteChapterIds());
+        assertEquals(List.of("投递入口", "前置条件", "实际重试", "实际重试", "综合案例"), requestedSections);
+        verify(articleClient, times(3)).createDraft(any());
+        verifyNoInteractions(modelTaskGateway);
     }
 
     @Test
@@ -466,7 +548,8 @@ class DefaultFirstDraftServiceTest {
             fixture = JsonUtil.getObjectMapper().readValue(input, HttpRetryFixture.class);
         }
         when(writingPlans.requireConfirmedPlan(any(AgentSessionDO.class), anyInt())).thenReturn(fixture.plan());
-        var issue = new Issue(Code.UNSUPPORTED_CLAIM, 1, "将自动重试限制收窄到代理");
+        var problem = new ClaimAssessment(fixture.rejectedClaim(), SupportStatus.INSUFFICIENT,
+                "将自动重试限制收窄到代理", List.of(new Quote("plan-material-2", fixture.plan().materials().get(1))));
         when(sectionEngine.execute(eq(sectionTask), any(ModelTaskContext.class), isNull(), any())).thenAnswer(call -> {
             ModelTaskContext context = call.getArgument(1);
             var section = context.getFirstDraftSection();
@@ -477,14 +560,19 @@ class DefaultFirstDraftServiceTest {
                 if (context.getFirstDraftSectionRepair() == null) {
                     return sectionResult(expected.title(), "", fixture.rejectedClaim());
                 }
-                assertEquals(List.of(issue), context.getFirstDraftSectionRepair().issues());
+                var issues = context.getFirstDraftSectionRepair().issues();
+                assertEquals(1, issues.size());
+                assertEquals(Code.MATERIAL_INSUFFICIENT, issues.get(0).code());
+                assertEquals(1, issues.get(0).bodyLine());
+                assertEquals(fixture.rejectedClaim(), issues.get(0).claim());
             }
             return sectionResult(expected.title(), expected.claim(), expected.claim());
         });
-        when(sectionEngine.execute(eq(reviewTask), any(ModelTaskContext.class), isNull(), any())).thenAnswer(call -> {
+        when(sectionEngine.execute(eq(evidenceTask), any(ModelTaskContext.class), isNull(), any())).thenAnswer(call -> {
             ModelTaskContext context = call.getArgument(1);
-            assertEquals(fixture.plan().materials(), context.getWritingPlan().materials());
-            return assessment(context.getCurrentContent().equals(fixture.rejectedClaim()) ? List.of(issue) : List.of());
+            assertEquals(fixture.plan().materials(), context.getReviewEvidence().stream().map(Evidence::excerpt).toList());
+            List<ClaimAssessment> findings = context.getCurrentContent().equals(fixture.rejectedClaim()) ? List.of(problem) : List.of();
+            return new AiInvocationResult<>(new Assessment(findings, true, "覆盖节目标"), 1, 2, 3, "test");
         });
         when(sectionEngine.execute(eq(summaryTask), any(ModelTaskContext.class), isNull(), any()))
                 .thenReturn(new AiInvocationResult<>(new ArticleSummaryResponse("HTTP 方法与代理重试"), 1, 2, 3, "test"));
@@ -510,14 +598,14 @@ class DefaultFirstDraftServiceTest {
                 .map(section -> "## " + section.title() + "\n\n" + section.claim()).toList();
         assertEquals(String.join("\n\n", expectedContent), content);
 
-        var evidenceTask = new DraftEvidenceReviewTask(new AgentModelProperties(), new ModelRequestFactory(),
+        var articleEvidenceTask = new DraftEvidenceReviewTask(new AgentModelProperties(), new ModelRequestFactory(),
                 new PromptTemplateService(new PromptTemplateLoader()), new AgentMessageAssembler(), new ModelResponseParser());
         var assessments = IntStream.range(0, fixture.sections().size()).mapToObj(position -> {
             var source = fixture.evidence().get(position);
             return new ClaimAssessment(fixture.sections().get(position).claim(), SupportStatus.SUPPORTED,
                     "规范原文支持限定范围内的断言", List.of(new Quote(source.sourceId(), source.excerpt())));
         }).toList();
-        when(sectionEngine.execute(eq(evidenceTask), any(ModelTaskContext.class))).thenAnswer(call -> {
+        when(sectionEngine.execute(eq(articleEvidenceTask), any(ModelTaskContext.class))).thenAnswer(call -> {
             ModelTaskContext context = call.getArgument(1);
             assertEquals(content, context.getCurrentContent());
             assertEquals(fixture.evidence(), context.getReviewEvidence());
@@ -525,7 +613,7 @@ class DefaultFirstDraftServiceTest {
         });
         var draft = DraftDetailDTO.builder().draftId(generated.getDraftId()).currentVersionNo(generated.getVersionNo())
                 .title(generated.getTitle()).summary(generated.getSummary()).content(content).build();
-        var report = new DraftEvidenceReview(sectionEngine, evidenceTask).review(draft, fixture.evidence());
+        var report = new DraftEvidenceReview(sectionEngine, articleEvidenceTask).review(draft, fixture.evidence());
 
         assertEquals(generated.getDraftId(), report.draftId());
         assertEquals(generated.getVersionNo(), report.baseVersionNo());
@@ -546,31 +634,6 @@ class DefaultFirstDraftServiceTest {
     }
 
     private record FixtureSection(String title, String claim) {
-    }
-
-    private AiInvocationResult<Assessment> assessment(List<Issue> issues) {
-        return new AiInvocationResult<>(new Assessment(issues), 0, 0, 0, "test");
-    }
-
-    @Test
-    void cancellingASectionSkipsTheRestOfTheArticle() {
-        when(sectionEngine.execute(eq(sectionTask), any(ModelTaskContext.class), isNull(), any())).thenAnswer(call -> {
-            service.cancelDraftGenerationByWebSocket("1", sectionalRequest());
-            return sectionResult("首节", "", "正文");
-        });
-        service.generateDraftByWebSocket("1", sectionalRequest());
-
-        verify(sectionEngine, never()).execute(eq(summaryTask), any(ModelTaskContext.class), isNull(), any());
-        assertTrue(checkpointRows.isEmpty());
-        verifyNoInteractions(articleClient);
-    }
-
-    private GenerateDraftRequest sectionalRequest() {
-        var request = new GenerateDraftRequest();
-        request.setSessionId(11);
-        request.setPlanVersion(2);
-        request.setGenerationMode(GenerationMode.SECTIONAL);
-        return request;
     }
 
     private AiInvocationResult<ArticleDraftResult> sectionResult(String title, String summary, String content) {

@@ -80,6 +80,8 @@ public class ModelTaskContext {
     /** 定点修复的复验范围，普通审稿时为空。 */
     private final ReviewFocus reviewFocus;
 
+    private final boolean chapterDependencyReview;
+
     /** 作者允许提议标注的事实、口径与单位。 */
     private final List<Fact> factCatalogue;
 
