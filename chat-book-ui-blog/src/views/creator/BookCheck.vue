@@ -1,6 +1,9 @@
 <template>
     <div class="workspace-page book-check">
-        <h1 class="activity-title">书稿检查</h1>
+        <header class="check-actions check-heading">
+            <h1 class="activity-title">书稿检查</h1>
+            <RouterLink :to="{ name: 'BookEdition' }">回查历史版本</RouterLink>
+        </header>
 
         <form class="check-card" @submit.prevent="check">
             <label for="book-manifest">书稿清单 JSON</label>
@@ -10,6 +13,7 @@
             <p v-if="manifestError" id="book-manifest-error" class="check-error" role="alert">{{ manifestError }}</p>
             <div class="check-actions">
                 <UiButton type="primary" native-type="submit" :loading="loading">检查书稿</UiButton>
+                <UiButton :disabled="!checkedManifest" :loading="freezing" @click="freeze">冻结书稿</UiButton>
             </div>
         </form>
 
@@ -37,6 +41,11 @@
 
         <p v-if="requestError" class="check-error" role="alert">{{ requestError }}</p>
         <p class="check-status" role="status" aria-atomic="true">{{ status }}</p>
+        <p v-if="freezeError" class="check-error" role="alert">{{ freezeError }}</p>
+        <section v-if="receipt" class="check-card" aria-labelledby="book-frozen">
+            <h2 id="book-frozen" role="status">已冻结《{{ receipt.manuscript.title }}》</h2>
+            <RouterLink :to="{ name: 'BookEdition', params: { editionId: receipt.editionId } }">查看冻结回执</RouterLink>
+        </section>
 
         <section v-if="report?.factConflicts?.length" class="check-card" aria-labelledby="book-fact-conflicts">
             <h2 id="book-fact-conflicts">跨章数值冲突</h2>
@@ -80,7 +89,7 @@
 <script setup>
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import UiButton from '@/components/ui/UiButton.vue';
-import { checkBookManuscript, mergeChapterFacts, parseBookManifest } from './_domain/book-manuscript.js';
+import { checkBookManuscript, freezeBookManuscript, mergeChapterFacts, parseBookManifest } from './_domain/book-manuscript.js';
 
 const manifestText = ref('');
 const manifestError = ref('');
@@ -91,6 +100,10 @@ const importStatus = ref('');
 const requestError = ref('');
 const loading = ref(false);
 const report = ref(null);
+const checkedManifest = ref(null);
+const freezing = ref(false);
+const freezeError = ref('');
+const receipt = ref(null);
 let activeRequest;
 
 const manifest = computed(() => {
@@ -112,6 +125,8 @@ watch(manifestText, () => {
     activeRequest = undefined;
     loading.value = false;
     report.value = null;
+    checkedManifest.value = null;
+    freezeError.value = '';
     requestError.value = '';
     manifestError.value = '';
     importError.value = '';
@@ -174,6 +189,8 @@ async function check() {
     activeRequest = checking;
     loading.value = true;
     report.value = null;
+    checkedManifest.value = null;
+    freezeError.value = '';
     requestError.value = '';
     try {
         const result = await checkBookManuscript(payload);
@@ -182,6 +199,7 @@ async function check() {
             throw new Error('书稿检查返回了无法读取的报告，请重试。');
         }
         report.value = result;
+        if (result.ready) checkedManifest.value = payload;
     } catch (error) {
         if (activeRequest === checking) requestError.value = error?.message || '书稿检查失败，请重试。';
     } finally {
@@ -189,6 +207,27 @@ async function check() {
             activeRequest = undefined;
             loading.value = false;
         }
+    }
+}
+
+async function freeze() {
+    const snapshot = checkedManifest.value;
+    if (!snapshot || freezing.value) return;
+    freezing.value = true;
+    freezeError.value = '';
+    try {
+        receipt.value = await freezeBookManuscript(snapshot);
+    } catch (error) {
+        const message = error?.message || '冻结书稿失败，请重新检查后重试。';
+        if (checkedManifest.value === snapshot) {
+            report.value = null;
+            freezeError.value = message;
+        } else {
+            freezeError.value = `先前提交的清单冻结失败。${message}`;
+        }
+    } finally {
+        if (checkedManifest.value === snapshot) checkedManifest.value = null;
+        freezing.value = false;
     }
 }
 </script>
@@ -216,6 +255,7 @@ textarea, select {
 textarea { resize: vertical; font-family: ui-monospace, monospace; }
 .import-form { margin-block-start: 0.75rem; }
 .check-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.check-heading { align-items: baseline; justify-content: space-between; }
 .check-note, .check-error, .check-status { margin: 0.35rem 0; }
 .check-note { color: var(--text-secondary, #636872); font-size: 0.85rem; }
 .check-error { color: #9b302d; }

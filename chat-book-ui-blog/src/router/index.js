@@ -156,6 +156,12 @@ const routes = [
                 meta: creativeMeta
             },
             {
+                path: 'creative/books/editions/:editionId?',
+                name: 'BookEdition',
+                component: () => import('@/views/creator/BookEdition.vue'),
+                meta: creativeMeta
+            },
+            {
                 path: 'creative/drafts',
                 name: 'Drafts',
                 component: () => import('@/views/creator/DraftBox.vue'),

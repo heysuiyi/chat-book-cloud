@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { flushPromises, mount } from '@vue/test-utils';
+import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import request from '@/utils/http.js';
 import BookCheck from './BookCheck.vue';
@@ -32,13 +32,15 @@ const report = { ready: false, issues: [], factConflicts: [{
         { ...other, chapterId: 'summary', draftId: 25 }
     ]
 }] };
+const passed = { ready: true, issues: [], factConflicts: [] };
+const editionId = 'cc6ea636-a615-4e57-831d-3419a042fa6b';
 
 describe('BookCheck', () => {
     let page;
 
     beforeEach(() => {
         vi.resetAllMocks();
-        page = mount(BookCheck);
+        page = mount(BookCheck, { global: { stubs: { RouterLink: RouterLinkStub } } });
     });
 
     afterEach(() => page.unmount());
@@ -51,6 +53,10 @@ describe('BookCheck', () => {
         await page.get('#book-chapter').setValue(chapter);
         await page.get('#book-facts').setValue(JSON.stringify(facts));
         await page.get('.import-form').trigger('submit');
+    }
+
+    function freezeButton() {
+        return page.findAll('button').find(button => button.text() === '冻结书稿');
     }
 
     it('merges an exported facts array, preserves manifest metadata and shows both original quotes', async () => {
@@ -74,6 +80,7 @@ describe('BookCheck', () => {
         expect(results.text()).toContain('草稿 24 · v3 · 位置 3–24');
         expect(results.text()).toContain('草稿 25 · v5 · 位置 0–19');
         expect(results.findAll('blockquote').map(quote => quote.text())).toEqual([target.quote, other.quote]);
+        expect(freezeButton().element.disabled).toBe(true);
     });
 
     it('rejects a whole import when any fact is for a different chapter version', async () => {
@@ -122,5 +129,42 @@ describe('BookCheck', () => {
         const results = page.get('[aria-labelledby="book-issues"]');
         expect(results.text()).toContain('汇总 · 数值标注与原句位置不符');
         expect(results.text()).toContain('p95-latency');
+    });
+
+    it('freezes the checked snapshot once and retains its receipt when the editor advances', async () => {
+        const checked = { ...manifest, chapters: [manifest.chapters[0]] };
+        const receipt = { editionId, sha256: 'a'.repeat(64), manuscript: checked };
+        await loadManifest(checked);
+        expect(freezeButton().element.disabled).toBe(true);
+        let saved;
+        request.post.mockResolvedValueOnce(passed).mockReturnValueOnce(new Promise(resolve => { saved = resolve; }));
+        await page.get('form').trigger('submit');
+        await flushPromises();
+        expect(freezeButton().element.disabled).toBe(false);
+        await freezeButton().trigger('click');
+        await freezeButton().trigger('click');
+        expect(request.post.mock.calls).toEqual([
+            ['/article/book/check', checked], ['/article/book/editions', checked]
+        ]);
+
+        await loadManifest({ ...checked, title: '新书稿' });
+        saved(receipt);
+        await flushPromises();
+        expect(page.get('#book-frozen').text()).toBe('已冻结《延迟实验》');
+        expect(page.findAllComponents(RouterLinkStub).at(-1).props('to'))
+            .toEqual({ name: 'BookEdition', params: { editionId } });
+        expect(freezeButton().element.disabled).toBe(true);
+    });
+
+    it('requires a new check after the server rejects a changed draft during freezing', async () => {
+        await loadManifest();
+        request.post.mockResolvedValueOnce(passed).mockRejectedValueOnce(new Error('书稿清单存在待复查问题'));
+        await page.get('form').trigger('submit');
+        await flushPromises();
+        await freezeButton().trigger('click');
+        await flushPromises();
+        expect(page.get('[role="alert"]').text()).toBe('书稿清单存在待复查问题');
+        expect(page.find('#book-frozen').exists()).toBe(false);
+        expect(freezeButton().element.disabled).toBe(true);
     });
 });

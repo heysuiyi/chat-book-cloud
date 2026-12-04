@@ -72,3 +72,38 @@ export function mergeChapterFacts(manifest, chapterId, text) {
 export function checkBookManuscript(manifest) {
     return request.post('/article/book/check', manifest);
 }
+
+export function bookEditionId(text) {
+    const id = typeof text === 'string' ? text.trim().toLowerCase() : '';
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id)) {
+        throw new Error('请输入有效的书稿版本 ID。');
+    }
+    return id;
+}
+
+function readBookEdition(edition, expectedId) {
+    const id = bookEditionId(edition?.editionId);
+    if ((expectedId && expectedId !== id) || !/^[0-9a-f]{64}$/i.test(edition.sha256 ?? '')
+        || !hasText(edition.manuscript?.title) || !Array.isArray(edition.manuscript.chapters)) {
+        throw new Error('无法读取该书稿版本的回执。');
+    }
+    return edition;
+}
+
+export async function freezeBookManuscript(manifest) {
+    return readBookEdition(await request.post('/article/book/editions', manifest));
+}
+
+export async function getBookEdition(editionId) {
+    const id = bookEditionId(editionId);
+    return readBookEdition(await request.get(`/article/book/editions/${id}`), id);
+}
+
+export async function getBookEditionMarkdown(editionId) {
+    const id = bookEditionId(editionId);
+    const blob = await request.get(`/article/book/editions/${id}/markdown`, { responseType: 'blob' });
+    if (!(blob instanceof Blob) || blob.type.split(';')[0] !== 'text/markdown') {
+        throw new Error('服务端未返回书稿 Markdown。');
+    }
+    return blob;
+}
