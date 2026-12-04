@@ -69,6 +69,8 @@ public class ModelTaskContext {
 
     private final FirstDraftSection firstDraftSection;
 
+    private final FirstDraftSection.Repair firstDraftSectionRepair;
+
     /** 复杂改写的原稿、候选及校验意见。 */
     private final DraftRewriteTurn draftEditTurn;
 

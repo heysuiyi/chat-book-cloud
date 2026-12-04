@@ -142,8 +142,12 @@ public class DefaultFirstDraftService implements FirstDraftService {
             }
             log.error("Agent draft generation failed. sessionId={}, userId={}, reason={}",
                     sessionId, handle.getUserId(), ex.getMessage(), ex);
-            send(handle.getUserId(), AgentStreamEventConstants.ARTIFACT_FAILED, payload(sessionId,
-                    "message", defaultText(ex.getMessage(), "生成草稿失败，请稍后重试")));
+            var failure = payload(sessionId, "message", defaultText(ex.getMessage(), "生成草稿失败，请稍后重试"));
+            if (ex instanceof SectionalFirstDraft.QualityFailure quality) {
+                failure.put("sectionId", quality.sectionId);
+                failure.put("sectionIssues", quality.issues);
+            }
+            send(handle.getUserId(), AgentStreamEventConstants.ARTIFACT_FAILED, failure);
         } finally {
             activeDraftGenerationRegistry.complete(handle);
             Thread.interrupted();

@@ -23,6 +23,8 @@ public class FirstDraftTask extends AbstractModelTask<ArticleDraftResult> {
             title 是本节的单行纯文本标题，不要加 Markdown 标题记号。
             content 是本节的 Markdown 正文，不得复述本节标题或生成其他节。节内标题从三级开始。
             summary 用一两句概括本节，供下一节衔接。
+            repair 存在时，按 issues 返修 candidate，保留与问题无关的正文和本节目标。
+            issues 的 bodyLine 是原节正文的行号，从 1 开始。
             只返回 JSON 对象，字段为 title、summary、content。
             """;
 
@@ -78,7 +80,7 @@ public class FirstDraftTask extends AbstractModelTask<ArticleDraftResult> {
         return newRequest(generateModel(), generateMaxTokens(), 0.2,
                 section == null ? loadTemplate(PromptTemplates.FIRST_DRAFT) : SECTION_PROMPT)
                 .addUserMessage(section == null ? buildGeneratePrompt(context)
-                        : prettyJson(new SectionInput(context.getWritingPlan(), section)))
+                        : prettyJson(new SectionInput(context.getWritingPlan(), section, context.getFirstDraftSectionRepair())))
                 .build();
     }
 
@@ -97,6 +99,6 @@ public class FirstDraftTask extends AbstractModelTask<ArticleDraftResult> {
         return "已确认的写作计划 JSON:\n" + prettyJson(context.getWritingPlan());
     }
 
-    private record SectionInput(WritingPlan plan, FirstDraftSection section) {
+    private record SectionInput(WritingPlan plan, FirstDraftSection section, FirstDraftSection.Repair repair) {
     }
 }

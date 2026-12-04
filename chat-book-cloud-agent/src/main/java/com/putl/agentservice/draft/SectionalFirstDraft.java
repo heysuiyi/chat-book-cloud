@@ -10,6 +10,8 @@ import com.putl.agentservice.mapper.FirstDraftSectionMapper.Key;
 import com.putl.agentservice.model.vo.AiInvocationResult;
 import com.putl.agentservice.model.vo.ArticleDraftResult;
 import com.putl.agentservice.model.vo.FirstDraftSection;
+import com.putl.agentservice.model.vo.FirstDraftSection.Issue;
+import com.putl.agentservice.model.vo.FirstDraftSection.Repair;
 import com.putl.agentservice.model.vo.WritingPlan;
 import fun.amireux.chat.book.framework.common.utils.JsonUtil;
 import org.springframework.stereotype.Component;
@@ -24,7 +26,8 @@ import java.util.stream.Collectors;
 @Component
 public class SectionalFirstDraft {
 
-    static final String RULE_VERSION = "sectional-v1";
+    static final String RULE_VERSION = "sectional-v2";
+    static final String LEGACY_RULE_VERSION = "sectional-v1";
 
     private final ModelTaskExecutor engine;
     private final FirstDraftTask draftTask;
@@ -50,25 +53,28 @@ public class SectionalFirstDraft {
         StringBuilder content = new StringBuilder();
         List<AiInvocationResult<?>> usage = new ArrayList<>();
         int position = 0;
+        boolean legacyPrefix = true;
         for (String objective : plan.outline()) {
             control.throwIfCancelled();
             position++;
             var section = new FirstDraftSection("section-" + position, position, plan.outline().size(), objective, previousSummary);
             var key = new Key(sessionId, planVersion, RULE_VERSION, position);
             var draft = checkpoints.find(key);
-            if (onSection != null) onSection.accept(new SectionProgress(section, draft != null));
+            var legacy = legacyPrefix ? checkpoints.find(new Key(sessionId, planVersion, LEGACY_RULE_VERSION, position)) : null;
+            boolean promote = draft == null && legacy != null && SectionDraftQuality.check(legacy).isEmpty();
+            if (onSection != null) onSection.accept(new SectionProgress(section, draft != null || promote));
             if (draft == null) {
-                var invocation = engine.execute(draftTask, ModelTaskContext.builder().writingPlan(plan)
-                        .firstDraftSection(section).build(), null, control);
+                var candidate = promote ? legacy : generateSection(plan, section, control, usage);
                 control.throwIfCancelled();
-                var candidate = requireSection(invocation == null ? null : invocation.getData(), position);
                 checkpoints.saveIfAbsent(key, candidate);
                 draft = checkpoints.find(key);
-                usage.add(invocation);
             }
             control.throwIfCancelled();
-            requireSection(draft, position);
-            String block = (position == 1 ? "" : "\n\n") + "## " + draft.getTitle().strip() + "\n\n" + draft.getContent();
+            var issues = SectionDraftQuality.check(draft);
+            if (!issues.isEmpty()) throw new QualityFailure(section, issues);
+            // 旧节只能沿连续且相同的前缀采用，前一节变化后，后续节要用新摘要生成。
+            legacyPrefix = legacy != null && legacy.equals(draft);
+            String block = (position == 1 ? "" : "\n\n") + SectionDraftQuality.markdown(draft.getTitle().strip(), draft.getContent());
             content.append(block);
             previousSummary = limit(Objects.toString(draft.getSummary(), "").strip(), 400);
             if (chunks != null) {
@@ -97,15 +103,40 @@ public class SectionalFirstDraft {
                 usage.stream().map(AiInvocationResult::getModel).filter(StringUtils::hasText).distinct().collect(Collectors.joining(", ")));
     }
 
-    private ArticleDraftResult requireSection(ArticleDraftResult draft, int position) {
-        if (draft == null || !StringUtils.hasText(draft.getTitle()) || draft.getTitle().strip().lines().count() != 1
-                || !StringUtils.hasText(draft.getContent())) {
-            throw new IllegalStateException("第 " + position + " 节没有可用的标题和正文");
+    private ArticleDraftResult generateSection(WritingPlan plan, FirstDraftSection section, StreamingControl control,
+                                                List<AiInvocationResult<?>> usage) {
+        Repair repair = null;
+        for (int attempt = 0; ; attempt++) {
+            control.throwIfCancelled();
+            var result = engine.execute(draftTask, ModelTaskContext.builder().writingPlan(plan)
+                    .firstDraftSection(section).firstDraftSectionRepair(repair).build(), null, control);
+            control.throwIfCancelled();
+            if (result != null) usage.add(result);
+            var draft = result == null ? null : result.getData();
+            var issues = SectionDraftQuality.check(draft);
+            if (issues.isEmpty()) return draft;
+            if (attempt == 1) throw new QualityFailure(section, issues);
+            repair = new Repair(draft, issues);
         }
-        return draft;
     }
 
     record SectionProgress(FirstDraftSection section, boolean reused) {
+    }
+
+    static final class QualityFailure extends IllegalStateException {
+        final String sectionId;
+        final List<Issue> issues;
+
+        QualityFailure(FirstDraftSection section, List<Issue> issues) {
+            super(message(section, issues.get(0)));
+            this.sectionId = section.id();
+            this.issues = issues;
+        }
+
+        private static String message(FirstDraftSection section, Issue issue) {
+            String line = issue.bodyLine() == null ? "" : "正文第 " + issue.bodyLine() + " 行";
+            return "第 " + section.position() + " 节" + line + "结构未通过检查。" + issue.message();
+        }
     }
 
     private String limit(String text, int max) {

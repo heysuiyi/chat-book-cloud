@@ -63,6 +63,7 @@ import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -274,6 +275,62 @@ class DefaultFirstDraftServiceTest {
         var error = assertThrows(IllegalStateException.class, () -> service.generateDraft(sectionalRequest()));
         assertTrue(error.getMessage().contains("第 2 节"));
         verify(writingPlans, never()).commitFirstDraft(anyInt(), any(), anyInt(), any());
+        verifyNoInteractions(articleClient);
+    }
+
+    @Test
+    void repairsAStructuralIssueBeforeWritingTheCheckpointAndPreview() throws Exception {
+        var draft = sectionResult("原节标题", "摘要", "# 重复的一级标题\n正文。");
+        when(sectionEngine.execute(eq(sectionTask), any(ModelTaskContext.class), isNull(), any()))
+                .thenReturn(draft).thenAnswer(call -> {
+                    ModelTaskContext context = call.getArgument(1);
+                    var repair = context.getFirstDraftSectionRepair();
+                    assertEquals(draft.getData(), repair.candidate());
+                    assertEquals("HEADING_LEVEL", repair.issues().get(0).code().name());
+                    assertEquals(1, repair.issues().get(0).bodyLine());
+                    var input = JsonUtil.getObjectMapper().readTree(sectionTask.createRequest(context).getMessages().get(0).getContent());
+                    assertEquals("HEADING_LEVEL", input.path("repair").path("issues").get(0).path("code").asText());
+                    return sectionResult("原节标题", "摘要", "### 小标题\n正文。");
+                });
+        when(sectionEngine.execute(eq(summaryTask), any(ModelTaskContext.class), isNull(), any()))
+                .thenReturn(new AiInvocationResult<>(new ArticleSummaryResponse("摘要"), 1, 2, 3, "test"));
+        when(articleClient.createDraft(any())).thenReturn(CommonResult.success(CreateDraftResponse.builder()
+                .draftId(109).versionNo(1).build()));
+        when(agentSceneRouter.draftGeneratedDecision(any(NotebookSummary.class))).thenReturn(SceneDecision.builder()
+                .currentScene(AgentSceneType.DRAFT).build());
+        when(agentSceneRouter.applyDecision(any(NotebookSummary.class), any(SceneDecision.class), eq(true)))
+                .thenAnswer(call -> call.getArgument(0));
+        when(agentSceneRouter.finalizeDecision(any(SceneDecision.class), any(NotebookSummary.class), eq(true)))
+                .thenAnswer(call -> call.getArgument(0));
+
+        service.generateDraftByWebSocket("1", sectionalRequest());
+
+        verify(sectionEngine, times(2)).execute(eq(sectionTask), any(ModelTaskContext.class), isNull(), any());
+        var saved = ArgumentCaptor.forClass(CreateDraftRequest.class);
+        verify(articleClient).createDraft(saved.capture());
+        assertEquals("## 原节标题\n\n### 小标题\n正文。", saved.getValue().getContent());
+        assertEquals("### 小标题\n正文。", checkpointRows.get(new Key(11, 2, SectionalFirstDraft.RULE_VERSION, 1)).getContent());
+        var events = ArgumentCaptor.forClass(Object.class);
+        verify(messagePublisher, atLeastOnce()).sendToUser(eq("1"), events.capture());
+        assertTrue(events.getAllValues().stream().map(String::valueOf).noneMatch(event -> event.contains("重复的一级标题")));
+    }
+
+    @Test
+    void reportsStructuredIssuesWhenTheOneAllowedRepairStillFails() {
+        when(sectionEngine.execute(eq(sectionTask), any(ModelTaskContext.class), isNull(), any()))
+                .thenReturn(sectionResult("标题", "摘要", "# 误写"));
+
+        service.generateDraftByWebSocket("1", sectionalRequest());
+
+        verify(sectionEngine, times(2)).execute(eq(sectionTask), any(ModelTaskContext.class), isNull(), any());
+        var events = ArgumentCaptor.forClass(Object.class);
+        verify(messagePublisher, atLeastOnce()).sendToUser(eq("1"), events.capture());
+        var failure = String.valueOf(events.getAllValues().get(events.getAllValues().size() - 1));
+        assertTrue(failure.contains("artifact.failed"));
+        assertTrue(failure.contains("\"sectionId\":\"section-1\""));
+        assertTrue(failure.contains("\"code\":\"HEADING_LEVEL\""));
+        assertTrue(failure.contains("\"bodyLine\":1"));
+        assertTrue(checkpointRows.isEmpty());
         verifyNoInteractions(articleClient);
     }
 
