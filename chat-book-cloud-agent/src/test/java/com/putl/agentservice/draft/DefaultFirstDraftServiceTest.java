@@ -16,6 +16,9 @@ import com.putl.agentservice.client.engine.request.ModelRequestFactory;
 import com.putl.agentservice.client.engine.request.PromptTemplateService;
 import com.putl.agentservice.client.engine.response.ModelResponseParser;
 import com.putl.agentservice.client.task.ArticleSummaryTask;
+import com.putl.agentservice.client.task.DraftEvidenceReviewTask;
+import com.putl.agentservice.client.task.DraftEvidenceReviewTask.ClaimAssessment;
+import com.putl.agentservice.client.task.DraftEvidenceReviewTask.Quote;
 import com.putl.agentservice.client.task.FirstDraftSectionReviewTask;
 import com.putl.agentservice.client.task.FirstDraftSectionReviewTask.Assessment;
 import com.putl.agentservice.client.task.FirstDraftTask;
@@ -27,9 +30,12 @@ import com.putl.agentservice.mapper.FirstDraftSectionMapper.Key;
 import com.putl.agentservice.mapper.entity.AgentSessionDO;
 import com.putl.agentservice.model.dto.GenerateDraftRequest;
 import com.putl.agentservice.model.dto.GenerateDraftRequest.GenerationMode;
+import com.putl.agentservice.model.dto.ReviewDraftRequest.Evidence;
 import com.putl.agentservice.model.vo.AiInvocationResult;
 import com.putl.agentservice.model.vo.ArticleDraftResult;
 import com.putl.agentservice.model.vo.ArticleSummaryResponse;
+import com.putl.agentservice.model.vo.DraftReviewReport.EvidenceReference;
+import com.putl.agentservice.model.vo.DraftReviewReport.SupportStatus;
 import com.putl.agentservice.model.vo.FirstDraftSection.Issue;
 import com.putl.agentservice.model.vo.FirstDraftSection.Issue.Code;
 import com.putl.agentservice.model.vo.NotebookSummary;
@@ -38,6 +44,7 @@ import com.putl.agentservice.notebook.NotebookSummaryStore;
 import com.putl.articleservice.api.ArticleClient;
 import com.putl.articleservice.api.dto.CreateDraftResponse;
 import com.putl.articleservice.api.dto.CreateDraftRequest;
+import com.putl.articleservice.api.dto.DraftDetailDTO;
 import fun.amireux.chat.book.framework.common.pojo.CommonResult;
 import fun.amireux.chat.book.framework.common.utils.JsonUtil;
 import fun.amireux.chat.book.framework.websocket.server.MessagePublisher;
@@ -54,6 +61,7 @@ import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.IntStream;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
@@ -449,6 +457,95 @@ class DefaultFirstDraftServiceTest {
         assertThrows(IllegalStateException.class, () -> service.generateDraft(sectionalRequest()));
         assertTrue(checkpointRows.isEmpty());
         verifyNoInteractions(articleClient);
+    }
+
+    @Test
+    void replaysSectionGenerationAndVerbatimEvidenceReviewWithPublishedSource() throws Exception {
+        HttpRetryFixture fixture;
+        try (var input = getClass().getResourceAsStream("/writing/http-retry-source-fixture.json")) {
+            fixture = JsonUtil.getObjectMapper().readValue(input, HttpRetryFixture.class);
+        }
+        when(writingPlans.requireConfirmedPlan(any(AgentSessionDO.class), anyInt())).thenReturn(fixture.plan());
+        var issue = new Issue(Code.UNSUPPORTED_CLAIM, 1, "将自动重试限制收窄到代理");
+        when(sectionEngine.execute(eq(sectionTask), any(ModelTaskContext.class), isNull(), any())).thenAnswer(call -> {
+            ModelTaskContext context = call.getArgument(1);
+            var section = context.getFirstDraftSection();
+            var expected = fixture.sections().get(section.position() - 1);
+            assertEquals(fixture.plan().outline().get(section.position() - 1), section.objective());
+            if (section.position() == 2) {
+                assertEquals(fixture.sections().get(0).claim(), section.previousSummary());
+                if (context.getFirstDraftSectionRepair() == null) {
+                    return sectionResult(expected.title(), "", fixture.rejectedClaim());
+                }
+                assertEquals(List.of(issue), context.getFirstDraftSectionRepair().issues());
+            }
+            return sectionResult(expected.title(), expected.claim(), expected.claim());
+        });
+        when(sectionEngine.execute(eq(reviewTask), any(ModelTaskContext.class), isNull(), any())).thenAnswer(call -> {
+            ModelTaskContext context = call.getArgument(1);
+            assertEquals(fixture.plan().materials(), context.getWritingPlan().materials());
+            return assessment(context.getCurrentContent().equals(fixture.rejectedClaim()) ? List.of(issue) : List.of());
+        });
+        when(sectionEngine.execute(eq(summaryTask), any(ModelTaskContext.class), isNull(), any()))
+                .thenReturn(new AiInvocationResult<>(new ArticleSummaryResponse("HTTP 方法与代理重试"), 1, 2, 3, "test"));
+        when(articleClient.createDraft(any())).thenReturn(CommonResult.success(CreateDraftResponse.builder()
+                .draftId(109).versionNo(1).build()));
+        when(agentSceneRouter.draftGeneratedDecision(any(NotebookSummary.class))).thenReturn(SceneDecision.builder()
+                .currentScene(AgentSceneType.DRAFT).build());
+        when(agentSceneRouter.applyDecision(any(NotebookSummary.class), any(SceneDecision.class), eq(true)))
+                .thenAnswer(call -> call.getArgument(0));
+        when(agentSceneRouter.finalizeDecision(any(SceneDecision.class), any(NotebookSummary.class), eq(true)))
+                .thenAnswer(call -> call.getArgument(0));
+
+        var generated = service.generateDraft(sectionalRequest());
+
+        verify(sectionEngine, times(3)).execute(eq(sectionTask), any(ModelTaskContext.class), isNull(), any());
+        assertEquals(2, checkpointRows.size());
+        var saved = ArgumentCaptor.forClass(CreateDraftRequest.class);
+        verify(articleClient).createDraft(saved.capture());
+        String content = saved.getValue().getContent();
+        assertEquals(generated.getContent(), content);
+        assertEquals(2, saved.getValue().getSourcePlanVersion());
+        var expectedContent = fixture.sections().stream()
+                .map(section -> "## " + section.title() + "\n\n" + section.claim()).toList();
+        assertEquals(String.join("\n\n", expectedContent), content);
+
+        var evidenceTask = new DraftEvidenceReviewTask(new AgentModelProperties(), new ModelRequestFactory(),
+                new PromptTemplateService(new PromptTemplateLoader()), new AgentMessageAssembler(), new ModelResponseParser());
+        var assessments = IntStream.range(0, fixture.sections().size()).mapToObj(position -> {
+            var source = fixture.evidence().get(position);
+            return new ClaimAssessment(fixture.sections().get(position).claim(), SupportStatus.SUPPORTED,
+                    "规范原文支持限定范围内的断言", List.of(new Quote(source.sourceId(), source.excerpt())));
+        }).toList();
+        when(sectionEngine.execute(eq(evidenceTask), any(ModelTaskContext.class))).thenAnswer(call -> {
+            ModelTaskContext context = call.getArgument(1);
+            assertEquals(content, context.getCurrentContent());
+            assertEquals(fixture.evidence(), context.getReviewEvidence());
+            return new AiInvocationResult<>(new DraftEvidenceReviewTask.Assessment(assessments), 1, 2, 3, "test");
+        });
+        var draft = DraftDetailDTO.builder().draftId(generated.getDraftId()).currentVersionNo(generated.getVersionNo())
+                .title(generated.getTitle()).summary(generated.getSummary()).content(content).build();
+        var report = new DraftEvidenceReview(sectionEngine, evidenceTask).review(draft, fixture.evidence());
+
+        assertEquals(generated.getDraftId(), report.draftId());
+        assertEquals(generated.getVersionNo(), report.baseVersionNo());
+        assertTrue(report.evidenceFingerprint().matches("[0-9a-f]{64}"));
+        assertEquals(2, report.findings().size());
+        for (int position = 0; position < report.findings().size(); position++) {
+            var finding = report.findings().get(position);
+            var source = fixture.evidence().get(position);
+            assertEquals(fixture.sections().get(position).claim(), content.substring(finding.startOffset(), finding.endOffset()));
+            assertEquals(SupportStatus.SUPPORTED, finding.status());
+            assertEquals(List.of(new EvidenceReference(source.sourceId(), source.version(), source.locator(), source.excerpt())),
+                    finding.evidence());
+        }
+    }
+
+    private record HttpRetryFixture(WritingPlan plan, List<Evidence> evidence, List<FixtureSection> sections,
+                                    String rejectedClaim) {
+    }
+
+    private record FixtureSection(String title, String claim) {
     }
 
     private AiInvocationResult<Assessment> assessment(List<Issue> issues) {

@@ -1,0 +1,41 @@
+{
+  "plan": {
+    "goal": "HTTP 重试的幂等边界",
+    "audience": "实现 HTTP 请求重试的开发者",
+    "outline": [
+      "列出 PUT、DELETE 和安全方法在 HTTP 中的幂等性",
+      "解释代理自动重试非幂等请求的限制"
+    ],
+    "materials": [
+      "RFC 9110 §9.2.2 第 1 段：PUT、DELETE 和安全方法是幂等的。",
+      "RFC 9110 §9.2.2 第 7 段：代理不得自动重试非幂等请求。"
+    ],
+    "styleRules": ["使用简短的中文段落", "明确区分代理和客户端"],
+    "openQuestions": ["各客户端的重试条件不在本节素材范围内"]
+  },
+  "evidence": [
+    {
+      "sourceId": "http-idempotent-methods",
+      "version": "RFC 9110 (2022-06)",
+      "locator": "https://www.rfc-editor.org/rfc/rfc9110.html#section-9.2.2-1",
+      "excerpt": "PUT, DELETE, and safe request methods are idempotent."
+    },
+    {
+      "sourceId": "http-proxy-retries",
+      "version": "RFC 9110 (2022-06)",
+      "locator": "https://www.rfc-editor.org/rfc/rfc9110.html#section-9.2.2-7",
+      "excerpt": "A proxy MUST NOT automatically retry non-idempotent requests."
+    }
+  ],
+  "sections": [
+    {
+      "title": "幂等方法",
+      "claim": "HTTP 将 PUT、DELETE 和安全方法定义为幂等方法。"
+    },
+    {
+      "title": "代理重试",
+      "claim": "代理不得自动重试非幂等请求。"
+    }
+  ],
+  "rejectedClaim": "所有客户端都不得自动重试非幂等请求。"
+}

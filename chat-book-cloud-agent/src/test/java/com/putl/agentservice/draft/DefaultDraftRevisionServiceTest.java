@@ -514,6 +514,22 @@ class DefaultDraftRevisionServiceTest {
                 .draftId(24).userId(7).currentVersionNo(4).title("原标题").summary("原摘要").content(content).build()));
     }
 
+    @Test
+    void rejectsAnUnarchivedReviewWhenDraftChangesDuringAssessment() {
+        var newer = DraftDetailDTO.builder().draftId(24).userId(7).currentVersionNo(5).content("新版本").build();
+        when(reviewExecutor.execute(eq(reviewTask), any(ModelTaskContext.class))).thenAnswer(call -> {
+            assertEquals("原稿正文", call.<ModelTaskContext>getArgument(1).getCurrentContent());
+            when(articles.getDraftDetail(24)).thenReturn(CommonResult.success(newer));
+            return new AiInvocationResult<>(new Assessment(List.of()), 1, 1, 1, "test");
+        });
+
+        var failure = assertThrows(IllegalArgumentException.class,
+                () -> service.reviewDraft(new ReviewDraftRequest(11, 24, 4, List.of())));
+
+        assertTrue(failure.getMessage().contains("基准版本已变化"));
+        verify(articles, never()).saveDraftReview(any());
+    }
+
     private void reviewReturns(ClaimAssessment... findings) {
         when(reviewExecutor.execute(eq(reviewTask), any(ModelTaskContext.class)))
                 .thenReturn(new AiInvocationResult<>(new Assessment(List.of(findings)), 0, 0, 0, "test"));

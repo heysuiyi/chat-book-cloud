@@ -96,6 +96,7 @@ public class DefaultDraftRevisionService implements DraftRevisionService {
         if (!Boolean.TRUE.equals(request.archiveForBook())
                 || (!report.findings().isEmpty()
                 && report.findings().stream().noneMatch(finding -> finding.status() == SupportStatus.SUPPORTED))) {
+            requireBaseDraft(request.sessionId(), request.draftId(), request.baseVersionNo());
             return report;
         }
         String input = JsonUtil.toJsonString(new ReviewArchiveInput(report.evidenceFingerprint(),
