@@ -13,7 +13,6 @@ import com.putl.agentservice.model.dto.GenerateDraftRequest.GenerationMode;
 import com.putl.agentservice.model.vo.AiInvocationResult;
 import com.putl.agentservice.model.vo.ArticleDraftResult;
 import com.putl.agentservice.model.vo.DraftGenerateResponse;
-import com.putl.agentservice.model.vo.FirstDraftSection;
 import com.putl.agentservice.model.vo.NotebookSummary;
 import com.putl.agentservice.model.vo.SceneDecision;
 import com.putl.agentservice.runtime.WritingAgentRuntime;
@@ -110,9 +109,14 @@ public class DefaultFirstDraftService implements FirstDraftService {
                         handle.throwIfCancelled();
                         sendIfActive(handle, AgentStreamEventConstants.ARTIFACT_DELTA, payload(sessionId, "chunk", chunk));
                     },
-                    section -> sendIfActive(handle, AgentStreamEventConstants.ARTIFACT_STATUS, payload(sessionId,
-                            "sectionId", section.id(), "sectionPosition", section.position(), "sectionTotal", section.total(),
-                            "statusText", "正在生成第 " + section.position() + "/" + section.total() + " 节…")),
+                    progress -> {
+                        var section = progress.section();
+                        sendIfActive(handle, AgentStreamEventConstants.ARTIFACT_STATUS, payload(sessionId,
+                                "sectionId", section.id(), "sectionPosition", section.position(), "sectionTotal", section.total(),
+                                "sectionReused", progress.reused(),
+                                "statusText", (progress.reused() ? "正在恢复第 " : "正在生成第 ")
+                                        + section.position() + "/" + section.total() + " 节…"));
+                    },
                     () -> {
                         handle.throwIfCancelled();
                         sendIfActive(handle, AgentStreamEventConstants.ARTIFACT_STATUS, payload(sessionId, "statusText", "正在保存草稿..."));
@@ -149,7 +153,7 @@ public class DefaultFirstDraftService implements FirstDraftService {
     private DraftGenerateResponse doGenerateDraft(String userId, GenerateDraftRequest request,
                                                   StreamingControl streamingControl,
                                                   Consumer<String> chunkConsumer,
-                                                  Consumer<FirstDraftSection> onSection,
+                                                  Consumer<SectionalFirstDraft.SectionProgress> onSection,
                                                   Runnable beforePersistHook) {
         StreamingControl safeStreamingControl = streamingControl == null ? StreamingControl.noop() : streamingControl;
         safeStreamingControl.throwIfCancelled();
@@ -161,7 +165,7 @@ public class DefaultFirstDraftService implements FirstDraftService {
         }
         boolean sectional = request.getGenerationMode() == GenerationMode.SECTIONAL;
         AiInvocationResult<ArticleDraftResult> result = sectional
-                ? sectionalFirstDraft.generate(plan, safeStreamingControl, onSection, chunkConsumer)
+                ? sectionalFirstDraft.generate(session.getId(), planVersion, plan, safeStreamingControl, onSection, chunkConsumer)
                 : runtime.generateDraft(plan, chunkConsumer, safeStreamingControl);
         safeStreamingControl.throwIfCancelled();
         ArticleDraftResult draftResult = requireDraftResult(result, request.getSessionId());

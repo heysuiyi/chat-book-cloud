@@ -20,6 +20,8 @@ import com.putl.agentservice.client.task.FirstDraftTask;
 import com.putl.agentservice.config.AgentModelProperties;
 import com.putl.agentservice.prompt.PromptTemplateLoader;
 import com.putl.agentservice.model.vo.WritingPlan;
+import com.putl.agentservice.mapper.FirstDraftSectionMapper;
+import com.putl.agentservice.mapper.FirstDraftSectionMapper.Key;
 import com.putl.agentservice.mapper.entity.AgentSessionDO;
 import com.putl.agentservice.model.dto.GenerateDraftRequest;
 import com.putl.agentservice.model.dto.GenerateDraftRequest.GenerationMode;
@@ -42,7 +44,9 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
@@ -93,6 +97,7 @@ class DefaultFirstDraftServiceTest {
     @Mock
     private ArticleSummaryTask summaryTask;
 
+    private final Map<Key, ArticleDraftResult> checkpointRows = new HashMap<>();
     private DraftGenerationRegistry activeDraftGenerationRegistry;
     private DefaultFirstDraftService service;
 
@@ -108,7 +113,17 @@ class DefaultFirstDraftServiceTest {
                 notebookSummaryStore,
                 messagePublisher,
                 activeDraftGenerationRegistry,
-                new SectionalFirstDraft(sectionEngine, sectionTask, summaryTask),
+                new SectionalFirstDraft(sectionEngine, sectionTask, summaryTask, new FirstDraftSectionMapper() {
+                    @Override
+                    public ArticleDraftResult find(Key key) {
+                        return checkpointRows.get(key);
+                    }
+
+                    @Override
+                    public void saveIfAbsent(Key key, ArticleDraftResult draft) {
+                        checkpointRows.putIfAbsent(key, draft);
+                    }
+                }),
                 directExecutor);
 
         when(writingPlans.requireOwnedSession(anyInt(), org.mockito.ArgumentMatchers.nullable(String.class)))
@@ -263,6 +278,32 @@ class DefaultFirstDraftServiceTest {
     }
 
     @Test
+    void replaysACheckpointThroughTheExistingWebSocketRequest() {
+        var previous = new ArticleDraftResult("已完成的节", "前序摘要", "存档正文");
+        checkpointRows.put(new Key(11, 2, SectionalFirstDraft.RULE_VERSION, 1), previous);
+        when(sectionEngine.execute(eq(summaryTask), any(ModelTaskContext.class), isNull(), any()))
+                .thenReturn(new AiInvocationResult<>(new ArticleSummaryResponse("摘要"), 1, 2, 3, "test"));
+        when(articleClient.createDraft(any())).thenReturn(CommonResult.success(CreateDraftResponse.builder()
+                .draftId(109).versionNo(1).build()));
+        when(agentSceneRouter.draftGeneratedDecision(any(NotebookSummary.class))).thenReturn(SceneDecision.builder()
+                .currentScene(AgentSceneType.DRAFT).build());
+        when(agentSceneRouter.applyDecision(any(NotebookSummary.class), any(SceneDecision.class), eq(true)))
+                .thenAnswer(call -> call.getArgument(0));
+        when(agentSceneRouter.finalizeDecision(any(SceneDecision.class), any(NotebookSummary.class), eq(true)))
+                .thenAnswer(call -> call.getArgument(0));
+
+        service.generateDraftByWebSocket("1", sectionalRequest());
+
+        verify(sectionEngine, never()).execute(eq(sectionTask), any(ModelTaskContext.class), isNull(), any());
+        var events = ArgumentCaptor.forClass(Object.class);
+        verify(messagePublisher, atLeastOnce()).sendToUser(eq("1"), events.capture());
+        assertTrue(events.getAllValues().stream().map(String::valueOf).anyMatch(event -> event.contains("\"sectionReused\":true")));
+        var saved = ArgumentCaptor.forClass(CreateDraftRequest.class);
+        verify(articleClient).createDraft(saved.capture());
+        assertEquals("## 已完成的节\n\n存档正文", saved.getValue().getContent());
+    }
+
+    @Test
     void cancellingASectionSkipsTheRestOfTheArticle() {
         when(sectionEngine.execute(eq(sectionTask), any(ModelTaskContext.class), isNull(), any())).thenAnswer(call -> {
             service.cancelDraftGenerationByWebSocket("1", sectionalRequest());
@@ -271,6 +312,7 @@ class DefaultFirstDraftServiceTest {
         service.generateDraftByWebSocket("1", sectionalRequest());
 
         verify(sectionEngine, never()).execute(eq(summaryTask), any(ModelTaskContext.class), isNull(), any());
+        assertTrue(checkpointRows.isEmpty());
         verifyNoInteractions(articleClient);
     }
 
