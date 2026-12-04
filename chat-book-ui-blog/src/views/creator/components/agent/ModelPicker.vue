@@ -10,67 +10,95 @@
 
         <Teleport to="body">
             <section v-if="open" ref="popover" class="model-popover" :style="position"
-                role="dialog" aria-label="模型与思考强度" @keydown.esc="handleEscape">
-                <header class="model-header">
-                    <span>当前模型</span>
-                    <strong>{{ modelName }}</strong>
-                </header>
-                <fieldset v-if="store.supportedEfforts.length" class="effort-options">
-                    <legend>思考强度</legend>
-                    <label v-for="effort in effortOptions" :key="effort" class="effort-option">
-                        <input type="radio" :name="effortGroup" :value="effort"
-                            :checked="store.activeEffort === effort" @change="store.selectEffort(effort)" />
-                        <span>{{ effortLabel(effort) }}</span>
-                    </label>
-                </fieldset>
-                <p v-else-if="store.activeModel" class="model-status">使用厂商默认思考设置</p>
-
-                <label class="model-search">
-                    <Search :size="16" aria-hidden="true" />
-                    <input ref="search" v-model="query" type="search" placeholder="搜索模型或厂商" aria-label="搜索模型或厂商" />
-                </label>
-
-                <div class="model-list" aria-label="可选模型">
-                    <button v-if="showDefault" type="button" class="model-item" :aria-pressed="!store.selection" @click="choose()">
-                        <span>服务端默认</span><Check v-if="!store.selection" :size="15" aria-hidden="true" />
+                role="dialog" :aria-label="showingModels ? '选择模型' : '思考强度'" @keydown.esc="handleEscape">
+                <template v-if="!showingModels">
+                    <button ref="modelHeading" type="button" class="model-heading" @click="openModels">
+                        <Zap :size="14" class="model-heading-icon" aria-hidden="true" />
+                        <span class="model-heading-selection">
+                            <span class="model-trigger-label">{{ modelName }}</span>
+                            <span v-if="store.supportedEfforts.length" class="model-heading-effort">
+                                {{ effortLabel(store.activeEffort) }}
+                            </span>
+                            <ChevronRight :size="12" class="model-heading-arrow" aria-hidden="true" />
+                        </span>
                     </button>
-                    <div v-for="{ provider, models } in groups" :key="provider.id" class="model-group">
-                        <p class="provider-label">{{ provider.label }}<span v-if="!provider.configured"> · 未配置密钥</span></p>
-                        <button v-for="model in models" :key="model.id" type="button" class="model-item"
-                            :disabled="!provider.configured" :aria-pressed="isSelected(provider.id, model.id)" @click="choose(provider.id, model.id)">
-                            <span>{{ displayModelName(model) }}</span>
-                            <Check v-if="isSelected(provider.id, model.id)" :size="15" aria-hidden="true" />
-                        </button>
-                        <p v-if="store.loadingCatalogs[provider.id]" class="model-status" role="status">正在读取模型目录…</p>
+                    <div v-if="store.supportedEfforts.length" class="effort-slider" :style="{ '--effort-progress': effortProgress }">
+                        <div class="effort-track" aria-hidden="true">
+                            <div class="effort-ticks">
+                                <span v-for="effort in effortOptions" :key="effort"></span>
+                            </div>
+                        </div>
+                        <input class="effort-input" type="range" min="0" :max="effortOptions.length - 1"
+                            :value="effortIndex" aria-label="思考强度" :aria-valuetext="effortLabel(store.activeEffort)"
+                            @input="store.selectEffort(effortOptions[$event.target.valueAsNumber])" />
                     </div>
-                    <p v-if="store.loadingProviders" class="model-status" role="status">正在读取模型厂商…</p>
-                    <p v-else-if="!loadingCatalogs && !showDefault && !groups.length" class="model-status" role="status">没有匹配的模型</p>
-                </div>
-                <p v-if="store.catalogError" class="model-status" role="status">{{ store.catalogError }}</p>
+                    <p v-else class="model-status" role="status">{{ effortStatus }}</p>
+                </template>
+
+                <template v-else>
+                    <div class="model-menu-title">
+                        <button type="button" class="model-back" aria-label="返回思考强度" @click="backToEffort">
+                            <ChevronLeft :size="16" aria-hidden="true" />
+                        </button>
+                        <span>选择模型</span>
+                    </div>
+                    <label class="model-search">
+                        <Search :size="16" aria-hidden="true" />
+                        <input ref="search" v-model="query" type="search" placeholder="搜索模型或厂商" aria-label="搜索模型或厂商" />
+                    </label>
+
+                    <div class="model-list" aria-label="可选模型">
+                        <button v-if="showDefault" type="button" class="model-item" :aria-pressed="!store.selection" @click="choose()">
+                            <span>服务端默认</span><Check v-if="!store.selection" :size="15" aria-hidden="true" />
+                        </button>
+                        <div v-for="{ provider, models } in groups" :key="provider.id" class="model-group">
+                            <p class="provider-label">{{ provider.label }}<span v-if="!provider.configured"> · 未配置密钥</span></p>
+                            <button v-for="model in models" :key="model.id" type="button" class="model-item"
+                                :disabled="!provider.configured" :aria-pressed="isSelected(provider.id, model.id)" @click="choose(provider.id, model.id)">
+                                <span>{{ displayModelName(model) }}</span>
+                                <Check v-if="isSelected(provider.id, model.id)" :size="15" aria-hidden="true" />
+                            </button>
+                            <p v-if="store.loadingCatalogs[provider.id]" class="model-status" role="status">正在读取模型目录…</p>
+                        </div>
+                        <p v-if="store.loadingProviders" class="model-status" role="status">正在读取模型厂商…</p>
+                        <p v-else-if="!loadingCatalogs && !showDefault && !groups.length" class="model-status" role="status">没有匹配的模型</p>
+                    </div>
+                    <p v-if="store.catalogError" class="model-status" role="status">{{ store.catalogError }}</p>
+                </template>
             </section>
         </Teleport>
     </div>
 </template>
 
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import Check from '@lucide/vue/dist/esm/icons/check.mjs';
 import ChevronDown from '@lucide/vue/dist/esm/icons/chevron-down.mjs';
+import ChevronLeft from '@lucide/vue/dist/esm/icons/chevron-left.mjs';
+import ChevronRight from '@lucide/vue/dist/esm/icons/chevron-right.mjs';
 import Search from '@lucide/vue/dist/esm/icons/search.mjs';
 import Zap from '@lucide/vue/dist/esm/icons/zap.mjs';
 import { useAgentModelsStore } from '@/store/agentModels.js';
 
 const store = useAgentModelsStore();
 const open = ref(false);
+const showingModels = ref(false);
 const query = ref('');
 const root = ref(null);
 const trigger = ref(null);
+const modelHeading = ref(null);
 const search = ref(null);
 const popover = ref(null);
 const position = ref({});
-const effortGroup = useId();
 const modelName = computed(() => displayModelName(store.activeModel));
 const effortOptions = computed(() => ['', ...store.supportedEfforts]);
+const effortIndex = computed(() => effortOptions.value.indexOf(store.activeEffort));
+const effortProgress = computed(() => effortIndex.value / (store.supportedEfforts.length || 1));
+const effortStatus = computed(() => {
+    if (store.catalogError) return store.catalogError;
+    if (store.loadingProviders || loadingCatalogs.value) return '正在读取模型设置…';
+    return store.activeModel ? '使用厂商默认思考设置' : '请选择模型';
+});
 const searchTerm = computed(() => query.value.trim().toLowerCase());
 const showDefault = computed(() => '默认 服务端 default'.includes(searchTerm.value));
 const loadingCatalogs = computed(() => Object.keys(store.loadingCatalogs).length > 0);
@@ -103,11 +131,12 @@ function positionPopover() {
     const margin = 12;
     const viewportWidth = document.documentElement.clientWidth;
     const viewportHeight = document.documentElement.clientHeight;
-    const width = Math.min(336, viewportWidth - margin * 2);
+    const width = Math.min(256, viewportWidth - margin * 2);
     const left = Math.max(margin, Math.min(anchor.right - width, viewportWidth - width - margin));
     const above = anchor.top - margin - gap;
     const below = viewportHeight - anchor.bottom - margin - gap;
-    const placeAbove = above >= 360 || above >= below;
+    const preferredHeight = showingModels.value ? 332 : 96;
+    const placeAbove = above >= preferredHeight || above >= below;
 
     position.value = {
         left: `${left}px`,
@@ -122,12 +151,30 @@ function toggle() {
     open.value = !open.value;
     if (!open.value) return;
 
+    showingModels.value = false;
+    positionPopover();
+    store.ensureProviders().then(() => {
+        if (store.activeProvider) store.loadCatalog(store.activeProvider.id);
+    });
+    nextTick(() => modelHeading.value?.focus());
+}
+
+function openModels() {
+    showingModels.value = true;
     query.value = '';
     positionPopover();
     store.loadSelectableCatalogs();
-    if (!window.matchMedia?.('(pointer: coarse)').matches) {
-        nextTick(() => search.value?.focus());
-    }
+    nextTick(() => {
+        const firstControl = window.matchMedia?.('(pointer: coarse)').matches
+            ? popover.value?.querySelector('.model-back') : search.value;
+        firstControl?.focus();
+    });
+}
+
+function backToEffort() {
+    showingModels.value = false;
+    positionPopover();
+    nextTick(() => modelHeading.value?.focus());
 }
 
 function handleEscape(event) {
@@ -135,13 +182,17 @@ function handleEscape(event) {
 
     event.preventDefault();
     event.stopPropagation();
+    if (showingModels.value) {
+        backToEffort();
+        return;
+    }
     open.value = false;
     nextTick(() => trigger.value?.focus());
 }
 
 function choose(providerId, modelId) {
-    if (providerId ? isSelected(providerId, modelId) : !store.selection) return;
-    store.select(providerId, modelId);
+    if (providerId ? !isSelected(providerId, modelId) : store.selection) store.select(providerId, modelId);
+    backToEffort();
 }
 
 function isSelected(providerId, modelId) {
@@ -166,7 +217,7 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .model-control { position: relative; min-width: 0; }
-.model-trigger, .model-item {
+.model-trigger, .model-heading, .model-item, .model-back {
     display: flex; align-items: center; gap: .45rem; border: 0; background: transparent;
     color: inherit; cursor: pointer; font: inherit;
 }
@@ -176,48 +227,83 @@ onBeforeUnmount(() => {
 }
 .model-trigger svg, .model-item svg { flex-shrink: 0; }
 .model-trigger-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.model-trigger-effort, .model-header > span, .provider-label, .model-status { color: var(--text-color-secondary, #65717a); }
+.model-trigger-effort { color: var(--text-color-secondary, #65717a); }
 .model-trigger-effort { font-size: .75rem; white-space: nowrap; }
-.model-trigger:hover, .model-trigger[aria-expanded="true"], .model-item:hover, .model-item[aria-pressed="true"] {
+.model-trigger:hover, .model-trigger[aria-expanded="true"] {
     background: var(--bg-color-hover, #edf5f4);
 }
 .model-popover {
-    position: fixed; z-index: 100; box-sizing: border-box; padding: .75rem;
+    --picker-accent: #a77aee;
+    --picker-muted: #a9a9a9;
+    --picker-hover: #3c3c3c;
+    position: fixed; z-index: 100; box-sizing: border-box; padding: 10px 12px 8px;
     overflow: auto; overscroll-behavior: contain;
-    border: 1px solid var(--border-color, #d8e3e2); border-radius: 14px;
-    background: var(--bg-color-white, #fff); box-shadow: 0 12px 32px #22363826;
-    color: var(--text-color, #283340);
+    border: 1px solid #3d3d3d; border-radius: 18px;
+    background: #292929; box-shadow: 0 8px 24px #0003;
+    color: #f5f5f5; color-scheme: dark;
 }
-.model-header {
-    display: flex; align-items: baseline; justify-content: space-between; gap: .75rem;
-    font-size: .81rem; padding: .3rem .35rem;
+.model-heading {
+    width: 100%; min-height: 26px; padding: 0;
+    border-radius: 6px; font-size: 14px; font-weight: 600;
 }
-.model-header > span { flex: none; }
-.model-header strong { overflow-wrap: anywhere; text-align: right; }
-.effort-options { padding: 0; margin: .65rem .35rem .85rem; min-width: 0; border: 0; }
-.effort-options legend { margin-bottom: .35rem; padding: 0; font-size: .75rem; }
-.effort-option { position: relative; display: inline-flex; margin: 0 .25rem .25rem 0; cursor: pointer; }
-.effort-option input { position: absolute; width: 1px; height: 1px; opacity: 0; }
-.effort-option span {
-    display: grid; place-items: center; min-width: 2rem; min-height: 32px; padding-inline: .55rem;
-    border: 1px solid var(--border-color, #d8e3e2); border-radius: 8px; font-size: .76rem;
+.model-heading-selection {
+    display: flex; flex: 1; min-width: 0; align-items: center; justify-content: center; gap: 4px;
+    padding-inline-end: 20px;
 }
-.effort-option input:checked + span {
-    background: var(--bg-color-hover, #edf5f4); color: var(--color-primary-active, #147e79);
-    border-color: currentColor; font-weight: 600;
+.model-heading-icon, .model-heading-effort, .model-heading-arrow, .provider-label, .model-status { color: var(--picker-muted); }
+.model-heading svg, .model-heading-effort { flex-shrink: 0; }
+.model-heading:hover, .model-back:hover, .model-item:hover, .model-item[aria-pressed="true"] { background: var(--picker-hover); }
+.effort-slider {
+    --effort-thumb-size: 30px;
+    --effort-thumb-radius: calc(var(--effort-thumb-size) / 2);
+    display: grid; align-items: center; margin-top: 6px;
 }
+.effort-track {
+    position: relative; grid-area: 1 / 1; height: 24px; overflow: hidden;
+    border-radius: 999px; background: #404040; box-shadow: inset 0 0 0 1px #4b4b4b;
+    pointer-events: none;
+}
+.effort-track::before {
+    content: ''; position: absolute; inset: 0 auto 0 0;
+    width: calc(var(--effort-thumb-radius) + (100% - var(--effort-thumb-size)) * var(--effort-progress));
+    background: var(--picker-accent);
+}
+.effort-ticks {
+    position: absolute; inset: 0 var(--effort-thumb-radius);
+    display: flex; align-items: center; justify-content: space-between;
+}
+.effort-ticks span {
+    width: 4px; height: 4px; margin-inline: -2px; border-radius: 50%; background: #ffffff4d;
+}
+.effort-input {
+    appearance: none; grid-area: 1 / 1; position: relative; width: 100%; min-width: 0; height: 34px;
+    margin: 0; padding: 0; border: 0; border-radius: 999px; background: transparent; cursor: pointer;
+}
+.effort-input::-webkit-slider-thumb {
+    appearance: none; box-sizing: border-box; width: var(--effort-thumb-size); height: var(--effort-thumb-size);
+    border: 1px solid var(--picker-accent); border-radius: 50%; background: white;
+    box-shadow: 0 0 0 1px #a77aee55;
+}
+.effort-input::-moz-range-thumb {
+    box-sizing: border-box; width: var(--effort-thumb-size); height: var(--effort-thumb-size);
+    border: 1px solid var(--picker-accent); border-radius: 50%; background: white;
+    box-shadow: 0 0 0 1px #a77aee55;
+}
+.model-menu-title { display: flex; align-items: center; gap: .35rem; font-size: .84rem; font-weight: 600; }
+.model-back { min-height: 28px; padding-inline: 5px; border-radius: 6px; }
 .model-search {
     display: flex; align-items: center; gap: .5rem; padding: 0 .55rem; margin-top: .4rem;
-    border: 1px solid var(--border-color, #d8e3e2); border-radius: 8px;
+    border: 1px solid #555; border-radius: 8px;
 }
 .model-search input {
     width: 100%; min-width: 0; min-height: 36px; padding: 0; border: 0; outline: none;
     background: transparent; color: inherit; font: inherit; font-size: max(16px, .85rem);
 }
-.model-search:focus-within, .effort-option input:focus-visible + span,
-.model-item:focus-visible, .model-trigger:focus-visible {
-    outline: 2px solid var(--color-primary-active, #147e79); outline-offset: 2px;
+.model-search:focus-within, .effort-input:focus-visible, .model-heading:focus-visible,
+.model-back:focus-visible, .model-item:focus-visible {
+    outline: 2px solid var(--picker-accent); outline-offset: 2px;
 }
+.model-trigger:focus-visible { outline: 2px solid var(--color-primary-active, #147e79); outline-offset: 2px; }
 .model-list { max-height: min(32dvh, 16rem); overflow-y: auto; overscroll-behavior: contain; margin-top: .5rem; }
 .model-item {
     box-sizing: border-box; width: 100%; justify-content: space-between; min-height: 36px;
