@@ -20,6 +20,7 @@ import java.util.List;
 public class DraftEvidenceReviewTask extends AbstractModelTask<DraftEvidenceReviewTask.Assessment> {
 
     public static final String RULE_VERSION = "evidence-support-v2";
+    public static final String CHAPTER_DEPENDENCY_RULE_VERSION = "chapter-dependency-evidence-v1";
 
     public DraftEvidenceReviewTask(AgentModelProperties properties, ModelRequestFactory requestFactory,
                                    PromptTemplateService templates, AgentMessageAssembler messages,
@@ -51,6 +52,13 @@ public class DraftEvidenceReviewTask extends AbstractModelTask<DraftEvidenceRevi
                 {"findings":[{"claim":"…","status":"INSUFFICIENT","explanation":"…",
                   "evidence":[{"sourceId":"…","quote":"…"}]}]}。
                 """;
+        if (context.isChapterDependencyReview()) {
+            prompt += """
+                    本次校验前置章内容发生变化后的跨章一致性。只报告与选定前置章摘录相关的断言。
+                    优先检查重用的术语定义、数值及适用条件，内容与前置章不一致时用 INSUFFICIENT 并逐字引用冲突依据。
+                    摘录只支持对所选范围的判断。其余正文保持在本次核查范围外。
+                    """;
+        }
         if (context.getFirstDraftSection() != null) {
             prompt += """
                     本次是节级复验。检查正文是否回答 section.objective。返回 objectiveCovered（布尔值）

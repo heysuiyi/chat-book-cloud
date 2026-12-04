@@ -37,16 +37,20 @@ public class DraftEvidenceReview {
     }
 
     public DraftReviewReport review(DraftDetailDTO draft, List<Evidence> evidence) {
-        return assess(draft, draft.getContent(), evidence, null, null);
+        return assess(draft, draft.getContent(), evidence, null, null, false);
+    }
+
+    public DraftReviewReport reviewChapterDependencies(DraftDetailDTO draft, List<Evidence> excerpts) {
+        return assess(draft, draft.getContent(), excerpts, null, null, true);
     }
 
     public DraftReviewReport recheck(DraftDetailDTO draft, String content, List<Evidence> evidence,
                                      String expectedFingerprint, ReviewFocus focus) {
-        return assess(draft, content, evidence, expectedFingerprint, focus);
+        return assess(draft, content, evidence, expectedFingerprint, focus, false);
     }
 
     private DraftReviewReport assess(DraftDetailDTO draft, String content, List<Evidence> evidence,
-                                     String expectedFingerprint, ReviewFocus focus) {
+                                     String expectedFingerprint, ReviewFocus focus, boolean chapterDependencyReview) {
         if (!StringUtils.hasText(content)) {
             throw new IllegalArgumentException("草稿正文为空，无法审稿");
         }
@@ -57,7 +61,8 @@ public class DraftEvidenceReview {
             throw new IllegalArgumentException("审稿资料已变化，请重新审稿后再修复");
         }
         var invocation = engine.execute(task, ModelTaskContext.builder().currentTitle(draft.getTitle()).currentSummary(draft.getSummary())
-                .currentContent(content).reviewEvidence(ordered).reviewFocus(focus).build());
+                .currentContent(content).reviewEvidence(ordered).reviewFocus(focus)
+                .chapterDependencyReview(chapterDependencyReview).build());
         var assessment = invocation == null ? null : invocation.getData();
         if (assessment == null || assessment.findings() == null) {
             throw new IllegalStateException("模型未返回完整的审稿结果");
@@ -66,8 +71,9 @@ public class DraftEvidenceReview {
                 .map(item -> locate(content, item, sources, focus))
                 .sorted(Comparator.comparingInt(Finding::startOffset))
                 .toList();
-        return new DraftReviewReport(draft.getDraftId(), draft.getCurrentVersionNo(),
-                DraftEvidenceReviewTask.RULE_VERSION, fingerprint, findings);
+        String ruleVersion = chapterDependencyReview
+                ? DraftEvidenceReviewTask.CHAPTER_DEPENDENCY_RULE_VERSION : DraftEvidenceReviewTask.RULE_VERSION;
+        return new DraftReviewReport(draft.getDraftId(), draft.getCurrentVersionNo(), ruleVersion, fingerprint, findings);
     }
 
     private String evidenceFingerprint(List<Evidence> ordered) {

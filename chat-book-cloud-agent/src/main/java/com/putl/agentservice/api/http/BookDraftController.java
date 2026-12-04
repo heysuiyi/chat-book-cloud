@@ -33,4 +33,11 @@ public class BookDraftController {
             @RequestBody BookDraftService.GenerateChapterRequest request) {
         return CommonResult.success(bookDrafts.generate(request));
     }
+
+    @Operation(summary = "对照前置章稿的采用版摘录复验章稿")
+    @PostMapping("/draft/recheck")
+    public CommonResult<BookDraftService.ChapterReview> recheck(
+            @RequestBody BookDraftService.RecheckChapterRequest request) {
+        return CommonResult.success(bookDrafts.recheck(request));
+    }
 }

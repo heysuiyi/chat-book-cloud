@@ -1,12 +1,23 @@
 package com.putl.agentservice.book;
 
+import com.putl.agentservice.book.BookDraftService.PrerequisiteExcerpt;
+import com.putl.agentservice.book.BookDraftService.RecheckChapterRequest;
 import com.putl.agentservice.book.BookWritingPlan.PrerequisiteVersion;
+import com.putl.agentservice.client.engine.ModelTaskContext;
+import com.putl.agentservice.client.engine.ModelTaskExecutor;
+import com.putl.agentservice.client.task.DraftEvidenceReviewTask;
+import com.putl.agentservice.client.task.DraftEvidenceReviewTask.Assessment;
+import com.putl.agentservice.client.task.DraftEvidenceReviewTask.ClaimAssessment;
+import com.putl.agentservice.client.task.DraftEvidenceReviewTask.Quote;
+import com.putl.agentservice.draft.DraftEvidenceReview;
 import com.putl.agentservice.draft.FirstDraftService;
 import com.putl.agentservice.enums.AgentSessionStatus;
 import com.putl.agentservice.enums.NotebookMode;
 import com.putl.agentservice.mapper.AgentSessionMapper;
 import com.putl.agentservice.mapper.entity.AgentSessionDO;
+import com.putl.agentservice.model.vo.AiInvocationResult;
 import com.putl.agentservice.model.vo.DraftGenerateResponse;
+import com.putl.agentservice.model.vo.DraftReviewReport.SupportStatus;
 import com.putl.agentservice.model.vo.WritingPlan;
 import com.putl.agentservice.notebook.WritingPlanService;
 import com.putl.articleservice.api.ArticleClient;
@@ -15,6 +26,7 @@ import fun.amireux.chat.book.framework.common.context.UserContext;
 import fun.amireux.chat.book.framework.common.context.UserInfo;
 import fun.amireux.chat.book.framework.common.pojo.CommonResult;
 import fun.amireux.chat.book.framework.common.utils.JsonUtil;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -23,6 +35,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -32,7 +45,15 @@ class BookDraftServiceTest {
     private final FirstDraftService firstDrafts = mock(FirstDraftService.class);
     private final AgentSessionMapper sessions = mock(AgentSessionMapper.class);
     private final ArticleClient articles = mock(ArticleClient.class);
-    private final BookDraftService service = new BookDraftService(new WritingPlanService(sessions), firstDrafts, articles);
+    private final ModelTaskExecutor reviewEngine = mock(ModelTaskExecutor.class);
+    private final DraftEvidenceReviewTask reviewTask = mock(DraftEvidenceReviewTask.class);
+    private final BookDraftService service = new BookDraftService(new WritingPlanService(sessions), firstDrafts, articles,
+            new DraftEvidenceReview(reviewEngine, reviewTask));
+
+    @AfterEach
+    void clearAuthor() {
+        UserContext.remove();
+    }
 
     @Test
     void projectsInOrderAndKeepsEarlierChapterResponsibilitiesOutOfEvidence() {
@@ -135,6 +156,98 @@ class BookDraftServiceTest {
         assertThrows(IllegalArgumentException.class,
                 () -> service.preview(pinnedBook(new PrerequisiteVersion("basics", 101, 0))));
         verifyNoInteractions(sessions, articles, firstDrafts);
+    }
+
+    @Test
+    void reviewsTheDownstreamClaimAgainstARealExcerptFromTheNewPrerequisiteVersion() {
+        var scenario = dependencyScenario();
+        when(reviewEngine.execute(eq(reviewTask), any(ModelTaskContext.class))).thenAnswer(call -> {
+            ModelTaskContext context = call.getArgument(1);
+            assertTrue(context.isChapterDependencyReview());
+            assertEquals("本例沿用旧定义，活跃用户按登录统计。", context.getCurrentContent());
+            var evidence = context.getReviewEvidence().get(0);
+            assertEquals("chapter:basics", evidence.sourceId());
+            assertEquals("4", evidence.version());
+            assertEquals("draft:101#utf16=3-16", evidence.locator());
+            assertEquals("活跃用户以完成任务为准。\n", evidence.excerpt());
+            return new AiInvocationResult<>(conflict("活跃用户以完成任务为准。"), 1, 2, 3, "test");
+        });
+
+        var report = service.recheck(scenario.request());
+
+        assertEquals("methods", report.chapterId());
+        assertEquals(1, report.report().baseVersionNo());
+        assertEquals("chapter-dependency-evidence-v1", report.report().ruleVersion());
+        assertEquals(64, report.report().evidenceFingerprint().length());
+        var finding = report.report().findings().get(0);
+        assertEquals(scenario.target().getContent().indexOf(finding.claim()), finding.startOffset());
+        assertEquals(SupportStatus.INSUFFICIENT, finding.status());
+        assertEquals("活跃用户以完成任务为准。", finding.evidence().get(0).quote());
+        assertEquals("4", finding.evidence().get(0).version());
+        verifyNoInteractions(firstDrafts);
+    }
+
+    @Test
+    void rejectsOtherChaptersOldVersionsAndInvalidRangesBeforeModelCall() {
+        var scenario = dependencyScenario();
+        for (var excerpt : List.of(new PrerequisiteExcerpt(null, 101, 4, 3, 16),
+                new PrerequisiteExcerpt("unrelated", 101, 4, 3, 16),
+                new PrerequisiteExcerpt("basics", 105, 4, 3, 16),
+                new PrerequisiteExcerpt("basics", 101, 3, 3, 16),
+                new PrerequisiteExcerpt("basics", 101, 4, 3, 999),
+                new PrerequisiteExcerpt("basics", 101, 4, 1, 3))) {
+            var valid = scenario.request();
+            var request = new RecheckChapterRequest(valid.book(), valid.chapterId(), valid.sessionId(), valid.planVersion(),
+                    valid.draftId(), valid.baseVersionNo(), List.of(excerpt));
+            assertThrows(IllegalArgumentException.class, () -> service.recheck(request));
+        }
+        verifyNoInteractions(reviewEngine, firstDrafts);
+    }
+
+    @Test
+    void rejectsFabricatedQuotesAndReportsThatRaceWithAdoption() {
+        var scenario = dependencyScenario();
+        when(reviewEngine.execute(eq(reviewTask), any(ModelTaskContext.class)))
+                .thenReturn(new AiInvocationResult<>(conflict("活跃用户以阅读为准。"), 1, 2, 3, "test"))
+                .thenAnswer(call -> {
+                    scenario.source().setCurrentVersionNo(5);
+                    return new AiInvocationResult<>(conflict("活跃用户以完成任务为准。"), 1, 2, 3, "test");
+                }).thenAnswer(call -> {
+                    scenario.target().setCurrentVersionNo(2);
+                    return new AiInvocationResult<>(conflict("活跃用户以完成任务为准。"), 1, 2, 3, "test");
+                });
+        assertEquals("审稿引文无法定位到本次提交的资料摘录",
+                assertThrows(IllegalStateException.class, () -> service.recheck(scenario.request())).getMessage());
+        assertEquals("前置章节已采用其他版本：basics",
+                assertThrows(IllegalArgumentException.class, () -> service.recheck(scenario.request())).getMessage());
+        scenario.source().setCurrentVersionNo(4);
+        assertEquals("待复验章稿已采用其他版本：methods",
+                assertThrows(IllegalArgumentException.class, () -> service.recheck(scenario.request())).getMessage());
+        verifyNoInteractions(firstDrafts);
+    }
+
+    private DependencyScenario dependencyScenario() {
+        var book = pinnedBook(new PrerequisiteVersion("basics", 101, 3));
+        var plans = service.preview(book).chapters();
+        when(sessions.selectById(11)).thenReturn(confirmed(11, 101, plans.get(0).plan()));
+        when(sessions.selectById(12)).thenReturn(confirmed(12, 102, plans.get(1).plan()));
+        var source = DraftDetailDTO.builder().draftId(101).sourceSessionId(11).userId(7).currentVersionNo(4)
+                .content("🧪\n活跃用户以完成任务为准。\n以下为例。").build();
+        var target = DraftDetailDTO.builder().draftId(102).sourceSessionId(12).userId(7).currentVersionNo(1)
+                .content("本例沿用旧定义，活跃用户按登录统计。").build();
+        when(articles.getDraftDetail(101)).thenReturn(CommonResult.success(source));
+        when(articles.getDraftDetail(102)).thenReturn(CommonResult.success(target));
+        UserContext.setUser(UserInfo.builder().userId("7").build());
+        return new DependencyScenario(new RecheckChapterRequest(book, "methods", 12, 2, 102, 1,
+                List.of(new PrerequisiteExcerpt("basics", 101, 4, 3, 16))), source, target);
+    }
+
+    private static Assessment conflict(String quote) {
+        return new Assessment(List.of(new ClaimAssessment("活跃用户按登录统计。", SupportStatus.INSUFFICIENT,
+                "前置章按完成任务统计。", List.of(new Quote("chapter:basics", quote)))));
+    }
+
+    private record DependencyScenario(RecheckChapterRequest request, DraftDetailDTO source, DraftDetailDTO target) {
     }
 
     private static BookWritingPlan pinnedBook(PrerequisiteVersion version) {

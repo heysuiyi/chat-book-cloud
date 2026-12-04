@@ -2,34 +2,46 @@ package com.putl.agentservice.book;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.putl.agentservice.book.BookWritingPlan.PrerequisiteVersion;
+import com.putl.agentservice.draft.DraftEvidenceReview;
 import com.putl.agentservice.draft.FirstDraftService;
 import com.putl.agentservice.enums.NotebookMode;
+import com.putl.agentservice.mapper.entity.AgentSessionDO;
 import com.putl.agentservice.model.dto.GenerateDraftRequest;
+import com.putl.agentservice.model.dto.ReviewDraftRequest.Evidence;
 import com.putl.agentservice.model.vo.DraftGenerateResponse;
+import com.putl.agentservice.model.vo.DraftReviewReport;
 import com.putl.agentservice.model.vo.WritingPlan;
 import com.putl.agentservice.notebook.WritingPlanService;
 import com.putl.articleservice.api.ArticleClient;
+import com.putl.articleservice.api.dto.DraftDetailDTO;
 import fun.amireux.chat.book.framework.common.context.UserContext;
 import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 @Service
 public class BookDraftService {
 
+    private static final int MAX_EXCERPT_LENGTH = 24_000;
+
     private final WritingPlanService writingPlans;
     private final FirstDraftService firstDrafts;
-
     private final ArticleClient articles;
+    private final DraftEvidenceReview evidenceReview;
 
-    public BookDraftService(WritingPlanService writingPlans, FirstDraftService firstDrafts, ArticleClient articles) {
+    public BookDraftService(WritingPlanService writingPlans, FirstDraftService firstDrafts, ArticleClient articles,
+                            DraftEvidenceReview evidenceReview) {
         this.writingPlans = writingPlans;
         this.firstDrafts = firstDrafts;
         this.articles = articles;
+        this.evidenceReview = evidenceReview;
     }
 
     public Preview preview(BookWritingPlan book) {
@@ -87,16 +99,8 @@ public class BookDraftService {
         Preview preview = preview(request.book());
         String chapterId = required(request.chapterId(), "章节 ID");
         ChapterPlan chapter = chapter(preview, chapterId);
-        if (request.sessionId() == null || request.sessionId() <= 0
-                || request.planVersion() == null || request.planVersion() <= 0) {
-            throw new IllegalArgumentException("请提交本章的会话 ID 和确认版计划");
-        }
         String userId = UserContext.getUserId();
-        var session = writingPlans.requireOwnedSession(request.sessionId(), userId);
-        WritingPlan confirmed = writingPlans.requireConfirmedPlan(session, request.planVersion());
-        if (!chapter.plan().equals(confirmed)) {
-            throw new IllegalArgumentException("确认版计划与书级计划投影不一致：" + chapterId);
-        }
+        requireChapterPlan(chapter, request.sessionId(), request.planVersion(), userId);
         for (PrerequisiteVersion version : chapter.prerequisites()) {
             verifyPrerequisite(version, chapter(preview, version.chapterId()), userId);
         }
@@ -110,18 +114,111 @@ public class BookDraftService {
                 chapter.prerequisites());
     }
 
+    public ChapterReview recheck(RecheckChapterRequest request) {
+        Preview preview = preview(request.book());
+        ChapterPlan target = chapter(preview, required(request.chapterId(), "章节 ID"));
+        String userId = UserContext.getUserId();
+        AgentSessionDO session = requireChapterPlan(target, request.sessionId(), request.planVersion(), userId);
+        DraftDetailDTO draft = requireReviewTarget(target, session, request.draftId(), request.baseVersionNo(), userId);
+
+        List<PrerequisiteExcerpt> excerpts = validatedExcerpts(target, request.excerpts());
+        List<Evidence> evidence = new ArrayList<>();
+        for (PrerequisiteExcerpt excerpt : excerpts) {
+            ChapterPlan source = chapter(preview, excerpt.chapterId());
+            DraftDetailDTO prerequisite = verifyPrerequisite(excerpt.reference(), source, userId);
+            String content = prerequisite.getContent();
+            if (content == null || excerpt.endOffset() > content.length()
+                    || splitsSurrogatePair(content, excerpt.startOffset()) || splitsSurrogatePair(content, excerpt.endOffset())) {
+                throw new IllegalArgumentException("前置章稿摘录区间超出正文或切断字符：" + source.chapterId());
+            }
+            String passage = content.substring(excerpt.startOffset(), excerpt.endOffset());
+            if (!StringUtils.hasText(passage)) {
+                throw new IllegalArgumentException("前置章稿摘录为空：" + source.chapterId());
+            }
+            evidence.add(new Evidence("chapter:" + source.chapterId(), excerpt.versionNo().toString(),
+                    "draft:" + excerpt.draftId() + "#utf16=" + excerpt.startOffset() + "-" + excerpt.endOffset(), passage));
+        }
+
+        DraftReviewReport report = evidenceReview.reviewChapterDependencies(draft, evidence);
+        session = requireChapterPlan(target, request.sessionId(), request.planVersion(), userId);
+        requireReviewTarget(target, session, request.draftId(), request.baseVersionNo(), userId);
+        for (PrerequisiteExcerpt excerpt : excerpts) {
+            verifyPrerequisite(excerpt.reference(), chapter(preview, excerpt.chapterId()), userId);
+        }
+        return new ChapterReview(preview.bookId(), target.chapterId(), List.copyOf(evidence), report);
+    }
+
+    private AgentSessionDO requireChapterPlan(ChapterPlan chapter, Integer sessionId, Integer planVersion, String userId) {
+        if (!positive(sessionId) || !positive(planVersion)) {
+            throw new IllegalArgumentException("请提交本章的会话 ID 和确认版计划");
+        }
+        AgentSessionDO session = writingPlans.requireOwnedSession(sessionId, userId);
+        WritingPlan confirmed = writingPlans.requireConfirmedPlan(session, planVersion);
+        if (!chapter.plan().equals(confirmed)) {
+            throw new IllegalArgumentException("确认版计划与书级计划投影不一致：" + chapter.chapterId());
+        }
+        return session;
+    }
+
+    private DraftDetailDTO requireReviewTarget(ChapterPlan chapter, AgentSessionDO session, Integer draftId,
+                                              Integer baseVersionNo, String userId) {
+        if (!positive(draftId) || !positive(baseVersionNo) || !draftId.equals(session.getTargetDraftId())) {
+            throw new IllegalArgumentException("请提供本章会话关联的草稿及采用版本");
+        }
+        DraftDetailDTO draft = requireOwnedDraft(draftId, userId, "待复验章稿不可访问：" + chapter.chapterId());
+        if (!baseVersionNo.equals(draft.getCurrentVersionNo())) {
+            throw new IllegalArgumentException("待复验章稿已采用其他版本：" + chapter.chapterId());
+        }
+        return draft;
+    }
+
+    private static List<PrerequisiteExcerpt> validatedExcerpts(ChapterPlan chapter, List<PrerequisiteExcerpt> excerpts) {
+        if (excerpts == null || excerpts.isEmpty()) {
+            throw new IllegalArgumentException("请选择直接前置章稿的摘录");
+        }
+        Map<String, Integer> pinnedDraftIds = new LinkedHashMap<>();
+        for (PrerequisiteVersion prerequisite : chapter.prerequisites()) {
+            pinnedDraftIds.put(prerequisite.chapterId(), prerequisite.draftId());
+        }
+        int length = 0;
+        Set<String> selected = new HashSet<>();
+        for (PrerequisiteExcerpt excerpt : excerpts) {
+            if (excerpt == null || !StringUtils.hasText(excerpt.chapterId())
+                    || !chapter.prerequisiteChapterIds().contains(excerpt.chapterId())
+                    || !selected.add(excerpt.chapterId())) {
+                throw new IllegalArgumentException("摘录须来自不同的直接前置章");
+            }
+            Integer pinnedDraftId = pinnedDraftIds.get(excerpt.chapterId());
+            if (!positive(excerpt.draftId()) || !positive(excerpt.versionNo())
+                    || (pinnedDraftId != null && !pinnedDraftId.equals(excerpt.draftId()))) {
+                throw new IllegalArgumentException("摘录须来自指定前置章稿的采用版本：" + excerpt.chapterId());
+            }
+            if (excerpt.startOffset() == null || excerpt.endOffset() == null
+                    || excerpt.startOffset() < 0 || excerpt.endOffset() <= excerpt.startOffset()
+                    || excerpt.endOffset() - excerpt.startOffset() > MAX_EXCERPT_LENGTH - length) {
+                throw new IllegalArgumentException("前置章稿摘录区间无效或超出总长度上限");
+            }
+            length += excerpt.endOffset() - excerpt.startOffset();
+        }
+        return List.copyOf(excerpts);
+    }
+
+    private static boolean splitsSurrogatePair(String content, int offset) {
+        return offset > 0 && offset < content.length()
+                && Character.isSurrogatePair(content.charAt(offset - 1), content.charAt(offset));
+    }
+
+    private static boolean positive(Integer value) {
+        return value != null && value > 0;
+    }
+
     private static ChapterPlan chapter(Preview preview, String chapterId) {
         return preview.chapters().stream().filter(item -> item.chapterId().equals(chapterId))
                 .findFirst().orElseThrow(() -> new IllegalArgumentException("书级计划中没有对应章节：" + chapterId));
     }
 
-    private void verifyPrerequisite(PrerequisiteVersion version, ChapterPlan chapter, String userId) {
-        var response = articles.getDraftDetail(version.draftId());
-        var draft = response == null || !response.isSuccess() ? null : response.getData();
-        if (draft == null || !Objects.equals(draft.getDraftId(), version.draftId())
-                || !userId.equals(Objects.toString(draft.getUserId(), null))) {
-            throw new IllegalArgumentException("前置章稿不可访问：" + chapter.chapterId());
-        }
+    private DraftDetailDTO verifyPrerequisite(PrerequisiteVersion version, ChapterPlan chapter, String userId) {
+        DraftDetailDTO draft = requireOwnedDraft(version.draftId(), userId, "前置章稿不可访问：" + chapter.chapterId());
         var session = writingPlans.requireOwnedSession(draft.getSourceSessionId(), userId);
         var notebook = writingPlans.snapshot(session);
         if (!version.draftId().equals(session.getTargetDraftId()) || notebook.mode() != NotebookMode.WRITING
@@ -131,6 +228,17 @@ public class BookDraftService {
         if (!version.versionNo().equals(draft.getCurrentVersionNo())) {
             throw new IllegalArgumentException("前置章节已采用其他版本：" + chapter.chapterId());
         }
+        return draft;
+    }
+
+    private DraftDetailDTO requireOwnedDraft(Integer draftId, String userId, String error) {
+        var response = articles.getDraftDetail(draftId);
+        var draft = response == null || !response.isSuccess() ? null : response.getData();
+        if (draft == null || !draftId.equals(draft.getDraftId())
+                || !userId.equals(Objects.toString(draft.getUserId(), null))) {
+            throw new IllegalArgumentException(error);
+        }
+        return draft;
     }
 
     private static List<PrerequisiteVersion> versions(List<PrerequisiteVersion> values, List<String> prerequisites) {
@@ -192,6 +300,20 @@ public class BookDraftService {
     }
 
     public record GenerateChapterRequest(BookWritingPlan book, String chapterId, Integer sessionId, Integer planVersion) {
+    }
+
+    public record RecheckChapterRequest(BookWritingPlan book, String chapterId, Integer sessionId, Integer planVersion,
+                                        Integer draftId, Integer baseVersionNo, List<PrerequisiteExcerpt> excerpts) {
+    }
+
+    public record PrerequisiteExcerpt(String chapterId, Integer draftId, Integer versionNo,
+                                      Integer startOffset, Integer endOffset) {
+        PrerequisiteVersion reference() {
+            return new PrerequisiteVersion(chapterId, draftId, versionNo);
+        }
+    }
+
+    public record ChapterReview(String bookId, String chapterId, List<Evidence> evidence, DraftReviewReport report) {
     }
 
     public record ChapterDraft(String bookId, String chapterId, String title, Integer sessionId, Integer planVersion,
