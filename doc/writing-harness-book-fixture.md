@@ -55,6 +55,16 @@
 
 ## 章稿事实提议评测
 
-[数值提议标注样本](../chat-book-cloud-agent/src/test/resources/writing/chapter-numeric-facts.json) 给出共享事实目录、四种 Markdown 输入与预期标注。样本覆盖直接陈述、等值改写、冲突数值，以及目标值和不同负载的负例。用这批输入复验时，先为每个样本建立已采用草稿，按相同目录请求提议。保留模型、规则版本、`usage`、接受提议与拒绝原因。
+[数值提议标注样本](../chat-book-cloud-agent/src/test/resources/writing/chapter-numeric-facts.json) 给出共享事实目录、四种 Markdown 输入与预期标注。样本覆盖直接陈述、等值改写、冲突数值，以及目标值和不同负载的负例。用真实模型复验时，为每个样本建立已采用草稿，按相同目录请求提议。保存每个样本的完整 API 响应，将其作为以样本 ID 为键的 JSON 对象传入脚本。响应缺失或 API 调用失败时，评测以退出码 2 结束。
 
-人工比较每条提议的事实 ID、口径、单位、数值和原句。扩展后的引语可经核对视作同一断言，统计正确提议、漏提和误提，再将人工确认的标注复制到整书清单。实验稿分别与等值汇总和冲突汇总配对，两次的整书检查应分别无冲突和定位到两个原句。现有自动化使用模拟模型响应验收接口与定位规则，真实模型准确率留待独立测量。
+在仓库根目录重放已提交的模拟响应。
+
+```sh
+python3 chat-book-cloud-agent/tools/evaluate_numeric_facts.py \
+  chat-book-cloud-agent/src/test/resources/writing/chapter-numeric-facts.json \
+  chat-book-cloud-agent/src/test/resources/writing/chapter-numeric-facts-synthetic-responses.json
+```
+
+脚本输出 JSON，逐条列出命中、误提、漏提及其在原输入数组中的下标。人工标注的 `quote` 在原文重复时，需要指定 `startOffset` 和 `endOffset`。扩展引语须完整覆盖标注区间，提议与标注分别最多使用一次。模拟响应包含一个错误口径、一次重复提议和一个漏提，预期结果为正确 2、误提 2、漏提 1。用量汇总包含实际提供各项用量的样本数，缺失值保留为未知。
+
+将人工核实的标注复制到整书清单，实验稿分别与等值汇总和冲突汇总配对。前者应通过，后者应定位到两个原句。模拟响应只用于验证评测流程，真实模型和授权语料的准确率、耗时及成本需独立测量。

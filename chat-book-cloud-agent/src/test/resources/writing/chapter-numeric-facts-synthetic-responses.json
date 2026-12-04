@@ -1,0 +1,118 @@
+{
+  "experiment": {
+    "code": 200,
+    "msg": "",
+    "data": {
+      "draftId": 1,
+      "versionNo": 1,
+      "ruleVersion": "chapter-numeric-facts-v1",
+      "proposals": [
+        {
+          "factId": "p95-latency",
+          "scope": "trial-1-fixed",
+          "unit": "ms",
+          "value": "40",
+          "quote": "第一次实验在固定负载下测得 P95 延迟为 40 ms。",
+          "versionNo": 1,
+          "startOffset": 3,
+          "endOffset": 31
+        },
+        {
+          "factId": "p95-latency",
+          "scope": "trial-1-fixed",
+          "unit": "ms",
+          "value": "40",
+          "quote": "📨\n第一次实验在固定负载下测得 P95 延迟为 40 ms。",
+          "versionNo": 1,
+          "startOffset": 0,
+          "endOffset": 31
+        }
+      ],
+      "rejected": [],
+      "usage": {
+        "model": "synthetic-replay",
+        "tokenInput": 101,
+        "tokenOutput": 21,
+        "latencyMs": 41
+      }
+    }
+  },
+  "equivalent-rephrasing": {
+    "code": 200,
+    "msg": "",
+    "data": {
+      "draftId": 2,
+      "versionNo": 1,
+      "ruleVersion": "chapter-numeric-facts-v1",
+      "proposals": [
+        {
+          "factId": "p95-latency",
+          "scope": "trial-1-fixed",
+          "unit": "ms",
+          "value": "40.0",
+          "quote": "同次固定负载实验的 P95 耗时记为 40.0 ms。",
+          "versionNo": 1,
+          "startOffset": 0,
+          "endOffset": 27
+        }
+      ],
+      "rejected": [],
+      "usage": {
+        "model": "synthetic-replay",
+        "tokenInput": 102,
+        "tokenOutput": 22,
+        "latencyMs": 42
+      }
+    }
+  },
+  "conflicting-summary": {
+    "code": 200,
+    "msg": "",
+    "data": {
+      "draftId": 3,
+      "versionNo": 1,
+      "ruleVersion": "chapter-numeric-facts-v1",
+      "proposals": [],
+      "rejected": [
+        {
+          "index": 0,
+          "reason": "VALUE_NOT_IN_QUOTE"
+        }
+      ],
+      "usage": {
+        "model": "synthetic-replay",
+        "tokenInput": 103,
+        "tokenOutput": 23,
+        "latencyMs": 43
+      }
+    }
+  },
+  "outside-scope": {
+    "code": 200,
+    "msg": "",
+    "data": {
+      "draftId": 4,
+      "versionNo": 1,
+      "ruleVersion": "chapter-numeric-facts-v1",
+      "proposals": [
+        {
+          "factId": "p95-latency",
+          "scope": "trial-1-fixed",
+          "unit": "ms",
+          "quote": "第一次实验在突发负载下测得 P95 延迟为 60 ms。",
+          "value": "60",
+          "versionNo": 1,
+          "startOffset": 24,
+          "endOffset": 52
+        }
+      ],
+      "rejected": [],
+      "usage": {
+        "model": "synthetic-replay",
+        "tokenInput": 104,
+        "tokenOutput": null,
+        "latencyMs": 44
+      }
+    }
+  }
+}
