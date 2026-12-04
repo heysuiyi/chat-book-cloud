@@ -477,7 +477,7 @@ class DefaultFirstDraftServiceTest {
                 new BookWritingPlan.Chapter("retry", "重试", "说明重试", List.of("前置条件", "实际重试"),
                         null, List.of("send")),
                 new BookWritingPlan.Chapter("case", "案例", "应用概念", List.of("综合案例"), null, List.of("retry"))));
-        var books = new BookDraftService(writingPlans, service);
+        var books = new BookDraftService(writingPlans, service, articleClient);
         var plans = books.preview(book).chapters();
         Map<Integer, AgentSessionDO> chapterSessions = Map.of(
                 11, AgentSessionDO.builder().id(11).userId(1).build(),

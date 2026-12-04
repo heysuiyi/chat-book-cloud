@@ -7,6 +7,13 @@ public record BookWritingPlan(String bookId, String title, String goal, String a
                               List<String> styleRules, List<Chapter> chapters) {
 
     public record Chapter(String chapterId, String title, String goal, List<String> outline, List<String> materials,
-                          List<String> prerequisites) {
+                          List<String> prerequisites, List<PrerequisiteVersion> prerequisiteVersions) {
+        public Chapter(String chapterId, String title, String goal, List<String> outline, List<String> materials,
+                       List<String> prerequisites) {
+            this(chapterId, title, goal, outline, materials, prerequisites, null);
+        }
+    }
+
+    public record PrerequisiteVersion(String chapterId, Integer draftId, Integer versionNo) {
     }
 }

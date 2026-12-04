@@ -188,6 +188,8 @@ class WritingPersistenceMysqlTest {
             adoption.setBaseVersionNo(1);
             adoption.setVersionNo(version);
             drafts.adoptVersion(adoption);
+            assertEquals(List.of(Code.DRAFT_VERSION_CHANGED, Code.CHAPTER_CHANGED),
+                    books.check(701, original).issues().stream().map(issue -> issue.code()).toList());
             assertEquals(List.of(Code.CHAPTER_CHANGED),
                     books.check(701, amended).issues().stream().map(issue -> issue.code()).toList());
         }

@@ -28,11 +28,13 @@ import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -128,6 +130,7 @@ public class BookManuscriptService {
         List<Issue> issues = new ArrayList<>();
         List<BookTerminologyFinding> findings = new ArrayList<>();
         List<Chapter> adopted = new ArrayList<>();
+        Set<String> needsRecheck = new HashSet<>();
         for (Chapter chapter : manuscript.chapters()) {
             ArticleDraftDO draft = ownedDrafts.get(chapter.draftId());
             if (checkDraft(chapter, draft, issues)) {
@@ -135,7 +138,7 @@ public class BookManuscriptService {
                 adopted.add(chapter);
             }
             checkTerms(chapter, termRevisions, issues);
-            checkPrerequisites(chapter, byChapterId, order, issues);
+            checkPrerequisites(chapter, byChapterId, order, ownedDrafts, needsRecheck, issues);
         }
         List<BookChapterEvidence> chapterEvidence = evidenceTrace.capture(adopted, ownedDrafts, issues);
         for (BookChapterEvidence trace : chapterEvidence) {
@@ -185,6 +188,7 @@ public class BookManuscriptService {
     }
 
     private void checkPrerequisites(Chapter chapter, Map<String, Chapter> byId, Map<String, Integer> order,
+                                    Map<Integer, ArticleDraftDO> ownedDrafts, Set<String> needsRecheck,
                                     List<Issue> issues) {
         for (var dependency : chapter.prerequisites()) {
             Chapter prerequisite = byId.get(dependency.chapterId());
@@ -196,8 +200,18 @@ public class BookManuscriptService {
             String actual = chapterRevision(prerequisite.draftId(), prerequisite.versionNo());
             if (order.get(prerequisite.chapterId()) >= order.get(chapter.chapterId())) {
                 issues.add(new Issue(Code.CHAPTER_ORDER, chapter.chapterId(), dependency.chapterId(), expected, actual));
-            } else if (!actual.equals(expected)) {
+                continue;
+            }
+            ArticleDraftDO adopted = ownedDrafts.get(prerequisite.draftId());
+            if (actual.equals(expected) && adopted != null && positive(adopted.getCurrentVersionNo())) {
+                actual = chapterRevision(prerequisite.draftId(), adopted.getCurrentVersionNo());
+            }
+            if (!actual.equals(expected)) {
                 issues.add(new Issue(Code.CHAPTER_CHANGED, chapter.chapterId(), dependency.chapterId(), expected, actual));
+                needsRecheck.add(chapter.chapterId());
+            } else if (needsRecheck.contains(prerequisite.chapterId())) {
+                issues.add(new Issue(Code.CHAPTER_RECHECK_REQUIRED, chapter.chapterId(), dependency.chapterId(), null, null));
+                needsRecheck.add(chapter.chapterId());
             }
         }
     }

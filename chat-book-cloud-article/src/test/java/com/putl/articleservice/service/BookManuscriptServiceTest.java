@@ -97,11 +97,34 @@ class BookManuscriptServiceTest {
     void changingTheAdoptedChapterVersionRequiresTheDependentChapterToRefreshItsPin() {
         String revision = termRevision(OLD_KEY);
         consumer.setCurrentVersionNo(5);
-        assertEquals(List.of(new Issue(Code.DRAFT_VERSION_CHANGED, "consumer", "102", "2", "5")),
+        assertEquals(List.of(new Issue(Code.DRAFT_VERSION_CHANGED, "consumer", "102", "2", "5"),
+                        new Issue(Code.CHAPTER_CHANGED, "retry", "consumer", "102@2", "102@5")),
                 books.check(7, plan(OLD_KEY, revision, 2, 2)).issues());
         assertEquals(List.of(new Issue(Code.CHAPTER_CHANGED, "retry", "consumer", "102@2", "102@5")),
                 books.check(7, plan(OLD_KEY, revision, 5, 2)).issues());
         assertTrue(books.check(7, plan(OLD_KEY, revision, 5, 5)).ready());
+    }
+
+    @Test
+    void findsTransitiveImpactInTheOriginalManifestAfterAdoption() {
+        var independent = draft(104, 1, "独立案例。");
+        when(drafts.selectList(any())).thenReturn(List.of(retry, independent, overview, consumer));
+        var book = new BookManuscript("queue", "队列", List.of(), List.of(
+                new Chapter("overview", "概览", 101, 1, List.of(), List.of()),
+                new Chapter("consumer", "消费", 102, 2, List.of(), List.of(new ChapterReference("overview", 101, 1))),
+                new Chapter("retry", "重试", 103, 3, List.of(), List.of(new ChapterReference("consumer", 102, 2))),
+                new Chapter("extra", "独立案例", 104, 1, List.of(), List.of())));
+        assertTrue(books.check(7, book).ready());
+
+        overview.setCurrentVersionNo(4);
+        var report = books.check(7, book);
+
+        assertFalse(report.ready());
+        assertEquals(List.of(
+                new Issue(Code.DRAFT_VERSION_CHANGED, "overview", "101", "1", "4"),
+                new Issue(Code.CHAPTER_CHANGED, "consumer", "overview", "101@1", "101@4"),
+                new Issue(Code.CHAPTER_RECHECK_REQUIRED, "retry", "consumer", null, null)), report.issues());
+        assertThrows(IllegalArgumentException.class, () -> books.freeze(7, book));
     }
 
     @Test
@@ -272,7 +295,8 @@ class BookManuscriptServiceTest {
 
         var result = books.check(7, plan(term, revision, 2, 2));
 
-        assertEquals(List.of(Code.DRAFT_VERSION_CHANGED, Code.DRAFT_UNAVAILABLE), result.issues().stream().map(Issue::code).toList());
+        assertEquals(List.of(Code.DRAFT_VERSION_CHANGED, Code.DRAFT_UNAVAILABLE, Code.CHAPTER_CHANGED),
+                result.issues().stream().map(Issue::code).toList());
         assertTrue(result.terminologyFindings().isEmpty());
     }
 

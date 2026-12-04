@@ -112,3 +112,12 @@ python3 chat-book-cloud-agent/tools/evaluate_numeric_facts.py \
 2. 按目录顺序调用 `POST /api/agent/book/draft/generate`。请求体含 `book`、`chapterId`、`sessionId`、`planVersion`。其中 `book` 是上述同一输入。先用第一章会话请求第二章，应返回章计划不匹配。
 3. 模拟第二章第二节中断。以原参数重新请求第二章，检查首节复用和第二节补写。再次提交第一章，核对 `draftId` 不变。若作者已经采用新版本，回执显示当前版本。
 4. 把三章回执中的 `chapterId`、`title`、`draftId`、`versionNo` 按顺序放入整书检查清单。用 `prerequisiteChapterIds` 在该批回执中查找前置章节的草稿 ID 和版本，填写清单 `prerequisites`。再按整书检查流程验证版本和引用。
+
+### 固定前置章版号并检查受影响章节
+
+用投递 → 重试 → 案例的依赖链验证间接影响。将案例的 `prerequisites` 改为只包含 `retry`。
+
+1. 生成「投递」后，给「重试」计划补上 `prerequisiteVersions`，其中包含 `chapterId: "send"` 和投递章回执的 `draftId`、`versionNo`。重新预览并确认「重试」的投影，再生成章稿。对「案例」重复流程，固定「重试」的回执版号。
+2. 组装书稿清单时，把各回执的 `prerequisites` 原样带入。用初始清单执行整书检查。
+3. 在工作台采用一个新版「投递」，随后直接检查原清单。报告应指出「投递」的采用版已变化、「重试」的前置版已变化，以及「案例」的前置章待复验。冻结应被拒绝。
+4. 用原来固定旧版号的「重试」请求重新生成，应该在模型调用前被拒绝。作者可复验下游章稿，再决定更新哪些引用并重新提交整书检查。
