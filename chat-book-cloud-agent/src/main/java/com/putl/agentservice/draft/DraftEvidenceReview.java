@@ -93,7 +93,7 @@ public class DraftEvidenceReview {
         return sources;
     }
 
-    private Finding locate(String content, ClaimAssessment item, Map<String, Evidence> sources, ReviewFocus focus) {
+    static Finding locate(String content, ClaimAssessment item, Map<String, Evidence> sources, ReviewFocus focus) {
         if (item == null || !StringUtils.hasText(item.claim()) || item.status() == null
                 || !StringUtils.hasText(item.explanation()) || item.evidence() == null) {
             throw new IllegalStateException("模型返回的审稿条目缺少断言、状态、说明或资料列表");
@@ -111,7 +111,7 @@ public class DraftEvidenceReview {
         return new Finding(offset, offset + item.claim().length(), item.claim(), item.status(), item.explanation(), references);
     }
 
-    private EvidenceReference reference(Quote quote, Map<String, Evidence> sources) {
+    private static EvidenceReference reference(Quote quote, Map<String, Evidence> sources) {
         Evidence source = quote == null ? null : sources.get(quote.sourceId());
         if (source == null || !StringUtils.hasText(quote.quote()) || !source.excerpt().contains(quote.quote())) {
             throw new IllegalStateException("审稿引文无法定位到本次提交的资料摘录");
