@@ -164,7 +164,7 @@ class DefaultDraftRevisionServiceTest {
         String claim = "方案 A 将延迟降低 40%。";
         String content = "## 结果\n\n" + claim;
         String quote = "仅在固定负载下 P95 延迟降低 40%。";
-        Evidence source = new Evidence("benchmark", "v2", "第 4 页", "实验结果。" + quote);
+        Evidence source = new Evidence("benchmark", "v2", "第 4 页", "🧪实验结果。" + quote);
         loadReviewDraft(content);
         when(reviewExecutor.execute(eq(reviewTask), any(ModelTaskContext.class))).thenAnswer(call -> {
             var modelRequest = reviewTask.createRequest(call.getArgument(1));
@@ -190,9 +190,33 @@ class DefaultDraftRevisionServiceTest {
         assertEquals(content.indexOf(claim), finding.startOffset());
         assertEquals(claim, content.substring(finding.startOffset(), finding.endOffset()));
         assertEquals(SupportStatus.INSUFFICIENT, finding.status());
-        assertEquals(List.of(new EvidenceReference("benchmark", "v2", "第 4 页", quote)), finding.evidence());
+        var reference = finding.evidence().get(0);
+        assertEquals(7, reference.excerptStartOffset());
+        assertEquals(quote, source.excerpt().substring(reference.excerptStartOffset(), reference.excerptEndOffset()));
+        assertEquals("benchmark", reference.sourceId());
+        assertEquals("v2", reference.version());
+        assertEquals("第 4 页", reference.locator());
         verify(reviewExecutor).execute(eq(reviewTask), any(ModelTaskContext.class));
         verify(articles, never()).createDraftVersion(any());
+    }
+
+    @Test
+    void keepsRepeatedQuotesWithoutGuessingCoordinatesAndReadsOldEvidenceJson() {
+        String claim = "原稿正文";
+        String quote = "哈哈";
+        var source = new Evidence("benchmark", "v2", "第 4 页", "哈哈哈");
+        reviewReturns(new ClaimAssessment(claim, SupportStatus.SUPPORTED, "来源包含这句。",
+                List.of(new Quote("benchmark", quote))));
+        var report = service.reviewDraft(new ReviewDraftRequest(11, 24, 4, List.of(source)));
+        var reference = report.findings().get(0).evidence().get(0);
+        var legacyJson = """
+                {"sourceId":"benchmark","version":"v2","locator":"第 4 页","quote":"哈哈"}
+                """;
+
+        assertEquals(JsonUtil.parseObject(legacyJson, EvidenceReference.class), reference);
+        assertNull(reference.excerptStartOffset());
+        assertNull(reference.excerptEndOffset());
+        assertTrue(!JsonUtil.toJsonString(reference).contains("excerptStartOffset"));
     }
 
     @Test
@@ -212,7 +236,7 @@ class DefaultDraftRevisionServiceTest {
     }
 
     @Test
-    void archivesSupportedEvidenceForTheCurrentVersionWhenRequested() {
+    void archivesSupportedEvidenceForTheCurrentVersionWhenRequested() throws Exception {
         loadReviewDraft(REPLACEMENT);
         reviewReturns(supportedReplacement());
         when(articles.saveDraftReview(any())).thenReturn(CommonResult.success("archive-24"));
@@ -223,6 +247,10 @@ class DefaultDraftRevisionServiceTest {
         assertEquals(4, saved.getValue().versionNo());
         assertEquals(7, saved.getValue().userId());
         assertEquals("archive-24", report.archiveId());
+        var archived = JsonUtil.getObjectMapper().readTree(saved.getValue().reportJson())
+                .path("findings").get(0).path("evidence").get(0);
+        assertEquals(report.findings().get(0).evidence().get(0).excerptStartOffset(),
+                archived.path("excerptStartOffset").intValue());
         verify(articles, never()).createDraftVersion(any());
     }
 

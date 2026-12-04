@@ -119,9 +119,18 @@ public class DraftEvidenceReview {
 
     private static EvidenceReference reference(Quote quote, Map<String, Evidence> sources) {
         Evidence source = quote == null ? null : sources.get(quote.sourceId());
-        if (source == null || !StringUtils.hasText(quote.quote()) || !source.excerpt().contains(quote.quote())) {
+        if (source == null || !StringUtils.hasText(quote.quote())) {
             throw new IllegalStateException("审稿引文无法定位到本次提交的资料摘录");
         }
-        return new EvidenceReference(source.sourceId(), source.version(), source.locator(), quote.quote());
+        int start = source.excerpt().indexOf(quote.quote());
+        if (start < 0) {
+            throw new IllegalStateException("审稿引文无法定位到本次提交的资料摘录");
+        }
+        // 模型未提供消歧依据，保留有效引文，但不把重复命中误标为精确位置。
+        if (source.excerpt().indexOf(quote.quote(), start + 1) >= 0) {
+            return new EvidenceReference(source.sourceId(), source.version(), source.locator(), quote.quote());
+        }
+        return new EvidenceReference(source.sourceId(), source.version(), source.locator(), quote.quote(),
+                start, start + quote.quote().length());
     }
 }

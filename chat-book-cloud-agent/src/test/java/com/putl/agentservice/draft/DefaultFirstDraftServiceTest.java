@@ -624,7 +624,8 @@ class DefaultFirstDraftServiceTest {
             var source = fixture.evidence().get(position);
             assertEquals(fixture.sections().get(position).claim(), content.substring(finding.startOffset(), finding.endOffset()));
             assertEquals(SupportStatus.SUPPORTED, finding.status());
-            assertEquals(List.of(new EvidenceReference(source.sourceId(), source.version(), source.locator(), source.excerpt())),
+            assertEquals(List.of(new EvidenceReference(source.sourceId(), source.version(), source.locator(),
+                            source.excerpt(), 0, source.excerpt().length())),
                     finding.evidence());
         }
     }
