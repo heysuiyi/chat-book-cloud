@@ -21,6 +21,7 @@ import {
     normalizeDraftReadiness,
     normalizeSceneType,
     optimizeAgentDraft,
+    proposeAgentDraftFacts,
     repairAgentDraft,
     reviewAgentDraft,
     saveAgentGenerationIntent,
@@ -180,7 +181,11 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
     const draftRepair = ref(null);
     const draftReviewPhase = ref(null);
     const draftReviewError = ref('');
-    const revisingDraft = computed(() => optimizingDraft.value || adoptingCandidate.value || !!draftReviewPhase.value);
+    const draftFactProposal = ref(null);
+    const draftFactProposalLoading = ref(false);
+    const draftFactProposalError = ref('');
+    const revisingDraft = computed(() => optimizingDraft.value || adoptingCandidate.value || !!draftReviewPhase.value
+        || draftFactProposalLoading.value);
     const chatRun = ref(createRunRuntime({ runKind: AGENT_RUN_KIND.CHAT }));
     const draftRun = ref(createRunRuntime({ runKind: AGENT_RUN_KIND.DRAFT }));
     const chatPreviewSettled = ref(false);
@@ -878,6 +883,9 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         draftRepair.value = null;
         draftReviewPhase.value = null;
         draftReviewError.value = '';
+        draftFactProposal.value = null;
+        draftFactProposalLoading.value = false;
+        draftFactProposalError.value = '';
     };
 
     // Actions
@@ -1308,6 +1316,45 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
     const reviewCurrentDraft = (evidence = [], archiveForBook = false) => runDraftReview({ evidence, archiveForBook });
     const repairDraftFinding = (target, replacement) => runDraftReview({ target, replacement });
 
+    const proposeCurrentDraftFacts = async (catalogue) => {
+        const editingSession = sessionId.value;
+        const base = draft.value;
+        if (!editingSession || !base?.draftId || !base.versionNo || !base.content?.trim() || !catalogue?.length
+            || writingNotebook.value?.mode !== 'WRITING' || loadingSession.value || revisingDraft.value) return;
+
+        const revision = Symbol();
+        draftRevisionRequest = revision;
+        draftFactProposalLoading.value = true;
+        draftFactProposal.value = null;
+        draftFactProposalError.value = '';
+        const snapshot = catalogue.map(fact => ({ ...fact }));
+        const stillActive = () => draftRevisionRequest === revision && sessionId.value === editingSession && draft.value === base;
+        try {
+            const report = await proposeAgentDraftFacts({
+                sessionId: editingSession, draftId: base.draftId, baseVersionNo: base.versionNo, catalogue: snapshot
+            });
+            if (!stillActive()) return;
+            if (report?.draftId !== base.draftId || report.versionNo !== base.versionNo) {
+                throw new Error('返回的标注与当前草稿版本不符，请重新提议。');
+            }
+            if (!Array.isArray(report.proposals) || !Array.isArray(report.rejected)
+                || !report.proposals.every(item => item?.versionNo === base.versionNo && typeof item.quote === 'string' && item.quote.trim()
+                    && Number.isInteger(item.startOffset) && Number.isInteger(item.endOffset)
+                    && item.startOffset >= 0 && item.endOffset > item.startOffset && item.endOffset <= base.content.length
+                    && base.content.slice(item.startOffset, item.endOffset) === item.quote)) {
+                throw new Error('返回的标注无法在当前正文定位，请重新提议。');
+            }
+            draftFactProposal.value = { report, catalogue: snapshot };
+        } catch (error) {
+            if (stillActive()) draftFactProposalError.value = error?.message || '提议标注失败，请稍后重试。';
+        } finally {
+            if (draftRevisionRequest === revision) {
+                draftRevisionRequest = null;
+                draftFactProposalLoading.value = false;
+            }
+        }
+    };
+
     const adoptCandidateVersion = async () => {
         const editingSession = sessionId.value;
         const candidate = candidateDraft.value;
@@ -1332,6 +1379,8 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
 
             draft.value = { ...candidate };
             candidateDraft.value = null;
+            draftFactProposal.value = null;
+            draftFactProposalError.value = '';
             notify.success('已应用新版本');
         } catch (error) {
             if (draftRevisionRequest === revision) {
@@ -1462,6 +1511,9 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         draftRepair,
         draftReviewPhase,
         draftReviewError,
+        draftFactProposal,
+        draftFactProposalLoading,
+        draftFactProposalError,
         revisingDraft,
         streamingDraftPreview,
         draftStreamingStatusText,
@@ -1505,6 +1557,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         optimizeCurrentDraft,
         reviewCurrentDraft,
         repairDraftFinding,
+        proposeCurrentDraftFacts,
         adoptCandidateVersion,
         rejectCandidateVersion,
         importDraftToEditor

@@ -95,6 +95,10 @@ export function reviewAgentDraft(params) {
     return request.post('/agent/draft/review', params, { timeout: 120000 });
 }
 
+export function proposeAgentDraftFacts(params) {
+    return request.post('/agent/draft/facts/propose', params, { timeout: 120000 });
+}
+
 export function repairAgentDraft(params) {
     return request.post('/agent/draft/review/repair', params, { timeout: 120000 });
 }

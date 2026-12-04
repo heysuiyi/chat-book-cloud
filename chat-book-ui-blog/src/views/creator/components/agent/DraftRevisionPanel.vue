@@ -16,6 +16,7 @@
             </form>
             <p v-if="store.optimizingDraft" role="status">正在生成候选版本…</p>
             <DraftEvidenceReviewPanel />
+            <DraftFactProposalPanel />
             <section v-if="store.candidateDraft" class="candidate">
                 <h3>{{ store.candidateDraft.title }}</h3>
                 <p>候选 v{{ store.candidateDraft.versionNo }} · 基于 v{{ store.candidateDraft.baseVersionNo }}</p>
@@ -38,6 +39,7 @@ import { computed, ref } from 'vue';
 import UiButton from '@/components/ui/UiButton.vue';
 import RichTextViewer from '@/components/common/rich-text/RichTextViewer.vue';
 import DraftEvidenceReviewPanel from './DraftEvidenceReviewPanel.vue';
+import DraftFactProposalPanel from './DraftFactProposalPanel.vue';
 import { buildRichTextHtml } from '@/components/common/rich-text/content-pipeline.js';
 import { useAgentStudioStore } from '@/store/agentStudio.js';
 
