@@ -1,5 +1,7 @@
 package com.putl.agentservice.draft;
 
+import com.putl.agentservice.book.BookDraftService;
+import com.putl.agentservice.book.BookWritingPlan;
 import com.putl.agentservice.chat.ChatSceneRouter;
 import com.putl.agentservice.notebook.WritingPlanService;
 import com.putl.agentservice.client.engine.stream.StreamingCancelledException;
@@ -40,6 +42,7 @@ import com.putl.agentservice.notebook.NotebookSummaryStore;
 import com.putl.articleservice.api.ArticleClient;
 import com.putl.articleservice.api.dto.CreateDraftResponse;
 import com.putl.articleservice.api.dto.CreateDraftRequest;
+import com.putl.articleservice.api.dto.DraftDetailDTO;
 import fun.amireux.chat.book.framework.common.pojo.CommonResult;
 import fun.amireux.chat.book.framework.common.utils.JsonUtil;
 import fun.amireux.chat.book.framework.websocket.server.MessagePublisher;
@@ -464,6 +467,74 @@ class DefaultFirstDraftServiceTest {
         request.setPlanVersion(2);
         request.setGenerationMode(GenerationMode.SECTIONAL);
         return request;
+    }
+
+    @Test
+    void bookChapterRetryReusesCommittedChapterAndCompletedSection() {
+        var book = new BookWritingPlan("delivery", "消息投递", "说明消息可靠性", "开发者",
+                List.of("公共材料"), List.of("保留条件"), List.of(
+                new BookWritingPlan.Chapter("send", "投递", "说明投递", List.of("投递入口"), null, null),
+                new BookWritingPlan.Chapter("retry", "重试", "说明重试", List.of("前置条件", "实际重试"),
+                        null, List.of("send")),
+                new BookWritingPlan.Chapter("case", "案例", "应用概念", List.of("综合案例"), null, List.of("retry"))));
+        var books = new BookDraftService(writingPlans, service);
+        var plans = books.preview(book).chapters();
+        Map<Integer, AgentSessionDO> chapterSessions = Map.of(
+                11, AgentSessionDO.builder().id(11).userId(1).build(),
+                12, AgentSessionDO.builder().id(12).userId(1).build(),
+                13, AgentSessionDO.builder().id(13).userId(1).build());
+        when(writingPlans.requireOwnedSession(anyInt(), org.mockito.ArgumentMatchers.nullable(String.class)))
+                .thenAnswer(call -> chapterSessions.get(call.<Integer>getArgument(0)));
+        when(writingPlans.requireConfirmedPlan(any(AgentSessionDO.class), eq(2))).thenAnswer(call -> {
+            AgentSessionDO session = call.getArgument(0);
+            return plans.get(session.getId() - 11).plan();
+        });
+        when(agentSceneRouter.draftGeneratedDecision(any(NotebookSummary.class))).thenReturn(SceneDecision.builder().build());
+        when(agentSceneRouter.applyDecision(any(NotebookSummary.class), any(SceneDecision.class), eq(true)))
+                .thenAnswer(call -> call.getArgument(0));
+        when(agentSceneRouter.finalizeDecision(any(SceneDecision.class), any(NotebookSummary.class), eq(true)))
+                .thenAnswer(call -> call.getArgument(0));
+
+        var requestedSections = new java.util.ArrayList<String>();
+        when(sectionEngine.execute(eq(sectionTask), any(ModelTaskContext.class), isNull(), any())).thenAnswer(call -> {
+            ModelTaskContext context = call.getArgument(1);
+            String objective = context.getFirstDraftSection().objective();
+            if ("实际重试".equals(objective) && !requestedSections.contains(objective)) {
+                requestedSections.add(objective);
+                throw new IllegalStateException("模型连接中断");
+            }
+            requestedSections.add(objective);
+            return sectionResult(objective, "说明 " + objective, "正文 " + objective);
+        });
+        when(sectionEngine.execute(eq(summaryTask), any(ModelTaskContext.class), isNull(), any()))
+                .thenReturn(new AiInvocationResult<>(new ArticleSummaryResponse("章摘要"), 1, 2, 3, "test"));
+        when(articleClient.createDraft(any())).thenAnswer(call -> {
+            CreateDraftRequest request = call.getArgument(0);
+            int draftId = 100 + request.getSourceSessionId();
+            chapterSessions.get(request.getSourceSessionId()).setTargetDraftId(draftId);
+            return CommonResult.success(CreateDraftResponse.builder().draftId(draftId).versionNo(1).build());
+        });
+        var existingDraft = new DraftDetailDTO();
+        existingDraft.setCurrentVersionNo(1);
+        when(articleClient.getDraftDetail(111)).thenReturn(CommonResult.success(existingDraft));
+
+        var first = new BookDraftService.GenerateChapterRequest(book, "send", 11, 2);
+        var second = new BookDraftService.GenerateChapterRequest(book, "retry", 12, 2);
+        var third = new BookDraftService.GenerateChapterRequest(book, "case", 13, 2);
+        assertThrows(IllegalArgumentException.class, () -> books.generate(
+                new BookDraftService.GenerateChapterRequest(book, "retry", 11, 2)));
+        var savedFirst = books.generate(first);
+        assertThrows(IllegalStateException.class, () -> books.generate(second));
+        assertEquals(savedFirst, books.generate(first));
+        var savedSecond = books.generate(second);
+        var savedThird = books.generate(third);
+
+        assertEquals(List.of(111, 112, 113), List.of(savedFirst.draftId(), savedSecond.draftId(), savedThird.draftId()));
+        assertEquals(1, savedSecond.versionNo());
+        assertEquals(List.of("send"), savedSecond.prerequisiteChapterIds());
+        assertEquals(List.of("投递入口", "前置条件", "实际重试", "实际重试", "综合案例"), requestedSections);
+        verify(articleClient, times(3)).createDraft(any());
+        verifyNoInteractions(modelTaskGateway);
     }
 
     private AiInvocationResult<ArticleDraftResult> sectionResult(String title, String summary, String content) {

@@ -87,3 +87,28 @@ python3 chat-book-cloud-agent/tools/evaluate_numeric_facts.py \
 1. 打开「书稿检查」并提交对齐的章稿清单。检查通过后，点击「冻结书稿」保存该次清单，打开返回的冻结回执。修改清单后须重新检查，冻结期间服务端仍会校验章稿版本。
 2. 展开历史回执中的章节，核对当时的草稿版本、标注原句和审稿依据。复制版本 ID，可在「回查历史版本」再次打开回执。
 3. 下载 Markdown，对文件运行 `sha256sum` 并核对回执的 SHA-256。采用新版章稿后，以旧版本 ID 再下载一次，核对字节和引文。
+
+## 从书级计划到三章首稿
+
+以投递、重试、案例作为三章，向 `POST /api/agent/book/plan/preview` 提交以下书级计划。
+
+```json
+{
+  "bookId": "delivery-guide",
+  "title": "消息可靠性指南",
+  "goal": "解释应用怎样发现、恢复和验证投递失败",
+  "audience": "后端开发者",
+  "materials": ["案例约定。每次重试继续使用原事件 ID。"],
+  "styleRules": ["区分项目约定与普遍结论。"],
+  "chapters": [
+    {"chapterId": "send", "title": "投递", "goal": "说明投递和失败信号", "outline": ["区分收到请求与完成投递"]},
+    {"chapterId": "retry", "title": "重试", "goal": "说明恢复策略", "outline": ["解释重试时机", "解释沿用事件 ID 的作用"], "prerequisites": ["send"]},
+    {"chapterId": "case", "title": "案例", "goal": "用统一案例串起完整流程", "outline": ["按事件时间线复盘失败和恢复"], "prerequisites": ["send", "retry"]}
+  ]
+}
+```
+
+1. 为三章各建一个 Agent 会话。取预览返回的各章 `plan`，分别提交到 `POST /api/agent/session/plan`，再通过 `POST /api/agent/session/plan/confirm` 确认保存后的版本。
+2. 按目录顺序调用 `POST /api/agent/book/draft/generate`。请求体含 `book`、`chapterId`、`sessionId`、`planVersion`。其中 `book` 是上述同一输入。先用第一章会话请求第二章，应返回章计划不匹配。
+3. 模拟第二章第二节中断。以原参数重新请求第二章，检查首节复用和第二节补写。再次提交第一章，核对 `draftId` 不变。若作者已经采用新版本，回执显示当前版本。
+4. 把三章回执中的 `chapterId`、`title`、`draftId`、`versionNo` 按顺序放入整书检查清单。用 `prerequisiteChapterIds` 在该批回执中查找前置章节的草稿 ID 和版本，填写清单 `prerequisites`。再按整书检查流程验证版本和引用。
