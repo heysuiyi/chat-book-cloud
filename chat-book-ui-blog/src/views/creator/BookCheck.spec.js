@@ -34,6 +34,20 @@ const report = { ready: false, issues: [], factConflicts: [{
 }] };
 const passed = { ready: true, issues: [], factConflicts: [] };
 const editionId = 'cc6ea636-a615-4e57-831d-3419a042fa6b';
+const changed = { ready: false, factConflicts: [], issues: [
+    { chapterId: 'summary', code: 'CHAPTER_CHANGED', referenceId: 'experiment', expected: '24@3', actual: '24@4' },
+    { chapterId: 'notes', code: 'CHAPTER_RECHECK_REQUIRED', referenceId: 'summary' }
+] };
+const recheckContext = { book: { bookId: 'latency' }, sessionId: 12, planVersion: 2 };
+const reviewTarget = { ...recheckContext, chapterId: 'summary', draftId: 25, baseVersionNo: 5 };
+const prerequisite = { chapterId: 'experiment', draftId: 24, versionNo: 4 };
+const prerequisiteBody = '📨\r\n新版原句。\r\n说明。';
+const reviewReceipt = { bookId: 'latency', chapterId: 'summary', report: {
+    draftId: 25, baseVersionNo: 5, findings: [{
+        status: 'INSUFFICIENT', claim: '仍用旧定义。', startOffset: 7, endOffset: 13, explanation: '前置章定义已变化。',
+        evidence: [{ version: '4', locator: 'draft:24#utf16=4-9', quote: '新版原句。' }]
+    }]
+} };
 
 describe('BookCheck', () => {
     let page;
@@ -129,6 +143,80 @@ describe('BookCheck', () => {
         const results = page.get('[aria-labelledby="book-issues"]');
         expect(results.text()).toContain('汇总 · 数值标注与原句位置不符');
         expect(results.text()).toContain('p95-latency');
+    });
+
+    async function openDirectRecheck() {
+        await loadManifest();
+        request.post.mockResolvedValueOnce(changed);
+        await page.get('form').trigger('submit');
+        await flushPromises();
+        const issues = page.get('[aria-labelledby="book-issues"]');
+        expect(issues.findAll('button').map(button => button.text())).toEqual(['对照前置章复验']);
+        await issues.get('button').trigger('click');
+        const panel = page.get('[aria-labelledby="book-chapter-recheck"]');
+        await panel.get('#book-recheck-context').setValue(JSON.stringify(recheckContext));
+        return panel;
+    }
+
+    it('loads the adopted source, sends its original UTF-16 range and shows both sides of the recheck', async () => {
+        const panel = await openDirectRecheck();
+        expect(panel.text()).toContain('复验「汇总」v5');
+        expect(panel.text()).toContain('前置章节「实验记录」v4');
+
+        request.post.mockResolvedValueOnce({ ...prerequisite, content: prerequisiteBody });
+        await panel.get('form').trigger('submit');
+        await flushPromises();
+        expect(request.post).toHaveBeenLastCalledWith('/agent/book/draft/recheck/source',
+            { ...reviewTarget, source: prerequisite });
+
+        const sourceInput = panel.get('#book-recheck-source');
+        sourceInput.element.setSelectionRange(1, 4);
+        await panel.findAll('form').at(-1).trigger('submit');
+        expect(panel.get('[role="alert"]').text()).toContain('完整');
+        expect(request.post).toHaveBeenCalledTimes(2);
+
+        const start = sourceInput.element.value.indexOf('新版原句。');
+        sourceInput.element.setSelectionRange(start, start + '新版原句。'.length);
+        await sourceInput.trigger('select');
+        request.post.mockResolvedValueOnce(reviewReceipt);
+        await panel.findAll('form').at(-1).trigger('submit');
+        await flushPromises();
+        expect(request.post).toHaveBeenLastCalledWith('/agent/book/draft/recheck',
+            { ...reviewTarget, excerpts: [{ ...prerequisite, startOffset: 4, endOffset: 9 }] });
+        expect(panel.text()).toContain('依据不足');
+        expect(panel.text()).toContain('仍用旧定义。');
+        expect(panel.text()).toContain('新版原句。');
+        expect(panel.text()).toContain('前置版 v4');
+        expect(freezeButton().element.disabled).toBe(true);
+    });
+
+    it('discards late recheck results after a manifest edit', async () => {
+        const panel = await openDirectRecheck();
+        request.post.mockResolvedValueOnce({ ...prerequisite, content: prerequisiteBody });
+        await panel.get('form').trigger('submit');
+        await flushPromises();
+        const sourceInput = panel.get('#book-recheck-source');
+        sourceInput.element.setSelectionRange(3, 8);
+        await sourceInput.trigger('select');
+        let resolve;
+        request.post.mockReturnValueOnce(new Promise(result => { resolve = result; }));
+        await panel.findAll('form').at(-1).trigger('submit');
+        expect(panel.get('[role="status"]').text()).toBe('正在复验章稿…');
+
+        await loadManifest({ ...manifest, title: '新的书稿清单' });
+        resolve(reviewReceipt);
+        await flushPromises();
+        expect(page.find('#book-chapter-recheck').exists()).toBe(false);
+        expect(page.text()).not.toContain('仍用旧定义。');
+    });
+
+    it('requires a new book check when the source response has moved to another version', async () => {
+        const panel = await openDirectRecheck();
+        request.post.mockResolvedValueOnce({ ...prerequisite, versionNo: 5, content: prerequisiteBody });
+        await panel.get('form').trigger('submit');
+        await flushPromises();
+        expect(panel.get('[role="alert"]').text()).toContain('前置章稿与本次检查的版本不符');
+        expect(panel.find('#book-recheck-source').exists()).toBe(false);
     });
 
     it('freezes the checked snapshot once and retains its receipt when the editor advances', async () => {

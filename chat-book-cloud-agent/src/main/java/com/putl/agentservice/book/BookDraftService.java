@@ -148,6 +148,24 @@ public class BookDraftService {
         return new ChapterReview(preview.bookId(), target.chapterId(), List.copyOf(evidence), report);
     }
 
+    public ChapterSource reviewSource(RecheckSourceRequest request) {
+        Preview preview = preview(request.book());
+        ChapterPlan target = chapter(preview, required(request.chapterId(), "章节 ID"));
+        String userId = UserContext.getUserId();
+        var session = requireChapterPlan(target, request.sessionId(), request.planVersion(), userId);
+        requireReviewTarget(target, session, request.draftId(), request.baseVersionNo(), userId);
+        var source = request.source();
+        if (source == null || !target.prerequisiteChapterIds().contains(source.chapterId())) {
+            throw new IllegalArgumentException("请选择直接前置章稿的摘录");
+        }
+        validateSourceReference(target, source);
+        var draft = verifyPrerequisite(source, chapter(preview, source.chapterId()), userId);
+        if (!StringUtils.hasText(draft.getContent())) {
+            throw new IllegalArgumentException("前置章稿正文为空：" + source.chapterId());
+        }
+        return new ChapterSource(source.chapterId(), source.draftId(), source.versionNo(), draft.getContent());
+    }
+
     private AgentSessionDO requireChapterPlan(ChapterPlan chapter, Integer sessionId, Integer planVersion, String userId) {
         if (!positive(sessionId) || !positive(planVersion)) {
             throw new IllegalArgumentException("请提交本章的会话 ID 和确认版计划");
@@ -176,10 +194,6 @@ public class BookDraftService {
         if (excerpts == null || excerpts.isEmpty()) {
             throw new IllegalArgumentException("请选择直接前置章稿的摘录");
         }
-        Map<String, Integer> pinnedDraftIds = new LinkedHashMap<>();
-        for (PrerequisiteVersion prerequisite : chapter.prerequisites()) {
-            pinnedDraftIds.put(prerequisite.chapterId(), prerequisite.draftId());
-        }
         int length = 0;
         Set<String> selected = new HashSet<>();
         for (PrerequisiteExcerpt excerpt : excerpts) {
@@ -188,11 +202,7 @@ public class BookDraftService {
                     || !selected.add(excerpt.chapterId())) {
                 throw new IllegalArgumentException("摘录须来自不同的直接前置章");
             }
-            Integer pinnedDraftId = pinnedDraftIds.get(excerpt.chapterId());
-            if (!positive(excerpt.draftId()) || !positive(excerpt.versionNo())
-                    || (pinnedDraftId != null && !pinnedDraftId.equals(excerpt.draftId()))) {
-                throw new IllegalArgumentException("摘录须来自指定前置章稿的采用版本：" + excerpt.chapterId());
-            }
+            validateSourceReference(chapter, excerpt.reference());
             if (excerpt.startOffset() == null || excerpt.endOffset() == null
                     || excerpt.startOffset() < 0 || excerpt.endOffset() <= excerpt.startOffset()
                     || excerpt.endOffset() - excerpt.startOffset() > MAX_EXCERPT_LENGTH - length) {
@@ -201,6 +211,14 @@ public class BookDraftService {
             length += excerpt.endOffset() - excerpt.startOffset();
         }
         return List.copyOf(excerpts);
+    }
+
+    private static void validateSourceReference(ChapterPlan chapter, PrerequisiteVersion source) {
+        if (!positive(source.draftId()) || !positive(source.versionNo())
+                || chapter.prerequisites().stream().anyMatch(pin -> pin.chapterId().equals(source.chapterId())
+                    && !pin.draftId().equals(source.draftId()))) {
+            throw new IllegalArgumentException("摘录须来自指定前置章稿的采用版本：" + source.chapterId());
+        }
     }
 
     private static boolean splitsSurrogatePair(String content, int offset) {
@@ -304,6 +322,13 @@ public class BookDraftService {
 
     public record RecheckChapterRequest(BookWritingPlan book, String chapterId, Integer sessionId, Integer planVersion,
                                         Integer draftId, Integer baseVersionNo, List<PrerequisiteExcerpt> excerpts) {
+    }
+
+    public record RecheckSourceRequest(BookWritingPlan book, String chapterId, Integer sessionId, Integer planVersion,
+                                       Integer draftId, Integer baseVersionNo, PrerequisiteVersion source) {
+    }
+
+    public record ChapterSource(String chapterId, Integer draftId, Integer versionNo, String content) {
     }
 
     public record PrerequisiteExcerpt(String chapterId, Integer draftId, Integer versionNo,

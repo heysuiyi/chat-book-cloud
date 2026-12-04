@@ -2,6 +2,7 @@ package com.putl.agentservice.book;
 
 import com.putl.agentservice.book.BookDraftService.PrerequisiteExcerpt;
 import com.putl.agentservice.book.BookDraftService.RecheckChapterRequest;
+import com.putl.agentservice.book.BookDraftService.RecheckSourceRequest;
 import com.putl.agentservice.book.BookWritingPlan.PrerequisiteVersion;
 import com.putl.agentservice.client.engine.ModelTaskContext;
 import com.putl.agentservice.client.engine.ModelTaskExecutor;
@@ -185,6 +186,30 @@ class BookDraftServiceTest {
         assertEquals("活跃用户以完成任务为准。", finding.evidence().get(0).quote());
         assertEquals("4", finding.evidence().get(0).version());
         verifyNoInteractions(firstDrafts);
+    }
+
+    @Test
+    void sourceSelectionReadsOnlyTheAuthorizedAdoptedDirectPrerequisite() {
+        var scenario = dependencyScenario();
+        var target = scenario.request();
+        var selection = new RecheckSourceRequest(target.book(), target.chapterId(), target.sessionId(), target.planVersion(),
+                target.draftId(), target.baseVersionNo(), new PrerequisiteVersion("basics", 101, 4));
+
+        var source = service.reviewSource(selection);
+
+        assertEquals("basics", source.chapterId());
+        assertEquals(101, source.draftId());
+        assertEquals(4, source.versionNo());
+        assertEquals(scenario.source().getContent(), source.content());
+        for (var invalid : List.of(new PrerequisiteVersion("unrelated", 101, 4),
+                new PrerequisiteVersion("basics", 105, 4), new PrerequisiteVersion("basics", 101, 3))) {
+            assertThrows(IllegalArgumentException.class, () -> service.reviewSource(new RecheckSourceRequest(
+                    target.book(), target.chapterId(), target.sessionId(), target.planVersion(),
+                    target.draftId(), target.baseVersionNo(), invalid)));
+        }
+        scenario.source().setUserId(8);
+        assertThrows(IllegalArgumentException.class, () -> service.reviewSource(selection));
+        verifyNoInteractions(reviewEngine, firstDrafts);
     }
 
     @Test

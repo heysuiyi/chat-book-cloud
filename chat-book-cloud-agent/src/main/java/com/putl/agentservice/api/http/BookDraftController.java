@@ -40,4 +40,11 @@ public class BookDraftController {
             @RequestBody BookDraftService.RecheckChapterRequest request) {
         return CommonResult.success(bookDrafts.recheck(request));
     }
+
+    @Operation(summary = "读取直接前置章稿的采用版原文供选择摘录")
+    @PostMapping("/draft/recheck/source")
+    public CommonResult<BookDraftService.ChapterSource> reviewSource(
+            @RequestBody BookDraftService.RecheckSourceRequest request) {
+        return CommonResult.success(bookDrafts.reviewSource(request));
+    }
 }

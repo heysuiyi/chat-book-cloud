@@ -73,6 +73,45 @@ export function checkBookManuscript(manifest) {
     return request.post('/article/book/check', manifest);
 }
 
+export function getChapterReviewSource(target, source) {
+    return request.post('/agent/book/draft/recheck/source', { ...target, source });
+}
+
+export function recheckBookChapter(target, excerpt) {
+    return request.post('/agent/book/draft/recheck', { ...target, excerpts: [excerpt] });
+}
+
+export function chapterReviewTarget(text, bookId, chapter) {
+    const context = readJson(text, '复验上下文');
+    if (context?.book?.bookId !== bookId
+        || !isVersion(context.sessionId) || !isVersion(context.planVersion)) {
+        throw new Error('请填写同一本书的原书级计划、本章会话 ID 和确认版号。');
+    }
+    return { book: context.book, sessionId: context.sessionId, planVersion: context.planVersion,
+        chapterId: chapter.chapterId, draftId: chapter.draftId, baseVersionNo: chapter.versionNo };
+}
+
+export function chapterReviewSelection(content, start, end) {
+    // textarea 把 CRLF 读成 LF。服务端按原始 Markdown 的 UTF-16 位置切片。
+    function originalOffset(offset) {
+        let extra = 0;
+        for (const lineBreak of content.matchAll(/\r\n/g)) {
+            if (lineBreak.index - extra >= offset) break;
+            extra++;
+        }
+        return offset + extra;
+    }
+    const startOffset = originalOffset(start);
+    const endOffset = originalOffset(end);
+    const excerpt = content.slice(startOffset, endOffset);
+    const splitsSurrogate = offset => /[\uD800-\uDBFF][\uDC00-\uDFFF]/.test(content.slice(offset - 1, offset + 1));
+    if (!excerpt.trim() || endOffset - startOffset > 24000
+        || splitsSurrogate(startOffset) || splitsSurrogate(endOffset)) {
+        throw new Error('请选择非空、完整且不超过 24,000 个 UTF-16 代码单元的原文。');
+    }
+    return { startOffset, endOffset };
+}
+
 export function bookEditionId(text) {
     const id = typeof text === 'string' ? text.trim().toLowerCase() : '';
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id)) {

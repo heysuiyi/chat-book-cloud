@@ -72,9 +72,16 @@
                     <div v-if="item.expected != null || item.actual != null" class="check-note">
                         预期 {{ item.expected ?? '—' }} · 当前 {{ item.actual ?? '—' }}
                     </div>
+                    <UiButton v-if="directRecheck(item)" size="small" @click="openRecheck(item)">
+                        对照前置章复验
+                    </UiButton>
                 </li>
             </ul>
         </section>
+
+        <BookChapterRecheck v-if="selectedRecheck"
+            :key="JSON.stringify([selectedRecheck.chapter.chapterId, selectedRecheck.source.chapterId, selectedRecheck.source.versionNo])"
+            :book-id="manifest.bookId" :chapter="selectedRecheck.chapter" :source="selectedRecheck.source" />
 
         <section v-if="report?.terminologyFindings?.length" class="check-card" aria-labelledby="book-terminology">
             <h2 id="book-terminology">术语复查</h2>
@@ -91,6 +98,7 @@
 <script setup>
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import UiButton from '@/components/ui/UiButton.vue';
+import BookChapterRecheck from './components/BookChapterRecheck.vue';
 import { checkBookManuscript, freezeBookManuscript, mergeChapterFacts, parseBookManifest } from './_domain/book-manuscript.js';
 
 const manifestText = ref('');
@@ -102,6 +110,7 @@ const importStatus = ref('');
 const requestError = ref('');
 const loading = ref(false);
 const report = ref(null);
+const selectedRecheck = ref(null);
 const checkedManifest = ref(null);
 const freezing = ref(false);
 const freezeError = ref('');
@@ -127,6 +136,7 @@ watch(manifestText, () => {
     activeRequest = undefined;
     loading.value = false;
     report.value = null;
+    selectedRecheck.value = null;
     checkedManifest.value = null;
     freezeError.value = '';
     requestError.value = '';
@@ -145,6 +155,19 @@ onBeforeUnmount(() => {
 
 function chapterName(id) {
     return chapterTitles.value.get(id) || id;
+}
+
+function directRecheck(issue) {
+    if (issue.code !== 'CHAPTER_CHANGED' || !/^\d+@\d+$/.test(issue.actual ?? '')) return null;
+    const chapter = manifest.value?.chapters.find(item => item.chapterId === issue.chapterId);
+    const source = manifest.value?.chapters.find(item => item.chapterId === issue.referenceId);
+    const [draftId, versionNo] = issue.actual.split('@').map(Number);
+    if (!chapter || source?.draftId !== draftId || !Number.isSafeInteger(versionNo) || versionNo < 1) return null;
+    return { chapter, source: { ...source, versionNo } };
+}
+
+function openRecheck(issue) {
+    selectedRecheck.value = directRecheck(issue);
 }
 
 function issueLabel(code) {
@@ -192,6 +215,7 @@ async function check() {
     activeRequest = checking;
     loading.value = true;
     report.value = null;
+    selectedRecheck.value = null;
     checkedManifest.value = null;
     freezeError.value = '';
     requestError.value = '';
