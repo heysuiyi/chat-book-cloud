@@ -4,6 +4,8 @@ import com.putl.agentservice.client.engine.ModelTaskContext;
 import com.putl.agentservice.client.engine.ModelTaskExecutor;
 import com.putl.agentservice.client.engine.stream.StreamingControl;
 import com.putl.agentservice.client.task.ArticleSummaryTask;
+import com.putl.agentservice.client.task.FirstDraftSectionReviewTask;
+import com.putl.agentservice.client.task.FirstDraftSectionReviewTask.Assessment;
 import com.putl.agentservice.client.task.FirstDraftTask;
 import com.putl.agentservice.mapper.FirstDraftSectionMapper;
 import com.putl.agentservice.mapper.FirstDraftSectionMapper.Key;
@@ -52,11 +54,13 @@ class FirstDraftCheckpointMysqlTest {
         var firstTask = mock(FirstDraftTask.class);
         var summaryTask = mock(ArticleSummaryTask.class);
         var firstEngine = mock(ModelTaskExecutor.class);
+        var reviewTask = mock(FirstDraftSectionReviewTask.class);
+        allowSections(firstEngine, reviewTask);
         var first = new ArticleDraftResult("投递", "按序投递", "🧪 按序提交。");
         when(firstEngine.execute(eq(firstTask), any(ModelTaskContext.class), isNull(), any()))
                 .thenReturn(new AiInvocationResult<>(first, 1, 1, 1, "fixture"))
                 .thenThrow(new IllegalStateException("第二节中断"));
-        var failed = new SectionalFirstDraft(firstEngine, firstTask, summaryTask, original);
+        var failed = new SectionalFirstDraft(firstEngine, firstTask, reviewTask, summaryTask, original);
         assertThrows(IllegalStateException.class, () ->
                 failed.generate(sessionId, planVersion, plan, StreamingControl.noop(), null, null));
         var firstKey = new Key(sessionId, planVersion, SectionalFirstDraft.RULE_VERSION, 1);
@@ -65,6 +69,7 @@ class FirstDraftCheckpointMysqlTest {
 
         var restartedMapper = mapper(dataSource());
         var resumedEngine = mock(ModelTaskExecutor.class);
+        allowSections(resumedEngine, reviewTask);
         when(resumedEngine.execute(eq(firstTask), any(ModelTaskContext.class), isNull(), any())).thenAnswer(call -> {
             ModelTaskContext context = call.getArgument(1);
             assertEquals(2, context.getFirstDraftSection().position());
@@ -73,7 +78,7 @@ class FirstDraftCheckpointMysqlTest {
         });
         when(resumedEngine.execute(eq(summaryTask), any(ModelTaskContext.class), isNull(), any()))
                 .thenReturn(new AiInvocationResult<>(new ArticleSummaryResponse("投递与重试"), 1, 1, 1, "fixture"));
-        var resumed = new SectionalFirstDraft(resumedEngine, firstTask, summaryTask, restartedMapper);
+        var resumed = new SectionalFirstDraft(resumedEngine, firstTask, reviewTask, summaryTask, restartedMapper);
         var progress = new ArrayList<SectionalFirstDraft.SectionProgress>();
         var preview = new StringBuilder();
         var result = resumed.generate(sessionId, planVersion, plan, StreamingControl.noop(), progress::add, preview::append);
@@ -130,6 +135,8 @@ class FirstDraftCheckpointMysqlTest {
         var draftTask = mock(FirstDraftTask.class);
         var summaryTask = mock(ArticleSummaryTask.class);
         var engine = mock(ModelTaskExecutor.class);
+        var reviewTask = mock(FirstDraftSectionReviewTask.class);
+        allowSections(engine, reviewTask);
         var regenerated = new ArrayList<Integer>();
         when(engine.execute(eq(draftTask), any(ModelTaskContext.class), isNull(), any())).thenAnswer(call -> {
             ModelTaskContext context = call.getArgument(1);
@@ -144,7 +151,7 @@ class FirstDraftCheckpointMysqlTest {
         });
         when(engine.execute(eq(summaryTask), any(ModelTaskContext.class), isNull(), any()))
                 .thenReturn(new AiInvocationResult<>(new ArticleSummaryResponse("新合稿摘要"), 1, 1, 1, "fixture"));
-        var runner = new SectionalFirstDraft(engine, draftTask, summaryTask, checkpoints);
+        var runner = new SectionalFirstDraft(engine, draftTask, reviewTask, summaryTask, checkpoints);
 
         var result = runner.generate(sessionId, version, plan, StreamingControl.noop(), null, null);
 
@@ -153,6 +160,11 @@ class FirstDraftCheckpointMysqlTest {
         assertEquals(second, checkpoints.find(new Key(sessionId, version, SectionalFirstDraft.LEGACY_RULE_VERSION, 2)));
         assertEquals("## 已核验的旧首节\n\n旧首节的正文。\n\n## 新次节\n\n新次节正文。\n\n## 新末节\n\n新末节正文。",
                 result.getData().getContent());
+    }
+
+    private void allowSections(ModelTaskExecutor engine, FirstDraftSectionReviewTask reviewTask) {
+        when(engine.execute(eq(reviewTask), any(ModelTaskContext.class), isNull(), any()))
+                .thenReturn(new AiInvocationResult<>(new Assessment(List.of()), 0, 0, 0, "fixture"));
     }
 
     private FirstDraftSectionMapper migratedMapper() {

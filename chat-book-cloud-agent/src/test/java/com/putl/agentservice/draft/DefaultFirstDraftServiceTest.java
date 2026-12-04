@@ -16,6 +16,8 @@ import com.putl.agentservice.client.engine.request.ModelRequestFactory;
 import com.putl.agentservice.client.engine.request.PromptTemplateService;
 import com.putl.agentservice.client.engine.response.ModelResponseParser;
 import com.putl.agentservice.client.task.ArticleSummaryTask;
+import com.putl.agentservice.client.task.FirstDraftSectionReviewTask;
+import com.putl.agentservice.client.task.FirstDraftSectionReviewTask.Assessment;
 import com.putl.agentservice.client.task.FirstDraftTask;
 import com.putl.agentservice.config.AgentModelProperties;
 import com.putl.agentservice.prompt.PromptTemplateLoader;
@@ -28,6 +30,8 @@ import com.putl.agentservice.model.dto.GenerateDraftRequest.GenerationMode;
 import com.putl.agentservice.model.vo.AiInvocationResult;
 import com.putl.agentservice.model.vo.ArticleDraftResult;
 import com.putl.agentservice.model.vo.ArticleSummaryResponse;
+import com.putl.agentservice.model.vo.FirstDraftSection.Issue;
+import com.putl.agentservice.model.vo.FirstDraftSection.Issue.Code;
 import com.putl.agentservice.model.vo.NotebookSummary;
 import com.putl.agentservice.model.vo.SceneDecision;
 import com.putl.agentservice.notebook.NotebookSummaryStore;
@@ -94,6 +98,9 @@ class DefaultFirstDraftServiceTest {
 
     private final FirstDraftTask sectionTask = new FirstDraftTask(new AgentModelProperties(), new ModelRequestFactory(),
             new PromptTemplateService(new PromptTemplateLoader()), new AgentMessageAssembler(), new ModelResponseParser());
+    private final FirstDraftSectionReviewTask reviewTask = new FirstDraftSectionReviewTask(new AgentModelProperties(),
+            new ModelRequestFactory(), new PromptTemplateService(new PromptTemplateLoader()),
+            new AgentMessageAssembler(), new ModelResponseParser());
 
     @Mock
     private ArticleSummaryTask summaryTask;
@@ -114,7 +121,7 @@ class DefaultFirstDraftServiceTest {
                 notebookSummaryStore,
                 messagePublisher,
                 activeDraftGenerationRegistry,
-                new SectionalFirstDraft(sectionEngine, sectionTask, summaryTask, new FirstDraftSectionMapper() {
+                new SectionalFirstDraft(sectionEngine, sectionTask, reviewTask, summaryTask, new FirstDraftSectionMapper() {
                     @Override
                     public ArticleDraftResult find(Key key) {
                         return checkpointRows.get(key);
@@ -139,6 +146,8 @@ class DefaultFirstDraftServiceTest {
         });
         org.mockito.Mockito.lenient().when(notebookSummaryStore.getNotebook(anyInt()))
                 .thenReturn(NotebookSummary.builder().build());
+        org.mockito.Mockito.lenient().when(sectionEngine.execute(eq(reviewTask), any(ModelTaskContext.class), isNull(), any()))
+                .thenReturn(assessment(List.of()));
     }
 
     @Test
@@ -306,6 +315,7 @@ class DefaultFirstDraftServiceTest {
         service.generateDraftByWebSocket("1", sectionalRequest());
 
         verify(sectionEngine, times(2)).execute(eq(sectionTask), any(ModelTaskContext.class), isNull(), any());
+        verify(sectionEngine, times(1)).execute(eq(reviewTask), any(ModelTaskContext.class), isNull(), any());
         var saved = ArgumentCaptor.forClass(CreateDraftRequest.class);
         verify(articleClient).createDraft(saved.capture());
         assertEquals("## 原节标题\n\n### 小标题\n正文。", saved.getValue().getContent());
@@ -352,12 +362,97 @@ class DefaultFirstDraftServiceTest {
         service.generateDraftByWebSocket("1", sectionalRequest());
 
         verify(sectionEngine, never()).execute(eq(sectionTask), any(ModelTaskContext.class), isNull(), any());
+        verify(sectionEngine, never()).execute(eq(reviewTask), any(ModelTaskContext.class), isNull(), any());
         var events = ArgumentCaptor.forClass(Object.class);
         verify(messagePublisher, atLeastOnce()).sendToUser(eq("1"), events.capture());
         assertTrue(events.getAllValues().stream().map(String::valueOf).anyMatch(event -> event.contains("\"sectionReused\":true")));
         var saved = ArgumentCaptor.forClass(CreateDraftRequest.class);
         verify(articleClient).createDraft(saved.capture());
         assertEquals("## 已完成的节\n\n存档正文", saved.getValue().getContent());
+    }
+
+    @Test
+    void repairsCoverageAndUnsupportedClaimsBeforeReleasingTheSection() throws Exception {
+        var plan = new WritingPlan("性能报告", "", List.of("解释实测延迟和适用条件"),
+                List.of("实测环境是测试集，P95 下降 20%"), null, List.of("生产延迟待验证"));
+        when(writingPlans.requireConfirmedPlan(any(AgentSessionDO.class), anyInt())).thenReturn(plan);
+        var issues = List.of(new Issue(Code.OBJECTIVE_GAP, null, "解释指标和适用条件"),
+                new Issue(Code.UNSUPPORTED_CLAIM, 1, "当前材料仅支持测试集的 P95"),
+                new Issue(Code.MATERIAL_GAP, null, "说明生产环境尚未测量"));
+        var revised = sectionResult("实测延迟", "测试集 P95 下降 20%", "仅在测试集观测到 P95 下降 20%，生产延迟待验证。");
+        when(sectionEngine.execute(eq(sectionTask), any(ModelTaskContext.class), isNull(), any()))
+                .thenReturn(sectionResult("实测延迟", "", "生产延迟下降 40%。"))
+                .thenAnswer(call -> {
+                    ModelTaskContext context = call.getArgument(1);
+                    assertEquals(issues, context.getFirstDraftSectionRepair().issues());
+                    return revised;
+                });
+        when(sectionEngine.execute(eq(reviewTask), any(ModelTaskContext.class), isNull(), any()))
+                .thenAnswer(call -> {
+                    ModelTaskContext context = call.getArgument(1);
+                    var input = JsonUtil.getObjectMapper().readTree(reviewTask.createRequest(context).getMessages().get(0).getContent());
+                    assertEquals("解释实测延迟和适用条件", input.get("objective").asText());
+                    assertEquals("实测环境是测试集，P95 下降 20%", input.get("materials").get(0).asText());
+                    assertEquals("生产延迟待验证", input.get("openQuestions").get(0).asText());
+                    assertTrue(checkpointRows.isEmpty());
+                    return assessment(context.getCurrentContent().contains("40%") ? issues : List.of());
+                });
+        when(sectionEngine.execute(eq(summaryTask), any(ModelTaskContext.class), isNull(), any()))
+                .thenReturn(new AiInvocationResult<>(new ArticleSummaryResponse("限于测试集"), 1, 2, 3, "test"));
+        when(articleClient.createDraft(any())).thenReturn(CommonResult.success(CreateDraftResponse.builder()
+                .draftId(109).versionNo(1).build()));
+        when(agentSceneRouter.draftGeneratedDecision(any(NotebookSummary.class))).thenReturn(SceneDecision.builder()
+                .currentScene(AgentSceneType.DRAFT).build());
+        when(agentSceneRouter.applyDecision(any(NotebookSummary.class), any(SceneDecision.class), eq(true)))
+                .thenAnswer(call -> call.getArgument(0));
+        when(agentSceneRouter.finalizeDecision(any(SceneDecision.class), any(NotebookSummary.class), eq(true)))
+                .thenAnswer(call -> call.getArgument(0));
+
+        service.generateDraftByWebSocket("1", sectionalRequest());
+
+        verify(sectionEngine, times(2)).execute(eq(reviewTask), any(ModelTaskContext.class), isNull(), any());
+        verify(articleClient).createDraft(any());
+        assertEquals(revised.getData(), checkpointRows.get(new Key(11, 2, SectionalFirstDraft.RULE_VERSION, 1)));
+        var events = ArgumentCaptor.forClass(Object.class);
+        verify(messagePublisher, atLeastOnce()).sendToUser(eq("1"), events.capture());
+        assertTrue(events.getAllValues().stream().map(String::valueOf).noneMatch(event -> event.contains("40%")));
+    }
+
+    @Test
+    void keepsAnUnresolvedLegacyCheckpointOutOfTheNewRun() {
+        var oldKey = new Key(11, 2, SectionalFirstDraft.STRUCTURAL_RULE_VERSION, 1);
+        var previous = new ArticleDraftResult("已完成的节", "", "生产延迟下降 40%。");
+        checkpointRows.put(oldKey, previous);
+        when(sectionEngine.execute(eq(sectionTask), any(ModelTaskContext.class), isNull(), any()))
+                .thenReturn(sectionResult("同一结论", "", "生产延迟下降 40%。"));
+        when(sectionEngine.execute(eq(reviewTask), any(ModelTaskContext.class), isNull(), any()))
+                .thenReturn(assessment(List.of(new Issue(Code.UNSUPPORTED_CLAIM, 1, "没有生产数据"))));
+
+        service.generateDraftByWebSocket("1", sectionalRequest());
+
+        verify(sectionEngine, times(3)).execute(eq(reviewTask), any(ModelTaskContext.class), isNull(), any());
+        verify(sectionEngine, times(2)).execute(eq(sectionTask), any(ModelTaskContext.class), isNull(), any());
+        assertEquals(Map.of(oldKey, previous), checkpointRows);
+        verifyNoInteractions(articleClient);
+        var events = ArgumentCaptor.forClass(Object.class);
+        verify(messagePublisher, atLeastOnce()).sendToUser(eq("1"), events.capture());
+        assertTrue(events.getAllValues().stream().map(String::valueOf).anyMatch(event -> event.contains("UNSUPPORTED_CLAIM")));
+    }
+
+    @Test
+    void malformedContentReviewCannotPassTheCheckpoint() {
+        when(sectionEngine.execute(eq(sectionTask), any(ModelTaskContext.class), isNull(), any()))
+                .thenReturn(sectionResult("节标题", "", "正文"));
+        when(sectionEngine.execute(eq(reviewTask), any(ModelTaskContext.class), isNull(), any()))
+                .thenReturn(assessment(null));
+
+        assertThrows(IllegalStateException.class, () -> service.generateDraft(sectionalRequest()));
+        assertTrue(checkpointRows.isEmpty());
+        verifyNoInteractions(articleClient);
+    }
+
+    private AiInvocationResult<Assessment> assessment(List<Issue> issues) {
+        return new AiInvocationResult<>(new Assessment(issues), 0, 0, 0, "test");
     }
 
     @Test

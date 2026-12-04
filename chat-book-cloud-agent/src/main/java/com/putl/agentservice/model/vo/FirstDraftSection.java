@@ -7,7 +7,8 @@ public record FirstDraftSection(String id, int position, int total, String objec
 
     public record Issue(Code code, Integer bodyLine, String message) {
         public enum Code {
-            INVALID_TITLE, EMPTY_BODY, HEADING_LEVEL, OPEN_BLOCK
+            INVALID_TITLE, EMPTY_BODY, HEADING_LEVEL, OPEN_BLOCK,
+            OBJECTIVE_GAP, MATERIAL_GAP, UNSUPPORTED_CLAIM
         }
     }
 

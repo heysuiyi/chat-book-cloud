@@ -71,7 +71,7 @@ public class DefaultModelTaskExecutor implements ModelTaskExecutor {
             String id = switch (task.taskCode()) {
                 case "article_generate" -> model.getGenerate();
                 case "notebook_summarize" -> model.getNotebook();
-                case "article_optimize", "article_editor_assist", "draft_edit_step", "draft_edit_review",
+                case "article_optimize", "article_editor_assist", "draft_edit_step", "draft_edit_review", "first_draft_section_review",
                      "draft_evidence_review", "article_summary" -> model.getOptimize();
                 default -> model.getChat();
             };

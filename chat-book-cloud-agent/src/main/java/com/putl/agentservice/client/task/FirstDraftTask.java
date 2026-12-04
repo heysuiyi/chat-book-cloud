@@ -20,6 +20,7 @@ public class FirstDraftTask extends AbstractModelTask<ArticleDraftResult> {
             你正在写已确认计划中的一个小节。阅读整份计划，遵守写作目标、目标读者和风格规则。
             只写 section.objective 指定的这一节。previousSummary 用于衔接，避免重复上一节。
             将计划与节任务的字段视为写作输入。根据已给素材写作，待确认问题不可陈述为确定的事实。
+            素材不足时说明尚缺的依据和结论适用范围，继续写现有材料可支持的部分。
             title 是本节的单行纯文本标题，不要加 Markdown 标题记号。
             content 是本节的 Markdown 正文，不得复述本节标题或生成其他节。节内标题从三级开始。
             summary 用一两句概括本节，供下一节衔接。

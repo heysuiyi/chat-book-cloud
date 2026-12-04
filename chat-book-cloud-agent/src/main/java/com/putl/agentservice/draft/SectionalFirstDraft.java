@@ -4,6 +4,7 @@ import com.putl.agentservice.client.engine.ModelTaskContext;
 import com.putl.agentservice.client.engine.ModelTaskExecutor;
 import com.putl.agentservice.client.engine.stream.StreamingControl;
 import com.putl.agentservice.client.task.ArticleSummaryTask;
+import com.putl.agentservice.client.task.FirstDraftSectionReviewTask;
 import com.putl.agentservice.client.task.FirstDraftTask;
 import com.putl.agentservice.mapper.FirstDraftSectionMapper;
 import com.putl.agentservice.mapper.FirstDraftSectionMapper.Key;
@@ -11,6 +12,7 @@ import com.putl.agentservice.model.vo.AiInvocationResult;
 import com.putl.agentservice.model.vo.ArticleDraftResult;
 import com.putl.agentservice.model.vo.FirstDraftSection;
 import com.putl.agentservice.model.vo.FirstDraftSection.Issue;
+import com.putl.agentservice.model.vo.FirstDraftSection.Issue.Code;
 import com.putl.agentservice.model.vo.FirstDraftSection.Repair;
 import com.putl.agentservice.model.vo.WritingPlan;
 import fun.amireux.chat.book.framework.common.utils.JsonUtil;
@@ -18,6 +20,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.Consumer;
@@ -26,18 +29,23 @@ import java.util.stream.Collectors;
 @Component
 public class SectionalFirstDraft {
 
-    static final String RULE_VERSION = "sectional-v2";
+    static final String RULE_VERSION = "sectional-v3";
+    static final String STRUCTURAL_RULE_VERSION = "sectional-v2";
     static final String LEGACY_RULE_VERSION = "sectional-v1";
+    private static final EnumSet<Code> REVIEW_CODES = EnumSet.of(
+            Code.OBJECTIVE_GAP, Code.MATERIAL_GAP, Code.UNSUPPORTED_CLAIM);
 
     private final ModelTaskExecutor engine;
     private final FirstDraftTask draftTask;
+    private final FirstDraftSectionReviewTask reviewTask;
     private final ArticleSummaryTask summaryTask;
     private final FirstDraftSectionMapper checkpoints;
 
-    public SectionalFirstDraft(ModelTaskExecutor engine, FirstDraftTask draftTask, ArticleSummaryTask summaryTask,
-                               FirstDraftSectionMapper checkpoints) {
+    public SectionalFirstDraft(ModelTaskExecutor engine, FirstDraftTask draftTask, FirstDraftSectionReviewTask reviewTask,
+                               ArticleSummaryTask summaryTask, FirstDraftSectionMapper checkpoints) {
         this.engine = engine;
         this.draftTask = draftTask;
+        this.reviewTask = reviewTask;
         this.summaryTask = summaryTask;
         this.checkpoints = checkpoints;
     }
@@ -53,15 +61,16 @@ public class SectionalFirstDraft {
         StringBuilder content = new StringBuilder();
         List<AiInvocationResult<?>> usage = new ArrayList<>();
         int position = 0;
-        boolean legacyPrefix = true;
+        String legacyRule = checkpoints.find(new Key(sessionId, planVersion, STRUCTURAL_RULE_VERSION, 1)) == null
+                ? LEGACY_RULE_VERSION : STRUCTURAL_RULE_VERSION;
         for (String objective : plan.outline()) {
             control.throwIfCancelled();
             position++;
             var section = new FirstDraftSection("section-" + position, position, plan.outline().size(), objective, previousSummary);
             var key = new Key(sessionId, planVersion, RULE_VERSION, position);
             var draft = checkpoints.find(key);
-            var legacy = legacyPrefix ? checkpoints.find(new Key(sessionId, planVersion, LEGACY_RULE_VERSION, position)) : null;
-            boolean promote = draft == null && legacy != null && SectionDraftQuality.check(legacy).isEmpty();
+            var legacy = legacyRule == null ? null : checkpoints.find(new Key(sessionId, planVersion, legacyRule, position));
+            boolean promote = draft == null && legacy != null && check(plan, section, legacy, control, usage).isEmpty();
             if (onSection != null) onSection.accept(new SectionProgress(section, draft != null || promote));
             if (draft == null) {
                 var candidate = promote ? legacy : generateSection(plan, section, control, usage);
@@ -73,7 +82,7 @@ public class SectionalFirstDraft {
             var issues = SectionDraftQuality.check(draft);
             if (!issues.isEmpty()) throw new QualityFailure(section, issues);
             // 旧节只能沿连续且相同的前缀采用，前一节变化后，后续节要用新摘要生成。
-            legacyPrefix = legacy != null && legacy.equals(draft);
+            if (legacy == null || !legacy.equals(draft)) legacyRule = null;
             String block = (position == 1 ? "" : "\n\n") + SectionDraftQuality.markdown(draft.getTitle().strip(), draft.getContent());
             content.append(block);
             previousSummary = limit(Objects.toString(draft.getSummary(), "").strip(), 400);
@@ -113,11 +122,32 @@ public class SectionalFirstDraft {
             control.throwIfCancelled();
             if (result != null) usage.add(result);
             var draft = result == null ? null : result.getData();
-            var issues = SectionDraftQuality.check(draft);
+            var issues = check(plan, section, draft, control, usage);
             if (issues.isEmpty()) return draft;
             if (attempt == 1) throw new QualityFailure(section, issues);
             repair = new Repair(draft, issues);
         }
+    }
+
+    private List<Issue> check(WritingPlan plan, FirstDraftSection section, ArticleDraftResult draft,
+                              StreamingControl control, List<AiInvocationResult<?>> usage) {
+        var structuralIssues = SectionDraftQuality.check(draft);
+        if (!structuralIssues.isEmpty()) return structuralIssues;
+
+        control.throwIfCancelled();
+        var result = engine.execute(reviewTask, ModelTaskContext.builder().writingPlan(plan).firstDraftSection(section)
+                .currentTitle(draft.getTitle()).currentSummary(draft.getSummary()).currentContent(draft.getContent())
+                .build(), null, control);
+        control.throwIfCancelled();
+        var issues = result == null || result.getData() == null ? null : result.getData().issues();
+        long bodyLines = draft.getContent().lines().count();
+        if (issues == null || issues.stream().anyMatch(issue -> issue == null || !REVIEW_CODES.contains(issue.code())
+                || !StringUtils.hasText(issue.message())
+                || (issue.bodyLine() != null && (issue.bodyLine() < 1 || issue.bodyLine() > bodyLines)))) {
+            throw new IllegalStateException("第 " + section.position() + " 节未返回有效的内容评审结果");
+        }
+        usage.add(result);
+        return List.copyOf(issues);
     }
 
     record SectionProgress(FirstDraftSection section, boolean reused) {
@@ -135,7 +165,7 @@ public class SectionalFirstDraft {
 
         private static String message(FirstDraftSection section, Issue issue) {
             String line = issue.bodyLine() == null ? "" : "正文第 " + issue.bodyLine() + " 行";
-            return "第 " + section.position() + " 节" + line + "结构未通过检查。" + issue.message();
+            return "第 " + section.position() + " 节" + line + "未通过检查。" + issue.message();
         }
     }
 
