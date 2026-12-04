@@ -1253,7 +1253,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         }
     };
 
-    const runDraftReview = async ({ evidence, target, replacement }) => {
+    const runDraftReview = async ({ evidence, target, replacement, archiveForBook = false }) => {
         const editingSession = sessionId.value;
         const base = draft.value;
         if (!editingSession || !base?.draftId || !base.versionNo || !base.content
@@ -1280,7 +1280,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             const response = repairing
                 ? await repairAgentDraft({ ...payload, target, replacement, evidence: sources,
                     evidenceFingerprint: snapshot.report.evidenceFingerprint })
-                : await reviewAgentDraft({ ...payload, evidence: sources });
+                : await reviewAgentDraft({ ...payload, evidence: sources, ...(archiveForBook ? { archiveForBook } : {}) });
             if (!stillActive()) return;
             if (response?.draftId !== base.draftId || response.baseVersionNo !== base.versionNo) {
                 throw new Error('返回结果与当前草稿版本不符，请重新审稿。');
@@ -1292,7 +1292,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
                     candidateDraft.value = normalizeAgentDraft({ ...response, title: base.title, summary: base.summary });
                 }
             } else {
-                draftReview.value = { report: response, evidence: sources };
+                draftReview.value = { report: response, evidence: sources, archiveForBook };
                 draftRepair.value = null;
             }
         } catch (error) {
@@ -1305,7 +1305,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         }
     };
 
-    const reviewCurrentDraft = (evidence = []) => runDraftReview({ evidence });
+    const reviewCurrentDraft = (evidence = [], archiveForBook = false) => runDraftReview({ evidence, archiveForBook });
     const repairDraftFinding = (target, replacement) => runDraftReview({ target, replacement });
 
     const adoptCandidateVersion = async () => {

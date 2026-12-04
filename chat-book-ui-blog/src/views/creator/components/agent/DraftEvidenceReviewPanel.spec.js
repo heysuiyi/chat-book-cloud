@@ -71,6 +71,16 @@ describe('Agent Studio evidence review', () => {
         panel = mount(DraftRevisionPanel, { global: { plugins: [pinia] } });
     });
 
+    it('opts in to recording the independent review as book evidence', async () => {
+        request.post.mockResolvedValueOnce({ ...report, archiveId: 'review-24' });
+        await addEvidence(panel);
+        await panel.get('input[type="checkbox"]').setValue(true);
+        await button(panel, '审稿').trigger('click');
+        await flushPromises();
+        expect(request.post.mock.calls[0][1]).toMatchObject({ archiveForBook: true, baseVersionNo: 3 });
+        expect(panel.text()).toContain('已保存为本版书稿依据');
+    });
+
     it('reviews the active version, submits the same evidence and adopts only the verified version', async () => {
         request.post.mockResolvedValueOnce(report).mockResolvedValueOnce(repair).mockResolvedValueOnce(null);
         await addEvidence(panel);

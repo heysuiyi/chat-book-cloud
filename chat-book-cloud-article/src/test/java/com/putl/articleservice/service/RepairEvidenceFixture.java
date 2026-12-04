@@ -17,12 +17,20 @@ public record RepairEvidenceFixture(String operationId, int draftId, int baseVer
     }
 
     public String resultJson() {
-        int start = content.indexOf(claim);
         return JsonUtil.toJsonString(Map.of("operationId", operationId, "draftId", draftId, "baseVersionNo", baseVersionNo,
-                "content", content, "status", "VERIFIED", "review", Map.of("ruleVersion", "evidence-support-v1",
-                        "evidenceFingerprint", "fingerprint", "findings", List.of(Map.of("claim", claim,
-                                "startOffset", start, "endOffset", start + claim.length(), "status", "SUPPORTED",
-                                "explanation", "与资料一致", "evidence", List.of(Map.of("sourceId", SOURCE,
-                                        "version", version, "locator", "第 4 页", "quote", quote)))))));
+                "content", content, "status", "VERIFIED", "review", report()));
+    }
+
+    public String reportJson() {
+        return JsonUtil.toJsonString(report());
+    }
+
+    private Map<String, Object> report() {
+        int start = content.indexOf(claim);
+        var citation = Map.of("sourceId", SOURCE, "version", version, "locator", "第 4 页", "quote", quote);
+        var finding = Map.of("claim", claim, "startOffset", start, "endOffset", start + claim.length(),
+                "status", "SUPPORTED", "explanation", "与资料一致", "evidence", List.of(citation));
+        return Map.of("draftId", draftId, "baseVersionNo", baseVersionNo, "ruleVersion", "evidence-support-v1",
+                "evidenceFingerprint", "fingerprint", "findings", List.of(finding));
     }
 }

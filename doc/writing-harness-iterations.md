@@ -97,3 +97,11 @@ FActScore 将长文本拆为可以单独核实的断言。FEVER 将有证据的�
 **验收结果。** 在 JDK 17 和独立 MySQL 8.0 上运行 `mvn -pl chat-book-cloud-gateway,chat-book-cloud-agent,chat-book-cloud-article -am test`，共 117 项通过。覆盖候选采用前后、草稿隔离、错版记录与引文校验、共享来源修订、历史引文和 Markdown 在服务重启后读回。追溯使用已有 Article 修复运行和书稿表。
 
 **下轮入口。** 复跑跨章来源追溯与历史重放测试，继续验证语义冲突和人工标注语料上的准确率、耗时与成本。当前追溯覆盖已有已采用修复，独立审稿以及普通改稿后的证据沿用需要单独设计。
+
+## 第 6 轮续 独立审稿依据归档
+
+上一轮的追溯以定点修复为入口。本轮补齐原稿已获得新版资料支持时的归档路径。条件写入的设计借鉴 RFC 9110 的版本前置校验，Article 在同一事务内锁定稿件、核对作者与版号并存档。书稿以同版归档作为当前证据来源，到冻结时复制经核对的原句和引文。 [RFC 9110](https://www.rfc-editor.org/rfc/rfc9110.html#name-if-match) · [独立审稿验收样稿](writing-harness-book-fixture.md#共享来源修订与历史追溯)
+
+**验收结果。** JDK 17 和独立 MySQL 8.0 上的 Gateway、Agent 与 Article Maven 测试共 119 项通过，其中 4 项为 MySQL 集成测试。覆盖上一轮的跨章来源失效和长稿重放，以及本轮的归档重试、作者与版号校验、同版稿件补存新版引文和冻结旧版引文在服务重启后读回。前端 83 项 Vitest 测试通过，生产构建成功。无头 Chromium 使用模拟 API，在实际工作台路由的桌面和手机视口验证了归档选项和回执。已有 Article 数据库需要执行 [迁移脚本](../chat-book-cloud-article/src/main/resources/db/migrate-draft-review.sql)。
+
+**下轮入口。** 验证普通改稿后证据沿用的规则，并继续准备语义冲突和真实样本评测。证据沿用应核对断言与上下文，历史回执继续使用当时的快照。

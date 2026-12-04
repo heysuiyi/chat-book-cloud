@@ -29,6 +29,7 @@ import com.putl.articleservice.api.dto.DraftRepairRunResult;
 import com.putl.articleservice.api.dto.DraftVersionAdoptRequest;
 import com.putl.articleservice.api.dto.FinishDraftRepairRequest;
 import com.putl.articleservice.api.dto.StartDraftRepairRequest;
+import com.putl.articleservice.api.dto.SaveDraftReviewRequest;
 import fun.amireux.chat.book.framework.common.context.UserContext;
 import fun.amireux.chat.book.framework.common.pojo.CommonResult;
 import fun.amireux.chat.book.framework.common.utils.JsonUtil;
@@ -36,6 +37,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -86,7 +88,22 @@ public class DefaultDraftRevisionService implements DraftRevisionService {
             throw new IllegalArgumentException("请指定审稿基准版本");
         }
         DraftDetailDTO draft = requireBaseDraft(request.sessionId(), request.draftId(), request.baseVersionNo());
-        return evidenceReview.review(draft, request.evidence());
+        DraftReviewReport report = evidenceReview.review(draft, request.evidence());
+        if (!Boolean.TRUE.equals(request.archiveForBook())
+                || report.findings().stream().noneMatch(finding -> finding.status() == SupportStatus.SUPPORTED)) {
+            return report;
+        }
+        String input = JsonUtil.toJsonString(new ReviewArchiveInput(report.evidenceFingerprint(), request.evidence()));
+        var saved = articleClient.saveDraftReview(new SaveDraftReviewRequest(draft.getDraftId(), draft.getCurrentVersionNo(),
+                draft.getUserId(), input, JsonUtil.toJsonString(report)));
+        if (saved == null || !saved.isSuccess() || !StringUtils.hasText(saved.getData())) {
+            throw new IllegalStateException(errorMessage(saved, "无法保存审稿依据"));
+        }
+        return new DraftReviewReport(report.draftId(), report.baseVersionNo(), report.ruleVersion(),
+                report.evidenceFingerprint(), report.findings(), saved.getData());
+    }
+
+    private record ReviewArchiveInput(String evidenceFingerprint, List<ReviewDraftRequest.Evidence> evidence) {
     }
 
     @Override

@@ -39,6 +39,7 @@ import com.putl.articleservice.api.ArticleClient;
 import com.putl.articleservice.api.dto.CreateDraftResponse;
 import com.putl.articleservice.api.dto.CreateDraftVersionRequest;
 import com.putl.articleservice.api.dto.DraftDetailDTO;
+import com.putl.articleservice.api.dto.SaveDraftReviewRequest;
 import com.putl.articleservice.api.dto.DraftRepairRunResult;
 import com.putl.articleservice.api.dto.FinishDraftRepairRequest;
 import com.putl.articleservice.api.dto.StartDraftRepairRequest;
@@ -196,6 +197,22 @@ class DefaultDraftRevisionServiceTest {
                 .andExpect(jsonPath("$.data.findings[0].status").value("MISSING"))
                 .andExpect(jsonPath("$.data.findings[0].evidence").isEmpty());
 
+        verify(articles, never()).createDraftVersion(any());
+        verify(articles, never()).saveDraftReview(any());
+    }
+
+    @Test
+    void archivesSupportedEvidenceForTheCurrentVersionWhenRequested() {
+        loadReviewDraft(REPLACEMENT);
+        reviewReturns(supportedReplacement());
+        when(articles.saveDraftReview(any())).thenReturn(CommonResult.success("archive-24"));
+        var report = service.reviewDraft(new ReviewDraftRequest(11, 24, 4, List.of(BENCHMARK), true));
+
+        var saved = ArgumentCaptor.forClass(SaveDraftReviewRequest.class);
+        verify(articles).saveDraftReview(saved.capture());
+        assertEquals(4, saved.getValue().versionNo());
+        assertEquals(7, saved.getValue().userId());
+        assertEquals("archive-24", report.archiveId());
         verify(articles, never()).createDraftVersion(any());
     }
 

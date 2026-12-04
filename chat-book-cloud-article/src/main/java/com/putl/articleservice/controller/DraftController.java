@@ -8,7 +8,9 @@ import com.putl.articleservice.api.dto.DraftRepairRunResult;
 import com.putl.articleservice.api.dto.DraftVersionAdoptRequest;
 import com.putl.articleservice.api.dto.FinishDraftRepairRequest;
 import com.putl.articleservice.api.dto.StartDraftRepairRequest;
+import com.putl.articleservice.api.dto.SaveDraftReviewRequest;
 import com.putl.articleservice.service.DraftService;
+import com.putl.articleservice.service.DraftReviewArchive;
 import fun.amireux.chat.book.framework.common.pojo.CommonResult;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -27,6 +29,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class DraftController {
 
     private final DraftService draftService;
+    private final DraftReviewArchive reviewArchive;
 
     @Operation(summary = "创建草稿")
     @PostMapping("/internal/create")
@@ -48,6 +51,11 @@ public class DraftController {
     @PostMapping("/internal/repair/finish")
     public CommonResult<DraftRepairRunResult> finishRepair(@RequestBody FinishDraftRepairRequest request) {
         return CommonResult.success(draftService.finishDraftRepair(request));
+    }
+
+    @PostMapping("/internal/review/archive")
+    public CommonResult<String> saveReview(@RequestBody SaveDraftReviewRequest request) {
+        return CommonResult.success(reviewArchive.save(request));
     }
 
     @Operation(summary = "获取草稿详情")

@@ -4,8 +4,9 @@
         <div class="review-actions">
             <UiButton size="small" @click="addSource" :disabled="locked">添加资料摘录</UiButton>
             <UiButton size="small" type="primary" :loading="store.draftReviewPhase === 'reviewing'"
-                :disabled="!canReview" @click="store.reviewCurrentDraft(sources)">审稿</UiButton>
+                :disabled="!canReview" @click="store.reviewCurrentDraft(sources, archiveForBook)">审稿</UiButton>
         </div>
+        <label class="archive-choice"><input type="checkbox" v-model="archiveForBook" :disabled="locked" />存为书稿依据</label>
         <fieldset v-for="(source, index) in evidence" :key="source.key" :disabled="locked" class="review-source">
             <legend>资料摘录</legend>
             <div class="source-fields">
@@ -23,6 +24,8 @@
 
         <section v-if="report" class="review-result" aria-label="审稿结果">
             <h4>审稿结果 <span class="review-note">v{{ report.baseVersionNo }}</span></h4>
+            <p v-if="report.archiveId" class="review-note">已保存为本版书稿依据。</p>
+            <p v-else-if="store.draftReview.archiveForBook" class="review-note">本次审稿缺少可存档的证据项。</p>
             <p v-if="evidenceChanged" class="review-note">资料已编辑，请重新审稿后提交修复。</p>
             <p v-if="!report.findings.length" class="review-note">本次审稿未报告可核实的断言。</p>
             <ol v-else class="finding-list">
@@ -77,6 +80,7 @@ import { useAgentStudioStore } from '@/store/agentStudio.js';
 
 const store = useAgentStudioStore();
 const evidence = ref([]);
+const archiveForBook = ref(false);
 let sourceKey = 0;
 const selected = ref(null);
 const replacement = ref('');
@@ -166,6 +170,8 @@ input, textarea {
     box-sizing: border-box;
 }
 textarea { resize: vertical; }
+.archive-choice { display: inline-flex; align-items: center; gap: 0.4rem; margin-block-start: 0.5rem; }
+.archive-choice input { width: auto; margin: 0; }
 .review-note { color: var(--text-secondary, #636872); font-size: 0.85rem; }
 .review-status, .review-error { margin: 0.45rem 0; }
 .review-status:empty { margin: 0; }

@@ -8,9 +8,11 @@ import com.putl.articleservice.api.dto.DraftRepairRunResult;
 import com.putl.articleservice.api.dto.DraftVersionAdoptRequest;
 import com.putl.articleservice.api.dto.FinishDraftRepairRequest;
 import com.putl.articleservice.api.dto.StartDraftRepairRequest;
+import com.putl.articleservice.api.dto.SaveDraftReviewRequest;
 import com.putl.articleservice.mapper.ArticleBookEditionMapper;
 import com.putl.articleservice.mapper.ArticleDraftMapper;
 import com.putl.articleservice.mapper.ArticleDraftRepairRunMapper;
+import com.putl.articleservice.mapper.ArticleDraftReviewMapper;
 import com.putl.articleservice.mapper.ArticleDraftVersionMapper;
 import com.putl.articleservice.model.book.BookManuscript;
 import com.putl.articleservice.model.book.BookManuscript.Chapter;
@@ -19,10 +21,12 @@ import com.putl.articleservice.model.book.BookManuscript.SourceRevision;
 import com.putl.articleservice.model.book.BookManuscript.Term;
 import com.putl.articleservice.model.book.BookManuscript.TermReference;
 import com.putl.articleservice.model.book.BookManuscriptCheck.Code;
+import com.putl.articleservice.model.book.BookChapterEvidence.Origin;
 import com.putl.articleservice.model.book.BookTerminologyFinding;
 import com.putl.articleservice.service.BookManuscriptService;
 import com.putl.articleservice.service.BookEvidenceTrace;
 import com.putl.articleservice.service.DraftService;
+import com.putl.articleservice.service.DraftReviewArchive;
 import com.putl.articleservice.service.RepairEvidenceFixture;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
@@ -48,6 +52,7 @@ import java.util.concurrent.TimeUnit;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -256,6 +261,64 @@ class WritingPersistenceMysqlTest {
                 System.getenv("WRITING_REPAIR_MYSQL_USER"), System.getenv("WRITING_REPAIR_MYSQL_PASSWORD"));
     }
 
+    @Test
+    void refreshesEvidenceOnTheSameVersionAndPreservesTheOldEdition() throws Exception {
+        var datasource = datasource();
+        new ResourceDatabasePopulator(new ClassPathResource("db/migrate-draft-review.sql"),
+                new ClassPathResource("db/migrate-book-edition.sql")).execute(datasource);
+        String firstEdition;
+        try (var context = serviceContext(datasource)) {
+            var drafts = context.getBean(DraftService.class);
+            var archive = context.getBean(DraftReviewArchive.class);
+            var books = context.getBean(BookManuscriptService.class);
+            String claim = "实验只覆盖固定负载。";
+            int draftId = createChapter(drafts, "消费", claim);
+            var first = new RepairEvidenceFixture("audit", draftId, 1, claim, claim, "v1", "试验录：" + claim, claim);
+            var old = new SaveDraftReviewRequest(draftId, 1, 701, first.inputJson(), first.reportJson());
+            assertThrows(IllegalArgumentException.class, () ->
+                    archive.save(new SaveDraftReviewRequest(draftId, 1, 702, first.inputJson(), first.reportJson())));
+            String original = archive.save(old);
+            assertEquals(original, archive.save(old));
+            var chapters = List.of(new Chapter("consumer", "消费", draftId, 1, null, null));
+            var plan = new BookManuscript("queue-audit", "固定负载", List.of(), chapters,
+                    List.of(new SourceRevision(RepairEvidenceFixture.SOURCE, "v1")));
+            var edition = books.freeze(701, plan);
+            firstEdition = edition.editionId();
+            assertEquals(Origin.REVIEW, edition.chapterEvidence().get(0).origin());
+            assertEquals(original, edition.chapterEvidence().get(0).operationId());
+            var updated = new BookManuscript(plan.bookId(), plan.title(), plan.glossary(), chapters,
+                    List.of(new SourceRevision(RepairEvidenceFixture.SOURCE, "v2")));
+            assertEquals(Code.SOURCE_CHANGED, books.check(701, updated).issues().get(0).code());
+            var second = new RepairEvidenceFixture("audit", draftId, 1, claim, claim, "v2", "新版试验录：" + claim, claim);
+            assertNotEquals(original, archive.save(new SaveDraftReviewRequest(draftId, 1, 701, second.inputJson(), second.reportJson())));
+            assertTrue(books.check(701, updated).ready());
+            assertEquals(1, drafts.getDraftDetail(draftId).getCurrentVersionNo());
+            assertEquals(1, candidateCount(new JdbcTemplate(datasource), draftId));
+
+            var candidate = new CreateDraftVersionRequest();
+            candidate.setDraftId(draftId);
+            candidate.setBaseVersionNo(1);
+            candidate.setSourceType("OPTIMIZE");
+            candidate.setTitle("消费");
+            candidate.setContent(claim + " 补充背景。");
+            int next = drafts.createDraftVersion(candidate).getVersionNo();
+            var adoption = new DraftVersionAdoptRequest();
+            adoption.setDraftId(draftId);
+            adoption.setBaseVersionNo(1);
+            adoption.setVersionNo(next);
+            drafts.adoptVersion(adoption);
+            assertThrows(IllegalArgumentException.class, () -> archive.save(old));
+            var current = new BookManuscript(plan.bookId(), plan.title(), List.of(),
+                    List.of(new Chapter("consumer", "消费", draftId, next, null, null)));
+            assertTrue(books.check(701, current).chapterEvidence().isEmpty());
+        }
+        try (var restarted = serviceContext(datasource)) {
+            var books = restarted.getBean(BookManuscriptService.class);
+            assertEquals("v1", books.getEdition(701, firstEdition).chapterEvidence().get(0)
+                    .claims().get(0).evidence().get(0).version());
+        }
+    }
+
     private int createChapter(DraftService drafts, String title, String content) {
         var request = new CreateDraftRequest();
         request.setUserId(701);
@@ -270,6 +333,7 @@ class WritingPersistenceMysqlTest {
     }
 
     private AnnotationConfigApplicationContext serviceContext(DriverManagerDataSource datasource) throws Exception {
+        new ResourceDatabasePopulator(new ClassPathResource("db/migrate-draft-review.sql")).execute(datasource);
         var factory = new MybatisSqlSessionFactoryBean();
         factory.setDataSource(datasource);
         factory.setConfiguration(new MybatisConfiguration());
@@ -278,6 +342,7 @@ class WritingPersistenceMysqlTest {
         configuration.addMapper(ArticleDraftMapper.class);
         configuration.addMapper(ArticleDraftVersionMapper.class);
         configuration.addMapper(ArticleDraftRepairRunMapper.class);
+        configuration.addMapper(ArticleDraftReviewMapper.class);
         configuration.addMapper(ArticleBookEditionMapper.class);
         var template = new SqlSessionTemplate(sessions);
         var context = new AnnotationConfigApplicationContext();
@@ -287,7 +352,10 @@ class WritingPersistenceMysqlTest {
                 template.getMapper(ArticleDraftVersionMapper.class), template.getMapper(ArticleDraftRepairRunMapper.class)));
         context.registerBean(BookManuscriptService.class, () -> new BookManuscriptService(
                 template.getMapper(ArticleDraftMapper.class), template.getMapper(ArticleBookEditionMapper.class),
-                new BookEvidenceTrace(template.getMapper(ArticleDraftRepairRunMapper.class))));
+                new BookEvidenceTrace(template.getMapper(ArticleDraftRepairRunMapper.class),
+                        template.getMapper(ArticleDraftReviewMapper.class))));
+        context.registerBean(DraftReviewArchive.class, () -> new DraftReviewArchive(
+                template.getMapper(ArticleDraftMapper.class), template.getMapper(ArticleDraftReviewMapper.class)));
         context.refresh();
         return context;
     }

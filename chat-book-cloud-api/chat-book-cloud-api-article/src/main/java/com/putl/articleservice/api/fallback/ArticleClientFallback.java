@@ -11,6 +11,7 @@ import com.putl.articleservice.api.dto.DraftRepairRunResult;
 import com.putl.articleservice.api.dto.DraftVersionAdoptRequest;
 import com.putl.articleservice.api.dto.FinishDraftRepairRequest;
 import com.putl.articleservice.api.dto.StartDraftRepairRequest;
+import com.putl.articleservice.api.dto.SaveDraftReviewRequest;
 import fun.amireux.chat.book.framework.common.pojo.CommonResult;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.cloud.openfeign.FallbackFactory;
@@ -70,6 +71,11 @@ public class ArticleClientFallback implements FallbackFactory<ArticleClient> {
 
             @Override
             public CommonResult<DraftRepairRunResult> finishDraftRepair(FinishDraftRepairRequest request) {
+                return CommonResult.error(500, "Article service unavailable");
+            }
+
+            @Override
+            public CommonResult<String> saveDraftReview(SaveDraftReviewRequest request) {
                 return CommonResult.error(500, "Article service unavailable");
             }
 
