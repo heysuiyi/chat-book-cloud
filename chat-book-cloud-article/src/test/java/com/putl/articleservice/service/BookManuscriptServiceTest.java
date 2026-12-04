@@ -12,6 +12,7 @@ import com.putl.articleservice.mapper.entity.ArticleDraftRepairRunDO;
 import com.putl.articleservice.model.book.BookManuscript;
 import com.putl.articleservice.model.book.BookManuscript.Chapter;
 import com.putl.articleservice.model.book.BookManuscript.ChapterReference;
+import com.putl.articleservice.model.book.BookManuscript.FactObservation;
 import com.putl.articleservice.model.book.BookManuscript.SourceRevision;
 import com.putl.articleservice.model.book.BookManuscript.Term;
 import com.putl.articleservice.model.book.BookManuscript.TermReference;
@@ -49,6 +50,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 class BookManuscriptServiceTest {
@@ -154,6 +156,85 @@ class BookManuscriptServiceTest {
                 .andExpect(header().string("Cache-Control", "no-store"))
                 .andExpect(content().contentType("text/markdown;charset=UTF-8"))
                 .andExpect(content().bytes(bytes));
+    }
+
+    @Test
+    void reportsBothAnchorsAndBlocksFreezingWhenTwoChaptersDisagree() throws Exception {
+        String left = "固定负载下 P95 延迟为 40 ms。";
+        String right = "同次测试测得 P95 延迟为 45 ms。";
+        overview.setContent("📨\n" + left);
+        consumer.setContent(right);
+        retry.setContent("突发负载下 P95 延迟为 60 ms。");
+        var manuscript = new BookManuscript("queue", "消息队列实践", List.of(), List.of(
+                factChapter("intro", overview, observation(overview, 1, "fixed", "ms", "40", left)),
+                factChapter("consumer", consumer, observation(consumer, 2, "fixed", "ms", "45", right)),
+                factChapter("retry", retry, observation(retry, 3, "burst", "ms", "60", retry.getContent()))));
+
+        var report = books.check(7, manuscript);
+        assertFalse(report.ready());
+        assertTrue(report.issues().isEmpty());
+        assertEquals(1, report.factConflicts().size());
+        var conflict = report.factConflicts().get(0);
+        assertEquals("p95-latency", conflict.factId());
+        assertEquals(List.of("intro", "consumer"), conflict.occurrences().stream().map(item -> item.chapterId()).toList());
+        var first = conflict.occurrences().get(0);
+        assertEquals(3, first.startOffset());
+        assertEquals(left, overview.getContent().substring(first.startOffset(), first.endOffset()));
+        assertEquals(right, conflict.occurrences().get(1).quote());
+        assertThrows(IllegalArgumentException.class, () -> books.freeze(7, manuscript));
+        verify(editions, never()).insert(any(ArticleBookEditionDO.class));
+
+        UserContext.setUser(UserInfo.builder().userId("7").build());
+        var mvc = MockMvcBuilders.standaloneSetup(new BookManuscriptController(books))
+                .setControllerAdvice(new GlobalExceptionHandler()).build();
+        mvc.perform(post("/article/book/check").contentType(MediaType.APPLICATION_JSON).content(JsonUtil.toJsonString(manuscript)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.ready").value(false))
+                .andExpect(jsonPath("$.data.factConflicts[0].occurrences[1].versionNo").value(2))
+                .andExpect(jsonPath("$.data.factConflicts[0].occurrences[1].quote").value(right));
+    }
+
+    @Test
+    void comparesOnlyMatchingScopesAndUnitsAndTreatsDecimalFormatsAsEqual() {
+        overview.setContent("测得延迟 40 ms。");
+        consumer.setContent("延迟为 +40.00ms。");
+        retry.setContent("延迟记作 40000 μs。");
+        var manuscript = new BookManuscript("queue", "消息队列实践", List.of(), List.of(
+                factChapter("intro", overview, observation(overview, 1, "fixed", "ms", "40", overview.getContent())),
+                factChapter("consumer", consumer, observation(consumer, 2, "fixed", "ms", "+40.00", consumer.getContent())),
+                factChapter("retry", retry, observation(retry, 3, "fixed", "μs", "40000", retry.getContent()))));
+
+        var report = books.check(7, manuscript);
+        assertTrue(report.ready());
+        assertTrue(report.factConflicts().isEmpty());
+    }
+
+    @Test
+    void rejectsStaleAnchorsAndNumbersThatAreOnlyPartOfALargerToken() {
+        overview.setContent("测得延迟 400 ms。");
+        consumer.setContent("延迟以 4e1 ms 记载。");
+        retry.setContent("延迟为 45 ms。");
+        var manuscript = new BookManuscript("queue", "消息队列实践", List.of(), List.of(
+                factChapter("intro", overview, observation(overview, 1, "fixed", "ms", "40", "40")),
+                factChapter("consumer", consumer, observation(consumer, 2, "fixed", "ms", "4", "4e")),
+                factChapter("retry", retry, observation(retry, 2, "fixed", "ms", "45", retry.getContent()),
+                        new FactObservation("p95-latency", "fixed", "ms", "40", 3, 0,
+                                retry.getContent().length(), "延迟为 40 ms。"))));
+
+        var report = books.check(7, manuscript);
+        assertFalse(report.ready());
+        assertEquals(List.of(Code.FACT_VALUE_MISSING, Code.FACT_VALUE_MISSING, Code.FACT_VERSION_CHANGED,
+                Code.FACT_ANCHOR_MISMATCH), report.issues().stream().map(Issue::code).toList());
+        assertTrue(report.factConflicts().isEmpty());
+    }
+
+    private Chapter factChapter(String chapterId, ArticleDraftDO draft, FactObservation... facts) {
+        return new Chapter(chapterId, chapterId, draft.getId(), draft.getCurrentVersionNo(), null, null, List.of(facts));
+    }
+
+    private FactObservation observation(ArticleDraftDO draft, int version, String scope, String unit, String value, String quote) {
+        int start = draft.getContent().indexOf(quote);
+        return new FactObservation("p95-latency", scope, unit, value, version, start, start + quote.length(), quote);
     }
 
     @Test

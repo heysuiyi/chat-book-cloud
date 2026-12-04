@@ -141,9 +141,10 @@ public class BookManuscriptService {
         for (BookChapterEvidence trace : chapterEvidence) {
             checkSources(trace, sourceVersions, issues);
         }
+        var factConflicts = BookFactCheck.find(adopted, ownedDrafts, issues);
         issues.sort(Comparator.comparingInt(issue -> order.get(issue.chapterId())));
-        return new CheckedDrafts(new BookManuscriptCheck(issues.isEmpty(), termRevisions, List.copyOf(issues),
-                List.copyOf(findings), chapterEvidence), ownedDrafts);
+        return new CheckedDrafts(new BookManuscriptCheck(issues.isEmpty() && factConflicts.isEmpty(),
+                termRevisions, List.copyOf(issues), List.copyOf(findings), chapterEvidence, factConflicts), ownedDrafts);
     }
 
     private void checkSources(BookChapterEvidence trace, Map<String, String> sourceVersions, List<Issue> issues) {

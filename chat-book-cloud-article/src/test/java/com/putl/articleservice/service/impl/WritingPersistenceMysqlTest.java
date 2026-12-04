@@ -19,6 +19,7 @@ import com.putl.articleservice.mapper.ArticleDraftVersionMapper;
 import com.putl.articleservice.model.book.BookManuscript;
 import com.putl.articleservice.model.book.BookManuscript.Chapter;
 import com.putl.articleservice.model.book.BookManuscript.ChapterReference;
+import com.putl.articleservice.model.book.BookManuscript.FactObservation;
 import com.putl.articleservice.model.book.BookManuscript.SourceRevision;
 import com.putl.articleservice.model.book.BookManuscript.Term;
 import com.putl.articleservice.model.book.BookManuscript.TermReference;
@@ -365,6 +366,52 @@ class WritingPersistenceMysqlTest {
             assertEquals(1, original.reviewedVersionNo());
             assertEquals("v1", original.claims().get(0).evidence().get(0).version());
         }
+    }
+
+    @Test
+    void freezesCorrectedFactsAndReplaysTheirAnchorsAfterAnotherAdoption() throws Exception {
+        var datasource = datasource();
+        new ResourceDatabasePopulator(new ClassPathResource("db/migrate-draft-repair-run.sql"),
+                new ClassPathResource("db/migrate-book-edition.sql")).execute(datasource);
+        String editionId;
+        BookManuscript corrected;
+        try (var context = serviceContext(datasource)) {
+            var drafts = context.getBean(DraftService.class);
+            var books = context.getBean(BookManuscriptService.class);
+            String firstClaim = "固定负载下 P95 延迟为 40 ms。";
+            String secondClaim = "汇总表中的 P95 延迟为 45 ms。";
+            int first = createChapter(drafts, "实验", firstClaim);
+            int second = createChapter(drafts, "汇总", secondClaim);
+            var firstChapter = factChapter("experiment", first, 1, "40", firstClaim);
+            var conflict = new BookManuscript("facts", "延迟实验", List.of(), List.of(firstChapter,
+                    factChapter("summary", second, 1, "45", secondClaim)));
+            assertEquals(1, books.check(701, conflict).factConflicts().size());
+            assertThrows(IllegalArgumentException.class, () -> books.freeze(701, conflict));
+            assertTrue(books.check(702, conflict).factConflicts().isEmpty());
+
+            String correctedClaim = "汇总表中的 P95 延迟为 40.0 ms。";
+            int next = candidate(drafts, second, 1, "汇总", correctedClaim);
+            adopt(drafts, second, 1, next);
+            corrected = new BookManuscript("facts", "延迟实验", List.of(), List.of(firstChapter,
+                    factChapter("summary", second, next, "40.0", correctedClaim)));
+            editionId = books.freeze(701, corrected).editionId();
+
+            int newer = candidate(drafts, second, next, "汇总", "重写汇总。");
+            adopt(drafts, second, next, newer);
+            assertFalse(books.check(701, corrected).ready());
+        }
+        try (var restarted = serviceContext(datasource)) {
+            var books = restarted.getBean(BookManuscriptService.class);
+            var frozen = books.getEdition(701, editionId);
+            assertEquals(corrected, frozen.manuscript());
+            assertEquals("汇总表中的 P95 延迟为 40.0 ms。",
+                    frozen.manuscript().chapters().get(1).facts().get(0).quote());
+        }
+    }
+
+    private Chapter factChapter(String chapterId, int draftId, int version, String value, String claim) {
+        var observation = new FactObservation("p95-latency", "fixed", "ms", value, version, 0, claim.length(), claim);
+        return new Chapter(chapterId, chapterId, draftId, version, null, null, List.of(observation));
     }
 
     private BookManuscript auditPlan(int draftId, int versionNo, String sourceVersion) {

@@ -37,11 +37,23 @@ public record BookManuscript(String bookId, String title, List<Term> glossary, L
     }
 
     public record Chapter(String chapterId, String title, Integer draftId, Integer versionNo,
-                          List<TermReference> terms, List<ChapterReference> prerequisites) {
+                          List<TermReference> terms, List<ChapterReference> prerequisites,
+                          @JsonInclude(JsonInclude.Include.NON_EMPTY) List<FactObservation> facts) {
         public Chapter {
             terms = snapshot(terms);
             prerequisites = snapshot(prerequisites);
+            facts = snapshot(facts);
         }
+
+        public Chapter(String chapterId, String title, Integer draftId, Integer versionNo,
+                       List<TermReference> terms, List<ChapterReference> prerequisites) {
+            this(chapterId, title, draftId, versionNo, terms, prerequisites, List.of());
+        }
+    }
+
+    /** 作者确认的数值事实，口径和单位由清单统一命名。区间指向原始 Markdown。 */
+    public record FactObservation(String factId, String scope, String unit, String value, Integer versionNo,
+                                  Integer startOffset, Integer endOffset, String quote) {
     }
 
     public record TermReference(String termId, String revision) {
