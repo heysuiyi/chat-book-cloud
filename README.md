@@ -518,11 +518,13 @@ Agent 通过 MySQL 版本对账刷新目录，每次模型调用前也会核对�
 
 #### 模型执行与排队
 
-每个 Agent 实例默认同时执行 16 次模型调用，每家厂商最多 4 次。同一厂商的多个渠道共用名额。单实例最多保留 48 个排队项，指定厂商队列上限 16、自动选择队列上限 16、单用户等待上限 4，单次模型调用最长等待 10 秒。排队期间不占模型执行线程。流式调用在上游退出后归还名额。
+每个 Agent 实例默认同时执行 16 次模型调用。每家厂商默认有 4 个共享许可，同一 Redis 范围内的所有 Agent 实例和该厂商的所有渠道共用。单实例最多保留 48 个排队项，指定厂商队列上限 16、自动选择队列上限 16、单用户等待上限 4，单次模型调用最长等待 10 秒。排队期间不占模型执行线程。流式调用在上游退出后归还名额，实例退出异常时通过租约到期回收。
 
-启用渠道目录后，创作端模型选择器提供「自动选择」。候选来自管理员为各厂商配置的对应任务默认模型。调度优先使用当前占用比例较低的厂商，同等条件优先服务端默认厂商。用户也可以指定模型并在对应厂商等待，省略选择仍走服务端默认配置。聊天和首稿排队时可以停止。同步 HTTP 容量不足或排队超时返回 429。
+启用渠道目录后，创作端模型选择器提供「自动选择」。候选来自管理员为各厂商配置的对应任务默认模型。Redis 在同一次操作中选择剩余许可最多的厂商并领取许可，同等条件优先服务端默认厂商。用户也可以指定模型并在对应厂商等待，省略选择仍走服务端默认配置。聊天和首稿排队时可以停止。同步 HTTP 容量不足或排队超时返回 429，Redis 不可用时返回 503。
 
-使用 `AGENT_MODEL_WORKERS`、`AGENT_MODEL_PROVIDER_CONCURRENCY`、`AGENT_MODEL_QUEUE_CAPACITY`、`AGENT_MODEL_PROVIDER_QUEUE_CAPACITY`、`AGENT_MODEL_AUTO_QUEUE_CAPACITY`、`AGENT_MODEL_USER_QUEUE_CAPACITY` 和 `AGENT_MODEL_QUEUE_WAIT_MS` 调整默认值。单家厂商可通过服务端 `agent.model-dispatch.provider-limits.<厂商 ID>` 覆盖并发。多个 Agent 实例的名额分别计算。共用厂商账户时，应按账户预算给各实例配置限额。
+使用 `AGENT_MODEL_WORKERS`、`AGENT_MODEL_PROVIDER_CONCURRENCY`、`AGENT_MODEL_QUEUE_CAPACITY`、`AGENT_MODEL_PROVIDER_QUEUE_CAPACITY`、`AGENT_MODEL_AUTO_QUEUE_CAPACITY`、`AGENT_MODEL_USER_QUEUE_CAPACITY` 和 `AGENT_MODEL_QUEUE_WAIT_MS` 调整默认值。单家厂商可通过服务端 `agent.model-dispatch.provider-limits.<厂商 ID>` 覆盖并发。共享厂商账户的实例使用同一 Redis 和同一 `AGENT_MODEL_REDIS_SCOPE`，并配置相同的厂商限额。Redis 会拒绝与已登记限额不一致的配置。修改现有范围的限额时，先排空并停掉该范围的所有 Agent，再统一切换到新范围。
+
+许可默认每 5 秒续租，租期 30 秒。续租失败时 Agent 尝试中止上游流，并停止分发新的调用，直到 Redis 可用。实例崩溃后的回收取决于租约，到期回收只恢复 Agent 侧许可。Redis 主节点丢失许可数据或上游没有及时中止时，许可数与厂商侧在途连接可能短暂不一致。
 
 
 - Agent 服务使用独立数据库 `chat_book_agent`

@@ -6,6 +6,7 @@ import com.putl.agentservice.client.engine.ModelTask;
 import com.putl.agentservice.client.engine.ModelTaskContext;
 import com.putl.agentservice.client.engine.catalog.ModelCatalogService;
 import com.putl.agentservice.client.engine.dispatch.ModelCallScheduler;
+import com.putl.agentservice.client.engine.dispatch.InMemoryProviderPermits;
 import com.putl.agentservice.client.engine.dispatch.ModelDispatchException;
 import com.putl.agentservice.client.engine.dispatch.ModelTarget;
 import com.putl.agentservice.client.engine.provider.ModelProvider;
@@ -108,7 +109,8 @@ class ManagedModelDirectoryTest {
         when(provider.id()).thenReturn("deepseek");
         when(provider.execute(any(), eq(settings))).thenReturn(new AiInvocationResult<>("ok", 1, 1, 1, "writer-alias"));
 
-        try (var scheduler = new ModelCallScheduler(new ModelDispatchProperties())) {
+        var limits = new ModelDispatchProperties();
+        try (var scheduler = new ModelCallScheduler(limits, new InMemoryProviderPermits(limits))) {
             var executor = new DefaultModelTaskExecutor(new ModelProviderRegistry(List.of(provider)),
                     new AgentModelProperties(), legacyCatalog, null, Optional.of(directory), scheduler);
             assertEquals("ok", executor.execute(task(), ModelTaskContext.builder().modelSelection(auto).build()).getData());

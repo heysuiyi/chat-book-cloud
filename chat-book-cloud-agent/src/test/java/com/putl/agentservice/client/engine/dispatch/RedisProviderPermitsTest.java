@@ -1,0 +1,151 @@
+package com.putl.agentservice.client.engine.dispatch;
+
+import com.putl.agentservice.client.engine.stream.AgentRunControl;
+import com.putl.agentservice.client.engine.stream.StreamingControl;
+import com.putl.agentservice.config.ModelDispatchProperties;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
+import org.springframework.data.redis.core.StringRedisTemplate;
+
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+@EnabledIfEnvironmentVariable(named = "AGENT_TEST_REDIS_PORT", matches = "[0-9]+")
+@Timeout(20)
+class RedisProviderPermitsTest {
+    @Test
+    void twoInstancesShareProviderCapacityWhileKeepingTheirOwnWorkerLimits() throws Exception {
+        String scope = scope();
+        try (var first = node(scope, 2, 2); var second = node(scope, 1, 2)) {
+            var callers = Executors.newFixedThreadPool(4);
+            var fixedQueued = new CountDownLatch(1);
+            var firstStarted = new CountDownLatch(2);
+            var autoStarted = new CountDownLatch(1);
+            var releaseFirst = new CountDownLatch(1);
+            var releaseAuto = new CountDownLatch(1);
+            var fixed = new AgentRunControl("some-user", 1, "fixed");
+            fixed.observeDispatch(status -> {
+                if (status.phase() == ModelDispatchStatus.Phase.QUEUED) fixedQueued.countDown();
+            });
+            try {
+                var held = List.of(candidate("openai", firstStarted, releaseFirst));
+                var firstCall = callers.submit(() -> first.scheduler().execute(held, false, null, StreamingControl.noop()));
+                var secondCall = callers.submit(() -> first.scheduler().execute(held, false, null, StreamingControl.noop()));
+                assertTrue(firstStarted.await(4, TimeUnit.SECONDS));
+                var fixedCall = callers.submit(() -> second.scheduler().execute(
+                        List.of(new ModelCallScheduler.Candidate<>("openai", "test", ignored -> "fixed")),
+                        false, "some-user", fixed));
+                assertTrue(fixedQueued.await(4, TimeUnit.SECONDS));
+                var autoCall = callers.submit(() -> second.scheduler().execute(List.of(
+                        candidate("openai", autoStarted, releaseAuto), candidate("deepseek", autoStarted, releaseAuto)),
+                        true, "another-user", StreamingControl.noop()));
+                assertTrue(autoStarted.await(4, TimeUnit.SECONDS));
+                assertFalse(fixedCall.isDone());
+
+                releaseFirst.countDown();
+                assertEquals("openai", firstCall.get(4, TimeUnit.SECONDS));
+                assertEquals("openai", secondCall.get(4, TimeUnit.SECONDS));
+                assertFalse(fixedCall.isDone(), "The second instance still uses its only worker");
+                releaseAuto.countDown();
+                assertEquals("deepseek", autoCall.get(4, TimeUnit.SECONDS));
+                assertEquals("fixed", fixedCall.get(4, TimeUnit.SECONDS));
+            } finally {
+                releaseFirst.countDown();
+                releaseAuto.countDown();
+                callers.shutdownNow();
+            }
+        }
+    }
+
+    @Test
+    void runningLeasesRenewAndADeadOwnerExpiresWithoutRevokingItsReplacement() throws Exception {
+        String scope = scope();
+        try (var first = node(scope, 1, 1); var second = node(scope, 1, 1)) {
+            var abandoned = first.permits().tryAcquire(List.of("openai"), () -> {}).orElseThrow();
+            Thread.sleep(850);
+            assertTrue(abandoned.isUsable());
+            assertTrue(second.permits().tryAcquire(List.of("openai"), () -> {}).isEmpty());
+
+            first.permits().stopRenewal();
+            var replacement = awaitPermit(second.permits());
+            try (replacement) {
+                abandoned.close();
+                assertTrue(replacement.isUsable());
+                assertTrue(second.permits().tryAcquire(List.of("openai"), () -> {}).isEmpty());
+            }
+            try (var afterRelease = second.permits().tryAcquire(List.of("openai"), () -> {}).orElseThrow()) {
+                assertEquals("openai", afterRelease.providerId());
+            }
+        }
+    }
+
+    @Test
+    void differentlyConfiguredInstancesCannotRaiseAnExistingGlobalLimit() {
+        String scope = scope();
+        try (var first = node(scope, 1, 1); var second = node(scope, 1, 2);
+             var lease = first.permits().tryAcquire(List.of("openai"), () -> {}).orElseThrow()) {
+            var failure = assertThrows(ModelDispatchException.class,
+                    () -> second.permits().tryAcquire(List.of("openai"), () -> {}));
+            assertEquals(ModelDispatchException.Code.MODEL_EXECUTOR_UNAVAILABLE, failure.code());
+        }
+    }
+
+    private static ProviderPermits.Lease awaitPermit(RedisProviderPermits permits) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(4);
+        do {
+            var acquired = permits.tryAcquire(List.of("openai"), () -> {});
+            if (acquired.isPresent()) return acquired.get();
+            Thread.sleep(30);
+        } while (deadline - System.nanoTime() > 0);
+        throw new AssertionError("Abandoned model lease did not expire");
+    }
+
+    private static ModelCallScheduler.Candidate<String> candidate(String provider, CountDownLatch started,
+                                                                   CountDownLatch release) {
+        return new ModelCallScheduler.Candidate<>(provider, "test", control -> {
+            started.countDown();
+            try {
+                assertTrue(release.await(6, TimeUnit.SECONDS));
+                return provider;
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+                throw new AssertionError(ex);
+            }
+        });
+    }
+
+    private static String scope() {
+        return "test-" + UUID.randomUUID();
+    }
+
+    private static Node node(String scope, int workers, int providerConcurrency) {
+        var redis = new LettuceConnectionFactory("127.0.0.1", Integer.parseInt(System.getenv("AGENT_TEST_REDIS_PORT")));
+        redis.afterPropertiesSet();
+        var props = new ModelDispatchProperties();
+        props.setRedisScope(scope);
+        props.setWorkers(workers);
+        props.setProviderConcurrency(providerConcurrency);
+        props.setLeaseMs(600);
+        props.setRenewalMs(100);
+        props.setCapacityPollMs(25);
+        var permits = new RedisProviderPermits(new StringRedisTemplate(redis), props);
+        return new Node(redis, permits, new ModelCallScheduler(props, permits));
+    }
+
+    private record Node(LettuceConnectionFactory redis, RedisProviderPermits permits, ModelCallScheduler scheduler)
+            implements AutoCloseable {
+        @Override
+        public void close() {
+            scheduler.close();
+            permits.stopRenewal();
+            redis.destroy();
+        }
+    }
+}

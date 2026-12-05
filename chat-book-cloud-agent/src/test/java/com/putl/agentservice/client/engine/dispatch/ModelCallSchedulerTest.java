@@ -189,7 +189,7 @@ class ModelCallSchedulerTest {
         limits.setAutoQueueCapacity(queueSize);
         limits.setWaitTimeoutMs(waitMs);
         if (size == 6) limits.setProviderLimits(Map.of("deepseek", 3));
-        return new ModelCallScheduler(limits);
+        return new ModelCallScheduler(limits, new InMemoryProviderPermits(limits));
     }
 
     private ModelCallScheduler.Candidate<String> candidate(String provider, Function<StreamingControl, String> work) {

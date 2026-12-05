@@ -61,6 +61,10 @@ agent:
     auto-queue-capacity: ${AGENT_MODEL_AUTO_QUEUE_CAPACITY:16}
     user-queue-capacity: ${AGENT_MODEL_USER_QUEUE_CAPACITY:4}
     wait-timeout-ms: ${AGENT_MODEL_QUEUE_WAIT_MS:10000}
+    redis-scope: ${AGENT_MODEL_REDIS_SCOPE:chatbook}
+    lease-ms: ${AGENT_MODEL_LEASE_MS:30000}
+    renewal-ms: ${AGENT_MODEL_LEASE_RENEWAL_MS:5000}
+    capacity-poll-ms: ${AGENT_MODEL_CAPACITY_POLL_MS:100}
   chat:
     recent-window-size: ${AGENT_CHAT_RECENT_WINDOW_SIZE:12}
     recent-window-ttl-minutes: ${AGENT_CHAT_RECENT_WINDOW_TTL_MINUTES:30}
