@@ -23,7 +23,7 @@ class ToolRegistryTest {
         assertTrue(draft.containsAll(Set.of("open_draft_editor", "read_writing_plan", "delete_article_draft", "publish_article_draft")));
         assertFalse(draft.contains("start_article_draft"));
         assertFalse(draft.contains("list_published_articles"));
-        assertEquals(Set.of("save_writing_plan", "read_writing_plan", "read_article_draft", "unpublish_article"),
+        assertEquals(Set.of("update_writing_plan", "read_writing_plan", "read_article_draft", "unpublish_article"),
                 names(new Resources(true, DraftState.PUBLISHED, true)));
         assertEquals(Set.of("save_writing_plan", "read_article_draft"),
                 names(new Resources(false, DraftState.PENDING_REVIEW, true)));
@@ -31,6 +31,13 @@ class ToolRegistryTest {
                 names(new Resources(false, DraftState.UNPUBLISHED, true)));
         assertEquals(Set.of("save_writing_plan"), names(new Resources(false, DraftState.DELETED, true)));
         assertEquals(Set.of("save_writing_plan"), names(new Resources(false, DraftState.UNAVAILABLE, false)));
+    }
+
+    @Test
+    void planToolsDistinguishCreationFromReadingAndUpdating() {
+        assertEquals(Set.of("save_writing_plan"), names(new Resources(false, DraftState.UNAVAILABLE, false)));
+        assertEquals(Set.of("read_writing_plan", "update_writing_plan"),
+                names(new Resources(true, DraftState.UNAVAILABLE, false)));
     }
 
     @Test

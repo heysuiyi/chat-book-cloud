@@ -71,27 +71,10 @@ public class ModelResponseParser {
             return AgentAssistantMessage.builder().messageType(AgentMessageTypeConstants.PROJECT_CANDIDATE)
                     .content(parsed.getContent().trim()).build();
         }
-        if (AgentMessageTypeConstants.FIRST_DRAFT_PROPOSAL.equals(parsed.getMessageType())) {
-            if (allowConversationActions && isControlEnvelope(rawText)
-                    && parsed.getPayload() == null && parsed.getPlanProposal() == null && !parsed.isUpdateNotebook()
-                    && !StringUtils.hasText(parsed.getContent())) {
-                return AgentAssistantMessage.builder().messageType(AgentMessageTypeConstants.FIRST_DRAFT_PROPOSAL).build();
-            }
-            return normalizeStructuredChat(parsed, "可以在写作计划中查看首稿所需的大纲。");
-        }
-        if (AgentMessageTypeConstants.ARTICLE_OUTLINE.equals(parsed.getMessageType())) {
-            if (allowConversationActions && isControlEnvelope(rawText)
-                    && parsed.getPayload() == null && !parsed.isUpdateNotebook()
-                    && !StringUtils.hasText(parsed.getContent()) && parsed.getPlanProposal() != null) {
-                return AgentAssistantMessage.builder().messageType(AgentMessageTypeConstants.ARTICLE_OUTLINE)
-                        .planProposal(parsed.getPlanProposal()).build();
-            }
-            return normalizeStructuredChat(parsed, "本轮未生成完整的大纲。");
-        }
         if (AgentMessageTypeConstants.READ_CURRENT_DRAFT.equals(parsed.getMessageType())) {
             // 内部动作没有可见预览，只有完整的控制回执可以触发读取。
             if (allowConversationActions && isControlEnvelope(rawText)
-                    && parsed.getPayload() == null && parsed.getPlanProposal() == null && !parsed.isUpdateNotebook()
+                    && parsed.getPayload() == null && !parsed.isUpdateNotebook()
                     && !StringUtils.hasText(parsed.getContent())) {
                 return AgentAssistantMessage.builder().messageType(AgentMessageTypeConstants.READ_CURRENT_DRAFT).build();
             }

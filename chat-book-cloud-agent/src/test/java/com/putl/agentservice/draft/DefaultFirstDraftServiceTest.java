@@ -503,7 +503,8 @@ class DefaultFirstDraftServiceTest {
                         null, List.of("send")),
                 new BookWritingPlan.Chapter("case", "案例", "应用概念", List.of("综合案例"), null, List.of("retry"))));
         var books = new BookDraftService(writingPlans, service, articleClient,
-                new DraftEvidenceReview(sectionEngine, evidenceTask));
+                new DraftEvidenceReview(sectionEngine, evidenceTask),
+                org.mockito.Mockito.mock(com.putl.agentservice.notebook.PlanDocumentService.class));
         var plans = books.preview(book).chapters();
         Map<Integer, AgentSessionDO> chapterSessions = Map.of(
                 11, AgentSessionDO.builder().id(11).userId(1).build(),

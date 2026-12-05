@@ -12,7 +12,6 @@ import {
     AGENT_SCENE_TYPE,
     adoptAgentDraftVersion,
     buildStreamingDraftPreview,
-    clearAgentGenerationIntent,
     confirmProjectCandidate as confirmProjectCandidateRequest,
     createAgentSession,
     decideAgentTool,
@@ -641,14 +640,6 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         writingNotebook.value = next;
     };
 
-    const refreshWritingNotebook = async (id) => {
-        try {
-            const detail = await getAgentSessionDetail(id);
-            if (sessionId.value === id) applyWritingNotebook(detail.writingNotebook);
-        } catch (error) {
-            console.error('Failed to refresh the writing plan:', error);
-        }
-    };
 
     const resolveAgentSocketUrl = () => {
         const wsUrl = formatWsUrl(API_CONFIG.baseURL);
@@ -1205,9 +1196,6 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         }
     };
 
-    const canGenerateFirstDraft = computed(() => writingNotebook.value?.mode === 'WRITING'
-        && Boolean(writingNotebook.value.planVersion) && !draft.value?.draftId);
-
     const startDraftGeneration = async (request) => {
         const { sessionId: targetSessionId } = request;
         if (generatingDraft.value || targetSessionId !== sessionId.value
@@ -1235,29 +1223,6 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         }
     };
 
-    const createDraftFromSession = async (generationMode) => {
-        if (generatingDraft.value) return;
-        if (!sessionId.value) {
-            notify.warning('请先开始一段主题讨论');
-            return;
-        }
-        if (deletingSessionId.value === sessionId.value) return;
-        if (chatting.value) {
-            notify.warning('当前回复尚未完成，请稍后再生成初稿');
-            return;
-        }
-        if (!canGenerateFirstDraft.value) {
-            notify.warning('请先确认要用于首稿的计划书版本');
-            return;
-        }
-
-        return startDraftGeneration({
-            sessionId: sessionId.value,
-            planVersion: writingNotebook.value.planVersion,
-            ...(generationMode ? { generationMode } : {})
-        });
-    };
-
     const decideWorkspaceTool = async (proposal, approved, files, finalConfirmation = false) => {
         const currentSessionId = sessionId.value;
         if (proposal.sessionId !== currentSessionId || deletingSessionId.value === currentSessionId) return false;
@@ -1267,13 +1232,13 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         if (!approved) return true;
         if (result?.requiresSecondConfirmation) return result;
         if (proposal.tool !== 'start_article_draft') {
-            if (['save_writing_plan', 'read_writing_plan'].includes(proposal.tool)
+            if (['save_writing_plan', 'read_writing_plan', 'update_writing_plan'].includes(proposal.tool)
                 && typeof result?.modelResult?.markdown === 'string') {
                 openPlanDocument.value = { ...result.modelResult, sessionId: currentSessionId };
             }
             await sendMessage('', proposal.approvalId);
             if (result?.editorDraft?.articleId && sessionId.value === currentSessionId) {
-                clearAgentGenerationIntent();
+
                 await router.push({ name: 'Edit', params: { id: result.editorDraft.articleId } });
             }
             return true;
@@ -1548,7 +1513,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             notify.warning('请先生成一个草稿版本');
             return;
         }
-        clearAgentGenerationIntent();
+
         if (!finalDraft.articleId) {
             notify.warning('草稿尚未关联文章');
             return;
@@ -1638,7 +1603,6 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         writingNotebook,
         applyWritingNotebook,
         openPlanDocument,
-        refreshWritingNotebook,
         currentScene,
         nextScene,
         draftReadiness,
@@ -1702,7 +1666,6 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         sendMessage,
         interruptChat,
         submitInteractiveForm,
-        createDraftFromSession,
         decideWorkspaceTool,
         optimizeCurrentDraft,
         prepareProjectCandidate,

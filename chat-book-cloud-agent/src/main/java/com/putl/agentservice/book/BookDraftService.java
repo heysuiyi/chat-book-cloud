@@ -1,6 +1,7 @@
 package com.putl.agentservice.book;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.putl.agentservice.book.BookWritingPlan.PrerequisiteVersion;
 import com.putl.agentservice.draft.DraftEvidenceReview;
 import com.putl.agentservice.draft.FirstDraftService;
@@ -12,6 +13,7 @@ import com.putl.agentservice.model.vo.DraftGenerateResponse;
 import com.putl.agentservice.model.vo.DraftReviewReport;
 import com.putl.agentservice.model.vo.WritingPlan;
 import com.putl.agentservice.notebook.WritingPlanService;
+import com.putl.agentservice.notebook.PlanDocumentService;
 import com.putl.articleservice.api.ArticleClient;
 import com.putl.articleservice.api.dto.DraftDetailDTO;
 import fun.amireux.chat.book.framework.common.context.UserContext;
@@ -32,13 +34,15 @@ public class BookDraftService {
     private static final int MAX_EXCERPT_LENGTH = 24_000;
 
     private final WritingPlanService writingPlans;
+    private final PlanDocumentService planDocuments;
     private final FirstDraftService firstDrafts;
     private final ArticleClient articles;
     private final DraftEvidenceReview evidenceReview;
 
     public BookDraftService(WritingPlanService writingPlans, FirstDraftService firstDrafts, ArticleClient articles,
-                            DraftEvidenceReview evidenceReview) {
+                            DraftEvidenceReview evidenceReview, PlanDocumentService planDocuments) {
         this.writingPlans = writingPlans;
+        this.planDocuments = planDocuments;
         this.firstDrafts = firstDrafts;
         this.articles = articles;
         this.evidenceReview = evidenceReview;
@@ -100,7 +104,7 @@ public class BookDraftService {
         String chapterId = required(request.chapterId(), "章节 ID");
         ChapterPlan chapter = chapter(preview, chapterId);
         String userId = UserContext.getUserId();
-        requireChapterPlan(chapter, request.sessionId(), request.planVersion(), userId);
+        AgentSessionDO session = requireChapterPlan(chapter, request.sessionId(), request.planVersion(), userId);
         for (PrerequisiteVersion version : chapter.prerequisites()) {
             verifyPrerequisite(version, chapter(preview, version.chapterId()), userId);
         }
@@ -108,7 +112,9 @@ public class BookDraftService {
         draftRequest.setSessionId(request.sessionId());
         draftRequest.setPlanVersion(request.planVersion());
         draftRequest.setGenerationMode(GenerateDraftRequest.GenerationMode.SECTIONAL);
-        DraftGenerateResponse draft = firstDrafts.generateDraft(draftRequest);
+        DraftGenerateResponse draft = hasChapterDocument(session.getId(), request.planVersion(), userId)
+                ? firstDrafts.generateChapterDraft(draftRequest, chapter.plan())
+                : firstDrafts.generateDraft(draftRequest);
         return new ChapterDraft(preview.bookId(), chapterId, chapter.title(), request.sessionId(),
                 draft.getPlanVersion(), draft.getDraftId(), draft.getVersionNo(), chapter.prerequisiteChapterIds(),
                 chapter.prerequisites());
@@ -168,14 +174,25 @@ public class BookDraftService {
 
     private AgentSessionDO requireChapterPlan(ChapterPlan chapter, Integer sessionId, Integer planVersion, String userId) {
         if (!positive(sessionId) || !positive(planVersion)) {
-            throw new IllegalArgumentException("请提交本章的会话 ID 和确认版计划");
+            throw new IllegalArgumentException("请提交本章的会话 ID 和计划文档版本");
         }
         AgentSessionDO session = writingPlans.requireOwnedSession(sessionId, userId);
-        WritingPlan confirmed = writingPlans.requireConfirmedPlan(session, planVersion);
-        if (!chapter.plan().equals(confirmed)) {
+        var document = planDocuments.findVersion(sessionId, userId, planVersion);
+        if (document != null) {
+            if (!chapter.markdown().equals(document.markdown())) {
+                throw new IllegalArgumentException("计划文档与书级计划投影不一致：" + chapter.chapterId());
+            }
+            return session;
+        }
+        // 已有书稿仍需校验保存时的来源。新章节通过 Markdown 工具保存预览提供的文档。
+        if (!chapter.plan().equals(writingPlans.requireConfirmedPlan(session, planVersion))) {
             throw new IllegalArgumentException("确认版计划与书级计划投影不一致：" + chapter.chapterId());
         }
         return session;
+    }
+
+    private boolean hasChapterDocument(Integer sessionId, Integer planVersion, String userId) {
+        return planDocuments.findVersion(sessionId, userId, planVersion) != null;
     }
 
     private DraftDetailDTO requireReviewTarget(ChapterPlan chapter, AgentSessionDO session, Integer draftId,
@@ -238,9 +255,12 @@ public class BookDraftService {
     private DraftDetailDTO verifyPrerequisite(PrerequisiteVersion version, ChapterPlan chapter, String userId) {
         DraftDetailDTO draft = requireOwnedDraft(version.draftId(), userId, "前置章稿不可访问：" + chapter.chapterId());
         var session = writingPlans.requireOwnedSession(draft.getSourceSessionId(), userId);
+        var document = positive(draft.getSourcePlanVersion())
+                ? planDocuments.findVersion(session.getId(), userId, draft.getSourcePlanVersion()) : null;
         var notebook = writingPlans.snapshot(session);
-        if (!version.draftId().equals(session.getTargetDraftId()) || notebook.mode() != NotebookMode.WRITING
-                || !chapter.plan().equals(notebook.plan())) {
+        boolean matchingPlan = document == null ? notebook.mode() == NotebookMode.WRITING && chapter.plan().equals(notebook.plan())
+                : chapter.markdown().equals(document.markdown());
+        if (!version.draftId().equals(session.getTargetDraftId()) || !matchingPlan) {
             throw new IllegalArgumentException("前置稿与该章确认计划不匹配：" + chapter.chapterId());
         }
         if (!version.versionNo().equals(draft.getCurrentVersionNo())) {
@@ -315,6 +335,10 @@ public class BookDraftService {
     public record ChapterPlan(String chapterId, String title, String goal, List<String> prerequisiteChapterIds,
                               @JsonInclude(JsonInclude.Include.NON_EMPTY) List<PrerequisiteVersion> prerequisites,
                               WritingPlan plan) {
+        @JsonProperty("markdown")
+        public String markdown() {
+            return PlanDocumentService.render(plan);
+        }
     }
 
     public record GenerateChapterRequest(BookWritingPlan book, String chapterId, Integer sessionId, Integer planVersion) {

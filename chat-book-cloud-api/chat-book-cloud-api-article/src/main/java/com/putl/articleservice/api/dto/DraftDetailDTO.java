@@ -14,6 +14,7 @@ public class DraftDetailDTO {
     private Integer articleId;
     private Integer userId;
     private Integer sourceSessionId;
+    private Integer sourcePlanVersion;
     private String title;
     private String summary;
     private String content;

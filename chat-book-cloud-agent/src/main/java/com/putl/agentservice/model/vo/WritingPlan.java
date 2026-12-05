@@ -1,7 +1,6 @@
 package com.putl.agentservice.model.vo;
 
 import java.util.List;
-import java.util.stream.Stream;
 
 /**
  * 计划书内容。各列表按用户看到的顺序存放，不包含模型运行状态。
@@ -24,14 +23,6 @@ public record WritingPlan(String goal, String audience, List<String> outline, Li
         materials = cleanList(materials);
         styleRules = cleanList(styleRules);
         openQuestions = cleanList(openQuestions);
-    }
-
-    /** 将聊天模型产出的结构化摘要投影成用户可编辑的计划字段。 */
-    public static WritingPlan fromNotebook(NotebookSummary notebook) {
-        return new WritingPlan(notebook.getGoal(), notebook.getAudience(), notebook.getOutline(),
-                Stream.concat(cleanList(notebook.getFacts()).stream(), cleanList(notebook.getKnowledgePoints()).stream())
-                        .distinct().toList(),
-                notebook.getStyleRules(), notebook.getOpenQuestions());
     }
 
     private static String clean(String text) {

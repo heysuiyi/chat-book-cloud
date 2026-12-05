@@ -3,7 +3,6 @@ package com.putl.agentservice.chat;
 import com.putl.agentservice.notebook.WritingPlanService;
 import com.putl.agentservice.tool.ToolExecutor;
 import com.putl.agentservice.tool.DraftTools;
-import com.putl.agentservice.tool.PlanTools;
 import com.putl.agentservice.client.ModelTaskGateway;
 import com.putl.agentservice.client.engine.response.ModelResponseParser;
 import com.putl.agentservice.runtime.WritingAgentRuntime;
@@ -19,7 +18,6 @@ import com.putl.agentservice.client.engine.ModelTaskContext;
 import com.putl.agentservice.enums.NotebookMode;
 import com.putl.agentservice.model.vo.WritingNotebook;
 import com.putl.agentservice.model.vo.WritingPlan;
-import com.putl.agentservice.model.dto.UpdateWritingPlanRequest;
 import com.putl.agentservice.mapper.AgentMessageMapper;
 import com.putl.agentservice.mapper.entity.AgentMessageDO;
 import com.putl.agentservice.mapper.entity.AgentSessionDO;
@@ -154,22 +152,21 @@ class DefaultAgentChatServiceTest {
     }
 
     @Test
-    void legacyOutlineActionRequestsApprovalBeforeSaving() {
-        var plan = new WritingPlan("城市骑行", "", List.of("准备路线"), null, null, null);
+    void planToolRequestsApprovalBeforeSaving() {
+        var reply = new ModelResponseParser().parseConversation("""
+                <agent_final>{"messageType":"tool_call","toolCall":{"name":"save_writing_plan","markdown":"# 城市骑行"}}</agent_final>
+                """);
         when(modelTaskGateway.chat(any(ModelTaskContext.class), any(), any(StreamingControl.class)))
-                .thenReturn(new AiInvocationResult<>(AgentAssistantMessage.builder()
-                        .messageType(AgentMessageTypeConstants.ARTICLE_OUTLINE).planProposal(plan).build(), 1, 1, 1, "test"));
-        var call = new AgentAssistantMessage.DraftToolCall(PlanTools.SAVE_WRITING_PLAN, plan);
+                .thenReturn(new AiInvocationResult<>(reply, 1, 1, 1, "test"));
+        var call = reply.getToolCall();
         when(tools.propose(call, "u-1", 101)).thenReturn(
-                new ToolExecutor.DraftProposal("plan-approval", call.name(), "保存写作计划", 101, plan));
+                new ToolExecutor.DraftProposal("plan-approval", call.name(), "保存写作计划", 101, null));
         var request = new AgentChatRequest();
         request.setSessionId(101);
         request.setContent("整理一份大纲");
 
         service.chatByWebSocket("u-1", request);
 
-        verify(writingPlans, never()).propose(any(), any());
-        verify(writingPlans, never()).save(any(), any());
         ArgumentCaptor<AgentMessageDO> rows = ArgumentCaptor.forClass(AgentMessageDO.class);
         verify(agentMessageMapper, times(2)).insert(rows.capture());
         assertEquals(AgentMessageTypeConstants.TOOL_APPROVAL, rows.getValue().getMessageType());
@@ -433,7 +430,7 @@ class DefaultAgentChatServiceTest {
         AgentChatRequest request = new AgentChatRequest();
         request.setSessionId(101);
         request.setContent("按项目资料重写结论，保留时延条件");
-        var call = new AgentAssistantMessage.DraftToolCall(DraftTools.PROJECT_REVISION, null, request.getContent());
+        var call = new AgentAssistantMessage.DraftToolCall(DraftTools.PROJECT_REVISION, request.getContent());
         when(tools.propose(call, "u-1", 101)).thenReturn(new ToolExecutor.DraftProposal(
                 "project-approval", call.name(), "使用项目资料改稿", 101, null, 4, request.getContent(),
                 null, 2, null, null, null, null, null, null));
@@ -534,18 +531,6 @@ class DefaultAgentChatServiceTest {
         assertEquals(AgentSceneType.DRAFT, response.getNextScene());
         assertEquals(DraftReadiness.READY, response.getDraftReadiness());
 
-        verify(writingPlans, org.mockito.Mockito.never()).save(any(), any());
-        when(agentConversationWindowService.getRecentMessages(101)).thenReturn(savedMessages);
-        NotebookSummary outline = NotebookSummary.builder().goal("写作主题").outline(List.of("开篇案例", "核心观点")).build();
-        when(modelTaskGateway.summarizeNotebook(any(ModelTaskContext.class)))
-                .thenReturn(new AiInvocationResult<>(outline, 0, 0, 0, "test"));
-        WritingPlan plan = WritingPlan.fromNotebook(outline);
-        UpdateWritingPlanRequest expected = new UpdateWritingPlanRequest(101, 0, plan);
-        WritingNotebook generated = new WritingNotebook(NotebookMode.CHAT, 1, plan);
-        when(writingPlans.save(expected, "u-1")).thenReturn(generated);
-
-        assertEquals(generated, service.generatePlan(101, 0, null, "u-1"));
-        verify(writingPlans).save(expected, "u-1");
     }
 
     @Test

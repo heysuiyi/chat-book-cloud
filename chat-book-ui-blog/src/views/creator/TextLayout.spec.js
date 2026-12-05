@@ -46,8 +46,6 @@ vi.mock('@/views/creator/_domain/agent.js', () => ({
     buildStreamingDraftPreview: vi.fn(() => null),
     loadAgentDraftImport: vi.fn(() => null),
     clearAgentDraftImport: vi.fn(),
-    loadAgentGenerationIntent: vi.fn(() => null),
-    clearAgentGenerationIntent: vi.fn(),
     extractArticleSummary: vi.fn(() => Promise.resolve({ summary: 'AI 摘要' }))
 }));
 

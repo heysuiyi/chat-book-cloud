@@ -9,8 +9,6 @@ const {
     mockRouter,
     mockLoadAgentDraftImport,
     mockClearAgentDraftImport,
-    mockLoadAgentGenerationIntent,
-    mockClearAgentGenerationIntent,
     mockSocketSend,
     mockSocketClose,
     mockSetContent,
@@ -22,8 +20,6 @@ const {
     },
     mockLoadAgentDraftImport: vi.fn(() => null),
     mockClearAgentDraftImport: vi.fn(),
-    mockLoadAgentGenerationIntent: vi.fn(() => null),
-    mockClearAgentGenerationIntent: vi.fn(),
     mockSocketSend: vi.fn(() => true),
     mockSocketClose: vi.fn(),
     mockSetContent: vi.fn(),
@@ -80,12 +76,9 @@ vi.mock('@/views/article/_domain/article.js', () => ({
 }));
 
 vi.mock('@/views/creator/_domain/agent.js', () => ({
-    SECTIONAL_FIRST_DRAFT_MODE: 'SECTIONAL',
     buildStreamingDraftPreview: vi.fn(() => null),
     loadAgentDraftImport: mockLoadAgentDraftImport,
     clearAgentDraftImport: mockClearAgentDraftImport,
-    loadAgentGenerationIntent: mockLoadAgentGenerationIntent,
-    clearAgentGenerationIntent: mockClearAgentGenerationIntent,
     extractArticleSummary: vi.fn(() => Promise.resolve({ summary: 'AI 摘要' }))
 }));
 
@@ -211,50 +204,4 @@ describe('Text.vue Three-Column Layout', () => {
         expect(mockSetContent).toHaveBeenCalledWith('<p>导入内容</p>', false);
     });
 
-    it('shows generation banner when entering from agent discussion flow', async () => {
-        wrapper.unmount();
-        mockLoadAgentGenerationIntent.mockReturnValue({ sessionId: 12 });
-
-        wrapper = mount(Text);
-        await flushPromises();
-
-        expect(mockClearAgentGenerationIntent).toHaveBeenCalled();
-        expect(wrapper.find('.ai-generation-banner').exists()).toBe(true);
-        expect(wrapper.text()).toContain('停止生成');
-    });
-
-    it('passes the sectional generation intent through to the editor socket', async () => {
-        wrapper.unmount();
-        mockLoadAgentGenerationIntent.mockReturnValue({ sessionId: 12, planVersion: 5, generationMode: 'SECTIONAL' });
-
-        wrapper = mount(Text);
-        await flushPromises();
-
-        expect(mockSocketSend).toHaveBeenCalledWith(AGENT_RUNTIME_COMMAND.ARTIFACT_GENERATE,
-            { sessionId: 12, planVersion: 5, generationMode: 'SECTIONAL' });
-    });
-
-    it('passes the confirmed tool approval to the editor socket', async () => {
-        wrapper.unmount();
-        const intent = { sessionId: 12, planVersion: 5, approvalId: 'confirmed-tool' };
-        mockLoadAgentGenerationIntent.mockReturnValue(intent);
-
-        wrapper = mount(Text);
-        await flushPromises();
-
-        expect(mockSocketSend).toHaveBeenCalledWith(AGENT_RUNTIME_COMMAND.ARTIFACT_GENERATE, intent);
-    });
-
-    it('sends backend stop request when stopping agent generation', async () => {
-        wrapper.unmount();
-        mockLoadAgentGenerationIntent.mockReturnValue({ sessionId: 12 });
-
-        wrapper = mount(Text);
-        await flushPromises();
-
-        await wrapper.find('.stop-generation-btn').trigger('click');
-
-        expect(mockSocketSend).toHaveBeenCalledWith(AGENT_RUNTIME_COMMAND.ARTIFACT_STOP, { sessionId: 12 });
-        expect(wrapper.text()).toContain('已停止生成');
-    });
 });

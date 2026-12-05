@@ -39,7 +39,7 @@
                 />
                 <div class="toolbar-meta">
                     <div class="status-bar">
-                        <div class="status-indicator" :class="{ 'saving': saveState === 'saving' || aiGenerating }"></div>
+                        <div class="status-indicator" :class="{ 'saving': saveState === 'saving' }"></div>
                         <span class="status-text">{{ statusText }}</span>
                     </div>
                     <div class="word-count-chip">
@@ -100,63 +100,30 @@
             ></div>
 
             <div class="layout-content" :class="{ 'is-dragging': dragging }" :style="{ width: contentWidth + '%' }">
-                <div class="scroll-area" ref="scrollAreaRef" @scroll="handleEditorScroll">
+                <div class="scroll-area">
                     <div class="main-content">
-                        <div
-                            v-if="aiGenerating || aiGenerationStopped"
-                            class="ai-generation-banner"
-                            :class="{ 'is-stopped': aiGenerationStopped }"
-                        >
-                            <div class="ai-generation-banner__copy">
-                                <span class="ai-generation-banner__eyebrow">
-                                    {{ aiGenerationStopped ? '已停止生成' : 'AI 初稿生成中' }}
-                                </span>
-                                <strong>{{ statusText }}</strong>
-                                <p>
-                                    {{
-                                        aiGenerationStopped
-                                            ? '已保留当前内容，正文已经完全交还给你。'
-                                            : '正文会按稳定段落流式进入编辑器。你现在可以先构思标题和摘要。'
-                                    }}
-                                </p>
-                            </div>
-                            <div class="ai-generation-banner__actions">
-                                <button
-                                    v-if="aiGenerating && !autoScrollEnabled"
-                                    class="scroll-follow-chip"
-                                    type="button"
-                                    @click="resumeAutoScroll"
-                                >
-                                    回到底部继续跟随
-                                </button>
-                                <UiButton v-if="aiGenerating" class="stop-generation-btn" @click="handleStopGeneration">
-                                    停止生成
-                                </UiButton>
-                            </div>
-                        </div>
-
                         <div class="title-area">
                             <input
                                 type="text"
                                 v-model="title"
                                 placeholder="请输入文章标题"
                                 class="title-input"
-                                @input="handleTitleInput"
+
                             />
                         </div>
 
-                        <div class="summary-area" :class="{ 'is-generating': aiGenerating }">
+                        <div class="summary-area">
                             <div class="summary-area__header">
                                 <span class="summary-area__label">文章摘要</span>
                                 <span class="summary-area__hint">
-                                    {{ aiGenerating ? '你手动填写后，AI 不会在结束时覆盖。' : '可先手写摘要，也可在发布前再让 AI 提取。' }}
+                                    可先手写摘要，也可在发布前再让 AI 提取。
                                 </span>
                             </div>
                             <textarea
                                 v-model="publishForm.abstractText"
                                 class="summary-textarea"
                                 placeholder="先写一句你希望文章最终留下的核心结论。"
-                                @input="handleSummaryInput"
+
                             />
                         </div>
 
@@ -165,7 +132,7 @@
                             class="main-content-editor"
                             placeholder="请输入内容..."
                             variant="article"
-                            :editable="editorContentEditable"
+
                             :theme="articleTheme"
                         />
                     </div>
@@ -190,7 +157,7 @@
                     :editor="editor"
                     :title="title"
                     :summary="publishForm.abstractText"
-                    :disabled="aiGenerating"
+
                     @close="toggleRight"
                 />
             </div>
@@ -206,7 +173,7 @@
                     :editor="editor"
                     :title="title"
                     :summary="publishForm.abstractText"
-                    :disabled="aiGenerating"
+
                     @close="toggleRight"
                 />
             </UiOverlay>
@@ -238,7 +205,7 @@
 import UiButton from '@/components/ui/UiButton.vue';
 import UiOverlay from '@/components/ui/UiOverlay.vue';
 import { UiIcon } from '@/components/ui/primitives.js';
-import { nextTick, ref, watch } from 'vue';
+import { ref } from 'vue';
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRouter } from 'vue-router';
 import { useEditorLogic } from './_hooks/useEditorLogic.js';
 import { CATEGORY_NAMES } from '@/constants';
@@ -253,8 +220,6 @@ import { confirmAction } from '@/utils/feedback.js';
 import { FileCheck as DocumentChecked, Send as Promotion, WandSparkles as MagicStick } from '@/components/ui/icons.js';
 
 const containerRef = ref(null);
-const scrollAreaRef = ref(null);
-const autoScrollEnabled = ref(true);
 
 const {
     title,
@@ -274,10 +239,6 @@ const {
     hasUnsavedChanges,
     userId,
     articleId,
-    aiGenerating,
-    aiGenerationStopped,
-    aiRenderTick,
-    editorContentEditable,
     setAuthorTags,
     handleAuthorTagSearch,
     handleCoverUpload,
@@ -292,9 +253,6 @@ const {
     submitSaveDraft,
     confirmPublish,
     clearDraft,
-    stopAgentDraftGeneration,
-    handleUserTitleInput,
-    handleUserSummaryInput
 } = useEditorLogic();
 
 const categoryOptions = CATEGORY_NAMES;
@@ -303,48 +261,6 @@ const router = useRouter();
 
 const handleMouseMove = (event) => {
     onMouseMove(event, containerRef.value);
-};
-
-const isNearBottom = (target) => (target.scrollHeight - target.scrollTop - target.clientHeight) < 48;
-
-const scrollToBottom = async (behavior = 'smooth') => {
-    await nextTick();
-    const target = scrollAreaRef.value;
-    if (!target) return;
-    if (typeof target.scrollTo === 'function') {
-        target.scrollTo({
-            top: target.scrollHeight,
-            behavior
-        });
-        return;
-    }
-    target.scrollTop = target.scrollHeight;
-};
-
-const handleEditorScroll = (event) => {
-    const target = event.target;
-    if (!target || !aiGenerating.value) {
-        return;
-    }
-    autoScrollEnabled.value = isNearBottom(target);
-};
-
-const resumeAutoScroll = () => {
-    autoScrollEnabled.value = true;
-    scrollToBottom();
-};
-
-const handleStopGeneration = () => {
-    stopAgentDraftGeneration();
-    autoScrollEnabled.value = true;
-};
-
-const handleTitleInput = () => {
-    handleUserTitleInput();
-};
-
-const handleSummaryInput = () => {
-    handleUserSummaryInput();
 };
 
 const handleAuthorTagsChange = (value) => {
@@ -427,97 +343,11 @@ onBeforeRouteUpdate(async (to, from) => {
     return true;
 });
 
-watch(aiRenderTick, async () => {
-    if (!aiGenerating.value || !autoScrollEnabled.value) {
-        return;
-    }
-    await scrollToBottom();
-});
-
-watch(aiGenerating, async (isGenerating) => {
-    if (!isGenerating) {
-        return;
-    }
-    autoScrollEnabled.value = true;
-    await scrollToBottom('auto');
-});
 </script>
 
 <style scoped>
 .editor-layout.route-view {
     flex: none;
-}
-
-.ai-generation-banner {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 20px;
-    margin-bottom: 18px;
-    padding: 18px 20px;
-    border-radius: 22px;
-    background:
-        radial-gradient(circle at top right, rgba(209, 96, 61, 0.16), transparent 30%),
-        var(--dark-surface, linear-gradient(135deg, rgba(255, 247, 240, 0.98), rgba(255, 255, 255, 0.96)));
-    border: 1px solid rgba(209, 96, 61, 0.18);
-    box-shadow: 0 18px 36px rgba(19, 39, 63, 0.06);
-}
-
-.ai-generation-banner.is-stopped {
-    background: var(--dark-surface, linear-gradient(135deg, rgba(246, 248, 251, 0.96), rgba(255, 255, 255, 0.98)));
-    border-color: var(--dark-border, rgba(19, 39, 63, 0.12));
-}
-
-.ai-generation-banner__copy {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-}
-
-.ai-generation-banner__copy strong {
-    color: var(--dark-ink, #13273f);
-    font-size: 16px;
-    letter-spacing: -0.02em;
-}
-
-.ai-generation-banner__copy p {
-    margin: 0;
-    color: var(--dark-muted, rgba(19, 39, 63, 0.62));
-    font-size: 13px;
-    line-height: 1.6;
-}
-
-.ai-generation-banner__eyebrow {
-    font-size: 11px;
-    font-weight: 700;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-    color: var(--dark-warm-accent, #d1603d);
-}
-
-.ai-generation-banner__actions {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    flex-shrink: 0;
-}
-
-.scroll-follow-chip {
-    border: none;
-    background: rgba(19, 39, 63, 0.08);
-    color: var(--dark-ink, #13273f);
-    border-radius: 999px;
-    padding: 10px 14px;
-    cursor: pointer;
-    font-size: 12px;
-    font-weight: 600;
-}
-
-.stop-generation-btn {
-    border-radius: 999px;
-    border: 1px solid var(--border-color-light);
-    background: var(--bg-color-white);
-    color: var(--text-color-primary);
 }
 
 .summary-area {
@@ -529,10 +359,6 @@ watch(aiGenerating, async (isGenerating) => {
     box-shadow: var(--box-shadow-base);
 }
 
-.summary-area.is-generating {
-    border-color: var(--dark-border, rgba(209, 96, 61, 0.16));
-    box-shadow: 0 12px 28px rgba(209, 96, 61, 0.08);
-}
 
 .summary-area__header {
     display: flex;
@@ -568,14 +394,10 @@ watch(aiGenerating, async (isGenerating) => {
 }
 
 @media (max-width: 900px) {
-    .ai-generation-banner,
     .summary-area__header {
         flex-direction: column;
     }
 
-    .ai-generation-banner__actions {
-        width: 100%;
-        justify-content: flex-start;
-    }
+
 }
 </style>

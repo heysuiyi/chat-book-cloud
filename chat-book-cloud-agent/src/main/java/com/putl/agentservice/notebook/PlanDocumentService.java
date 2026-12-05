@@ -23,6 +23,11 @@ public class PlanDocumentService {
         return document == null ? new Document(0, "") : document;
     }
 
+    public Document findVersion(Integer sessionId, String userId, Integer version) {
+        plans.requireOwnedSession(sessionId, userId);
+        return documents.findVersion(sessionId, version);
+    }
+
     @Transactional
     public Document save(Integer sessionId, String userId, int expectedVersion, String markdown) {
         if (documents.lockSession(sessionId, userId) == null) throw new IllegalArgumentException("会话不存在或无权限访问");

@@ -38,6 +38,11 @@ public class ToolRegistry {
         return registration(name).resource();
     }
 
+    boolean returnsPlanDocument(String name) {
+        var tool = name == null ? null : TOOLS.get(name);
+        return tool != null && tool.resource() == Resource.PLAN_DOCUMENT;
+    }
+
     public void requireAvailable(String name, Resources resources) {
         if (!registration(name).available().test(resources)) {
             throw new IllegalArgumentException("当前会话的资源状态不支持此工具");

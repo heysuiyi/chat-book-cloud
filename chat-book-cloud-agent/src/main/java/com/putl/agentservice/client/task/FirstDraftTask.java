@@ -78,7 +78,7 @@ public class FirstDraftTask extends AbstractModelTask<ArticleDraftResult> {
     @Override
     public ModelRequest createRequest(ModelTaskContext context) {
         if (context.getWritingPlan() == null) {
-            throw new IllegalArgumentException("生成首稿需要已确认的写作计划");
+            throw new IllegalArgumentException("生成首稿需要写作素材");
         }
         var section = context.getFirstDraftSection();
         if (section == null && context.getReviewEvidence() != null && !context.getReviewEvidence().isEmpty()) {
@@ -110,7 +110,7 @@ public class FirstDraftTask extends AbstractModelTask<ArticleDraftResult> {
     }
 
     private String buildGeneratePrompt(ModelTaskContext context) {
-        return "已确认的写作计划 JSON:\n" + prettyJson(context.getWritingPlan());
+        return "本次成稿的计划和参考素材 JSON:\n" + prettyJson(context.getWritingPlan());
     }
 
     private record ProjectInput(WritingPlan plan, List<Evidence> evidence) {

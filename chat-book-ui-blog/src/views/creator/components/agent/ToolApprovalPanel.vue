@@ -7,8 +7,8 @@
         <p v-if="proposal.candidateVersionNo">拟采用 v{{ proposal.candidateVersionNo }}</p>
         <p v-if="proposal.planVersion && !proposal.draftVersion">写作计划 v{{ proposal.planVersion }}</p>
         <p v-if="proposal.instruction">{{ proposal.instruction }}</p>
-        <details v-if="proposal.markdown && proposal.tool === 'save_writing_plan'">
-            <summary>查看拟保存的计划</summary>
+        <details v-if="proposal.markdown && ['save_writing_plan', 'update_writing_plan'].includes(proposal.tool)">
+            <summary>{{ proposal.tool === 'update_writing_plan' ? '查看修改后的计划' : '查看拟保存的计划' }}</summary>
             <pre class="plan-preview">{{ proposal.markdown }}</pre>
         </details>
         <p v-if="proposal.editMode">{{ proposal.editMode === 'POLISH' ? '润色' : '改写并校验' }}</p>

@@ -76,8 +76,7 @@ public class WritingAgentRuntime {
                 .writingPlan(writingNotebook.plan())
                 .modelSelection(modelSelection)
                 .linkedDraft(linkedDraft)
-                .toolResources(toolResources)
-                .canProposeOutline(writingNotebook.mode() == NotebookMode.CHAT && session.getTargetDraftId() == null);
+                .toolResources(toolResources);
         var firstReply = modelTasks.chat(context.build(), startPreview.get(), control);
         if (!requestsDraftRead(firstReply.getData())) {
             return new ChatTurn(scene, firstReply, false, null);
@@ -194,35 +193,6 @@ public class WritingAgentRuntime {
                 .build()).getData();
     }
 
-    /**
-     * 在用户主动请求时，根据已讨论的方向生成大纲。
-     */
-    public WritingPlan generatePlan(List<AgentMessageDO> messages, NotebookSummary summary,
-                                    WritingNotebook notebook, AgentModelSelection modelSelection) {
-        NotebookSummary result = modelTasks.summarizeNotebook(ModelTaskContext.builder()
-                .messages(messages)
-                .notebookSummary(summary)
-                .writingPlan(notebook.plan())
-                .modelSelection(modelSelection)
-                .runtimeInstructions("""
-                        本轮任务是生成大纲。用户已主动发起 Plan，生成结果将交给用户编辑和确认。
-                        从对话和记事本中提取写作目标、已知读者、素材和约束。重新生成时，以已保存计划为起点，
-                        按用户最新要求更新相关部分；由用户确认过且未要求修改的部分继续沿用。
-                        outline 按阅读顺序组织。每项写一个章节标题，并用短句说明该节要回答的问题或使用的素材。
-                        示例：通勤路线怎么选——比较直达路线与有独立车道的路线，说明各自适用的路况。
-                        仍需核实的关键问题写入 openQuestions。缺少读者信息时 audience 留空。
-                        仅有问候或泛泛的写作意愿时，返回空 goal 和空 outline，交给用户补充主题。
-                        """)
-                .build()).getData();
-        if (result == null || result.getGoal() == null || result.getGoal().isBlank()) {
-            throw new IllegalArgumentException("请先在对话中聊清楚想写的主题，再生成大纲");
-        }
-        WritingPlan plan = WritingPlan.fromNotebook(result);
-        if (plan.outline().isEmpty()) {
-            throw new IllegalStateException("本次未生成有效大纲，请重试");
-        }
-        return plan;
-    }
 
     /**
      * 把路由结果合入摘要，生成供调用方持久化的记事本。

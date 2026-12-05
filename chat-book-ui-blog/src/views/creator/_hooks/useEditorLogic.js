@@ -9,32 +9,7 @@ import { ARTICLE_TYPE_ENUM } from '@/constants';
 import SocketService, { formatWsUrl } from '@/utils/websocket.js';
 import { API_CONFIG } from '@/config/index.js';
 import { clearDraft, isDraftNewer, loadDraft, saveDraft } from '@/utils/draftStorage.js';
-import {
-    buildStreamingDraftPreview,
-    clearAgentDraftImport,
-    clearAgentGenerationIntent,
-    extractArticleSummary,
-    loadAgentDraftImport,
-    loadAgentGenerationIntent,
-    normalizeAgentDraft,
-    SECTIONAL_FIRST_DRAFT_MODE
-} from '@/views/creator/_domain/agent.js';
-import {
-    AGENT_RUNTIME_COMMAND
-} from '@/views/creator/_domain/stream-constants.js';
-import {
-    AGENT_RUN_KIND,
-    AGENT_RUN_STATUS,
-    AGENT_RUNTIME_EVENT,
-    appendArtifactDelta,
-    completeArtifactRun,
-    createRunRuntime,
-    failArtifactRun,
-    resetRunRuntime,
-    startArtifactRun,
-    stopArtifactRun,
-    updateArtifactStatus
-} from '@/views/creator/_domain/run-runtime.js';
+import { clearAgentDraftImport, extractArticleSummary, loadAgentDraftImport } from '@/views/creator/_domain/agent.js';
 import {
     applyRichTextEditorAttributes,
     createRichTextEditorAttributes,
@@ -47,32 +22,6 @@ import { buildArticlePayload, extractTextSummarySource, hasMeaningfulContent } f
 
 import { useEditorLayout } from './useEditorLayout.js';
 import { useEditorForm } from './useEditorForm.js';
-
-function findStableMarkdownBoundary(markdown = '') {
-    if (!markdown) {
-        return 0;
-    }
-
-    let boundary = 0;
-    let inFence = false;
-    for (let index = 0; index < markdown.length; index += 1) {
-        if (markdown.startsWith('```', index)) {
-            inFence = !inFence;
-            index += 2;
-            if (!inFence) {
-                boundary = index + 1;
-            }
-            continue;
-        }
-
-        if (!inFence && markdown.startsWith('\n\n', index)) {
-            boundary = index + 2;
-            index += 1;
-        }
-    }
-
-    return boundary;
-}
 
 export function useEditorLogic() {
     const SPELLCHECK_STORAGE_KEY = 'chat-book-editor-spellcheck';
@@ -119,40 +68,15 @@ export function useEditorLogic() {
             : false
     );
 
-    const agentDraftRun = ref(createRunRuntime({ runKind: AGENT_RUN_KIND.DRAFT }));
-    const aiRenderTick = ref(0);
-    const aiCommittedMarkdown = ref('');
-    const userEditedTitle = ref(false);
-    const userEditedSummary = ref(false);
-
     const cacheTimer = ref(null);
     const autosaveTimer = ref(null);
     let articleSocketService = null;
-    let agentSocketService = null;
-    let agentSocketReadyPromise = null;
-    let agentStopFallbackTimer = null;
-    let ignoreAgentStream = false;
-
     const userId = computed(() => {
         const userInfo = JSON.parse(localStorage.getItem('userInfo') || '{}');
         return userInfo.id || null;
     });
 
-    const aiGenerating = computed(() => agentDraftRun.value.status === AGENT_RUN_STATUS.RUNNING);
-    const aiGenerationStopped = computed(() => agentDraftRun.value.status === AGENT_RUN_STATUS.STOPPED);
-    const aiGenerationStatusText = computed(() => agentDraftRun.value.statusText || '');
-
-    const statusText = computed(() => {
-        if (aiGenerating.value) {
-            return aiGenerationStatusText.value || '正在根据讨论生成初稿';
-        }
-        if (aiGenerationStopped.value) {
-            return '已停止生成，等待你继续编辑';
-        }
-        return SAVE_STATE_TEXT_MAP[saveState.value] || '未保存';
-    });
-
-    const editorContentEditable = computed(() => !aiGenerating.value);
+    const statusText = computed(() => SAVE_STATE_TEXT_MAP[saveState.value] || "未保存");
 
     const editor = useEditor({
         content: '',
@@ -196,16 +120,6 @@ export function useEditorLogic() {
         lastSavedAt: lastSavedAt.value
     });
 
-    const markContentDirty = ({ cacheLocal = true } = {}) => {
-        hasUnsavedChanges.value = true;
-        saveState.value = SAVE_STATE_ENUM.LOCAL_CACHED;
-
-        if (!cacheLocal || !userId.value || !hasMeaningfulContent(articleId.value, title.value, html.value)) {
-            return;
-        }
-
-        saveDraft(userId.value, articleId.value, buildCurrentPayload());
-    };
 
     const normalizeAuthorTagOptions = (options = []) => (
         (options || [])
@@ -269,74 +183,6 @@ export function useEditorLogic() {
             editor.value.commands.setContent(nextHtml, false);
             wordCount.value = editor.value.storage.characterCount.characters();
         }
-    };
-
-    const resetForAgentGeneration = () => {
-        articleId.value = null;
-        lastSavedAt.value = null;
-        currentVersionNo.value = null;
-        title.value = '';
-        applyPublishFormState({});
-        applyEditorHtml('');
-        userEditedTitle.value = false;
-        userEditedSummary.value = false;
-        agentDraftRun.value = resetRunRuntime(agentDraftRun.value);
-        aiCommittedMarkdown.value = '';
-        aiRenderTick.value = 0;
-        hasUnsavedChanges.value = false;
-        saveState.value = SAVE_STATE_ENUM.SAVED;
-    };
-
-    const applyMarkdownToEditor = (markdown = '', { force = false } = {}) => {
-        const nextMarkdown = force
-            ? markdown
-            : markdown.slice(0, findStableMarkdownBoundary(markdown));
-        if (!nextMarkdown || nextMarkdown.length <= aiCommittedMarkdown.value.length) {
-            return;
-        }
-
-        aiCommittedMarkdown.value = nextMarkdown;
-        applyEditorHtml(buildRichTextEditorHtml(nextMarkdown, 'markdown'));
-        aiRenderTick.value += 1;
-        markContentDirty();
-    };
-
-    const flushRemainingMarkdown = ({ force = false } = {}) => {
-        const markdown = agentDraftRun.value.finalArtifact?.content
-            || agentDraftRun.value.artifactPreview?.content
-            || '';
-        if (!markdown) {
-            return;
-        }
-        applyMarkdownToEditor(markdown, { force });
-    };
-
-    const clearAgentStopFallbackTimer = () => {
-        if (!agentStopFallbackTimer) {
-            return;
-        }
-        clearTimeout(agentStopFallbackTimer);
-        agentStopFallbackTimer = null;
-    };
-
-    const disconnectAgentWebSocket = () => {
-        clearAgentStopFallbackTimer();
-        agentSocketReadyPromise = null;
-        if (agentSocketService) {
-            agentSocketService.close();
-            agentSocketService = null;
-        }
-    };
-
-    const finalizeAgentGeneration = (message) => {
-        agentDraftRun.value = completeArtifactRun(agentDraftRun.value, {
-            sessionId: agentDraftRun.value.sessionId,
-            artifactPreview: agentDraftRun.value.artifactPreview,
-            finalArtifact: agentDraftRun.value.finalArtifact ?? agentDraftRun.value.artifactPreview,
-            statusText: message
-        });
-        disconnectAgentWebSocket();
-        clearAgentGenerationIntent();
     };
 
     const applyCommandResult = (result, message) => {
@@ -580,236 +426,7 @@ export function useEditorLogic() {
         articleSocketService.connect();
     };
 
-    const connectAgentWebSocket = () => {
-        if (agentSocketService) {
-            return agentSocketService;
-        }
 
-        const token = localStorage.getItem('token');
-        const wsUrl = formatWsUrl(API_CONFIG.baseURL);
-        agentSocketService = new SocketService(`${wsUrl}/api/agent/ws`, token, {
-            maxReconnectAttempts: 0
-        });
-
-        agentSocketService.on(AGENT_RUNTIME_EVENT.ARTIFACT_STARTED, (payload = {}) => {
-            if (ignoreAgentStream) {
-                return;
-            }
-            agentDraftRun.value = startArtifactRun(agentDraftRun.value, {
-                runId: payload.sessionId ?? agentDraftRun.value.runId,
-                sessionId: payload.sessionId ?? agentDraftRun.value.sessionId,
-                source: 'editor',
-                statusText: payload.statusText || '正在整理讨论上下文...'
-            });
-        });
-
-        agentSocketService.on(AGENT_RUNTIME_EVENT.ARTIFACT_STATUS, (payload = {}) => {
-            if (ignoreAgentStream) {
-                return;
-            }
-            agentDraftRun.value = updateArtifactStatus(
-                aiGenerating.value
-                    ? agentDraftRun.value
-                    : startArtifactRun(agentDraftRun.value, {
-                        runId: payload.sessionId ?? agentDraftRun.value.runId,
-                        sessionId: payload.sessionId ?? agentDraftRun.value.sessionId,
-                        source: 'editor'
-                    }),
-                payload.statusText || aiGenerationStatusText.value || '正在生成正文...'
-            );
-        });
-
-        agentSocketService.on(AGENT_RUNTIME_EVENT.ARTIFACT_DELTA, (payload = {}) => {
-            if (ignoreAgentStream || typeof payload.chunk !== 'string' || !payload.chunk) {
-                return;
-            }
-
-            agentDraftRun.value = appendArtifactDelta(agentDraftRun.value, {
-                chunk: payload.chunk,
-                statusText: aiGenerationStatusText.value || '正在生成正文...',
-                buildPreview: buildStreamingDraftPreview
-            });
-            const preview = agentDraftRun.value.artifactPreview;
-            if (!preview?.content) {
-                return;
-            }
-
-            applyMarkdownToEditor(preview.content);
-        });
-
-        agentSocketService.on(AGENT_RUNTIME_EVENT.ARTIFACT_COMPLETED, (payload = {}) => {
-            if (ignoreAgentStream) {
-                return;
-            }
-
-            const finalArtifact = normalizeAgentDraft(payload.finalArtifact || {});
-            agentDraftRun.value = completeArtifactRun(agentDraftRun.value, {
-                sessionId: payload.sessionId ?? agentDraftRun.value.sessionId,
-                artifactPreview: normalizeAgentDraft({
-                    ...finalArtifact,
-                    content: finalArtifact.content || agentDraftRun.value.artifactPreview?.content || ''
-                }),
-                finalArtifact: normalizeAgentDraft({
-                    ...finalArtifact,
-                    content: finalArtifact.content || agentDraftRun.value.artifactPreview?.content || ''
-                }),
-                statusText: '初稿已生成，可继续编辑'
-            });
-            flushRemainingMarkdown({ force: true });
-
-            if (!userEditedTitle.value && finalArtifact.title) {
-                title.value = finalArtifact.title;
-            }
-            if (!userEditedSummary.value && finalArtifact.summary) {
-                publishForm.value.abstractText = finalArtifact.summary;
-            }
-
-            markContentDirty();
-            finalizeAgentGeneration('初稿已生成，可继续编辑');
-            notify.success('初稿已生成，可继续编辑');
-        });
-
-        agentSocketService.on(AGENT_RUNTIME_EVENT.ARTIFACT_FAILED, (payload = {}) => {
-            if (ignoreAgentStream) {
-                return;
-            }
-            flushRemainingMarkdown({ force: true });
-            agentDraftRun.value = failArtifactRun(agentDraftRun.value, payload.message || '初稿生成失败，请稍后重试');
-            disconnectAgentWebSocket();
-            clearAgentGenerationIntent();
-            notify.error(payload.message || '初稿生成失败，请稍后重试');
-        });
-
-        agentSocketService.on(AGENT_RUNTIME_EVENT.ARTIFACT_STOPPED, (payload = {}) => {
-            agentDraftRun.value = stopArtifactRun(agentDraftRun.value, payload.statusText || '已停止生成，你可以直接接管正文');
-            disconnectAgentWebSocket();
-            clearAgentGenerationIntent();
-        });
-
-        agentSocketService.onClose(() => {
-            if (!aiGenerating.value || aiGenerationStopped.value || ignoreAgentStream) {
-                return;
-            }
-            flushRemainingMarkdown({ force: true });
-            agentDraftRun.value = failArtifactRun(agentDraftRun.value, '生成连接已断开，已保留当前内容');
-            clearAgentGenerationIntent();
-            notify.error('生成连接已断开，已保留当前内容');
-        });
-
-        agentSocketService.onError((error) => {
-            console.error('Agent WebSocket error:', error);
-        });
-
-        agentSocketService.connect();
-        return agentSocketService;
-    };
-
-    const ensureAgentSocketReady = async (timeoutMs = 5000) => {
-        const service = connectAgentWebSocket();
-        if (service.isConnected()) {
-            return service;
-        }
-        if (agentSocketReadyPromise) {
-            return agentSocketReadyPromise;
-        }
-
-        agentSocketReadyPromise = new Promise((resolve, reject) => {
-            const startedAt = Date.now();
-            const timer = setInterval(() => {
-                if (service.isConnected()) {
-                    clearInterval(timer);
-                    agentSocketReadyPromise = null;
-                    resolve(service);
-                    return;
-                }
-
-                const readyState = service?.socket?.readyState;
-                if (readyState === WebSocket.CLOSING || readyState === WebSocket.CLOSED) {
-                    clearInterval(timer);
-                    agentSocketReadyPromise = null;
-                    reject(new Error('Agent WebSocket handshake failed'));
-                    return;
-                }
-
-                if (Date.now() - startedAt >= timeoutMs) {
-                    clearInterval(timer);
-                    agentSocketReadyPromise = null;
-                    reject(new Error('Agent WebSocket connect timeout'));
-                }
-            }, 100);
-        });
-
-        return agentSocketReadyPromise;
-    };
-
-    const startAgentDraftGeneration = async (sessionId, planVersion, generationMode, approvalId) => {
-        if (!sessionId || aiGenerating.value) {
-            return;
-        }
-
-        ignoreAgentStream = false;
-        agentDraftRun.value = startArtifactRun(agentDraftRun.value, {
-            runId: Number(sessionId),
-            sessionId: Number(sessionId),
-            source: 'editor',
-            statusText: '正在连接生成通道...'
-        });
-        aiCommittedMarkdown.value = '';
-        aiRenderTick.value = 0;
-
-        try {
-            const service = await ensureAgentSocketReady();
-            const sent = service.send(AGENT_RUNTIME_COMMAND.ARTIFACT_GENERATE, { sessionId, planVersion,
-                ...(approvalId ? { approvalId } : {}),
-                ...(generationMode === SECTIONAL_FIRST_DRAFT_MODE ? { generationMode } : {}) });
-            if (!sent) {
-                throw new Error('Agent WebSocket 未连接');
-            }
-        } catch (error) {
-            console.error('Failed to start agent draft generation:', error);
-            agentDraftRun.value = failArtifactRun(agentDraftRun.value, '初稿生成启动失败，请稍后重试');
-            disconnectAgentWebSocket();
-            clearAgentGenerationIntent();
-            notify.error('初稿生成启动失败，请稍后重试');
-        }
-    };
-
-    const stopAgentDraftGeneration = () => {
-        if (!aiGenerating.value) {
-            return;
-        }
-
-        ignoreAgentStream = true;
-        agentDraftRun.value = stopArtifactRun(agentDraftRun.value, '已停止生成，你可以直接接管正文');
-        flushRemainingMarkdown({ force: true });
-        clearAgentGenerationIntent();
-        markContentDirty();
-
-        const sessionId = agentDraftRun.value.sessionId;
-        const sent = sessionId && agentSocketService
-            ? agentSocketService.send(AGENT_RUNTIME_COMMAND.ARTIFACT_STOP, { sessionId })
-            : false;
-
-        if (!sent) {
-            disconnectAgentWebSocket();
-            return;
-        }
-
-        clearAgentStopFallbackTimer();
-        agentStopFallbackTimer = setTimeout(() => {
-            disconnectAgentWebSocket();
-        }, 1500);
-    };
-
-    const handleUserTitleInput = () => {
-        userEditedTitle.value = true;
-        queueSaveFlow();
-    };
-
-    const handleUserSummaryInput = () => {
-        userEditedSummary.value = true;
-        queueSaveFlow();
-    };
 
     const handleBeforeUnload = (event) => {
         if (hasUnsavedChanges.value) {
@@ -850,15 +467,6 @@ export function useEditorLogic() {
         window.addEventListener('beforeunload', handleBeforeUnload);
         await loadTags();
         connectArticleWebSocket();
-
-        const generationIntent = !articleId.value ? loadAgentGenerationIntent() : null;
-        if (generationIntent?.sessionId) {
-            clearAgentGenerationIntent();
-            resetForAgentGeneration();
-            startAgentDraftGeneration(generationIntent.sessionId, generationIntent.planVersion,
-                generationIntent.generationMode, generationIntent.approvalId);
-            return;
-        }
 
         if (!articleId.value) {
             const importedDraft = loadAgentDraftImport();
@@ -902,7 +510,6 @@ export function useEditorLogic() {
             articleSocketService.close();
             articleSocketService = null;
         }
-        disconnectAgentWebSocket();
     });
 
     return {
@@ -924,11 +531,6 @@ export function useEditorLogic() {
         hasUnsavedChanges,
         userId,
         articleId,
-        aiGenerating,
-        aiGenerationStopped,
-        aiGenerationStatusText,
-        aiRenderTick,
-        editorContentEditable,
 
         setAuthorTags,
         handleAuthorTagSearch,
@@ -946,8 +548,5 @@ export function useEditorLogic() {
         confirmPublish,
         confirmNavigation,
         clearDraft,
-        stopAgentDraftGeneration,
-        handleUserTitleInput,
-        handleUserSummaryInput
     };
 }

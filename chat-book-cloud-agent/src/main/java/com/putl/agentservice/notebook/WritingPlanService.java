@@ -5,8 +5,6 @@ import com.putl.agentservice.enums.AgentSessionStatus;
 import com.putl.agentservice.enums.NotebookMode;
 import com.putl.agentservice.mapper.AgentSessionMapper;
 import com.putl.agentservice.mapper.entity.AgentSessionDO;
-import com.putl.agentservice.model.dto.ConfirmWritingPlanRequest;
-import com.putl.agentservice.model.dto.UpdateWritingPlanRequest;
 import com.putl.agentservice.model.vo.WritingNotebook;
 import com.putl.agentservice.model.vo.WritingPlan;
 import com.putl.articleservice.api.dto.CreateDraftResponse;
@@ -18,8 +16,7 @@ import java.util.Objects;
 import java.util.function.Supplier;
 
 /**
- * 记事本计划的持久化边界。聊天阶段允许按版本编辑，确认时冻结当前版本。
- * 自动整理和手工编辑共用版本比较，后台结果只能更新它实际读取过的版本。
+ * 负责会话归属及首稿关联的持久化。
  */
 @Service
 public class WritingPlanService {
@@ -56,81 +53,6 @@ public class WritingPlanService {
      */
     public AgentSessionDO requireOwnedSession(Integer sessionId, String userId) {
         return requireOwner(sessionId == null ? null : sessions.selectById(sessionId), userId);
-    }
-
-    /**
-     * 保存手工编辑，要求聊天状态和当前版本匹配。内容相同的提交复用当前版本。
-     *
-     * @param request 用户读取的基准版本和编辑后的完整计划
-     * @param userId 当前认证用户
-     * @return 保存后的计划快照
-     * @throws IllegalArgumentException 会话不可访问、状态已变化或版本冲突
-     */
-    public WritingNotebook save(UpdateWritingPlanRequest request, String userId) {
-        AgentSessionDO session = requireOwnedSession(request.sessionId(), userId);
-        WritingNotebook current = snapshot(session);
-        if (current.mode() != NotebookMode.CHAT || !Objects.equals(current.planVersion(), request.planVersion())
-                || request.plan() == null) {
-            throw new IllegalArgumentException("计划版本已变化或已确认，请刷新后重试");
-        }
-        if (Objects.equals(current.plan(), request.plan())) {
-            return current;
-        }
-        if (!writePlan(session, current.planVersion(), request.plan())) {
-            throw new IllegalArgumentException("计划版本已变化，请刷新后重试");
-        }
-        return new WritingNotebook(NotebookMode.CHAT, current.planVersion() + 1, request.plan());
-    }
-
-    /**
-     * 尝试保存聊天生成的计划。并发编辑或确认优先，发生冲突时返回最新快照。
-     *
-     * @param session 本轮开始时读取的会话，其中的版本用于比较
-     * @param plan 聊天模型根据会话生成的候选内容
-     * @return 当前持久化快照
-     */
-    public WritingNotebook propose(AgentSessionDO session, WritingPlan plan) {
-        WritingNotebook current = snapshot(session);
-        if (current.mode() == NotebookMode.CHAT && !Objects.equals(current.plan(), plan)
-                && writePlan(session, current.planVersion(), plan)) {
-            return new WritingNotebook(NotebookMode.CHAT, current.planVersion() + 1, plan);
-        }
-        return snapshot(requireOwnedSession(session.getId(), String.valueOf(session.getUserId())));
-    }
-
-    /**
-     * 确认一个已有主题的计划版本。重复确认同一版本返回已确认状态。
-     *
-     * @param request 用户明确确认的计划版本
-     * @param userId 当前认证用户
-     * @return 已进入写作的冻结快照
-     * @throws IllegalArgumentException 会话不可访问、版本冲突或计划缺少写作目标
-     */
-    public WritingNotebook confirm(ConfirmWritingPlanRequest request, String userId) {
-        AgentSessionDO session = requireOwnedSession(request.sessionId(), userId);
-        WritingNotebook current = snapshot(session);
-        if (!Objects.equals(current.planVersion(), request.planVersion())) {
-            throw new IllegalArgumentException("计划版本已变化，请刷新后重试");
-        }
-        if (current.plan() == null || current.plan().goal().isBlank()) {
-            throw new IllegalArgumentException("请先保存当前计划并填写写作目标");
-        }
-        if (current.mode() == NotebookMode.WRITING) {
-            return current;
-        }
-        int changed = sessions.update(null, Wrappers.<AgentSessionDO>lambdaUpdate()
-                .eq(AgentSessionDO::getId, session.getId())
-                .eq(AgentSessionDO::getNotebookMode, NotebookMode.CHAT)
-                .ne(AgentSessionDO::getStatus, AgentSessionStatus.DELETED)
-                .eq(AgentSessionDO::getPlanVersion, current.planVersion())
-                .set(AgentSessionDO::getNotebookMode, NotebookMode.WRITING));
-        if (changed == 0) {
-            WritingNotebook latest = snapshot(requireOwnedSession(session.getId(), userId));
-            if (latest.mode() != NotebookMode.WRITING || latest.planVersion() != current.planVersion()) {
-                throw new IllegalArgumentException("计划版本已变化，请刷新后重试");
-            }
-        }
-        return new WritingNotebook(NotebookMode.WRITING, current.planVersion(), current.plan());
     }
 
     /**
@@ -194,16 +116,6 @@ public class WritingPlanService {
      * @param created 此次创建的响应，复用已有草稿时为空
      */
     public record DraftCommit(Integer draftId, CreateDraftResponse created) {
-    }
-
-    private boolean writePlan(AgentSessionDO session, int version, WritingPlan plan) {
-        return sessions.update(null, Wrappers.<AgentSessionDO>lambdaUpdate()
-                .eq(AgentSessionDO::getId, session.getId())
-                .ne(AgentSessionDO::getStatus, AgentSessionStatus.DELETED)
-                .eq(AgentSessionDO::getNotebookMode, NotebookMode.CHAT)
-                .eq(AgentSessionDO::getPlanVersion, version)
-                .set(AgentSessionDO::getWritingPlan, JsonUtil.toJsonString(plan))
-                .set(AgentSessionDO::getPlanVersion, version + 1)) == 1;
     }
 
     private AgentSessionDO requireOwner(AgentSessionDO session, String userId) {

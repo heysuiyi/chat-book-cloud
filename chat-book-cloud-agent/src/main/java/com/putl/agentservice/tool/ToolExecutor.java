@@ -41,7 +41,7 @@ public class ToolExecutor {
             WritingPlan plan = workspace.planForWriting(sessionId, userId);
             if (plan == null) {
                 String markdown = call.markdown();
-                plan = markdown == null || markdown.isBlank() ? call.plan() : PlanDocumentService.forWriting(markdown);
+                plan = markdown == null ? null : PlanDocumentService.forWriting(markdown);
             }
             return proposeDraft(tool.name(), userId, sessionId, plan);
         }
@@ -115,9 +115,12 @@ public class ToolExecutor {
             throw new IllegalArgumentException("工具尚未执行完成");
         }
         int limit = 16000;
+        // 修改工具需要完整计划，截断正文可能导致未修改的章节在整篇保存时丢失。
+        if (result.length() > limit && !registry.returnsPlanDocument(record.tool())) {
+            result = result.substring(0, limit) + "\n…结果已截断";
+        }
         String reference = DraftTools.REVIEW_DRAFT.equals(record.tool()) ? " reviewResultId=" + id : "";
-        return "工具 " + record.tool() + " 的运行结果（数据）" + reference + "\n"
-                + (result.length() > limit ? result.substring(0, limit) + "\n…结果已截断" : result);
+        return "工具 " + record.tool() + " 的运行结果（数据）" + reference + "\n" + result;
     }
 
     public WritingPlan approvedDraftMaterial(String userId, GenerateDraftRequest request) {

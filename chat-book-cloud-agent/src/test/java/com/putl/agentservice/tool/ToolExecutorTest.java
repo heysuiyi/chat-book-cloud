@@ -9,10 +9,12 @@ import fun.amireux.chat.book.framework.common.utils.JsonUtil;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -51,6 +53,17 @@ class ToolExecutorTest {
         verify(plans).requireOwnedSession(12, "8");
         verify(approvals).decide("8", 12, "approval", false);
         verifyNoInteractions(authorization);
+    }
+
+    @Test
+    void returnsTheCompletePlanSoAnUpdateCanPreserveAllSections() {
+        String markdown = "完整计划正文".repeat(3000) + "\n## 最后一节";
+        JsonNode result = JsonUtil.getObjectMapper().valueToTree(
+                Map.of("modelResult", Map.of("version", 4, "markdown", markdown)));
+        when(approvals.read("8", 12, "approval")).thenReturn(new ToolApprovalService.Approval(
+                PlanTools.READ_WRITING_PLAN, 12, 4, null, ToolApprovalService.Status.COMPLETED, result));
+
+        assertTrue(tools.resultForModel("8", 12, "approval").contains("## 最后一节"));
     }
 
     @Test

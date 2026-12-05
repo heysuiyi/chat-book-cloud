@@ -37,6 +37,11 @@ public class DraftGenerateHandler implements MessageHandler<DraftGenerateCommand
             messagePublisher.sendToUser(userId, WebSocketResult.of(AgentStreamEventConstants.ARTIFACT_FAILED, Map.of("message", "会话不存在或已失效")));
             return;
         }
+        if (request.getApprovalId() == null || request.getApprovalId().isBlank()) {
+            messagePublisher.sendToUser(userId, WebSocketResult.of(AgentStreamEventConstants.ARTIFACT_FAILED,
+                    Map.of("sessionId", request.getSessionId(), "message", "请先在创作会话中确认本次生成")));
+            return;
+        }
         firstDraftService.generateDraftByWebSocket(userId, request);
     }
 }

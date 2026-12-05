@@ -2,6 +2,7 @@ package com.putl.agentservice.draft;
 
 import com.putl.agentservice.model.dto.GenerateDraftRequest;
 import com.putl.agentservice.model.vo.DraftGenerateResponse;
+import com.putl.agentservice.model.vo.WritingPlan;
 
 /**
  * 草稿生成服务接口
@@ -22,12 +23,15 @@ public interface FirstDraftService {
      */
     DraftGenerateResponse generateDraft(GenerateDraftRequest request);
 
+    /** 使用书稿服务已验证的章节素材同步生成。 */
+    DraftGenerateResponse generateChapterDraft(GenerateDraftRequest request, WritingPlan chapterMaterial);
+
     /**
      * 通过 WebSocket 启动首稿生成。增量是预览，完成事件携带已保存的草稿。
      * 会话或版本校验失败时发送失败事件。
      *
      * @param userId WebSocket 认证用户 ID
-     * @param request 会话 ID 和已确认的计划版本
+     * @param request 会话 ID 和工具授权 ID
      */
     void generateDraftByWebSocket(String userId, GenerateDraftRequest request);
 

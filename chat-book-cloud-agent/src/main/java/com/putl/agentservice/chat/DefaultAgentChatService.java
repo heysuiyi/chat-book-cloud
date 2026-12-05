@@ -2,7 +2,6 @@ package com.putl.agentservice.chat;
 
 import com.putl.agentservice.tool.ToolExecutor;
 import com.putl.agentservice.tool.DraftTools;
-import com.putl.agentservice.tool.PlanTools;
 import com.putl.agentservice.tool.ToolRegistry;
 
 import com.putl.agentservice.notebook.WritingPlanService;
@@ -18,7 +17,6 @@ import com.putl.agentservice.mapper.entity.AgentMessageDO;
 import com.putl.agentservice.mapper.entity.AgentSessionDO;
 import com.putl.agentservice.model.dto.AgentChatRequest;
 import com.putl.agentservice.model.dto.AgentModelSelection;
-import com.putl.agentservice.model.dto.UpdateWritingPlanRequest;
 import com.putl.agentservice.model.dto.InteractionAnswerRequest;
 import com.putl.agentservice.model.dto.InteractionResponseRequest;
 import com.putl.agentservice.model.vo.AgentAssistantMessage;
@@ -32,7 +30,6 @@ import com.putl.agentservice.runtime.WritingAgentRuntime;
 import com.putl.agentservice.chat.AgentChatService;
 import com.putl.agentservice.enums.NotebookMode;
 import com.putl.agentservice.model.vo.WritingNotebook;
-import com.putl.agentservice.model.vo.WritingPlan;
 import fun.amireux.chat.book.framework.common.context.UserContext;
 import com.putl.agentservice.chat.ConversationWindow;
 import com.putl.agentservice.notebook.NotebookSummaryStore;
@@ -137,21 +134,6 @@ public class DefaultAgentChatService implements AgentChatService {
                 "User requested stop");
         log.info("Agent chat stop requested. sessionId={}, userId={}, activeTaskFound={}",
                 sessionId, userId, handle != null);
-    }
-
-    @Override
-    public WritingNotebook generatePlan(Integer sessionId, Integer planVersion, AgentModelSelection modelSelection, String userId) {
-        AgentSessionDO session = writingPlans.requireOwnedSession(sessionId, userId);
-        WritingNotebook notebook = writingPlans.snapshot(session);
-        if (notebook.mode() != NotebookMode.CHAT || planVersion == null || planVersion != notebook.planVersion()) {
-            throw new IllegalArgumentException("计划版本已变化或已确认，请刷新后重试");
-        }
-        List<AgentMessageDO> messages = agentConversationWindowService.getRecentMessages(sessionId);
-        if (messages.stream().noneMatch(message -> message.getRole() == AgentMessageRole.USER)) {
-            throw new IllegalArgumentException("请先聊聊想写的主题");
-        }
-        WritingPlan plan = runtime.generatePlan(messages, notebookSummaryStore.getNotebook(sessionId), notebook, modelSelection);
-        return writingPlans.save(new UpdateWritingPlanRequest(sessionId, planVersion, plan), userId);
     }
 
     private ChatExecutionResult executeChat(String userId, AgentChatRequest request,
@@ -610,12 +592,8 @@ public class DefaultAgentChatService implements AgentChatService {
         if (reply == null) return null;
         return switch (defaultText(reply.getMessageType())) {
             case AgentMessageTypeConstants.TOOL_CALL -> reply.getToolCall();
-            case AgentMessageTypeConstants.ARTICLE_OUTLINE -> new AgentAssistantMessage.DraftToolCall(
-                    PlanTools.SAVE_WRITING_PLAN, reply.getPlanProposal());
-            case AgentMessageTypeConstants.FIRST_DRAFT_PROPOSAL -> new AgentAssistantMessage.DraftToolCall(
-                    DraftTools.START_ARTICLE_DRAFT, null);
             case AgentMessageTypeConstants.PROJECT_CANDIDATE -> new AgentAssistantMessage.DraftToolCall(
-                    DraftTools.PROJECT_REVISION, null, instruction);
+                    DraftTools.PROJECT_REVISION, instruction);
             default -> null;
         };
     }

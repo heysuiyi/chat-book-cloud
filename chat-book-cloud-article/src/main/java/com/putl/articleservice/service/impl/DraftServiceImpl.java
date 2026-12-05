@@ -272,6 +272,7 @@ public class DraftServiceImpl implements DraftService {
                 .articleId(article == null ? null : article.getId())
                 .userId(draft.getUserId())
                 .sourceSessionId(draft.getSourceSessionId())
+                .sourcePlanVersion(draft.getSourcePlanVersion())
                 .title(draft.getTitle())
                 .summary(draft.getSummary())
                 .content(draft.getContent())

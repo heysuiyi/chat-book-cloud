@@ -25,10 +25,8 @@ export const AGENT_DRAFT_READINESS = Object.freeze({
     READY: 'READY'
 });
 
-export const SECTIONAL_FIRST_DRAFT_MODE = 'SECTIONAL';
 
 const EDITOR_IMPORT_KEY = 'chat-book-agent-editor-import';
-const EDITOR_GENERATION_KEY = 'chat-book-agent-editor-generation';
 
 /** 读取可公开的厂商状态和部署默认模型。 */
 export function getAgentModelProviders() {
@@ -54,20 +52,6 @@ export function getAgentSessionDetail(sessionId) {
     });
 }
 
-/** 保存编辑时读取的版本，冲突由服务端拒绝。 */
-export function saveAgentWritingPlan(payload) {
-    return request.post('/agent/session/plan', payload);
-}
-
-export function generateAgentWritingPlan(payload) {
-    return request.post('/agent/session/plan/generate', payload, { timeout: 120000 });
-}
-
-/** 冻结用户确认的已保存版本，进入写作状态。 */
-export function confirmAgentWritingPlan(payload) {
-    return request.post('/agent/session/plan/confirm', payload);
-}
-
 export function getAgentSessionPage(pageNo = 1, pageSize = 12, keyword = '') {
     return request.get('/agent/session/page', {
         params: { pageNo, pageSize, keyword }
@@ -76,12 +60,6 @@ export function getAgentSessionPage(pageNo = 1, pageSize = 12, keyword = '') {
 
 export function chatWithAgent(params) {
     return request.post('/agent/session/chat', params, {
-        timeout: 60000
-    });
-}
-
-export function generateAgentDraft(params) {
-    return request.post('/agent/draft/generate', params, {
         timeout: 60000
     });
 }
@@ -173,48 +151,6 @@ export function saveAgentDraftImport(draft) {
     return true;
 }
 
-export function saveAgentGenerationIntent(intent) {
-    if (typeof window === 'undefined' || !intent?.sessionId || !intent?.planVersion) {
-        return false;
-    }
-
-    const payload = {
-        sessionId: Number(intent.sessionId),
-        planVersion: Number(intent.planVersion),
-        ...(intent.approvalId ? { approvalId: intent.approvalId } : {}),
-        ...(intent.generationMode === SECTIONAL_FIRST_DRAFT_MODE ? { generationMode: intent.generationMode } : {}),
-        source: intent.source || 'agent-studio',
-        createdAt: intent.createdAt || new Date().toISOString()
-    };
-
-    window.sessionStorage.setItem(EDITOR_GENERATION_KEY, JSON.stringify(payload));
-    return true;
-}
-
-export function loadAgentGenerationIntent() {
-    if (typeof window === 'undefined') {
-        return null;
-    }
-
-    const raw = window.sessionStorage.getItem(EDITOR_GENERATION_KEY);
-    if (!raw) {
-        return null;
-    }
-
-    try {
-        const payload = JSON.parse(raw);
-        if (!payload?.sessionId || !payload?.planVersion) {
-            clearAgentGenerationIntent();
-            return null;
-        }
-        return payload;
-    } catch (error) {
-        console.error('Failed to parse agent generation payload:', error);
-        clearAgentGenerationIntent();
-        return null;
-    }
-}
-
 export function loadAgentDraftImport() {
     if (typeof window === 'undefined') {
         return null;
@@ -239,13 +175,6 @@ export function clearAgentDraftImport() {
         return;
     }
     window.sessionStorage.removeItem(EDITOR_IMPORT_KEY);
-}
-
-export function clearAgentGenerationIntent() {
-    if (typeof window === 'undefined') {
-        return;
-    }
-    window.sessionStorage.removeItem(EDITOR_GENERATION_KEY);
 }
 
 function decodeJsonStringFragment(value = '') {

@@ -76,7 +76,13 @@ public class DefaultFirstDraftService implements FirstDraftService {
 
     @Override
     public DraftGenerateResponse generateDraft(GenerateDraftRequest request) {
-        return doGenerateDraft(UserContext.getUserId(), request, StreamingControl.noop(), null, null, null);
+        return doGenerateDraft(UserContext.getUserId(), request, null, StreamingControl.noop(), null, null, null);
+    }
+
+    @Override
+    public DraftGenerateResponse generateChapterDraft(GenerateDraftRequest request, WritingPlan chapterMaterial) {
+        return doGenerateDraft(UserContext.getUserId(), request, Objects.requireNonNull(chapterMaterial),
+                StreamingControl.noop(), null, null, null);
     }
 
     @Override
@@ -121,6 +127,7 @@ public class DefaultFirstDraftService implements FirstDraftService {
             DraftGenerateResponse response = doGenerateDraft(
                     handle.getUserId(),
                     request,
+                    null,
                     handle,
                     chunk -> {
                         handle.throwIfCancelled();
@@ -172,6 +179,7 @@ public class DefaultFirstDraftService implements FirstDraftService {
     }
 
     private DraftGenerateResponse doGenerateDraft(String userId, GenerateDraftRequest request,
+                                                  WritingPlan chapterMaterial,
                                                   StreamingControl streamingControl,
                                                   Consumer<String> chunkConsumer,
                                                   Consumer<SectionalFirstDraft.SectionProgress> onSection,
@@ -181,8 +189,10 @@ public class DefaultFirstDraftService implements FirstDraftService {
         AgentSessionDO session = writingPlans.requireOwnedSession(request == null ? null : request.getSessionId(), userId);
         boolean toolRun = request.getApprovalId() != null;
         Integer planVersion = toolRun ? null : request.getPlanVersion();
-        WritingPlan plan = toolRun ? tools.approvedDraftMaterial(userId, request)
-                : writingPlans.requireConfirmedPlan(session, planVersion);
+        WritingPlan plan = chapterMaterial;
+        if (plan == null) {
+            plan = toolRun ? tools.approvedDraftMaterial(userId, request) : writingPlans.requireConfirmedPlan(session, planVersion);
+        }
         if (session.getTargetDraftId() != null) {
             return existingDraft(session.getId(), session.getTargetDraftId(), planVersion);
         }
@@ -203,7 +213,7 @@ public class DefaultFirstDraftService implements FirstDraftService {
             safeStreamingControl.throwIfCancelled();
             return createDraft(session, planVersion, draftResult, sectional);
         };
-        WritingPlanService.DraftCommit committed = toolRun
+        WritingPlanService.DraftCommit committed = toolRun || chapterMaterial != null
                 ? writingPlans.commitToolFirstDraft(session.getId(), userId, create)
                 : writingPlans.commitFirstDraft(session.getId(), userId, planVersion, create);
         if (committed.created() == null || committed.created().isReused()) {

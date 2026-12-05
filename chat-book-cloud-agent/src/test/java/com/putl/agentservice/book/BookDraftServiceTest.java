@@ -21,6 +21,7 @@ import com.putl.agentservice.model.vo.DraftGenerateResponse;
 import com.putl.agentservice.model.vo.DraftReviewReport.SupportStatus;
 import com.putl.agentservice.model.vo.WritingPlan;
 import com.putl.agentservice.notebook.WritingPlanService;
+import com.putl.agentservice.notebook.PlanDocumentService;
 import com.putl.articleservice.api.ArticleClient;
 import com.putl.articleservice.api.dto.DraftDetailDTO;
 import fun.amireux.chat.book.framework.common.context.UserContext;
@@ -48,8 +49,24 @@ class BookDraftServiceTest {
     private final ArticleClient articles = mock(ArticleClient.class);
     private final ModelTaskExecutor reviewEngine = mock(ModelTaskExecutor.class);
     private final DraftEvidenceReviewTask reviewTask = mock(DraftEvidenceReviewTask.class);
+    private final PlanDocumentService documents = mock(PlanDocumentService.class);
     private final BookDraftService service = new BookDraftService(new WritingPlanService(sessions), firstDrafts, articles,
-            new DraftEvidenceReview(reviewEngine, reviewTask));
+            new DraftEvidenceReview(reviewEngine, reviewTask), documents);
+
+    @Test
+    void generatesAChapterFromTheSavedMarkdownWithoutConfirmingALegacyPlan() {
+        var book = book(List.of(chapter("basics", List.of())));
+        var chapter = service.preview(book).chapters().get(0);
+        when(sessions.selectById(11)).thenReturn(AgentSessionDO.builder().id(11).userId(7).build());
+        when(documents.findVersion(11, "7", 1)).thenReturn(new PlanDocumentService.Document(1, chapter.markdown()));
+        when(firstDrafts.generateChapterDraft(any(), eq(chapter.plan()))).thenReturn(
+                DraftGenerateResponse.builder().draftId(102).versionNo(1).planVersion(1).build());
+        UserContext.setUser(UserInfo.builder().userId("7").build());
+
+        var receipt = service.generate(new BookDraftService.GenerateChapterRequest(book, "basics", 11, 1));
+
+        assertEquals(102, receipt.draftId());
+    }
 
     @AfterEach
     void clearAuthor() {

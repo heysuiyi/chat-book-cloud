@@ -1,12 +1,7 @@
 package com.putl.agentservice.api.http;
 
 import com.putl.agentservice.model.dto.AgentChatRequest;
-import com.putl.agentservice.model.dto.AgentModelSelection;
-import com.putl.agentservice.model.dto.ConfirmWritingPlanRequest;
-import com.putl.agentservice.model.dto.UpdateWritingPlanRequest;
-import com.putl.agentservice.model.vo.WritingNotebook;
 import com.putl.agentservice.notebook.WritingPlanService;
-import fun.amireux.chat.book.framework.common.context.UserContext;
 import com.putl.agentservice.model.dto.CreateAgentSessionRequest;
 import com.putl.agentservice.model.vo.AgentChatResponse;
 import com.putl.agentservice.model.vo.AgentSessionCreateResponse;
@@ -73,28 +68,6 @@ public class AgentSessionController {
         AgentSessionDetailResponse detail = agentSessionService.getSessionDetail(sessionId);
         detail.setWritingNotebook(writingPlans.snapshot(detail.getSession()));
         return CommonResult.success(detail);
-    }
-
-    @Operation(summary = "按版本保存用户编辑的计划书")
-    @PostMapping("/plan")
-    public CommonResult<WritingNotebook> savePlan(@RequestBody UpdateWritingPlanRequest request) {
-        return CommonResult.success(writingPlans.save(request, UserContext.getUserId()));
-    }
-
-    @Operation(summary = "根据写作对话生成大纲")
-    @PostMapping("/plan/generate")
-    public CommonResult<WritingNotebook> generatePlan(@RequestBody GeneratePlanRequest request) {
-        return CommonResult.success(agentConversationService.generatePlan(
-                request.sessionId(), request.planVersion(), request.modelSelection(), UserContext.getUserId()));
-    }
-
-    public record GeneratePlanRequest(Integer sessionId, Integer planVersion, AgentModelSelection modelSelection) {
-    }
-
-    @Operation(summary = "确认指定计划版本并进入写作")
-    @PostMapping("/plan/confirm")
-    public CommonResult<WritingNotebook> confirmPlan(@RequestBody ConfirmWritingPlanRequest request) {
-        return CommonResult.success(writingPlans.confirm(request, UserContext.getUserId()));
     }
 
     @Operation(summary = "删除会话")
