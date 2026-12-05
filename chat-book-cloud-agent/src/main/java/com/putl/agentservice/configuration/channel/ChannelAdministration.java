@@ -1,6 +1,5 @@
 package com.putl.agentservice.configuration.channel;
 
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -16,7 +15,6 @@ import static com.putl.agentservice.configuration.channel.ModelDirectory.*;
 import static com.putl.agentservice.configuration.channel.ModelManagementRevisions.conflict;
 
 @Service
-@ConditionalOnProperty(name = "agent.model-management.enabled", havingValue = "true")
 public class ChannelAdministration {
     static final Set<String> TASKS = Set.of("chat", "generate", "notebook", "optimize");
     private static final Pattern MODEL_ID = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}");

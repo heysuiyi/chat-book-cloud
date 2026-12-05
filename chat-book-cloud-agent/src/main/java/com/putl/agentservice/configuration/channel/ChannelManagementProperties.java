@@ -1,7 +1,6 @@
 package com.putl.agentservice.configuration.channel;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.stereotype.Component;
@@ -23,6 +22,5 @@ public class ChannelManagementProperties {
 
     @Configuration(proxyBeanMethods = false)
     @EnableScheduling
-    @ConditionalOnProperty(name = "agent.model-management.enabled", havingValue = "true")
     static class DirectoryScheduling {}
 }

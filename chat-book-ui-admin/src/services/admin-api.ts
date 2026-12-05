@@ -347,51 +347,10 @@ function mapInteractionReviewStats(stats: BackendInteractionReviewStats): Intera
   };
 }
 
-export type ModelTaskDefaults = { chat: string; notebook: string; generate: string; optimize: string };
-
 export function requestModelDirectory<T>(path = "", method = "GET", payload?: object) {
   return requestBrowser<T>(`/agent/admin/model-config/directory${path}`, {
     method,
     body: payload === undefined ? undefined : JSON.stringify(payload),
-  });
-}
-
-export type ManagedModelProvider = {
-  id: string; label: string; version: number; enabled: boolean; dynamicCatalog?: boolean; configured: boolean;
-  models: ModelTaskDefaults; manualModels: string[]; updatedBy?: string; updatedAt?: string;
-};
-
-export type ModelConfiguration = {
-  defaultProvider: string; defaultVersion: number; providers: ManagedModelProvider[];
-};
-
-export function getModelConfiguration() {
-  return requestBrowser<ModelConfiguration>("/agent/admin/model-config");
-}
-
-export function saveModelDefault(providerId: string, version: number) {
-  return requestBrowser<ModelConfiguration>("/agent/admin/model-config/default", {
-    method: "PUT", body: JSON.stringify({ providerId, version })
-  });
-}
-
-export type AdminCatalogModel = { id: string; label: string };
-
-/** Query the vendor with the saved credential or a write-only key supplied for this request. */
-export function queryModelCatalog(id: string, version: number, apiKey?: string) {
-  return requestBrowser<{ source: "dynamic"; models: AdminCatalogModel[] }>(
-    `/agent/admin/model-config/providers/${encodeURIComponent(id)}/models`,
-    { method: "POST", body: JSON.stringify({ version, apiKey }) }
-  );
-}
-
-/** The write-only apiKey is only sent when the operator supplies a replacement. */
-export function saveModelProvider(id: string, value: {
-  version: number; enabled: boolean; models?: ModelTaskDefaults; manualModels?: string[];
-  apiKey?: string; clearApiKey: boolean;
-}) {
-  return requestBrowser<ManagedModelProvider>(`/agent/admin/model-config/providers/${encodeURIComponent(id)}`, {
-    method: "PUT", body: JSON.stringify(value)
   });
 }
 

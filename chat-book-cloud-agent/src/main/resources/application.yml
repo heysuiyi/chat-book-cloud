@@ -51,8 +51,6 @@ websocket:
   path: /agent/ws
 
 agent:
-  model-management:
-    enabled: ${AGENT_MODEL_MANAGEMENT_ENABLED:false}
   model-dispatch:
     workers: ${AGENT_MODEL_WORKERS:16}
     provider-concurrency: ${AGENT_MODEL_PROVIDER_CONCURRENCY:4}

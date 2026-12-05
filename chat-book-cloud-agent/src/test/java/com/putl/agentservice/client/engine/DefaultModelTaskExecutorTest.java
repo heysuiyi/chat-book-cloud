@@ -1,16 +1,21 @@
 package com.putl.agentservice.client.engine;
 
 import com.putl.agentservice.client.engine.catalog.ModelCatalogService;
+import com.putl.agentservice.client.engine.dispatch.InMemoryProviderPermits;
+import com.putl.agentservice.client.engine.dispatch.ModelCallScheduler;
+import com.putl.agentservice.client.engine.dispatch.ModelDispatchException;
+import com.putl.agentservice.client.engine.dispatch.ModelTarget;
 import com.putl.agentservice.client.engine.provider.ModelProvider;
 import com.putl.agentservice.client.engine.provider.ModelProviderRegistry;
 import com.putl.agentservice.client.engine.request.ModelRequest;
 import com.putl.agentservice.client.engine.stream.StreamingCancelledException;
 import com.putl.agentservice.client.engine.stream.StreamingControl;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.putl.agentservice.config.AgentModelProperties;
-import com.putl.agentservice.configuration.ManagedModelConfiguration;
+import com.putl.agentservice.config.ModelDispatchProperties;
+import com.putl.agentservice.configuration.channel.ManagedModelDirectory;
 import com.putl.agentservice.model.vo.AiInvocationResult;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -20,6 +25,8 @@ import java.util.function.Consumer;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.mock;
@@ -30,7 +37,11 @@ class DefaultModelTaskExecutorTest {
 
     private final ModelProvider anthropic = mock(ModelProvider.class);
     private final ModelProvider openai = mock(ModelProvider.class);
+    private final ManagedModelDirectory directory = mock(ManagedModelDirectory.class);
+    private final AgentModelProperties.Provider settings = new AgentModelProperties.Provider();
     private ModelProviderRegistry providerRegistry;
+    private ModelCallScheduler scheduler;
+    private DefaultModelTaskExecutor engine;
 
     @BeforeEach
     void setUp() {
@@ -38,6 +49,14 @@ class DefaultModelTaskExecutorTest {
         when(openai.id()).thenReturn("openai");
         providerRegistry = new ModelProviderRegistry(List.of(anthropic, openai));
         clearInvocations(anthropic, openai);
+        var limits = new ModelDispatchProperties();
+        scheduler = new ModelCallScheduler(limits, new InMemoryProviderPermits(limits));
+        engine = new DefaultModelTaskExecutor(providerRegistry, directory, scheduler);
+    }
+
+    @AfterEach
+    void closeScheduler() {
+        scheduler.close();
     }
 
     @Test
@@ -50,9 +69,7 @@ class DefaultModelTaskExecutorTest {
 
     @Test
     void passesStreamingControlAndParsesCompleteTextWithMetadata() {
-        AgentModelProperties properties = new AgentModelProperties();
-        properties.setProvider("codex");
-        DefaultModelTaskExecutor engine = new DefaultModelTaskExecutor(providerRegistry, properties, new ModelCatalogService(properties, new ObjectMapper()));
+        configureRoute("openai", "configured-model");
         ModelRequest request = ModelRequest.builder().model("configured-model").build();
         ModelTaskContext context = ModelTaskContext.builder().build();
         ModelTask<Integer> task = numberTask(request);
@@ -60,7 +77,8 @@ class DefaultModelTaskExecutorTest {
         List<String> chunks = new ArrayList<>();
         Consumer<String> consumer = chunks::add;
 
-        when(openai.executeStream(request, consumer, control)).thenAnswer(invocation -> {
+        when(openai.executeStream(any(), eq(consumer), any(), eq(settings))).thenAnswer(invocation -> {
+            assertEquals("configured-model", invocation.getArgument(0, ModelRequest.class).getModel());
             consumer.accept("4");
             consumer.accept("2");
             return new AiInvocationResult<>("42", 10, 2, 200, "configured-model");
@@ -79,10 +97,9 @@ class DefaultModelTaskExecutorTest {
 
     @Test
     void combinesTaskPromptWithRuntimeInstructionsBeforeCallingProvider() {
-        DefaultModelTaskExecutor engine = new DefaultModelTaskExecutor(providerRegistry, new AgentModelProperties(),
-                new ModelCatalogService(new AgentModelProperties(), new ObjectMapper()));
+        configureRoute("anthropic", "test");
         ModelRequest request = ModelRequest.builder().systemPrompt("静态任务格式").addUserMessage("计划数据").build();
-        when(anthropic.execute(org.mockito.ArgumentMatchers.any(ModelRequest.class))).thenAnswer(invocation -> {
+        when(anthropic.execute(any(ModelRequest.class), eq(settings))).thenAnswer(invocation -> {
             ModelRequest sent = invocation.getArgument(0);
             assertEquals("静态任务格式\n\n写作状态：生成首稿", sent.getSystemPrompt());
             assertEquals("计划数据", sent.getMessages().get(0).getContent());
@@ -95,42 +112,39 @@ class DefaultModelTaskExecutorTest {
 
     @Test
     void skipsModelRequestWhenAlreadyCancelled() {
-        DefaultModelTaskExecutor engine = new DefaultModelTaskExecutor(providerRegistry, new AgentModelProperties(),
-                new ModelCatalogService(new AgentModelProperties(), new ObjectMapper()));
         StreamingControl control = mock(StreamingControl.class, CALLS_REAL_METHODS);
         when(control.isCancelled()).thenReturn(true);
 
         assertThrows(StreamingCancelledException.class, () -> engine.execute(
                 numberTask(ModelRequest.builder().build()), ModelTaskContext.builder().build(), null, control));
 
-        verifyNoInteractions(anthropic, openai);
+        verifyNoInteractions(directory, anthropic, openai);
     }
 
     @Test
     void usesManagedDefaultAndStopsBeforeCallingAnUnavailableProvider() {
-        var properties = new AgentModelProperties();
-        var managed = mock(ManagedModelConfiguration.class);
-        when(managed.defaultProvider()).thenReturn("openai");
-        var settings = properties.settings("openai");
-        settings.getModel().setChat("managed-model");
-        settings.setApiKey("fixture-credential");
-        when(managed.provider("openai")).thenReturn(
-                new ManagedModelConfiguration.ProviderSnapshot(2, true, settings, List.of(), null, null),
-                new ManagedModelConfiguration.ProviderSnapshot(3, false, settings, List.of(), null, null));
-        when(openai.execute(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.same(settings))).thenAnswer(call -> {
+        var target = configureRoute("openai", "managed-model");
+        when(openai.execute(any(), eq(settings))).thenAnswer(call -> {
             ModelRequest sent = call.getArgument(0);
             assertEquals("managed-model", sent.getModel());
             return new AiInvocationResult<>("42", 1, 1, 1, "managed-model");
         });
-        var engine = new DefaultModelTaskExecutor(providerRegistry, properties,
-                new ModelCatalogService(properties, new ObjectMapper()), managed);
         var task = numberTask(ModelRequest.builder().model("deployment-default").maxOutputTokens(3000).build());
         var context = ModelTaskContext.builder().build();
 
         assertEquals(42, engine.execute(task, context).getData());
-        assertThrows(IllegalStateException.class, () -> engine.execute(task, context));
-        org.mockito.Mockito.verify(openai).execute(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.same(settings));
+        when(directory.resolveTarget(target)).thenThrow(new ModelDispatchException(ModelDispatchException.Code.MODEL_ROUTE_UNAVAILABLE));
+        assertThrows(ModelDispatchException.class, () -> engine.execute(task, context));
+        org.mockito.Mockito.verify(openai).execute(any(), eq(settings));
         verifyNoInteractions(anthropic);
+    }
+
+    private ModelTarget configureRoute(String vendor, String model) {
+        var target = new ModelTarget(vendor, model);
+        when(directory.targets(null, "number-test")).thenReturn(List.of(target));
+        when(directory.resolveTarget(target)).thenReturn(new ManagedModelDirectory.ResolvedModel(
+                vendor, model, new ModelCatalogService.Model(model, model, List.of(), null, null), settings));
+        return target;
     }
 
     private ModelTask<Integer> numberTask(ModelRequest request) {

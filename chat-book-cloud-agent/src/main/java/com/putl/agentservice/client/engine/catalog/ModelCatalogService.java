@@ -4,9 +4,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.putl.agentservice.config.AgentModelProperties;
 import com.putl.agentservice.config.ModelVendor;
-import com.putl.agentservice.configuration.ManagedModelConfiguration;
-import com.putl.agentservice.configuration.ModelConfigurationCache;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 import org.springframework.http.HttpStatus;
@@ -18,157 +15,27 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 
-/** 模型目录及能力的服务端权威来源，浏览器不参与厂商认证请求。 */
+/** Queries an upstream channel and translates its model capabilities. */
 @Service
 public class ModelCatalogService {
 
     private static final List<String> LEVELS = List.of("none", "minimal", "low", "medium", "high", "xhigh", "max");
     private static final Pattern MODEL_ID = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}");
-    private static final Duration CACHE_TTL = Duration.ofMinutes(5);
-
-    private final AgentModelProperties properties;
     private final ObjectMapper json;
-    private final ManagedModelConfiguration managed;
-    private final ModelConfigurationCache shared;
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
-    private final Map<String, CachedCatalog> cached = new ConcurrentHashMap<>();
 
-    public ModelCatalogService(AgentModelProperties properties, ObjectMapper json) {
-        this(properties, json, null, null);
-    }
-
-    @Autowired
-    public ModelCatalogService(AgentModelProperties properties, ObjectMapper json,
-                               ManagedModelConfiguration managed, ModelConfigurationCache shared) {
-        this.properties = properties;
+    public ModelCatalogService(ObjectMapper json) {
         this.json = json;
-        this.managed = managed;
-        this.shared = shared;
     }
 
     /**
-     * 返回可公开的厂商状态及服务器默认模型，不返回密钥、内部端点或厂商错误正文。
-     *
-     * @return 已启用且配置凭证的厂商及其默认模型
-     */
-    public Providers providers() {
-        String defaultId = managed == null ? properties.defaultProviderId() : managed.defaultProvider();
-        List<Provider> available = new ArrayList<>();
-        for (ModelVendor vendor : ModelVendor.values()) {
-            var snapshot = snapshot(vendor.id());
-            if (snapshot.usable()) {
-                available.add(new Provider(vendor.id(), vendor.displayName(), true, vendor.dynamicCatalog(),
-                        model(vendor.id(), snapshot.settings().getModel().getChat(), snapshot.version())));
-            }
-        }
-        return new Providers(available.stream().anyMatch(provider -> provider.id().equals(defaultId)) ? defaultId : null,
-                List.copyOf(available));
-    }
-
-    /**
-     * 查询单个厂商的写作模型。动态厂商的成功结果短期缓存；查询失败时显示预置目录。
-     *
-     * @param id 已注册厂商标识
-     * @return 模型与能力档位以及本次目录来源
-     */
-    public Catalog list(String id) {
-        ModelVendor vendor = ModelVendor.resolve(id);
-        var snapshot = snapshot(vendor.id());
-        if (!snapshot.usable()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "模型厂商不可用");
-        if (!vendor.dynamicCatalog()) return new Catalog("preset", presets(vendor.id(), snapshot));
-        return cached.compute(vendor.id(), (key, old) -> {
-            Instant now = Instant.now();
-            var distributed = sharedCatalog(key, snapshot.version());
-            if (distributed != null) return new CachedCatalog(snapshot.version(), distributed, now);
-            if (old != null && old.version() == snapshot.version() && now.isBefore(old.expiresAt())) return old;
-            Catalog result;
-            Duration ttl;
-            try {
-                List<Model> discovered = discover(key, snapshot.settings());
-                Map<String, Model> merged = new LinkedHashMap<>();
-                discovered.forEach(model -> merged.put(model.id(), model));
-                snapshot.manualModels().forEach(idValue -> merged.putIfAbsent(idValue, fallbackModel(key, idValue)));
-                result = new Catalog("dynamic", List.copyOf(merged.values()));
-                ttl = CACHE_TTL;
-            } catch (InterruptedException ex) {
-                Thread.currentThread().interrupt();
-                return new CachedCatalog(snapshot.version(), new Catalog("fallback", presets(key, snapshot)), now);
-            } catch (IOException | RuntimeException ex) {
-                result = new Catalog("fallback", presets(key, snapshot));
-                ttl = Duration.ofSeconds(30);
-            }
-            saveShared(key, snapshot.version(), result, ttl);
-            return new CachedCatalog(snapshot.version(), result, now.plus(ttl));
-        }).catalog();
-    }
-
-    /**
-     * 解析模型 ID 与支持能力，供运行时校验或接受合法的手填模型。
-     * 使用缓存和可确认的能力规则，实时聊天路径不发起目录查询。
-     *
-     * @param provider 已注册厂商 ID
-     * @param id 目录或手动填写的模型 ID
-     * @return 模型能力。未知模型只接受厂商默认思考配置
-     * @throws IllegalArgumentException 厂商或 ID 无效
-     */
-    public Model model(String provider, String id) {
-        return model(provider, id, snapshot(provider).version());
-    }
-
-    /** 查找与调用快照版本相同的目录，运行时不会触发远程拉取。 */
-    public Model model(String provider, String id, long version) {
-        provider = ModelVendor.resolve(provider).id();
-        if (id == null || !MODEL_ID.matcher(id).matches()) throw new IllegalArgumentException("模型 ID 格式无效");
-        CachedCatalog entry = cached.get(provider);
-        Catalog directory = entry != null && entry.version() == version ? entry.catalog() : sharedCatalog(provider, version);
-        if (directory != null) {
-            for (Model model : directory.models()) {
-                if (id.equals(model.id())) return model;
-            }
-        }
-        return fallbackModel(provider, id);
-    }
-
-    public boolean configured(String id) {
-        return snapshot(id).usable();
-    }
-
-    private ManagedModelConfiguration.ProviderSnapshot snapshot(String id) {
-        return managed == null ? new ManagedModelConfiguration.ProviderSnapshot(0, true,
-                properties.settings(ModelVendor.resolve(id).id()), List.of(), null, null) : managed.provider(id);
-    }
-
-    private Catalog sharedCatalog(String provider, long version) {
-        if (shared == null) return null;
-        return shared.get("catalog:" + provider + ":" + version).map(value -> {
-            try {
-                return json.readValue(value, Catalog.class);
-            } catch (IOException ex) {
-                return null;
-            }
-        }).orElse(null);
-    }
-
-    private void saveShared(String provider, long version, Catalog catalog, Duration ttl) {
-        if (shared == null) return;
-        try {
-            shared.put("catalog:" + provider + ":" + version, version, json.writeValueAsString(catalog), ttl);
-        } catch (IOException ignored) {
-            // The current request still has the fetched directory.
-        }
-    }
-
-    /**
-     * 使用指定版本或临时密钥直接查询厂商。管理后台需要知道这次密钥实际可见的模型，
-     * 因此此入口跳过运行时缓存和预置目录，厂商拒绝或网络异常时返回明确错误。
+     * 使用渠道凭证直接查询厂商。厂商拒绝或网络异常时返回明确错误。
      * @param id 厂商 ID
      * @param settings 只供本次认证使用的后端配置
      * @return 按当前凭证查询到的写作模型目录
@@ -275,20 +142,6 @@ public class ModelCatalogService {
         return id.matches("(gpt-[456]|o[134]).*") && !id.matches(".*(audio|realtime|transcribe|search|tts).*");
     }
 
-    private List<Model> presets(String provider, ManagedModelConfiguration.ProviderSnapshot snapshot) {
-        List<String> ids = switch (provider) {
-            case "minimax" -> List.of("MiniMax-M4", "MiniMax-M3.1-Flash", "MiniMax-M3", "MiniMax-M2.7");
-            case "deepseek" -> List.of("deepseek-flash", "deepseek-v4-pro");
-            case "openai" -> List.of("gpt-6.2-astra", "gpt-6.2-sol", "gpt-5.4");
-            case "anthropic" -> List.of("claude-sonnet-4-6", "claude-opus-4-6", "claude-sonnet-4-5");
-            default -> throw new IllegalArgumentException("未知模型厂商");
-        };
-        return java.util.stream.Stream.concat(
-                        java.util.stream.Stream.of(snapshot.settings().getModel().getChat()),
-                        java.util.stream.Stream.concat(ids.stream(), snapshot.manualModels().stream()))
-                .filter(StringUtils::hasText).distinct().map(id -> fallbackModel(provider, id)).toList();
-    }
-
     private Model fallbackModel(String provider, String id) {
         List<String> levels = List.of();
         String mode = "native";
@@ -316,11 +169,7 @@ public class ModelCatalogService {
      * @param defaultProviderId 当前部署使用的默认厂商，不可用时为 null
      * @param providers 可使用的厂商元数据
      */
-    public record Providers(String defaultProviderId, List<Provider> providers, boolean managed) {
-        public Providers(String defaultProviderId, List<Provider> providers) {
-            this(defaultProviderId, providers, false);
-        }
-    }
+    public record Providers(String defaultProviderId, List<Provider> providers, boolean managed) {}
 
     /**
      * 厂商目录状态。
@@ -336,7 +185,7 @@ public class ModelCatalogService {
     /**
      * 单个厂商的写作模型目录。
      *
-     * @param source dynamic、preset 或动态查询失败后的 fallback
+     * @param source dynamic 表示上游发现，managed 表示已发布目录
      * @param models 模型及其可用的思考能力
      */
     public record Catalog(String source, List<Model> models) {}
@@ -352,5 +201,4 @@ public class ModelCatalogService {
      */
     public record Model(String id, String label, List<String> efforts, String thinkingMode, Integer maxOutputTokens) {}
 
-    private record CachedCatalog(long version, Catalog catalog, Instant expiresAt) {}
 }

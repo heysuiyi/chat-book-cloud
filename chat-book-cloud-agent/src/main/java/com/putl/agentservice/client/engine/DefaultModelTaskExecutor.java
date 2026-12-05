@@ -4,14 +4,10 @@ import com.putl.agentservice.client.engine.catalog.ModelCatalogService;
 import com.putl.agentservice.client.engine.dispatch.ModelCallScheduler;
 import com.putl.agentservice.client.engine.dispatch.ModelDispatchException;
 import com.putl.agentservice.client.engine.dispatch.ModelTarget;
-import com.putl.agentservice.client.engine.provider.ModelProvider;
 import com.putl.agentservice.client.engine.provider.ModelProviderRegistry;
 import com.putl.agentservice.client.engine.request.ModelRequest;
 import com.putl.agentservice.client.engine.stream.StreamingControl;
-import com.putl.agentservice.config.AgentModelProperties;
-import com.putl.agentservice.configuration.ManagedModelConfiguration;
 import com.putl.agentservice.configuration.channel.ManagedModelDirectory;
-import org.springframework.beans.factory.annotation.Autowired;
 import com.putl.agentservice.model.vo.AiInvocationResult;
 import com.putl.agentservice.model.dto.AgentModelSelection;
 import org.springframework.util.StringUtils;
@@ -19,7 +15,6 @@ import org.springframework.stereotype.Component;
 import fun.amireux.chat.book.framework.common.context.UserContext;
 
 import java.util.List;
-import java.util.Optional;
 import java.util.function.Consumer;
 
 /**
@@ -30,36 +25,12 @@ import java.util.function.Consumer;
 public class DefaultModelTaskExecutor implements ModelTaskExecutor {
 
     private final ModelProviderRegistry providerRegistry;
-    private final AgentModelProperties properties;
-    private final ModelCatalogService catalog;
-    private final ManagedModelConfiguration managed;
-    private final Optional<ManagedModelDirectory> directory;
+    private final ManagedModelDirectory directory;
     private final ModelCallScheduler scheduler;
 
-    public DefaultModelTaskExecutor(ModelProviderRegistry providerRegistry, AgentModelProperties properties,
-                                           ModelCatalogService catalog) {
-        this(providerRegistry, properties, catalog, null);
-    }
-
-    public DefaultModelTaskExecutor(ModelProviderRegistry providerRegistry, AgentModelProperties properties,
-                                    ModelCatalogService catalog, ManagedModelConfiguration managed) {
-        this(providerRegistry, properties, catalog, managed, Optional.empty());
-    }
-
-    public DefaultModelTaskExecutor(ModelProviderRegistry providerRegistry, AgentModelProperties properties,
-                                    ModelCatalogService catalog, ManagedModelConfiguration managed,
-                                    Optional<ManagedModelDirectory> directory) {
-        this(providerRegistry, properties, catalog, managed, directory, null);
-    }
-
-    @Autowired
-    public DefaultModelTaskExecutor(ModelProviderRegistry providerRegistry, AgentModelProperties properties,
-                                    ModelCatalogService catalog, ManagedModelConfiguration managed,
-                                    Optional<ManagedModelDirectory> directory, ModelCallScheduler scheduler) {
-        this.managed = managed;
+    public DefaultModelTaskExecutor(ModelProviderRegistry providerRegistry, ManagedModelDirectory directory,
+                                    ModelCallScheduler scheduler) {
         this.providerRegistry = providerRegistry;
-        this.properties = properties;
-        this.catalog = catalog;
         this.directory = directory;
         this.scheduler = scheduler;
     }
@@ -84,35 +55,22 @@ public class DefaultModelTaskExecutor implements ModelTaskExecutor {
         boolean automatic = selection != null && selection.automatic();
         var affinity = context.getRouteAffinity();
         ModelTarget pinned = affinity == null ? null : affinity.get();
-        var targets = pinned == null ? directory.flatMap(value -> value.targets(selection, task.taskCode()))
-                : Optional.of(List.of(pinned));
-        if (targets.isPresent()) {
-            var candidates = targets.get().stream().map(target ->
-                    new ModelCallScheduler.Candidate<>(target.providerId(), target.modelId(), invocation ->
-                            invokeManaged(target, selection, prepared, chunkConsumer, invocation, affinity))).toList();
-            return parse(task, control, invoke(candidates, automatic && pinned == null, control));
-        }
-        if (automatic) throw new ModelDispatchException(ModelDispatchException.Code.MODEL_ROUTE_UNAVAILABLE);
-
-        String providerId = selection != null && StringUtils.hasText(selection.providerId())
-                ? selection.providerId() : managed == null ? properties.defaultProviderId() : managed.defaultProvider();
-        ModelProvider provider = providerRegistry.resolve(providerId);
-        var candidate = new ModelCallScheduler.Candidate<AiInvocationResult<String>>(provider.id(),
-                selection == null ? null : selection.modelId(),
-                invocation -> invokeLegacy(task.taskCode(), provider, selection, prepared, chunkConsumer, invocation));
-        return parse(task, control, invoke(List.of(candidate), false, control));
+        var targets = pinned == null ? directory.targets(selection, task.taskCode()) : List.of(pinned);
+        var candidates = targets.stream().map(target ->
+                new ModelCallScheduler.Candidate<>(target.providerId(), target.modelId(), invocation ->
+                        invokeManaged(target, selection, prepared, chunkConsumer, invocation, affinity))).toList();
+        return parse(task, control, invoke(candidates, automatic && pinned == null, control));
     }
 
     private <T> T invoke(List<ModelCallScheduler.Candidate<T>> candidates, boolean automatic, StreamingControl control) {
         if (candidates.isEmpty()) throw new ModelDispatchException(ModelDispatchException.Code.MODEL_ROUTE_UNAVAILABLE);
         String owner = control.dispatchOwner();
         if (owner == null) owner = UserContext.getUserId();
-        long deadline = scheduler == null ? 0 : scheduler.queueDeadline();
+        long deadline = scheduler.queueDeadline();
         List<ModelCallScheduler.Candidate<T>> remaining = candidates;
         while (!remaining.isEmpty()) {
             try {
-                return scheduler == null ? remaining.get(0).call().apply(control)
-                        : scheduler.execute(remaining, automatic, owner, control, deadline);
+                return scheduler.execute(remaining, automatic, owner, control, deadline);
             } catch (RouteChanged ex) {
                 if (!automatic) throw ex.failure;
                 remaining = remaining.stream().filter(candidate -> !candidate.providerId().equals(ex.providerId)).toList();
@@ -126,7 +84,7 @@ public class DefaultModelTaskExecutor implements ModelTaskExecutor {
                                                        java.util.concurrent.atomic.AtomicReference<ModelTarget> affinity) {
         ManagedModelDirectory.ResolvedModel route;
         try {
-            route = directory.orElseThrow().resolveTarget(target);
+            route = directory.resolveTarget(target);
         } catch (ModelDispatchException ex) {
             if (ex.code() != ModelDispatchException.Code.MODEL_ROUTE_UNAVAILABLE) throw ex;
             throw new RouteChanged(target.providerId(), ex);
@@ -152,37 +110,6 @@ public class DefaultModelTaskExecutor implements ModelTaskExecutor {
         }
     }
 
-    private AiInvocationResult<String> invokeLegacy(String taskCode, ModelProvider provider, AgentModelSelection selection,
-                                                      ModelRequest request, Consumer<String> chunkConsumer,
-                                                      StreamingControl control) {
-        if (directory.isPresent() && directory.get().targets(null, taskCode).isPresent()) {
-            throw new ModelDispatchException(ModelDispatchException.Code.MODEL_ROUTE_UNAVAILABLE);
-        }
-        var snapshot = managed == null ? null : managed.provider(provider.id());
-        if (snapshot != null && !snapshot.usable()) {
-            throw new IllegalStateException("所选厂商已禁用或 API Key 未配置");
-        }
-        if (selection != null) {
-            request = applySelection(provider.id(), selection, request, snapshot);
-        } else if (snapshot != null) {
-            var model = snapshot.settings().getModel();
-            String id = switch (taskCode) {
-                case "article_generate" -> model.getGenerate();
-                case "notebook_summarize" -> model.getNotebook();
-                case "article_optimize", "article_editor_assist", "draft_edit_step", "draft_edit_review",
-                     "draft_evidence_review", "article_summary" -> model.getOptimize();
-                default -> model.getChat();
-            };
-            request = request.withModel(id, request.getEffort(), request.getThinkingMode(), request.getMaxOutputTokens());
-        }
-        control.throwIfCancelled();
-        if (snapshot == null) {
-            return chunkConsumer == null ? provider.execute(request) : provider.executeStream(request, chunkConsumer, control);
-        }
-        return chunkConsumer == null ? provider.execute(request, snapshot.settings())
-                : provider.executeStream(request, chunkConsumer, control, snapshot.settings());
-    }
-
     private <T> AiInvocationResult<T> parse(ModelTask<T> task, StreamingControl control, AiInvocationResult<String> raw) {
         control.throwIfCancelled();
         return new AiInvocationResult<>(
@@ -191,15 +118,6 @@ public class DefaultModelTaskExecutor implements ModelTaskExecutor {
                 raw.getTokenOutput(),
                 raw.getLatencyMs(),
                 raw.getModel());
-    }
-
-    private ModelRequest applySelection(String provider, AgentModelSelection selection, ModelRequest request,
-                                        ManagedModelConfiguration.ProviderSnapshot snapshot) {
-        if (snapshot == null && !catalog.configured(provider)) throw new IllegalArgumentException("所选厂商的 API Key 未配置");
-        String id = StringUtils.hasText(selection.modelId()) ? selection.modelId().strip()
-                : (snapshot == null ? properties.settings(provider) : snapshot.settings()).getModel().getChat();
-        ModelCatalogService.Model model = catalog.model(provider, id, snapshot == null ? 0 : snapshot.version());
-        return applySelectedModel(request, selection, model, model.id());
     }
 
     private ModelRequest applySelectedModel(ModelRequest request, AgentModelSelection selection,

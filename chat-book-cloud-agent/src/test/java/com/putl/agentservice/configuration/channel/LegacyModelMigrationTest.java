@@ -1,7 +1,7 @@
 package com.putl.agentservice.configuration.channel;
 
 import com.putl.agentservice.config.AgentModelProperties;
-import com.putl.agentservice.configuration.ManagedModelConfiguration;
+import com.putl.agentservice.configuration.LegacyModelConfigurationReader;
 import com.putl.agentservice.configuration.SystemConfigRepository;
 import org.junit.jupiter.api.Test;
 
@@ -17,12 +17,12 @@ import static org.mockito.Mockito.*;
 class LegacyModelMigrationTest {
     @Test
     void importsEffectiveSettingsWithoutRevivingDisabledOrClearedChannels() {
-        var legacy = mock(ManagedModelConfiguration.class);
+        var legacy = mock(LegacyModelConfigurationReader.class);
         when(legacy.provider("minimax")).thenReturn(source(2, false, "disabled-credential"));
         when(legacy.provider("deepseek")).thenReturn(source(0, true, "deployment-credential"));
         when(legacy.provider("openai")).thenReturn(source(8, true, null));
         when(legacy.provider("anthropic")).thenReturn(source(0, true, null));
-        when(legacy.adminView()).thenReturn(new ManagedModelConfiguration.AdminView("deepseek", 3L, List.of()));
+        when(legacy.defaultProvider()).thenReturn("deepseek");
 
         var repository = mock(ModelDirectoryRepository.class);
         var credentials = mock(ChannelCredentials.class);
@@ -62,9 +62,9 @@ class LegacyModelMigrationTest {
         verify(audit, times(1)).audit("agent.ai.model-management", "directory", 1, "LEGACY_IMPORTED", "admin");
     }
 
-    private ManagedModelConfiguration.ProviderSnapshot source(long version, boolean enabled, String key) {
+    private LegacyModelConfigurationReader.ProviderSnapshot source(long version, boolean enabled, String key) {
         var settings = new AgentModelProperties.Provider("https://example.invalid", "fixture-model");
         settings.setApiKey(key);
-        return new ManagedModelConfiguration.ProviderSnapshot(version, enabled, settings, List.of(), null, null);
+        return new LegacyModelConfigurationReader.ProviderSnapshot(version, enabled, settings, List.of());
     }
 }

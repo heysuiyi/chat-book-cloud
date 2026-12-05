@@ -1,8 +1,7 @@
 package com.putl.agentservice.configuration.channel;
 
 import com.putl.agentservice.config.ModelVendor;
-import com.putl.agentservice.configuration.ManagedModelConfiguration;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import com.putl.agentservice.configuration.LegacyModelConfigurationReader;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -13,15 +12,14 @@ import java.util.Map;
 import static com.putl.agentservice.configuration.channel.ModelManagementRevisions.conflict;
 
 @Service
-@ConditionalOnProperty(name = "agent.model-management.enabled", havingValue = "true")
 public class LegacyModelMigration {
     private static final String LEGACY_CHANNEL = "legacy-default";
-    private final ManagedModelConfiguration legacy;
+    private final LegacyModelConfigurationReader legacy;
     private final ModelDirectoryRepository repository;
     private final ChannelCredentials credentials;
     private final ModelManagementRevisions revisions;
 
-    LegacyModelMigration(ManagedModelConfiguration legacy, ModelDirectoryRepository repository,
+    LegacyModelMigration(LegacyModelConfigurationReader legacy, ModelDirectoryRepository repository,
                          ChannelCredentials credentials, ModelManagementRevisions revisions) {
         this.legacy = legacy;
         this.repository = repository;
@@ -45,7 +43,7 @@ public class LegacyModelMigration {
                 changed = true;
             }
         }
-        String selected = state.defaultProviderId() == null ? legacy.adminView().defaultProvider() : state.defaultProviderId();
+        String selected = state.defaultProviderId() == null ? legacy.defaultProvider() : state.defaultProviderId();
         return changed ? revisions.publish(state, false, selected, "LEGACY_IMPORTED", actor) : state.revision();
     }
 
@@ -69,7 +67,7 @@ public class LegacyModelMigration {
         return revisions.publish(state, true, state.defaultProviderId(), "DIRECTORY_ACTIVATED", actor);
     }
 
-    private void importProvider(ModelVendor vendor, ManagedModelConfiguration.ProviderSnapshot source, String actor) {
+    private void importProvider(ModelVendor vendor, LegacyModelConfigurationReader.ProviderSnapshot source, String actor) {
         repository.insertChannel(vendor.id(), LEGACY_CHANNEL, vendor.displayName() + " · 旧配置",
                 ChannelCredentials.PROVIDER_DEFAULT, source.usable(), source.version());
         var directory = repository.load();

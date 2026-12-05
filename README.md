@@ -191,8 +191,8 @@ chat-book-cloud/
 | `OAUTH2_PUBLIC_BASE_URL` | 对外访问 OAuth 网关的地址，如 `https://putl.online` | 自定义部署域名时配置 |
 | `OAUTH2_SUCCESS_REDIRECT_URL` | OAuth2 成功后跳转地址 | 推荐配置 |
 | `QQ_SMTP` | 邮箱验证码的 SMTP 授权码 | 发送验证码时必需 |
-| `ANTHROPIC_API_KEY` / `DEEPSEEK_API_KEY` / `OPENAI_API_KEY` / `MINIMAX_API_KEY` | 从环境变量配置相应模型厂商的凭证 | 通过环境变量接入时配置所选厂商 |
-| `AGENT_MODEL_MANAGEMENT_ENABLED` | 开放 Agent 渠道与模型管理入口 | 启用新版目录管理时设为 `true` |
+| `ANTHROPIC_API_KEY` / `DEEPSEEK_API_KEY` / `OPENAI_API_KEY` / `MINIMAX_API_KEY` | 供一次性导入尚未录入后台的旧凭证 | 仅迁移旧环境时使用 |
+| `AGENT_MODEL_REDIS_SCOPE` | 共享厂商许可和取消标记的 Redis 范围 | 共用厂商配额的 Agent 实例设置相同值 |
 | `SYSTEM_CONFIG_ACTIVE_KEY_ID` / `SYSTEM_CONFIG_KEY_DIRECTORY` | Agent 配置加密使用的密钥 ID 和目录 | 保存后台模型凭证时配置 |
 | `CHAT_BOOK_JWT_SECRET` | 网关和后端服务共享的 JWT 签名密钥 | 部署时配置，至少 32 字节 |
 | `MYSQL_HOST` / `MYSQL_PORT` | 各服务数据库连接 | 本地或 Docker 运行时需要 |
@@ -489,32 +489,31 @@ npm run build
 
 ### Agent 服务说明
 
-未启用渠道目录时，管理员仍可通过「系统接入 → Agent 模型配置」管理旧配置。支持目录查询的厂商可用服务端凭证读取模型列表，其他厂商可填写上游模型 ID。已有库先执行 [Agent 配置迁移](chat-book-cloud-agent/src/main/resources/db/migrate-system-config.sql)。
+Agent 的公开模型目录和模型调用统一使用已发布的渠道目录，管理员在「系统接入 → Agent 模型管理」配置厂商、渠道和模型。
 升级创作工作台时，在 Article 库执行一次 [文章身份迁移](chat-book-cloud-article/src/main/resources/db/migrate-workspace-article-identity.sql)，在 Agent 库执行 [Markdown 计划文档迁移](chat-book-cloud-agent/src/main/resources/db/migrate-agent-plan-document.sql)，再部署新版本服务。
 各后端服务使用同一份部署专用 `CHAT_BOOK_JWT_SECRET`，至少 32 字节。切换签名密钥后，原登录令牌需要重新签发。
 
 模型凭证使用 AES-256-GCM 加密后持久化到 MySQL。为 Agent 配置 `SYSTEM_CONFIG_ACTIVE_KEY_ID`
 和 `SYSTEM_CONFIG_KEY_DIRECTORY`。目录内的 `<key-id>.key` 文件保存 32 字节随机密钥的 Base64 表示。
 Compose 从 `deploy/secrets/system-config` 只读挂载，密钥文件由部署侧提供。
-轮换时先部署新密钥文件，再切换 active ID，然后在后台重新保存默认项和各厂商配置。
+轮换时先部署新密钥文件，再切换 active ID，然后按渠道验证并重新保存凭证。
 密钥 ID 对应的文件内容保持固定，旧密钥保留到相关记录和备份不再需要解密。
 
-旧配置路径使用 Redis 缓存加密的默认厂商配置和公开模型目录，调用前从 MySQL 读取启停状态和当前凭证。
-仅当配置表尚无该厂商记录时使用部署环境中的厂商配置。通过后台清除密钥后，环境里的旧凭证也不会被启用。
+旧配置只在后台导入时读取。导入以数据库中的旧记录为准，数据库没有该厂商记录时才读取旧部署变量。清空或停用的旧凭证不会被环境变量重新启用。
 
 #### 渠道与模型管理
 
-已有环境可分两步切换，先导入并核对配置，再启用渠道目录供创作端使用。
+生产目录已发布时，部署新版会直接沿用该目录。尚未迁移的环境，建议先在上一版本发布渠道目录，再排空仍使用本机厂商许可的实例，并统一升级；不同调度版本同时运行时不会共用许可。这里的 SQL 需要由部署方应用。
 
 1. 已有库先准备 [系统配置表](chat-book-cloud-agent/src/main/resources/db/migrate-system-config.sql)，再执行 [厂商、渠道与模型建表](chat-book-cloud-agent/src/main/resources/db/migrate-agent-model-management.sql)。新库的 Agent 初始化脚本已包含这些表。建表只创建结构和预置厂商。
-2. 在全部 Agent 实例配置 `AGENT_MODEL_MANAGEMENT_ENABLED=true`，并保留有效的系统配置加密密钥。此设置开放管理入口，创作请求继续读取旧配置。
-3. 在「系统接入 → Agent 模型管理」点「导入旧配置」。导入在应用内重新加密凭证，为每家厂商建立一条 `legacy-default` 渠道。重复导入不会覆盖已导入的配置。导入后旧管理接口停止接受写入，创作请求继续使用旧配置直至启用渠道目录。
+2. 为全部 Agent 实例保留有效的系统配置加密密钥，并配置同一 Redis 范围。如果直接部署新版而目录还未发布，创作端模型接口会返回 503，管理入口仍可完成导入和验证。
+3. 在「系统接入 → Agent 模型管理」点「导入旧配置」。导入在应用内重新加密凭证，为每家厂商建立一条 `legacy-default` 渠道。重复导入不会覆盖已导入的配置。新环境也可以直接在后台建立渠道、模型和默认项。
 4. 在启用中的旧渠道获取上游目录，核对四个任务默认项。需要保留全部原有动态目录选项时，点「迁入旧目录的可选模型」。手工模型逐个做调用测试。浏览器私有的手工模型需在后台登记并发布。已发布的同名模型继续匹配原有选择。
 5. 核对后台可用模型与默认项后，点「启用渠道目录」。已有 Web 接口和模型选择格式保持兼容，不需要修改客户端配置。
 
 新渠道从停用状态开始。在「渠道」配置加密凭证并确认上游目录，在「模型」登记对外模型 ID，在渠道中保存模型绑定。模型目录验证或调用测试通过后，启用渠道、选择首选渠道并上架模型。地址引用默认为 `provider-default`，也可以在服务端配置 `agent.model-management.endpoints.<引用名>`。各实例应使用相同的地址引用。替换在用地址或凭证时，先验证新渠道并切换首选渠道，或停用旧渠道后修改。
 
-Agent 通过 MySQL 版本对账刷新目录，每次模型调用前也会核对版本。下架后不再准入新的调用，已准入的调用可以结束。回滚前先把启用后发生的停用、默认项和凭证变更核对到旧配置，再统一切回旧部署设置。新目录中的多渠道需要为每家厂商指定一条旧配置可表达的渠道。
+Agent 通过 MySQL 版本对账刷新目录，每次模型调用前也会核对版本。下架后不再准入新的调用，已准入的调用可以结束。回滚到旧版前，先核对停用状态、默认项和凭证，再统一回滚应用版本。使用多渠道时为每家厂商选择一条旧配置可表达的渠道。
 
 #### 模型执行与排队
 
@@ -527,6 +526,8 @@ Agent 通过 MySQL 版本对账刷新目录，每次模型调用前也会核对�
 许可默认每 5 秒续租，租期 30 秒。续租失败时 Agent 尝试中止上游流，并停止分发新的调用，直到 Redis 可用。实例崩溃后的回收取决于租约，到期回收只恢复 Agent 侧许可。Redis 主节点丢失许可数据或上游没有及时中止时，许可数与厂商侧在途连接可能短暂不一致。
 
 WebSocket 停止指令带请求 ID。任一 Agent 接收停止指令后写入 Redis，原实例据此取消队列或中止在途流。Redis 在发放许可时也检查停止标记，防止原实例还没收到停止消息时派发已取消的排队请求。旧客户端省略请求 ID 时仍支持同一实例内停止。
+
+双实例集成测试连接本机隔离的 Redis。运行 Agent 测试时用 `AGENT_TEST_REDIS_PORT` 指定其端口，测试会为每个用例创建独立的 Redis 范围。
 
 
 - Agent 服务使用独立数据库 `chat_book_agent`

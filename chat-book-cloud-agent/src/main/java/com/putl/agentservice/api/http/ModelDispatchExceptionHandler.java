@@ -16,7 +16,7 @@ public class ModelDispatchExceptionHandler {
     public ResponseEntity<CommonResult<Void>> handle(ModelDispatchException ex) {
         HttpStatus status = switch (ex.code()) {
             case MODEL_QUEUE_FULL, MODEL_QUEUE_TIMEOUT -> HttpStatus.TOO_MANY_REQUESTS;
-            case MODEL_ROUTE_UNAVAILABLE, MODEL_EXECUTOR_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
+            case MODEL_ROUTE_UNAVAILABLE, MODEL_DIRECTORY_NOT_READY, MODEL_EXECUTOR_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
         };
         return ResponseEntity.status(status).body(CommonResult.error(status.value(), ex.getMessage()));
     }

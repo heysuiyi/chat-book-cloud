@@ -3,6 +3,11 @@ package com.putl.agentservice.client.engine.provider;
 import com.putl.agentservice.client.engine.ModelTaskContext;
 import com.putl.agentservice.client.engine.ModelTask;
 import com.putl.agentservice.client.engine.catalog.ModelCatalogService;
+import com.putl.agentservice.client.engine.dispatch.InMemoryProviderPermits;
+import com.putl.agentservice.client.engine.dispatch.ModelCallScheduler;
+import com.putl.agentservice.client.engine.dispatch.ModelTarget;
+import com.putl.agentservice.config.ModelDispatchProperties;
+import com.putl.agentservice.configuration.channel.ManagedModelDirectory;
 import com.putl.agentservice.client.engine.DefaultModelTaskExecutor;
 import com.putl.agentservice.client.engine.request.ModelRequest;
 import com.putl.agentservice.client.engine.stream.StreamingControl;
@@ -81,11 +86,24 @@ class ModelProviderContractTest {
         MessagesProviderConfiguration sdk = new MessagesProviderConfiguration();
         var anthropic = sdk.anthropicClient(properties);
         var minimax = sdk.miniMaxClient(properties);
-        try {
+        var limits = new ModelDispatchProperties();
+        try (var scheduler = new ModelCallScheduler(limits, new InMemoryProviderPermits(limits))) {
             var factory = new ModelProviderRegistry(List.of(
                     sdk.anthropicProvider(anthropic, properties), sdk.miniMaxProvider(minimax, properties),
                     new OpenAiModelProvider(properties, json), new DeepSeekModelProvider(properties, json)));
-            var engine = new DefaultModelTaskExecutor(factory, properties, new ModelCatalogService(properties, json));
+            var directory = org.mockito.Mockito.mock(ManagedModelDirectory.class);
+            var catalog = new ModelCatalogService(json);
+            org.mockito.Mockito.when(directory.targets(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.eq("fixture")))
+                    .thenAnswer(invocation -> {
+                        AgentModelSelection selection = invocation.getArgument(0);
+                        return List.of(new ModelTarget(selection.providerId(), selection.modelId()));
+                    });
+            org.mockito.Mockito.when(directory.resolveTarget(org.mockito.ArgumentMatchers.any())).thenAnswer(invocation -> {
+                ModelTarget target = invocation.getArgument(0);
+                return new ManagedModelDirectory.ResolvedModel(target.providerId(), target.modelId(),
+                        catalog.describeModel(target.providerId(), target.modelId()), properties.settings(target.providerId()));
+            });
+            var engine = new DefaultModelTaskExecutor(factory, directory, scheduler);
 
             assertEquals("visible", invoke(engine, "openai", "gpt-5.4", "high").getData());
             assertEquals("visible", invoke(engine, "deepseek", "deepseek-flash", "max").getData());
@@ -115,34 +133,30 @@ class ModelProviderContractTest {
     }
 
     @Test
-    void dynamicCatalogsProvideCapabilitiesAndMiniMaxUsesPresets() {
-        var catalog = new ModelCatalogService(properties, json);
+    void discoversCapabilitiesUsingChannelCredentials() {
+        var catalog = new ModelCatalogService(json);
 
-        assertEquals(List.of("gpt-5.4"), catalog.list("openai").models().stream().map(ModelCatalogService.Model::id).toList());
-        assertEquals(List.of("none", "low", "high", "max"), catalog.list("deepseek").models().get(0).efforts());
-        var claude = catalog.list("anthropic");
+        assertEquals(List.of("gpt-5.4"), catalog.discoverForAdmin("openai", properties.settings("openai"))
+                .models().stream().map(ModelCatalogService.Model::id).toList());
+        assertEquals(List.of("none", "low", "high", "max"),
+                catalog.discoverForAdmin("deepseek", properties.settings("deepseek")).models().get(0).efforts());
+        var claude = catalog.discoverForAdmin("anthropic", properties.settings("anthropic"));
         assertEquals("dynamic", claude.source());
         assertEquals(2, claude.models().size());
         assertEquals(List.of("none", "high"), claude.models().get(0).efforts());
-        assertEquals("preset", catalog.list("minimax").source());
-        assertTrue(catalog.list("minimax").models().stream().anyMatch(model -> "MiniMax-M3.1-Flash".equals(model.id())));
+        assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, assertThrows(ResponseStatusException.class,
+                () -> catalog.discoverForAdmin("minimax", properties.settings("minimax"))).getStatusCode());
+        assertTrue(catalog.describeModel("minimax", "MiniMax-M3.1-Flash").efforts().contains("medium"));
         assertFalse(seen.stream().anyMatch(call -> call.path().startsWith("/minimax")));
         assertTrue(seen.stream().anyMatch(call -> call.path().contains("after_id=claude-sonnet-4-6")));
-        assertFalse(json.valueToTree(catalog.providers()).toString().contains("fixture-credential"));
+        assertFalse(json.valueToTree(claude).toString().contains("fixture-credential"));
     }
 
     @Test
-    void publicCatalogOmitsProvidersWithoutCredentials() {
-        String unconfiguredProvider = properties.defaultProviderId();
-        properties.settings(unconfiguredProvider).setApiKey("");
-        var catalog = new ModelCatalogService(properties, json);
-        var providers = catalog.providers();
-
-        assertEquals(3, providers.providers().size());
-        assertFalse(providers.providers().stream().anyMatch(provider -> provider.id().equals(unconfiguredProvider)));
-        assertEquals(null, providers.defaultProviderId());
-        var error = assertThrows(ResponseStatusException.class, () -> catalog.list(unconfiguredProvider));
-        assertEquals(HttpStatus.NOT_FOUND, error.getStatusCode());
+    void discoveryWithoutCredentialsDoesNotCallTheVendor() {
+        var catalog = new ModelCatalogService(json);
+        properties.settings("openai").setApiKey("");
+        assertThrows(IllegalArgumentException.class, () -> catalog.discoverForAdmin("openai", properties.settings("openai")));
         assertTrue(seen.isEmpty());
     }
 
@@ -207,7 +221,7 @@ class ModelProviderContractTest {
 
     @Test
     void adminDiscoveryUsesSuppliedKeyAndSurfacesRejectionInsteadOfPresets() {
-        var catalog = new ModelCatalogService(properties, json);
+        var catalog = new ModelCatalogService(json);
         var settings = new AgentModelProperties.Provider();
         settings.setBaseUrl(properties.settings("deepseek").getBaseUrl());
         settings.setApiKey("temporary-credential");

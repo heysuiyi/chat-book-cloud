@@ -21,7 +21,6 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
 import java.util.List;
-import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static com.putl.agentservice.configuration.channel.ModelDirectory.*;
@@ -35,7 +34,6 @@ class ManagedModelDirectoryTest {
     private static final AgentModelSelection FIXED = new AgentModelSelection("codex", "writer", "low");
     private final ModelDirectoryRepository repository = mock(ModelDirectoryRepository.class);
     private final ChannelCredentials credentials = mock(ChannelCredentials.class);
-    private final ModelCatalogService legacyCatalog = mock(ModelCatalogService.class);
     private final AgentModelProperties.Provider settings = new AgentModelProperties.Provider();
     private final AtomicReference<ModelDirectory> published = new AtomicReference<>();
 
@@ -50,46 +48,46 @@ class ManagedModelDirectoryTest {
         published.set(directory(1L, true, true, 1L));
         var webNode = new ManagedModelDirectory(repository, credentials);
         var workerNode = new ManagedModelDirectory(repository, credentials);
-        var web = new ModelCatalogController(legacyCatalog, Optional.of(webNode));
+        var web = new ModelCatalogController(webNode);
         assertEquals("writer", web.models("openai").getData().models().get(0).id());
         assertEquals("openai", web.providers().getData().defaultProviderId());
 
         var provider = mock(ModelProvider.class);
         when(provider.id()).thenReturn("openai");
         when(provider.execute(any(), eq(settings))).thenReturn(new AiInvocationResult<>("ok", 1, 1, 1, "writer-v2"));
-        var executor = new DefaultModelTaskExecutor(new ModelProviderRegistry(List.of(provider)),
-                new AgentModelProperties(), legacyCatalog, null, Optional.of(workerNode));
-        var context = ModelTaskContext.builder().modelSelection(FIXED).build();
+        var limits = new ModelDispatchProperties();
+        try (var scheduler = new ModelCallScheduler(limits, new InMemoryProviderPermits(limits))) {
+            var executor = new DefaultModelTaskExecutor(new ModelProviderRegistry(List.of(provider)), workerNode, scheduler);
+            var context = ModelTaskContext.builder().modelSelection(FIXED).build();
 
-        assertEquals("ok", executor.execute(task(), context).getData());
-        verify(provider).execute(argThat(request -> request.getModel().equals("writer-v2")
-                && request.getEffort().equals("low") && request.getMaxOutputTokens() == 512), eq(settings));
+            assertEquals("ok", executor.execute(task(), context).getData());
+            verify(provider).execute(argThat(request -> request.getModel().equals("writer-v2")
+                    && request.getEffort().equals("low") && request.getMaxOutputTokens() == 512), eq(settings));
 
-        published.set(directory(2L, true, false, 1L));
-        assertThrows(IllegalStateException.class, () -> executor.execute(task(), context));
-        assertThrows(ResponseStatusException.class, () -> web.models("openai"));
-        verify(provider, times(1)).execute(any(), eq(settings));
-        verifyNoInteractions(legacyCatalog);
+            published.set(directory(2L, true, false, 1L));
+            assertThrows(ModelDispatchException.class, () -> executor.execute(task(), context));
+            assertThrows(ResponseStatusException.class, () -> web.models("openai"));
+            verify(provider, times(1)).execute(any(), eq(settings));
+        }
     }
 
     @Test
     void rejectsVerificationFromAReplacedCredential() {
         published.set(directory(2L, true, true, 2L));
         var directory = new ManagedModelDirectory(repository, credentials);
-        assertThrows(IllegalStateException.class, () -> directory.resolve(FIXED, "discussion_chat"));
+        assertThrows(ModelDispatchException.class, () -> directory.resolveTarget(new ModelTarget("openai", "writer")));
         verifyNoInteractions(credentials);
     }
 
     @Test
-    void stagingLeavesExistingWebAndModelRoutingInLegacyMode() {
+    void unpublishedDirectoryBlocksPublicCatalogAndRoutingWithoutCredentialFallback() {
         published.set(directory(1L, false, true, 1L));
         var directory = new ManagedModelDirectory(repository, credentials);
-        var web = new ModelCatalogController(legacyCatalog, Optional.of(directory));
-        var legacy = new ModelCatalogService.Catalog("preset", List.of());
-        when(legacyCatalog.list("openai")).thenReturn(legacy);
-
-        assertEquals(legacy, web.models("openai").getData());
-        assertTrue(directory.resolve(FIXED, "discussion_chat").isEmpty());
+        var web = new ModelCatalogController(directory);
+        assertEquals(ModelDispatchException.Code.MODEL_DIRECTORY_NOT_READY,
+                assertThrows(ModelDispatchException.class, () -> web.models("openai")).code());
+        assertEquals(ModelDispatchException.Code.MODEL_DIRECTORY_NOT_READY,
+                assertThrows(ModelDispatchException.class, () -> directory.targets(FIXED, "discussion_chat")).code());
         verifyNoInteractions(credentials);
     }
 
@@ -99,7 +97,7 @@ class ManagedModelDirectoryTest {
         var auto = new AgentModelSelection(null, null, null, AgentModelSelection.Mode.AUTO);
         var removed = new ModelTarget("openai", "writer");
         var available = new ModelTarget("deepseek", "writer");
-        when(directory.targets(auto, "discussion_chat")).thenReturn(Optional.of(List.of(removed, available)));
+        when(directory.targets(auto, "discussion_chat")).thenReturn(List.of(removed, available));
         when(directory.resolveTarget(removed))
                 .thenThrow(new ModelDispatchException(ModelDispatchException.Code.MODEL_ROUTE_UNAVAILABLE));
         var metadata = new ModelCatalogService.Model("writer", "Writer", List.of(), null, null);
@@ -111,8 +109,7 @@ class ManagedModelDirectoryTest {
 
         var limits = new ModelDispatchProperties();
         try (var scheduler = new ModelCallScheduler(limits, new InMemoryProviderPermits(limits))) {
-            var executor = new DefaultModelTaskExecutor(new ModelProviderRegistry(List.of(provider)),
-                    new AgentModelProperties(), legacyCatalog, null, Optional.of(directory), scheduler);
+            var executor = new DefaultModelTaskExecutor(new ModelProviderRegistry(List.of(provider)), directory, scheduler);
             assertEquals("ok", executor.execute(task(), ModelTaskContext.builder().modelSelection(auto).build()).getData());
             verify(provider).execute(argThat(request -> request.getModel().equals("writer-alias")), eq(settings));
         }

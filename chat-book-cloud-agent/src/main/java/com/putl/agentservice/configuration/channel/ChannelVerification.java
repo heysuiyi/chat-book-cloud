@@ -8,7 +8,6 @@ import com.putl.agentservice.client.engine.stream.StreamingControl;
 import com.putl.agentservice.config.ModelVendor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpStatus;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -22,7 +21,6 @@ import static com.putl.agentservice.configuration.channel.ChannelAdministration.
 import static com.putl.agentservice.configuration.channel.ModelDirectory.*;
 
 @Service
-@ConditionalOnProperty(name = "agent.model-management.enabled", havingValue = "true")
 public class ChannelVerification {
     private static final Logger log = LoggerFactory.getLogger(ChannelVerification.class);
     private final ModelDirectoryRepository repository;

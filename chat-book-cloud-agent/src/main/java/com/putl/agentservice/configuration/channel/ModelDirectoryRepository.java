@@ -40,12 +40,6 @@ public class ModelDirectoryRepository {
                 "SELECT * FROM agent_model_config_state WHERE id=1 FOR UPDATE", STATE));
     }
 
-    boolean hasLegacyImport() {
-        return Boolean.TRUE.equals(jdbc.queryForObject("""
-                SELECT EXISTS(SELECT 1 FROM agent_model_channel WHERE legacy_source_version IS NOT NULL)
-                """, Boolean.class));
-    }
-
     void publish(State state) {
         jdbc.update("UPDATE agent_model_config_state SET revision=?, managed=?, default_provider_id=? WHERE id=1",
                 state.revision(), state.managed(), state.defaultProviderId());

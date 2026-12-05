@@ -8,7 +8,6 @@ import com.putl.agentservice.config.ModelVendor;
 import com.putl.agentservice.model.dto.AgentModelSelection;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.http.HttpStatus;
@@ -22,10 +21,8 @@ import org.springframework.web.server.ResponseStatusException;
 import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Optional;
 
 @Service
-@ConditionalOnProperty(name = "agent.model-management.enabled", havingValue = "true")
 public class ManagedModelDirectory {
     private static final Logger log = LoggerFactory.getLogger(ManagedModelDirectory.class);
     private final ModelDirectoryRepository repository;
@@ -35,10 +32,6 @@ public class ManagedModelDirectory {
     ManagedModelDirectory(ModelDirectoryRepository repository, ChannelCredentials credentials) {
         this.repository = repository;
         this.credentials = credentials;
-    }
-
-    public boolean legacyWritesDisabled() {
-        return repository.state().managed() || repository.hasLegacyImport();
     }
 
     ModelDirectory current() {
@@ -63,9 +56,8 @@ public class ManagedModelDirectory {
         }
     }
 
-    public Optional<ModelCatalogService.Providers> providers() {
-        var directory = current();
-        if (!directory.state().managed()) return Optional.empty();
+    public ModelCatalogService.Providers providers() {
+        var directory = published();
         Instant now = Instant.now();
         var providers = directory.providers().stream().filter(provider -> directory.models().stream()
                         .anyMatch(model -> model.providerId().equals(provider.id()) && directory.route(model, now).isPresent()))
@@ -75,61 +67,58 @@ public class ManagedModelDirectory {
                                 .map(ModelDirectory.Route::publicModel).orElse(null)))
                 .toList();
         String selected = directory.state().defaultProviderId();
-        return Optional.of(new ModelCatalogService.Providers(
+        return new ModelCatalogService.Providers(
                 providers.stream().anyMatch(provider -> provider.id().equals(selected) && provider.defaultModel() != null)
-                        ? selected : null, providers, true));
+                        ? selected : null, providers, true);
     }
 
-    public Optional<ModelCatalogService.Catalog> catalog(String providerId) {
-        var directory = current();
-        if (!directory.state().managed()) return Optional.empty();
+    public ModelCatalogService.Catalog catalog(String providerId) {
+        var directory = published();
         String provider = ModelVendor.resolve(providerId).id();
         Instant now = Instant.now();
         var models = directory.models().stream().filter(model -> model.providerId().equals(provider))
                 .flatMap(model -> directory.route(model, now).stream()).map(ModelDirectory.Route::publicModel).toList();
         if (models.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "该厂商暂无可用模型");
-        return Optional.of(new ModelCatalogService.Catalog("managed", models));
+        return new ModelCatalogService.Catalog("managed", models);
     }
 
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
-    public Optional<ResolvedModel> resolve(AgentModelSelection selection, String taskCode) {
-        return resolveRoute(directory -> select(directory, selection, taskCode));
-    }
-
-    @Transactional(propagation = Propagation.NOT_SUPPORTED)
-    public Optional<List<ModelTarget>> targets(AgentModelSelection selection, String taskCode) {
-        var directory = current();
-        if (!directory.state().managed()) return Optional.empty();
+    public List<ModelTarget> targets(AgentModelSelection selection, String taskCode) {
+        var directory = published();
         if (selection == null || !selection.automatic()) {
-            return Optional.of(List.of(target(select(directory, selection, taskCode))));
+            return List.of(target(select(directory, selection, taskCode)));
         }
         Instant now = Instant.now();
-        return Optional.of(directory.providers().stream()
+        return directory.providers().stream()
                 .sorted(Comparator.comparing(provider -> !provider.id().equals(directory.state().defaultProviderId())))
                 .flatMap(provider -> directory.defaultModel(provider.id(), taskDefault(taskCode))
                         .flatMap(model -> directory.route(model, now)).stream())
-                .map(ManagedModelDirectory::target).toList());
+                .map(ManagedModelDirectory::target).toList();
     }
 
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public ResolvedModel resolveTarget(ModelTarget target) {
-        return resolveRoute(directory -> directory.model(target.providerId(), target.modelId())
-                .flatMap(model -> directory.route(model, Instant.now())).orElseThrow(ManagedModelDirectory::unavailable))
-                .orElseThrow(ManagedModelDirectory::unavailable);
-    }
-
-    private Optional<ResolvedModel> resolveRoute(java.util.function.Function<ModelDirectory, ModelDirectory.Route> select) {
         for (int attempt = 0; attempt < 3; attempt++) {
-            var directory = current();
-            if (!directory.state().managed()) return Optional.empty();
-            var route = select.apply(directory);
+            var directory = published();
+            var route = directory.model(target.providerId(), target.modelId())
+                    .flatMap(model -> directory.route(model, Instant.now())).orElseThrow(ManagedModelDirectory::unavailable);
             var settings = credentials.settings(route.channel(), route.provider().adapterCode(), null);
             if (repository.state().revision() == directory.state().revision()) {
-                return Optional.of(new ResolvedModel(route.provider().adapterCode(), route.binding().upstreamModelId(),
-                        route.publicModel(), settings));
+                return new ResolvedModel(route.provider().adapterCode(), route.binding().upstreamModelId(),
+                        route.publicModel(), settings);
             }
         }
         throw new IllegalStateException("模型配置正在更新，请稍后重试");
+    }
+
+    private ModelDirectory published() {
+        try {
+            var directory = current();
+            if (directory.state().managed()) return directory;
+        } catch (org.springframework.dao.DataAccessException ex) {
+            log.debug("Cannot load the published Agent directory", ex);
+        }
+        throw new ModelDispatchException(ModelDispatchException.Code.MODEL_DIRECTORY_NOT_READY);
     }
 
     private static ModelTarget target(ModelDirectory.Route route) {

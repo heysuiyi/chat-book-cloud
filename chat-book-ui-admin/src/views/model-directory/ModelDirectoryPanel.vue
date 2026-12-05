@@ -1,11 +1,10 @@
 <template>
-  <ModelConfigPanel v-if="legacyOnly" />
-  <section v-else class="panel directory-panel" aria-labelledby="directory-heading">
+  <section class="panel directory-panel" aria-labelledby="directory-heading">
     <header class="panel-header directory-header">
       <div>
         <h2 id="directory-heading">Agent 模型管理</h2>
         <p v-if="directory">
-          <strong>{{ directory.state.managed ? "渠道目录已启用" : "创作端正在使用旧配置" }}</strong>
+          <strong>{{ directory.state.managed ? "渠道目录已启用" : "渠道目录待发布，创作端暂不可调用模型" }}</strong>
           <span> · 配置版本 {{ directory.state.revision }}</span>
         </p>
       </div>
@@ -52,7 +51,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
 import { BrowserApiError, requestModelDirectory } from "@/services/admin-api";
-import ModelConfigPanel from "@/views/ModelConfigPanel.vue";
 import ChannelSettings from "./ChannelSettings.vue";
 import ModelSettings from "./ModelSettings.vue";
 import ProviderSettings from "./ProviderSettings.vue";
@@ -66,7 +64,6 @@ const views = [
 const view = ref("providers");
 const directory = ref<ModelDirectory>();
 const providerId = ref("");
-const legacyOnly = ref(false);
 const loading = ref(false);
 const saving = ref(false);
 const error = ref("");
@@ -84,11 +81,7 @@ async function refresh() {
       providerId.value = next.state.defaultProviderId || next.providers[0]?.id || "";
     }
   } catch (cause) {
-    if (!directory.value && cause instanceof BrowserApiError && (cause.status === 404 || cause.code === 404)) {
-      legacyOnly.value = true;
-    } else {
-      error.value = cause instanceof Error ? cause.message : "读取渠道目录失败";
-    }
+    error.value = cause instanceof Error ? cause.message : "读取渠道目录失败";
   } finally {
     loading.value = false;
   }
