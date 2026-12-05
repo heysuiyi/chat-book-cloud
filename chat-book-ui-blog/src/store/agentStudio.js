@@ -12,6 +12,7 @@ import {
     AGENT_SCENE_TYPE,
     adoptAgentDraftVersion,
     buildStreamingDraftPreview,
+    confirmProjectCandidate as confirmProjectCandidateRequest,
     createAgentSession,
     deleteAgentSession,
     getAgentSessionDetail,
@@ -21,6 +22,7 @@ import {
     normalizeDraftReadiness,
     normalizeSceneType,
     optimizeAgentDraft,
+    prepareProjectCandidate as prepareProjectCandidateRequest,
     proposeAgentDraftFacts,
     repairAgentDraft,
     reviewAgentDraft,
@@ -177,6 +179,9 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
     // Draft states
     const draft = ref(null);
     const candidateDraft = ref(null);
+    const projectCandidate = ref(null);
+    const projectCandidatePhase = ref(null);
+    const projectCandidateError = ref('');
     const draftReview = ref(null);
     const draftRepair = ref(null);
     const draftReviewPhase = ref(null);
@@ -185,7 +190,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
     const draftFactProposalLoading = ref(false);
     const draftFactProposalError = ref('');
     const revisingDraft = computed(() => optimizingDraft.value || adoptingCandidate.value || !!draftReviewPhase.value
-        || draftFactProposalLoading.value);
+        || draftFactProposalLoading.value || !!projectCandidatePhase.value);
     const chatRun = ref(createRunRuntime({ runKind: AGENT_RUN_KIND.CHAT }));
     const draftRun = ref(createRunRuntime({ runKind: AGENT_RUN_KIND.DRAFT }));
     const chatPreviewSettled = ref(false);
@@ -879,6 +884,9 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         optimizingDraft.value = false;
         adoptingCandidate.value = false;
         candidateDraft.value = null;
+        projectCandidate.value = null;
+        projectCandidatePhase.value = null;
+        projectCandidateError.value = '';
         draftReview.value = null;
         draftRepair.value = null;
         draftReviewPhase.value = null;
@@ -1356,6 +1364,87 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         }
     };
 
+    const prepareProjectCandidate = async (project) => {
+        const editingSession = sessionId.value;
+        const base = draft.value;
+        if (!editingSession || !base?.draftId || !base.versionNo || writingNotebook.value?.mode !== 'WRITING'
+            || loadingSession.value || revisingDraft.value) return;
+
+        const revision = Symbol();
+        draftRevisionRequest = revision;
+        projectCandidatePhase.value = 'preparing';
+        projectCandidate.value = null;
+        projectCandidateError.value = '';
+        const stillActive = () => draftRevisionRequest === revision && sessionId.value === editingSession && draft.value === base;
+        try {
+            const response = await prepareProjectCandidateRequest({
+                sessionId: editingSession, draftId: base.draftId, baseVersionNo: base.versionNo, project
+            });
+            if (!stillActive()) return;
+            if (!response?.preview?.collection?.status || (response.confirmationId && !response.preview.candidate?.content)) {
+                throw new Error('候选预览返回不完整，请重新准备。');
+            }
+            projectCandidate.value = { ...response, sessionId: editingSession, draftId: base.draftId, baseVersionNo: base.versionNo };
+        } catch (error) {
+            if (stillActive()) projectCandidateError.value = error?.message || '准备候选失败，请重试。';
+        } finally {
+            if (draftRevisionRequest === revision) {
+                draftRevisionRequest = null;
+                projectCandidatePhase.value = null;
+            }
+        }
+    };
+
+    const cancelProjectCandidate = () => {
+        if (projectCandidatePhase.value === 'confirming') return;
+        // 准备请求只读。关闭后忽略在途回执，防止它重新打开旧会话的确认。
+        if (projectCandidatePhase.value === 'preparing') {
+            draftRevisionRequest = null;
+            projectCandidatePhase.value = null;
+        }
+        projectCandidate.value = null;
+        projectCandidateError.value = '';
+    };
+
+    const confirmProjectCandidate = async () => {
+        const pending = projectCandidate.value;
+        const base = draft.value;
+        if (revisingDraft.value || !pending?.confirmationId || loadingSession.value) return;
+        if (pending.sessionId !== sessionId.value || pending.draftId !== base?.draftId
+            || pending.baseVersionNo !== base.versionNo || writingNotebook.value?.mode !== 'WRITING') {
+            projectCandidateError.value = '草稿版本已变化，请重新准备候选。';
+            return;
+        }
+
+        const revision = Symbol();
+        draftRevisionRequest = revision;
+        projectCandidatePhase.value = 'confirming';
+        projectCandidateError.value = '';
+        const stillActive = () => draftRevisionRequest === revision && sessionId.value === pending.sessionId
+            && draft.value === base && projectCandidate.value === pending;
+        try {
+            const response = await confirmProjectCandidateRequest({
+                sessionId: pending.sessionId, confirmationId: pending.confirmationId
+            });
+            if (!stillActive()) return;
+            if (response?.draftId !== pending.draftId || response.baseVersionNo !== pending.baseVersionNo
+                || !Number.isInteger(response.candidateVersionNo) || response.candidateVersionNo <= base.versionNo) {
+                throw new Error('确认回执与当前草稿不符，请重新准备。');
+            }
+
+            candidateDraft.value = normalizeAgentDraft({ ...pending.preview.candidate, ...response });
+            projectCandidate.value = null;
+            return candidateDraft.value;
+        } catch (error) {
+            if (stillActive()) projectCandidateError.value = error?.message || '确认保存失败，请重试。';
+        } finally {
+            if (draftRevisionRequest === revision) {
+                draftRevisionRequest = null;
+                projectCandidatePhase.value = null;
+            }
+        }
+    };
+
     const adoptCandidateVersion = async () => {
         const editingSession = sessionId.value;
         const candidate = candidateDraft.value;
@@ -1508,6 +1597,9 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         visibleMessages,
         draft,
         candidateDraft,
+        projectCandidate,
+        projectCandidatePhase,
+        projectCandidateError,
         draftReview,
         draftRepair,
         draftReviewPhase,
@@ -1556,6 +1648,9 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         submitInteractiveForm,
         createDraftFromSession,
         optimizeCurrentDraft,
+        prepareProjectCandidate,
+        confirmProjectCandidate,
+        cancelProjectCandidate,
         reviewCurrentDraft,
         repairDraftFinding,
         proposeCurrentDraftFacts,

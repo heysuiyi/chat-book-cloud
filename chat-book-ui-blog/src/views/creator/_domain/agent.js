@@ -105,6 +105,14 @@ export function repairAgentDraft(params) {
     return request.post('/agent/draft/review/repair', params, { timeout: 120000 });
 }
 
+export function prepareProjectCandidate(params) {
+    return request.post('/agent/draft/project/candidate/prepare', params, { timeout: 300000 });
+}
+
+export function confirmProjectCandidate(params) {
+    return request.post('/agent/draft/project/candidate/confirm', params);
+}
+
 /** 明确提交显示给用户的候选版本与其基准。 */
 export function adoptAgentDraftVersion(params) {
     return request.post('/agent/draft/version/adopt', params);

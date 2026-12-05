@@ -80,6 +80,7 @@ describe('ChatController', () => {
         mockStore.currentScene = 'DISCUSS';
         mockStore.canGenerateFirstDraft = false;
         mockStore.writingNotebook = null;
+        mockStore.draft = null;
         mockStore.sceneFooterHint = '继续讨论';
         mockStore.creatingSession = false;
         mockStore.interruptingChat = false;
@@ -119,6 +120,16 @@ describe('ChatController', () => {
         await sectional.trigger('click');
         await wrapper.get('.primary-action-btn').trigger('click');
         expect(mockStore.createDraftFromSession.mock.calls).toEqual([['SECTIONAL'], []]);
+    });
+
+    it('offers project evidence next to the composer when a draft and instruction are present', async () => {
+        mockStore.writingNotebook = { mode: 'WRITING' };
+        mockStore.draft = { draftId: 24, versionNo: 3 };
+        const wrapper = mount(ChatController);
+        const project = wrapper.findAll('button').find(item => item.text() === '项目资料');
+        expect(project.element.disabled).toBe(true);
+        await wrapper.get('textarea').setValue('按资料修订正文');
+        expect(project.element.disabled).toBe(false);
     });
 
     it('renders streaming assistant messages with streaming renderer only', () => {

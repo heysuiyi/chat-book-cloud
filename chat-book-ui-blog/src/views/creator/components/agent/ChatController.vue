@@ -97,6 +97,8 @@
                             <p v-else-if="store.chatting" class="composer-status" role="status">回复中</p>
                             <div v-show="!store.chatting && !store.chatPreviewSettled" v-if="!showWelcome"
                                 ref="planActionTarget" class="composer-plan-slot"></div>
+                            <ProjectCandidateDialog v-if="store.writingNotebook?.mode === 'WRITING' && store.draft?.draftId"
+                                :instruction="inputValue" :disabled="inputDisabled || store.chatting || store.revisingDraft" />
                             <UiDropdown v-if="showWelcome" placement="top-start" @command="applyWritingStarter">
                                 <UiButton
                                     class="writing-starters-trigger"
@@ -161,6 +163,7 @@ import MessageComposer from '@/components/common/MessageComposer.vue';
 import ModelPicker from '@/views/creator/components/agent/ModelPicker.vue';
 import WritingPlanPanel from '@/views/creator/components/agent/WritingPlanPanel.vue';
 import InteractiveFormCard from '@/views/creator/components/agent/InteractiveFormCard.vue';
+import ProjectCandidateDialog from '@/views/creator/components/agent/ProjectCandidateDialog.vue';
 import StreamingMessageRenderer from '@/views/creator/components/agent/StreamingMessageRenderer.vue';
 import Check from '@lucide/vue/dist/esm/icons/check.mjs';
 import Copy from '@lucide/vue/dist/esm/icons/copy.mjs';
