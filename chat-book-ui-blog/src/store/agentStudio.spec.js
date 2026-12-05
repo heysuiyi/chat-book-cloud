@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { createPinia } from 'pinia';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import router from '@/router/index.js';
 import request from '@/utils/http.js';
 import { useAgentStudioStore } from './agentStudio.js';
@@ -16,11 +16,12 @@ vi.mock('@/utils/websocket.js', () => ({
     default: class {
         on(event, callback) { socketEvents.set(event, callback); }
         onOpen() {}
-        onClose() {}
+        onClose(callback) { socketEvents.set('close', callback); }
         onError() {}
         connect() {}
         isConnected() { return true; }
         send(...args) { return send(...args); }
+        close() {}
     }
 }));
 
@@ -34,6 +35,11 @@ describe('Agent Studio conversation state', () => {
             session: { id: sessionId, title: `会话 ${sessionId}` }
         }));
         store = useAgentStudioStore(createPinia());
+    });
+
+    afterEach(() => {
+        store.disconnectWebSocket();
+        vi.useRealTimers();
     });
 
     it('keeps unsent text with the conversation and starts a fresh composer empty', async () => {
@@ -146,5 +152,117 @@ describe('Agent Studio conversation state', () => {
         expect(store.sessionId).toBe(13);
         expect(store.sessionHeading).toBe('会话 13');
         expect(store.messageDraft).toBe('当前会话的输入');
+    });
+
+    it('streams in two sessions and restores the original turn including deltas received in the background', async () => {
+        vi.useFakeTimers();
+        send.mockReturnValue(true);
+        await store.hydrateSession(11);
+        await store.sendMessage('问题 A');
+        const first = { sessionId: 11, requestId: send.mock.lastCall[1].requestId };
+        socketEvents.get('message.status')({ ...first, phase: 'QUEUED', providerId: 'openai' });
+
+        await store.openSessionHistory(12);
+        expect(router.push).toHaveBeenLastCalledWith({ name: 'AgentStudio', params: { sessionId: 12 } });
+        await store.hydrateSession(12);
+        expect(store.chatting).toBe(false);
+        await store.sendMessage('问题 B');
+        const second = { sessionId: 12, requestId: send.mock.lastCall[1].requestId };
+
+        socketEvents.get('message.delta')({ ...first, delta: '后台一段' });
+        socketEvents.get('message.delta')({ ...second, delta: '前台内容' });
+        socketEvents.get('message.delta')({ ...first, delta: '加上第二段' });
+        socketEvents.get('message.delta')({ sessionId: 11, requestId: second.requestId, delta: '串入的内容' });
+        expect(store.visibleMessages.at(-1).content).toContain('前台');
+
+        await store.hydrateSession(11);
+        expect(request.get).toHaveBeenCalledTimes(2);
+        expect(store.chatting).toBe(true);
+        expect(store.visibleMessages.at(-1).content).toContain('后台');
+        socketEvents.get('message.completed')({
+            ...first, finalMessage: { id: 101, role: 'ASSISTANT', content: '会话 A 的最终回复' }
+        });
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(store.chatting).toBe(false);
+        expect(store.visibleMessages.at(-1).content).toBe('会话 A 的最终回复');
+
+        await store.hydrateSession(12);
+        expect(store.chatting).toBe(true);
+        expect(store.visibleMessages.at(-1).content).toBe('前台内容');
+    });
+
+    it('stops the original request even when the selected session changes before sending the stop', async () => {
+        send.mockReturnValue(true);
+        await store.hydrateSession(11);
+        await store.sendMessage('问题 A');
+        const first = { sessionId: 11, requestId: send.mock.lastCall[1].requestId };
+        await store.hydrateSession(12);
+        await store.sendMessage('问题 B');
+        const second = { sessionId: 12, requestId: send.mock.lastCall[1].requestId };
+
+        const stopping = store.interruptChat();
+        await store.hydrateSession(11);
+        expect(await stopping).toBe(true);
+        expect(send).toHaveBeenLastCalledWith('message.stop', second);
+        socketEvents.get('message.stopped')(second);
+        expect(store.chatting).toBe(true);
+        socketEvents.get('message.delta')({ ...first, delta: 'A 仍在回复' });
+        expect(store.visibleMessages.at(-1).content).toContain('A');
+        await store.hydrateSession(12);
+        expect(store.chatting).toBe(false);
+        expect(store.interruptingChat).toBe(false);
+    });
+
+    it('keeps first-draft progress and the approval continuation in the original session', async () => {
+        send.mockReturnValue(true);
+        await store.hydrateSession(11);
+        const approval = Promise.withResolvers();
+        request.post.mockReturnValueOnce(approval.promise);
+        const generating = store.decideWorkspaceTool({ sessionId: 11, approvalId: 'write', tool: 'start_article_draft' }, true);
+        await store.openFreshSession();
+        expect(router.push).toHaveBeenLastCalledWith({ name: 'AgentStudio' });
+        await store.hydrateSession(12);
+        approval.resolve({ sessionId: 11, approvalId: 'write' });
+        expect(await generating).toBe(true);
+        const firstDraft = { sessionId: 11, requestId: send.mock.lastCall[1].requestId };
+        await store.sendMessage('B 的问题');
+        socketEvents.get('artifact.status')({ ...firstDraft, phase: 'QUEUED', providerId: 'openai' });
+        expect(store.generatingDraft).toBe(false);
+        await store.hydrateSession(11);
+        expect(store.draftStreamingStatusText).toContain('openai');
+        await store.hydrateSession(12);
+
+        socketEvents.get('artifact.completed')({
+            ...firstDraft, finalArtifact: { draftId: 91, versionNo: 1, title: 'A 的首稿', markdown: 'A 的正文' }
+        });
+        await vi.waitFor(() => expect(send).toHaveBeenLastCalledWith('message.create',
+            expect.objectContaining({ sessionId: 11, toolResultApprovalId: 'write' })));
+        const continuation = { sessionId: 11, requestId: send.mock.lastCall[1].requestId };
+        socketEvents.get('message.completed')({
+            ...continuation, finalMessage: { id: 102, role: 'ASSISTANT', content: 'A 的首稿已完成' }
+        });
+        expect(store.draft).toBeNull();
+        expect(store.chatting).toBe(true);
+        await store.hydrateSession(11);
+        expect(store.generatingDraft).toBe(false);
+        expect(store.draft.draftId).toBe(91);
+        expect(store.visibleMessages.at(-1).content).toBe('A 的首稿已完成');
+    });
+
+    it('clears interrupted runs for both the visible and background sessions when the socket closes', async () => {
+        send.mockReturnValue(true);
+        await store.hydrateSession(11);
+        await store.sendMessage('问题 A');
+        await store.hydrateSession(12);
+        await store.sendMessage('问题 B');
+
+        socketEvents.get('close')();
+
+        expect(store.isSessionRunning(11)).toBe(false);
+        expect(store.isSessionRunning(12)).toBe(false);
+        await store.hydrateSession(11);
+        expect(store.chatting).toBe(false);
+        expect(store.chatStreamingStatusText).toContain('连接已断开');
+        expect(store.visibleMessages.at(-1).content).toBe('问题 A');
     });
 });
