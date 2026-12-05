@@ -25,7 +25,7 @@
         </thead>
         <tbody>
           <tr
-            v-for="channel in channels"
+            v-for="{ channel, bindingCount, blocker } in rows"
             :key="channel.id"
             :data-selected="selected?.id === channel.id"
           >
@@ -50,19 +50,41 @@
             </td>
             <td>
               <span class="directory-badge" :data-tone="channel.enabled ? 'success' : 'neutral'">{{
-                channel.enabled ? "已启用" : "未启用"
+                channel.enabled ? "已启用" : "已停用"
               }}</span>
+              <span v-if="blocker" class="directory-muted">{{ blocker }}</span>
             </td>
-            <td>{{ channelBindings(channel.id).length }}</td>
+            <td>{{ bindingCount }}</td>
             <td>
-              <button
-                class="directory-link"
-                type="button"
-                :disabled="busy"
-                @click="openChannelForm(channel)"
-              >
-                编辑渠道
-              </button>
+              <div class="directory-inline directory-row-actions">
+                <button
+                  class="directory-link"
+                  type="button"
+                  :disabled="busy"
+                  @click="openChannelForm(channel)"
+                >
+                  编辑渠道
+                </button>
+                <button
+                  v-if="channel.enabled"
+                  class="directory-link"
+                  data-variant="danger"
+                  type="button"
+                  :disabled="busy"
+                  @click="channelToDisableId = channel.id"
+                >
+                  停用渠道
+                </button>
+                <button
+                  v-else
+                  class="directory-link"
+                  type="button"
+                  :disabled="busy || !!blocker"
+                  @click="setChannelEnabled(channel.id, true)"
+                >
+                  启用渠道
+                </button>
+              </div>
             </td>
           </tr>
         </tbody>
@@ -73,19 +95,7 @@
     <article v-if="selected" class="directory-card">
       <header class="directory-bar directory-card-header">
         <h4>{{ selected.name }} · 渠道详情</h4>
-        <button
-          class="directory-button"
-          :data-variant="selected.enabled ? 'danger' : 'primary'"
-          type="button"
-          :disabled="busy || (!selected.enabled && !canEnable)"
-          @click="selected.enabled ? (confirming = true) : toggle()"
-        >
-          {{ selected.enabled ? "下架渠道" : "启用渠道" }}
-        </button>
       </header>
-      <p v-if="!selected.enabled && !canEnable" class="directory-hint">
-        {{ selected.configured ? "先启用并验证至少一个模型绑定。" : "先在渠道中配置 API Key。" }}
-      </p>
       <nav class="directory-tabs directory-card-tabs" aria-label="渠道管理">
         <button
           type="button"
@@ -361,11 +371,11 @@
             :placeholder="channelForm.configured ? '留空保留现有凭证' : '输入渠道凭证'"
         /></label>
         <p v-if="channelForm.inUse" class="directory-muted">
-          当前有模型使用此渠道。切换首选渠道或下架后，可修改连接设置。
+          当前有模型使用此渠道。切换首选渠道或停用渠道后，可修改连接设置。
         </p>
         <label v-if="channelForm.configured" class="directory-checkbox"
           ><input v-model="channelForm.clearApiKey" type="checkbox" :disabled="busy" />{{
-            channelForm.enabled ? "清除凭证并下架渠道" : "清除凭证"
+            channelForm.enabled ? "清除凭证并停用渠道" : "清除凭证"
           }}</label
         >
         <footer class="directory-dialog-actions">
@@ -455,18 +465,27 @@
     </DirectoryDialog>
 
     <DirectoryDialog
-      v-if="confirming && selected"
-      title="下架渠道"
+      v-if="channelToDisable"
+      title="停用渠道"
       :busy="busy"
       :error="error"
-      @close="confirming = false"
+      @close="channelToDisableId = null"
     >
-      <p>使用 {{ selected.name }} 作为首选渠道的模型将停止调用。</p>
+      <p>停用后，{{ channelToDisable.name }} 不再接受新的模型调用。</p>
+      <p v-if="affectedModels.length">
+        {{ affectedModels.map((model) => model.displayName).join("、") }}
+        将暂不可调用，上架状态保留。
+      </p>
       <p v-if="affectedDefaults.length" class="directory-feedback" data-tone="warning">
         影响的任务默认项 {{ affectedDefaults.join("、") }}
       </p>
       <footer class="directory-dialog-actions">
-        <button class="directory-button" type="button" :disabled="busy" @click="confirming = false">
+        <button
+          class="directory-button"
+          type="button"
+          :disabled="busy"
+          @click="channelToDisableId = null"
+        >
           取消
         </button>
         <button
@@ -474,9 +493,9 @@
           data-variant="danger"
           type="button"
           :disabled="busy"
-          @click="toggle"
+          @click="setChannelEnabled(channelToDisable.id, false)"
         >
-          确认下架
+          确认停用
         </button>
       </footer>
     </DirectoryDialog>
@@ -516,6 +535,16 @@ const emit = defineEmits<{ "open-model": [id: number] }>();
 const channels = computed(() =>
   props.directory.channels.filter((channel) => channel.providerId === props.provider.id)
 );
+const rows = computed(() =>
+  channels.value.map((channel) => {
+    const bindings = channelBindings(channel.id);
+    return {
+      channel,
+      bindingCount: bindings.length,
+      blocker: channel.enabled ? "" : enableBlocker(channel, bindings),
+    };
+  })
+);
 const models = computed(() =>
   props.directory.models.filter((model) => model.providerId === props.provider.id)
 );
@@ -532,22 +561,23 @@ const boundModels = computed(() =>
 const unboundModels = computed(() =>
   models.value.filter((model) => !bindings.value.some((binding) => binding.modelId === model.id))
 );
-const canEnable = computed(() => {
-  const channel = selected.value;
-  return (
-    channel?.configured &&
-    bindings.value.some((binding) => binding.enabled && verified(binding, channel))
-  );
-});
+const channelToDisableId = ref<number | null>(null);
+const channelToDisable = computed(() =>
+  channels.value.find((channel) => channel.id === channelToDisableId.value)
+);
+const affectedModels = computed(() =>
+  models.value.filter(
+    (model) =>
+      model.preferredChannelId === channelToDisableId.value && available(model, props.directory)
+  )
+);
 const affectedDefaults = computed(() =>
   tasks
     .filter((task) =>
       props.directory.defaults.some(
         (item) =>
           item.taskCode === task.id &&
-          models.value.some(
-            (model) => model.id === item.modelId && model.preferredChannelId === selected.value?.id
-          )
+          affectedModels.value.some((model) => model.id === item.modelId)
       )
     )
     .map((task) => task.label)
@@ -558,7 +588,6 @@ const query = ref("");
 const discovery = ref<Discovery | null>(null);
 const discoveryError = ref("");
 const discovering = ref(false);
-const confirming = ref(false);
 const channelForm = ref<{
   id?: number;
   name: string;
@@ -621,6 +650,14 @@ function channelBindings(id?: number) {
   return props.directory.bindings.filter((binding) => binding.channelId === id);
 }
 
+function enableBlocker(channel: Channel, bindings: Binding[]) {
+  if (!channel.configured) return "请先配置 API Key";
+  if (!bindings.some((binding) => binding.enabled && verified(binding, channel))) {
+    return "请先验证一个已启用的模型绑定";
+  }
+  return "";
+}
+
 function generateChannelCode() {
   const bytes = crypto.getRandomValues(new Uint8Array(6));
   const suffix = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -673,18 +710,16 @@ async function saveChannel() {
   channelForm.value = null;
 }
 
-async function toggle() {
-  const channel = selected.value;
-  if (!channel) return;
+async function setChannelEnabled(channelId: number, enabled: boolean) {
   if (
     await props.submit(
-      `/channels/${channel.id}/status`,
+      `/channels/${channelId}/status`,
       "PUT",
-      { enabled: !channel.enabled },
-      channel.enabled ? "渠道已下架" : "渠道已启用"
+      { enabled },
+      enabled ? "渠道已启用" : "渠道已停用"
     )
   )
-    confirming.value = false;
+    channelToDisableId.value = null;
 }
 
 let discoveryRequest = 0;

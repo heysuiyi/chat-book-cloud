@@ -171,10 +171,6 @@
   border-bottom: 1px solid var(--cb-border-subtle);
 }
 
-.directory-card > .directory-hint {
-  margin: 0 14px 10px;
-}
-
 .directory-badge {
   display: inline-block;
   width: fit-content;
@@ -330,6 +326,18 @@
 .directory-link:hover:not(:disabled) {
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+
+.directory-row-actions {
+  gap: 6px 12px;
+}
+
+.directory-row-actions .directory-link {
+  white-space: nowrap;
+}
+
+.directory-link[data-variant="danger"] {
+  color: color-mix(in srgb, var(--cb-error) 58%, var(--cb-text-primary));
 }
 
 .directory-panel :is(button, input, select):disabled {

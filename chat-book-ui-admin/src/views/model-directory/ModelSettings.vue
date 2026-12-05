@@ -15,7 +15,7 @@
     <label v-if="models.length" class="directory-search"
       >搜索模型<input v-model.trim="query" type="search" placeholder="输入名称或模型 ID"
     /></label>
-    <div v-if="filteredModels.length" class="directory-table-wrap directory-scroll">
+    <div v-if="rows.length" class="directory-table-wrap directory-scroll">
       <table class="directory-table">
         <thead>
           <tr>
@@ -27,7 +27,7 @@
         </thead>
         <tbody>
           <tr
-            v-for="model in filteredModels"
+            v-for="{ model, channel, blocker } in rows"
             :key="model.id"
             :data-selected="selected?.id === model.id"
           >
@@ -46,25 +46,40 @@
             <td>
               <span
                 class="directory-badge"
-                :data-tone="
-                  available(model, directory) ? 'success' : model.enabled ? 'warning' : 'neutral'
-                "
+                :data-tone="model.enabled ? (blocker ? 'warning' : 'success') : 'neutral'"
               >
-                {{
-                  available(model, directory) ? "可调用" : model.enabled ? "当前不可调用" : "未上架"
-                }}
+                {{ model.enabled ? "已上架" : "未上架" }}
               </span>
+              <span v-if="blocker" class="directory-muted">{{ blocker }}</span>
             </td>
             <td>
-              {{
-                directory.channels.find((channel) => channel.id === model.preferredChannelId)
-                  ?.name ?? "未设置"
-              }}
+              {{ channel?.name ?? "未设置" }}
             </td>
             <td>
-              <button class="directory-link" type="button" :disabled="busy" @click="edit(model)">
-                编辑模型
-              </button>
+              <div class="directory-inline directory-row-actions">
+                <button class="directory-link" type="button" :disabled="busy" @click="edit(model)">
+                  编辑模型
+                </button>
+                <button
+                  v-if="model.enabled"
+                  class="directory-link"
+                  data-variant="danger"
+                  type="button"
+                  :disabled="busy"
+                  @click="modelToUnpublishId = model.id"
+                >
+                  下架模型
+                </button>
+                <button
+                  v-else
+                  class="directory-link"
+                  type="button"
+                  :disabled="busy || !!blocker"
+                  @click="setModelPublished(model.id, true)"
+                >
+                  上架模型
+                </button>
+              </div>
             </td>
           </tr>
         </tbody>
@@ -84,21 +99,7 @@
             任务默认项 {{ usedBy.map((task) => task.label).join("、") }}
           </p>
         </div>
-        <button
-          class="directory-button"
-          :data-variant="selected.enabled ? 'danger' : 'primary'"
-          type="button"
-          :disabled="busy || (!selected.enabled && !canPublish)"
-          @click="selected.enabled ? (confirming = true) : toggle()"
-        >
-          {{ selected.enabled ? "下架模型" : "上架模型" }}
-        </button>
       </header>
-      <p v-if="!selected.enabled && !canPublish" class="directory-hint">
-        {{
-          provider.enabled ? "先设置已启用且验证通过的首选渠道。" : "先在「任务默认项」中启用厂商。"
-        }}
-      </p>
       <div class="directory-card-body">
         <h5>已绑定渠道</h5>
         <div v-if="routes.length" class="directory-table-wrap">
@@ -209,19 +210,19 @@
     </DirectoryDialog>
 
     <DirectoryDialog
-      v-if="confirming && selected"
+      v-if="modelToUnpublish"
       title="下架模型"
       :busy="busy"
       :error="error"
-      @close="confirming = false"
+      @close="modelToUnpublishId = null"
     >
-      <form class="directory-form" @submit.prevent="toggle">
-        <p>下架后，{{ selected.displayName }} 将停止对外提供调用。</p>
-        <template v-if="usedBy.length">
+      <form class="directory-form" @submit.prevent="setModelPublished(modelToUnpublish.id, false)">
+        <p>下架后，{{ modelToUnpublish.displayName }} 不再接受新的模型调用。</p>
+        <template v-if="affectedDefaults.length">
           <p class="directory-feedback" data-tone="warning">
-            影响的任务默认项 {{ usedBy.map((task) => task.label).join("、") }}
+            影响的任务默认项 {{ affectedDefaults.map((task) => task.label).join("、") }}
           </p>
-          <label
+          <label v-if="replacements.length"
             >替换模型<select v-model="replacementId" :disabled="busy">
               <option :value="null">暂停受影响的默认调用</option>
               <option v-for="model in replacements" :key="model.id" :value="model.id">
@@ -229,13 +230,14 @@
               </option>
             </select></label
           >
+          <p v-else class="directory-muted">当前没有可替换的模型，受影响的默认调用将暂停。</p>
         </template>
         <footer class="directory-dialog-actions">
           <button
             class="directory-button"
             type="button"
             :disabled="busy"
-            @click="confirming = false"
+            @click="modelToUnpublishId = null"
           >
             取消
           </button>
@@ -257,6 +259,8 @@ import {
   modelIdPattern,
   tasks,
   verificationLabel,
+  verified,
+  type Channel,
   type Model,
   type ModelDirectory,
   type Provider,
@@ -284,6 +288,12 @@ const filteredModels = computed(() => {
       model.displayName.toLowerCase().includes(search)
   );
 });
+const rows = computed(() =>
+  filteredModels.value.map((model) => {
+    const channel = props.directory.channels.find((item) => item.id === model.preferredChannelId);
+    return { model, channel, blocker: publishBlocker(model, channel) };
+  })
+);
 const selected = computed(
   () =>
     filteredModels.value.find((model) => model.id === selectedId.value) ?? filteredModels.value[0]
@@ -296,32 +306,43 @@ const routes = computed(() =>
     return binding ? [{ channel, binding, ready: bindingReady(binding, channel) }] : [];
   })
 );
-const canPublish = computed(
-  () =>
-    props.provider.enabled &&
-    routes.value.some(
-      ({ channel, ready }) => ready && channel.id === selected.value?.preferredChannelId
-    )
+const modelToUnpublishId = ref<number | null>(null);
+const modelToUnpublish = computed(() =>
+  models.value.find((model) => model.id === modelToUnpublishId.value)
 );
-const usedBy = computed(() =>
-  tasks.filter((task) =>
-    props.directory.defaults.some(
-      (item) => item.taskCode === task.id && item.modelId === selected.value?.id
-    )
-  )
-);
+const usedBy = computed(() => tasksUsing(selected.value?.id));
+const affectedDefaults = computed(() => tasksUsing(modelToUnpublish.value?.id));
 const replacements = computed(() =>
   models.value.filter(
-    (model) => model.id !== selected.value?.id && available(model, props.directory)
+    (model) => model.id !== modelToUnpublishId.value && available(model, props.directory)
   )
 );
 const form = ref<{ id?: number; key: string; name: string; preferred: number | null } | null>(null);
-const confirming = ref(false);
 const replacementId = ref<number | null>(null);
 
-watch(confirming, () => {
+watch(modelToUnpublishId, () => {
   replacementId.value = null;
 });
+
+function tasksUsing(modelId?: number) {
+  return tasks.filter((task) =>
+    props.directory.defaults.some((item) => item.taskCode === task.id && item.modelId === modelId)
+  );
+}
+
+function publishBlocker(model: Model, channel?: Channel) {
+  if (!props.provider.enabled) return "厂商已停用";
+  if (!channel) return "请先设置首选渠道";
+  if (!channel.enabled) return "首选渠道已停用";
+  if (!channel.configured) return "首选渠道缺少凭证";
+  const binding = props.directory.bindings.find(
+    (item) => item.channelId === channel.id && item.modelId === model.id
+  );
+  if (!binding) return "首选渠道缺少模型绑定";
+  if (!binding.enabled) return "首选渠道的绑定已停用";
+  if (!verified(binding, channel)) return "首选渠道的绑定需验证";
+  return "";
+}
 
 function edit(model?: Model) {
   if (model) selectedId.value = model.id;
@@ -365,24 +386,24 @@ function setPreferred(channelId: number) {
   );
 }
 
-async function toggle() {
-  const model = selected.value;
-  if (!model) return;
+async function setModelPublished(modelId: number, enabled: boolean) {
   const replacement =
-    replacementId.value === null
+    enabled || replacementId.value === null
       ? null
       : {
           providerId: props.provider.id,
-          models: Object.fromEntries(usedBy.value.map((task) => [task.id, replacementId.value])),
+          models: Object.fromEntries(
+            affectedDefaults.value.map((task) => [task.id, replacementId.value])
+          ),
         };
   if (
     await props.submit(
-      `/models/${model.id}/status`,
+      `/models/${modelId}/status`,
       "PUT",
-      { enabled: !model.enabled, replacement },
-      model.enabled ? "模型已下架" : "模型已上架"
+      { enabled, replacement },
+      enabled ? "模型已上架" : "模型已下架"
     )
   )
-    confirming.value = false;
+    modelToUnpublishId.value = null;
 }
 </script>
