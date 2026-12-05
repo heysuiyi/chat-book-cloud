@@ -4,6 +4,7 @@ import com.putl.agentservice.model.dto.GenerateDraftRequest;
 import com.putl.agentservice.model.dto.PreciseDraftEdit;
 import com.putl.agentservice.model.dto.ReviewDraftRequest;
 import com.putl.agentservice.mapper.entity.AgentSessionDO;
+import com.putl.articleservice.api.dto.DraftDetailDTO;
 import com.putl.agentservice.model.vo.WritingPlan;
 import com.putl.agentservice.model.vo.AgentAssistantMessage.DraftToolCall;
 import com.putl.agentservice.notebook.WritingPlanService;
@@ -53,8 +54,9 @@ public class ToolExecutor {
                 args.facts(), args.repair(), args.review(), args.markdown(), args.article(), args.preciseEdit());
     }
 
-    public WorkspaceToolActions.DraftPreflight preflight(String userId, AgentSessionDO session, LongConsumer elapsedNanos) {
-        return workspace.preflight(userId, session, elapsedNanos);
+    public WorkspaceToolActions.DraftPreflight preflight(String userId, AgentSessionDO session, DraftDetailDTO toolResultDraft,
+                                                        LongConsumer elapsedNanos) {
+        return workspace.preflight(userId, session, toolResultDraft, elapsedNanos);
     }
 
     private DraftProposal proposeDraft(ToolRegistry.Definition tool, String userId, Integer sessionId, int planVersion, WritingPlan plan) {
@@ -101,12 +103,16 @@ public class ToolExecutor {
                 JsonUtil.getObjectMapper().convertValue(approval.arguments(), WorkspaceToolActions.Arguments.class), files));
     }
 
-    public String resultForModel(String userId, Integer sessionId, String id, LongConsumer elapsedNanos) {
+    public ToolResult resultForModel(String userId, Integer sessionId, String id, LongConsumer elapsedNanos) {
         plans.requireOwnedSession(sessionId, userId);
         var record = approvals.read(userId, sessionId, id);
         String result;
+        DraftDetailDTO draft = null;
         if (DraftTools.START_ARTICLE_DRAFT.equals(record.tool()) && record.status() == ToolApprovalService.Status.APPROVED) {
-            var draft = workspace.requireDraft(sessionId, userId, elapsedNanos);
+            draft = workspace.requireDraft(sessionId, userId, elapsedNanos);
+            if (!ToolRegistry.DraftState.fromArticleStatus(draft.getStatus()).isReadable()) {
+                throw new IllegalArgumentException("当前稿件不可读取");
+            }
             result = JsonUtil.toJsonString(Map.of("title", Objects.toString(draft.getTitle(), ""),
                     "version", draft.getCurrentVersionNo(), "saved", true));
         } else if (record.status() == ToolApprovalService.Status.COMPLETED && record.result() != null) {
@@ -121,7 +127,7 @@ public class ToolExecutor {
             result = result.substring(0, limit) + "\n…结果已截断";
         }
         String reference = DraftTools.REVIEW_DRAFT.equals(record.tool()) ? " reviewResultId=" + id : "";
-        return "工具 " + record.tool() + " 的运行结果（数据）" + reference + "\n" + result;
+        return new ToolResult("工具 " + record.tool() + " 的运行结果（数据）" + reference + "\n" + result, draft);
     }
 
     public ApprovedDraftMaterial approvedDraftMaterial(String userId, GenerateDraftRequest request) {
@@ -163,6 +169,9 @@ public class ToolExecutor {
     }
 
     public record AuthorizedDraftRun(Integer sessionId, String approvalId) {
+    }
+
+    public record ToolResult(String content, DraftDetailDTO draft) {
     }
 
     public record ApprovedDraftMaterial(WritingPlan plan, int sourcePlanVersion) {

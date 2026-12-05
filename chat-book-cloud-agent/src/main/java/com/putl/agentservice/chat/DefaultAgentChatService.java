@@ -193,10 +193,12 @@ public class DefaultAgentChatService implements AgentChatService {
         streamingControl.throwIfCancelled();
         AgentSessionDO session = writingPlans.requireOwnedSession(request == null ? null : request.getSessionId(), userId);
         boolean continuingTool = StringUtils.hasText(request.getToolResultApprovalId());
-        PreparedUserMessage preparedUserMessage = continuingTool
-                ? new PreparedUserMessage(tools.resultForModel(userId, session.getId(), request.getToolResultApprovalId(),
-                        measurements.toolResult::record), null)
-                : prepareUserMessage(request);
+        var toolResult = continuingTool
+                ? tools.resultForModel(userId, session.getId(), request.getToolResultApprovalId(), measurements.toolResult::record)
+                : null;
+        PreparedUserMessage preparedUserMessage = toolResult == null
+                ? prepareUserMessage(request)
+                : new PreparedUserMessage(toolResult.content(), null);
         WritingNotebook writingNotebook = writingPlans.snapshot(session);
         NotebookSummary currentNotebook = notebookSummaryStore.getNotebook(session.getId());
         List<AgentMessageDO> recentMessages = agentConversationWindowService.getRecentMessages(request.getSessionId());
@@ -211,7 +213,9 @@ public class DefaultAgentChatService implements AgentChatService {
                 0,
                 0);
         List<AgentMessageDO> messages = agentConversationWindowService.appendMessage(request.getSessionId(), recentMessages, userMessage);
-        var preflight = tools.preflight(userId, session, measurements.preflight::record);
+        var preflight = tools.preflight(userId, session, toolResult == null ? null : toolResult.draft(),
+                measurements.preflight::record);
+        measurements.preflightReusedToolResult = preflight.reusedToolResultDraft();
         WritingAgentRuntime.ChatTurn turn = runtime.chat(session, messages, currentNotebook, writingNotebook,
                 () -> readDraftForModel(session, preflight.draft(), measurements), request.getModelSelection(), () -> {
                     // 第一段可能是内部读取动作，续轮的可见增量独立解析。
@@ -977,6 +981,7 @@ public class DefaultAgentChatService implements AgentChatService {
         private int chatModelCalls;
         private int notebookSummaryCalls;
         private final ReadMeasurement preflight = new ReadMeasurement();
+        private boolean preflightReusedToolResult;
         private final ReadMeasurement modelRead = new ReadMeasurement();
         private boolean modelReadReusedPreflight;
         private final ReadMeasurement proposal = new ReadMeasurement();
@@ -990,6 +995,7 @@ public class DefaultAgentChatService implements AgentChatService {
             payload.put("calls", calls);
             payload.put("latencyMs", readLatencyMs(calls, nanos));
             payload.put("preflight", preflight.payload());
+            payload.put("preflightReusedToolResult", preflightReusedToolResult);
             payload.put("modelRead", modelRead.payload());
             payload.put("modelReadReusedPreflight", modelReadReusedPreflight);
             payload.put("proposal", proposal.payload());

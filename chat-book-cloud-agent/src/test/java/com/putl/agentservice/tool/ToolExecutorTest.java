@@ -67,7 +67,20 @@ class ToolExecutorTest {
         when(approvals.read("8", 12, "approval")).thenReturn(new ToolApprovalService.Approval(
                 PlanTools.READ_WRITING_PLAN, 12, 4, null, ToolApprovalService.Status.COMPLETED, result));
 
-        assertTrue(tools.resultForModel("8", 12, "approval", ignored -> {}).contains("## 最后一节"));
+        var replayed = tools.resultForModel("8", 12, "approval", ignored -> {});
+        assertTrue(replayed.content().contains("## 最后一节"));
+        assertNull(replayed.draft());
+        verifyNoInteractions(workspace);
+    }
+
+    @Test
+    void doesNotReadADraftWhenAResultHasNotBeenApproved() {
+        when(approvals.read("8", 12, "approval")).thenReturn(new ToolApprovalService.Approval(
+                DRAFT, 12, 0, ARGUMENTS, ToolApprovalService.Status.PENDING));
+
+        assertThrows(IllegalArgumentException.class, () -> tools.resultForModel("8", 12, "approval", ignored -> {}));
+
+        verifyNoInteractions(workspace);
     }
 
     @Test

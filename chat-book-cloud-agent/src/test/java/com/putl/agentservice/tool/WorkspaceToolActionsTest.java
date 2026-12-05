@@ -50,7 +50,7 @@ class WorkspaceToolActionsTest {
         var unbound = AgentSessionDO.builder().id(12).userId(8).build();
         var elapsed = new ArrayList<Long>();
 
-        assertEquals(ToolRegistry.DraftState.UNBOUND, actions.preflight("8", unbound, elapsed::add).resources().draftState());
+        assertEquals(ToolRegistry.DraftState.UNBOUND, actions.preflight("8", unbound, null, elapsed::add).resources().draftState());
         assertEquals(0, elapsed.size());
 
         var deleted = draft(6);
@@ -62,20 +62,49 @@ class WorkspaceToolActionsTest {
                 .thenThrow(new IllegalArgumentException("unavailable"));
         var bound = AgentSessionDO.builder().id(12).userId(8).targetDraftId(24).build();
 
-        var first = actions.preflight("8", bound, elapsed::add);
+        var first = actions.preflight("8", bound, null, elapsed::add);
         assertEquals(ToolRegistry.DraftState.DRAFT, first.resources().draftState());
         assertEquals(4, first.draft().getCurrentVersionNo());
-        assertEquals(5, actions.preflight("8", bound, elapsed::add).draft().getCurrentVersionNo());
-        var removed = actions.preflight("8", bound, elapsed::add);
+        assertEquals(5, actions.preflight("8", bound, null, elapsed::add).draft().getCurrentVersionNo());
+        var removed = actions.preflight("8", bound, null, elapsed::add);
         assertEquals(ToolRegistry.DraftState.DELETED, removed.resources().draftState());
         assertNull(removed.draft());
-        var rejected = actions.preflight("8", bound, elapsed::add);
+        var rejected = actions.preflight("8", bound, null, elapsed::add);
         assertEquals(ToolRegistry.DraftState.UNAVAILABLE, rejected.resources().draftState());
         assertNull(rejected.draft());
-        var failed = actions.preflight("8", bound, elapsed::add);
+        var failed = actions.preflight("8", bound, null, elapsed::add);
         assertEquals(ToolRegistry.DraftState.UNAVAILABLE, failed.resources().draftState());
         assertNull(failed.draft());
         assertEquals(5, elapsed.size());
+    }
+
+    @Test
+    void preflightReusesOnlyTheReadableDraftBoundToThisOwnerAndSession() {
+        when(documents.current(12, "8")).thenReturn(new PlanDocumentService.Document(0, ""));
+        var session = AgentSessionDO.builder().id(12).userId(8).targetDraftId(24).build();
+        var snapshot = draft(4);
+        var elapsed = new ArrayList<Long>();
+
+        var reused = actions.preflight("8", session, snapshot, elapsed::add);
+        assertEquals(true, reused.reusedToolResultDraft());
+        assertEquals(4, reused.draft().getCurrentVersionNo());
+        assertEquals(0, elapsed.size());
+        verifyNoInteractions(articles);
+
+        when(articles.getDraftDetail(24)).thenReturn(CommonResult.success(draft(5)));
+        var differentDraft = draft(9);
+        differentDraft.setDraftId(25);
+        var differentOwner = draft(9);
+        differentOwner.setUserId(9);
+        var deleted = draft(9);
+        deleted.setStatus("DELETED");
+
+        for (var rejected : java.util.List.of(differentDraft, differentOwner, deleted)) {
+            var refreshed = actions.preflight("8", session, rejected, elapsed::add);
+            assertEquals(false, refreshed.reusedToolResultDraft());
+            assertEquals(5, refreshed.draft().getCurrentVersionNo());
+        }
+        assertEquals(3, elapsed.size());
     }
 
     @Test

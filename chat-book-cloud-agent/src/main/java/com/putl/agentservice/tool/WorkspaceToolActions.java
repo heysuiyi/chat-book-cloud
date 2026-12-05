@@ -88,23 +88,29 @@ public class WorkspaceToolActions {
         };
     }
 
-    public DraftPreflight preflight(String userId, AgentSessionDO session, LongConsumer elapsedNanos) {
+    public DraftPreflight preflight(String userId, AgentSessionDO session, DraftDetailDTO toolResultDraft,
+                                    LongConsumer elapsedNanos) {
         boolean hasPlan = planTools.hasPlan(session.getId(), userId);
         if (session.getTargetDraftId() == null) {
-            return new DraftPreflight(new Resources(hasPlan, DraftState.UNBOUND, false), null);
+            return new DraftPreflight(new Resources(hasPlan, DraftState.UNBOUND, false), null, false);
+        }
+        // 只复用本轮工具回执中与当前会话绑定一致的可读稿件。
+        if (matchesBoundDraft(session, toolResultDraft)
+                && DraftState.fromArticleStatus(toolResultDraft.getStatus()).isReadable()) {
+            return new DraftPreflight(Resources.forDraft(toolResultDraft, hasPlan), toolResultDraft, true);
         }
         try {
             var draft = requireDraft(session, elapsedNanos);
             var resources = Resources.forDraft(draft, hasPlan);
-            return new DraftPreflight(resources, resources.canReadDraft() ? draft : null);
+            return new DraftPreflight(resources, resources.canReadDraft() ? draft : null, false);
         } catch (IllegalArgumentException unavailable) {
             // 无法读取已绑定的稿件时继续保留绑定，防止重复创建首稿。
-            return new DraftPreflight(new Resources(hasPlan, DraftState.UNAVAILABLE, false), null);
+            return new DraftPreflight(new Resources(hasPlan, DraftState.UNAVAILABLE, false), null, false);
         }
     }
 
     /** 已授权的预检数据仅交给本轮聊天；审批仍须独立读取。 */
-    public record DraftPreflight(Resources resources, DraftDetailDTO draft) {
+    public record DraftPreflight(Resources resources, DraftDetailDTO draft, boolean reusedToolResultDraft) {
     }
 
     public DraftDetailDTO requireDraft(Integer sessionId, String userId, LongConsumer elapsedNanos) {
@@ -118,12 +124,16 @@ public class WorkspaceToolActions {
         }
         var result = DraftDetailRead.fetch(articles, draftId, elapsedNanos);
         var draft = result == null || !result.isSuccess() ? null : result.getData();
-        if (draft == null || !Objects.equals(draftId, draft.getDraftId())
-                || !Objects.equals(session.getUserId(), draft.getUserId())
-                || draft.getCurrentVersionNo() == null || draft.getCurrentVersionNo() <= 0) {
+        if (!matchesBoundDraft(session, draft)) {
             throw new IllegalArgumentException("当前稿件无法读取或没有访问权限");
         }
         return draft;
+    }
+
+    private boolean matchesBoundDraft(AgentSessionDO session, DraftDetailDTO draft) {
+        return draft != null && Objects.equals(session.getTargetDraftId(), draft.getDraftId())
+                && session.getUserId() != null && Objects.equals(session.getUserId(), draft.getUserId())
+                && draft.getCurrentVersionNo() != null && draft.getCurrentVersionNo() > 0;
     }
 
     public PlanDocumentService.Document currentPlan(Integer sessionId, String userId) {
