@@ -52,6 +52,7 @@ import java.util.Objects;
 import java.util.Map;
 import java.util.StringJoiner;
 import java.util.concurrent.Executor;
+import java.util.concurrent.TimeUnit;
 
 @Slf4j
 @Service
@@ -149,6 +150,7 @@ public class DefaultAgentChatService implements AgentChatService {
                                             java.util.function.Consumer<String> previewConsumer,
                                             StreamingControl streamingControl,
                                             StreamingChatPreviewState previewState) {
+        var measurements = new ChatMeasurements();
         PreparedUserMessage preparedUserMessage = prepareUserMessage(request);
         AgentSessionDO session = writingPlans.requireOwnedSession(request == null ? null : request.getSessionId(), userId);
         WritingNotebook writingNotebook = writingPlans.snapshot(session);
@@ -165,11 +167,12 @@ public class DefaultAgentChatService implements AgentChatService {
                 0);
         List<AgentMessageDO> messages = agentConversationWindowService.appendMessage(request.getSessionId(), recentMessages, userMessage);
         WritingAgentRuntime.ChatTurn turn = runtime.chat(session, messages, currentNotebook, writingNotebook,
-                () -> loadDraftDetail(session), request.getModelSelection(), () -> {
+                () -> loadDraftDetail(session, measurements), request.getModelSelection(), () -> {
                     // 第一段可能是内部读取动作，续轮的可见增量独立解析。
                     previewState.rawBuffer.setLength(0);
                     return chunk -> handleStreamingChunk(chunk, previewConsumer, previewState);
                 }, streamingControl);
+        measurements.chatModelCalls = turn.draftRead() ? 2 : 1;
         SceneDecision routedScene = turn.scene();
         AiInvocationResult<AgentAssistantMessage> aiReply = turn.reply();
         AgentAssistantMessage reply = aiReply.getData();
@@ -192,7 +195,7 @@ public class DefaultAgentChatService implements AgentChatService {
             DraftDetailDTO draftDetail = null;
             if (writingNotebook.mode() == NotebookMode.WRITING && request.getInteractionResponse() == null) {
                 streamingControl.throwIfCancelled();
-                draftDetail = turn.draftRead() ? turn.draft() : loadDraftDetail(session);
+                draftDetail = turn.draftRead() ? turn.draft() : loadDraftDetail(session, measurements);
                 streamingControl.throwIfCancelled();
             }
             if (draftDetail != null) {
@@ -226,14 +229,17 @@ public class DefaultAgentChatService implements AgentChatService {
         if (updateNotebook) {
             boolean hasDraft = turn.draftRead() ? turn.draft() != null
                     : session.getTargetDraftId() != null && session.getTargetDraftId() > 0;
+            measurements.notebookSummaryCalls++;
             NotebookSummary refreshed = refreshNotebook(session, writingNotebook, completedMessages,
                     currentNotebook, routedScene, hasDraft, request.getModelSelection());
             finalizedScene = runtime.completeTurn(routedScene, refreshed, hasDraft);
         }
         StreamingChatSummary streamSummary = buildStreamSummary(previewState, resolution);
-        logChatStreamTelemetry(request == null ? null : request.getSessionId(), aiReply, assistant, streamSummary);
         WritingNotebook latest = writingPlans.snapshot(writingPlans.requireOwnedSession(session.getId(), userId));
-        return new ChatExecutionResult(aiReply, assistantMessage, finalizedScene, latest, streamSummary, directReply);
+        measurements.turnLatencyMs = elapsedMillis(measurements.startedAtNanos);
+        logChatStreamTelemetry(session.getId(), aiReply, assistant, streamSummary, measurements);
+        return new ChatExecutionResult(aiReply, assistantMessage, finalizedScene, latest, streamSummary,
+                measurements, directReply);
     }
 
     private AgentMessageDO saveMessage(Integer sessionId,
@@ -493,7 +499,7 @@ public class DefaultAgentChatService implements AgentChatService {
         payload.put("writingNotebook", result.writingNotebook());
         payload.put("directReply", result.directReply());
         payload.put("usage", usagePayload(result.aiReply()));
-        payload.put("telemetry", telemetryPayload(result.streamSummary()));
+        payload.put("telemetry", telemetryPayload(result.streamSummary(), result.measurements()));
         return payload;
     }
 
@@ -544,16 +550,21 @@ public class DefaultAgentChatService implements AgentChatService {
         return StringUtils.hasText(value) ? value : defaultText(fallback);
     }
 
-    private DraftDetailDTO loadDraftDetail(AgentSessionDO session) {
+    private DraftDetailDTO loadDraftDetail(AgentSessionDO session, ChatMeasurements measurements) {
         if (session == null || session.getTargetDraftId() == null || session.getTargetDraftId() <= 0) {
             return null;
         }
         CommonResult<DraftDetailDTO> draftResult;
+        long startedAtNanos = System.nanoTime();
+        measurements.draftReadCalls++;
         try {
             draftResult = articleClient.getDraftDetail(session.getTargetDraftId());
         } catch (RuntimeException ex) {
             log.warn("Unable to read chat draft. sessionId={}, errorType={}", session.getId(), ex.getClass().getSimpleName());
             return null;
+        } finally {
+            // 记录 Article 调用的成功或失败耗时，未调用时保持缺省。
+            measurements.draftReadNanos += System.nanoTime() - startedAtNanos;
         }
         if (draftResult == null || !draftResult.isSuccess()) {
             return null;
@@ -671,7 +682,7 @@ public class DefaultAgentChatService implements AgentChatService {
         }
         previewState.deltaCount += 1;
         if (previewState.firstDeltaLatencyMs == null) {
-            previewState.firstDeltaLatencyMs = Math.max(0L, System.currentTimeMillis() - previewState.startedAtMs);
+            previewState.firstDeltaLatencyMs = elapsedMillis(previewState.startedAtNanos);
         }
         previewConsumer.accept(delta);
     }
@@ -719,21 +730,27 @@ public class DefaultAgentChatService implements AgentChatService {
         return payload;
     }
 
-    private Map<String, Object> telemetryPayload(StreamingChatSummary streamSummary) {
+    private Map<String, Object> telemetryPayload(StreamingChatSummary streamSummary, ChatMeasurements measurements) {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("previewMode", defaultText(streamSummary.previewMode()));
         payload.put("deltaCount", streamSummary.deltaCount());
         payload.put("firstDeltaLatencyMs", streamSummary.firstDeltaLatencyMs());
         payload.put("previewMismatch", streamSummary.previewMismatch());
         payload.put("previewFallbackApplied", streamSummary.previewFallbackApplied());
+        payload.put("chatModelCalls", measurements.chatModelCalls);
+        payload.put("notebookSummaryCalls", measurements.notebookSummaryCalls);
+        payload.put("draftReadCalls", measurements.draftReadCalls);
+        payload.put("draftReadLatencyMs", measurements.draftReadLatencyMs());
+        payload.put("turnLatencyMs", measurements.turnLatencyMs);
         return payload;
     }
 
     private void logChatStreamTelemetry(Integer sessionId,
                                         AiInvocationResult<AgentAssistantMessage> aiReply,
                                         AgentAssistantMessage assistant,
-                                        StreamingChatSummary streamSummary) {
-        log.info("Agent chat stream completed. sessionId={}, previewMode={}, deltaCount={}, firstDeltaLatencyMs={}, completionLatencyMs={}, previewChars={}, previewMismatch={}, previewFallbackApplied={}, messageType={}, model={}",
+                                        StreamingChatSummary streamSummary,
+                                        ChatMeasurements measurements) {
+        log.info("Agent chat stream completed. sessionId={}, previewMode={}, deltaCount={}, firstDeltaLatencyMs={}, completionLatencyMs={}, previewChars={}, previewMismatch={}, previewFallbackApplied={}, messageType={}, model={}, inputTokens={}, outputTokens={}, chatModelCalls={}, notebookSummaryCalls={}, draftReadCalls={}, draftReadLatencyMs={}, turnLatencyMs={}",
                 sessionId,
                 defaultText(streamSummary.previewMode()),
                 streamSummary.deltaCount(),
@@ -743,7 +760,18 @@ public class DefaultAgentChatService implements AgentChatService {
                 streamSummary.previewMismatch(),
                 streamSummary.previewFallbackApplied(),
                 assistant == null ? null : assistant.getMessageType(),
-                aiReply == null ? null : aiReply.getModel());
+                aiReply == null ? null : aiReply.getModel(),
+                aiReply == null ? null : aiReply.getTokenInput(),
+                aiReply == null ? null : aiReply.getTokenOutput(),
+                measurements.chatModelCalls,
+                measurements.notebookSummaryCalls,
+                measurements.draftReadCalls,
+                measurements.draftReadLatencyMs(),
+                measurements.turnLatencyMs);
+    }
+
+    private static long elapsedMillis(long startedAtNanos) {
+        return TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAtNanos);
     }
 
     private PreparedUserMessage prepareUserMessage(AgentChatRequest request) {
@@ -844,6 +872,7 @@ public class DefaultAgentChatService implements AgentChatService {
                                        SceneDecision sceneDecision,
                                        WritingNotebook writingNotebook,
                                        StreamingChatSummary streamSummary,
+                                       ChatMeasurements measurements,
                                        boolean directReply) {
     }
 
@@ -871,9 +900,23 @@ public class DefaultAgentChatService implements AgentChatService {
         }
     }
 
+    /** 按一个完成回合汇总，Article 调用次数由真正的客户端入口记录。 */
+    private static final class ChatMeasurements {
+        private final long startedAtNanos = System.nanoTime();
+        private int chatModelCalls;
+        private int notebookSummaryCalls;
+        private int draftReadCalls;
+        private long draftReadNanos;
+        private long turnLatencyMs;
+
+        private Long draftReadLatencyMs() {
+            return draftReadCalls == 0 ? null : TimeUnit.NANOSECONDS.toMillis(draftReadNanos);
+        }
+    }
+
     private static final class StreamingChatPreviewState {
 
-        private final long startedAtMs = System.currentTimeMillis();
+        private final long startedAtNanos = System.nanoTime();
         private final StringBuilder rawBuffer = new StringBuilder();
         private String lastPreview = "";
         private String previewMode = "none";

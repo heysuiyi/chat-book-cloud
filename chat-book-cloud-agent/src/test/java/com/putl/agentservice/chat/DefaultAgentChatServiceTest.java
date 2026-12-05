@@ -177,6 +177,7 @@ class DefaultAgentChatServiceTest {
         assertTrue(completion.contains("\"directReply\":true"));
         assertTrue(completion.contains("\"messageType\":\"text\""));
         assertTrue(!completion.contains("project_candidate"));
+        assertTelemetry(events.getValue(), 1, 0, 0);
     }
 
     @Test
@@ -247,6 +248,27 @@ class DefaultAgentChatServiceTest {
         assertTrue(String.valueOf(events.getAllValues().get(1)).contains("\"delta\":\"这句省略了适用条件。\""));
         assertTrue(String.valueOf(events.getValue()).contains("\"directReply\":true"));
         assertFalse(events.getAllValues().toString().contains("read_current_draft"));
+        assertTelemetry(events.getValue(), 2, 0, 1);
+        var usage = JsonUtil.parseTree(String.valueOf(events.getValue())).path("data").path("usage");
+        assertEquals(3, usage.path("tokenInput").asInt());
+        assertEquals(4, usage.path("tokenOutput").asInt());
+        assertEquals(5, usage.path("latencyMs").asInt());
+    }
+
+    private void assertTelemetry(Object event, int chatCalls, int summaryCalls, int readCalls) {
+        var telemetry = JsonUtil.parseTree(String.valueOf(event)).path("data").path("telemetry");
+        assertEquals(chatCalls, telemetry.path("chatModelCalls").asInt(-1));
+        assertEquals(summaryCalls, telemetry.path("notebookSummaryCalls").asInt(-1));
+        assertEquals(readCalls, telemetry.path("draftReadCalls").asInt(-1));
+        var readLatency = telemetry.path("draftReadLatencyMs");
+        long turnLatency = telemetry.path("turnLatencyMs").asLong(-1);
+        assertTrue(turnLatency >= 0);
+        if (readCalls == 0) {
+            assertTrue(readLatency.isNull());
+        } else {
+            assertTrue(readLatency.isIntegralNumber());
+            assertTrue(readLatency.asLong() >= 0 && readLatency.asLong() <= turnLatency);
+        }
     }
 
     private AiInvocationResult<AgentAssistantMessage> requestDraftRead() {
@@ -292,10 +314,12 @@ class DefaultAgentChatServiceTest {
         request.setSessionId(101);
         request.setContent("看一下当前稿。");
 
-        var response = service.chat(request);
+        service.chatByWebSocket("u-1", request);
 
-        assertTrue(response.isDirectReply());
-        assertTrue(response.getReply().contains("无法继续读取"));
+        ArgumentCaptor<Object> events = ArgumentCaptor.forClass(Object.class);
+        verify(messagePublisher, times(3)).sendToUser(anyString(), events.capture());
+        assertTrue(String.valueOf(events.getValue()).contains("无法继续读取"));
+        assertTelemetry(events.getValue(), 2, 0, 1);
         verify(articleClient).getDraftDetail(24);
         verify(modelTaskGateway, times(2)).chat(any(), any(), any());
     }
@@ -339,6 +363,7 @@ class DefaultAgentChatServiceTest {
         assertTrue(completion.contains("\"finalMessage\""));
         assertTrue(completion.contains("\"project_candidate\""));
         assertTrue(completion.contains("\"baseVersionNo\":4"));
+        assertTelemetry(events.getValue(), requestedRead ? 2 : 1, 0, 1);
     }
 
     @Test
@@ -459,6 +484,8 @@ class DefaultAgentChatServiceTest {
         service.chatByWebSocket("u-1", request);
 
         verify(messagePublisher, times(5)).sendToUser(anyString(), payloadCaptor.capture());
+        verify(modelTaskGateway).summarizeNotebook(any());
+        assertTelemetry(payloadCaptor.getValue(), 1, 1, 0);
         List<String> payloads = payloadCaptor.getAllValues().stream().map(String::valueOf).toList();
 
         assertEquals(5, payloads.size());
