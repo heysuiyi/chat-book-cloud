@@ -515,6 +515,8 @@ Compose 从 `deploy/secrets/system-config` 只读挂载，密钥文件由部署�
 
 登记对外模型 ID 后，在渠道中保存模型绑定。模型目录验证或调用测试通过后，启用渠道、选择首选渠道并上架模型。更换地址或凭证后，重新验证模型绑定。替换在用渠道的连接设置前，可以先验证新渠道并切换首选渠道，或停用当前渠道。
 
+已有渠道目录通过 [Gemini 厂商增量 SQL](chat-book-cloud-agent/src/main/resources/db/migrate-agent-gemini-provider.sql) 注册 Gemini。使用 Gemini 兼容网关时，例如 AnyRouter，在 Gemini 渠道填写 Base URL `https://anyrouter.top` 和网关 API Key，再绑定上游模型 ID `gemini-4-carbon`。如果网关未返回模型列表，可手动填写模型 ID 并运行调用测试。上架后为所需任务设置 Gemini 默认模型，即可纳入自动选模。
+
 Agent 通过 MySQL 版本对账刷新目录，每次模型调用前也会核对版本。下架后不再准入新的调用，已准入的调用可以结束。回滚到旧版前，先核对停用状态、默认项和凭证，再统一回滚应用版本。使用多渠道时为每家厂商选择一条旧配置可表达的渠道。
 
 #### 模型执行与排队
