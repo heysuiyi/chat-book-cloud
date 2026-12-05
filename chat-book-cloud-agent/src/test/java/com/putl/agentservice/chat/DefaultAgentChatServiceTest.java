@@ -226,6 +226,34 @@ class DefaultAgentChatServiceTest {
     }
 
     @Test
+    void deepSeekEditorCallStreamsAsAnApprovalWithoutLeakingMarkup() {
+        String reply = """
+                <｜｜DSML｜｜ calls>
+                <｜｜DSML｜｜ invoke name="open_draft_editor">
+                </｜｜DSML｜｜ invoke>
+                </｜｜DSML｜｜ calls>
+                """;
+        when(modelTaskGateway.chat(any(ModelTaskContext.class), any(), any(StreamingControl.class))).thenAnswer(call -> {
+            java.util.function.Consumer<String> chunks = call.getArgument(1);
+            reply.lines().forEach(line -> chunks.accept(line + "\n"));
+            return new AiInvocationResult<>(new ModelResponseParser().parseConversation(reply), 1, 1, 1, "deepseek-flash");
+        });
+        var proposedCall = new AgentAssistantMessage.DraftToolCall("open_draft_editor", null);
+        when(tools.propose(proposedCall, "u-1", 101)).thenReturn(
+                new ToolExecutor.DraftProposal("editor-approval", proposedCall.name(), "在编辑器中打开草稿", 101, null));
+        var request = new AgentChatRequest();
+        request.setSessionId(101);
+        request.setContent("打开");
+
+        service.chatByWebSocket("u-1", request);
+
+        ArgumentCaptor<Object> events = ArgumentCaptor.forClass(Object.class);
+        verify(messagePublisher, times(2)).sendToUser(anyString(), events.capture());
+        assertTrue(String.valueOf(events.getValue()).contains("\"approvalId\":\"editor-approval\""));
+        assertFalse(events.getAllValues().stream().map(String::valueOf).anyMatch(event -> event.contains("DSML")));
+    }
+
+    @Test
     void plainModelReplyPreservesTheWritingStateEvenWhenTheInputMentionsRewrite() {
         when(writingPlans.snapshot(any(AgentSessionDO.class))).thenReturn(new WritingNotebook(NotebookMode.WRITING, 2, null));
         when(writingPlans.requireOwnedSession(anyInt(), org.mockito.ArgumentMatchers.nullable(String.class)))

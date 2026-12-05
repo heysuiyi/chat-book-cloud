@@ -86,6 +86,26 @@ class ModelResponseParserTest {
     }
 
     @Test
+    void acceptsOnlyACompleteStandaloneDeepSeekEditorRequestInConversation() {
+        String call = """
+                <｜｜DSML｜｜ calls>
+                <｜｜DSML｜｜ invoke name="open_draft_editor">
+
+                </｜｜DSML｜｜ invoke>
+                </｜｜DSML｜｜ calls>
+                """;
+
+        var editor = parser.parseConversation(call);
+        assertEquals(AgentMessageTypeConstants.TOOL_CALL, editor.getMessageType());
+        assertEquals("open_draft_editor", editor.getToolCall().name());
+        assertNull(parser.parseStructuredChat(call).getToolCall());
+        assertNull(parser.parseConversation("例如\n" + call).getToolCall());
+        assertNull(parser.parseConversation(call.replace("</｜｜DSML｜｜ calls>", "")).getToolCall());
+        assertFalse(parser.parseConversation(call.replace("open_draft_editor", "delete_article_draft")).getContent().contains("DSML"));
+        assertNull(parser.parseConversation(call.replace("</｜｜DSML｜｜ invoke>", "42</｜｜DSML｜｜ invoke>")).getToolCall());
+    }
+
+    @Test
     void acceptsProjectProposalsOnlyWhenEnabled() {
         String raw = """
                 <agent_preview>请选择资料。</agent_preview>

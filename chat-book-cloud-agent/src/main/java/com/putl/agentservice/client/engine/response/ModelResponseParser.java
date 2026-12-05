@@ -5,6 +5,8 @@ import com.putl.agentservice.model.vo.AgentAssistantMessage;
 import com.putl.agentservice.model.vo.InteractiveFormPayload;
 import com.putl.agentservice.model.vo.InteractiveOption;
 import com.putl.agentservice.model.vo.InteractiveQuestion;
+import com.putl.agentservice.model.vo.AgentAssistantMessage.DraftToolCall;
+import com.putl.agentservice.tool.EditorTools;
 import fun.amireux.chat.book.framework.common.utils.JsonUtil;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -15,10 +17,18 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 @Slf4j
 @Component
 public class ModelResponseParser {
+
+    private static final String DEEPSEEK_TOOL_MARKER = "｜｜DSML｜｜";
+    private static final Pattern DEEPSEEK_OPEN_EDITOR = Pattern.compile(
+            "<" + DEEPSEEK_TOOL_MARKER + " calls>\\s*"
+                    + "<" + DEEPSEEK_TOOL_MARKER + " invoke name=\"" + EditorTools.OPEN_DRAFT_EDITOR + "\">\\s*"
+                    + "</" + DEEPSEEK_TOOL_MARKER + " invoke>\\s*"
+                    + "</" + DEEPSEEK_TOOL_MARKER + " calls>");
 
     public <T> T parseJsonObject(String rawText, Class<T> targetType) {
         String payload = extractJsonPayload(rawText);
@@ -45,6 +55,10 @@ public class ModelResponseParser {
     }
 
     private AgentAssistantMessage parseStructuredChat(String rawText, boolean allowConversationActions) {
+        String text = defaultText(rawText).strip();
+        if (text.startsWith("<" + DEEPSEEK_TOOL_MARKER)) {
+            return parseDeepSeekEditorCall(text, allowConversationActions);
+        }
         String previewText = ChatResponseEnvelope.extractPreview(rawText).trim();
         String payload = extractJsonPayload(rawText);
         AgentAssistantMessage parsed = JsonUtil.parseObject(payload, AgentAssistantMessage.class);
@@ -81,6 +95,19 @@ public class ModelResponseParser {
             return normalizeStructuredChat(parsed, StringUtils.hasText(previewText) ? previewText : "这次无法读取当前稿件。");
         }
         return normalizeStructuredChat(parsed, fallback);
+    }
+
+    private AgentAssistantMessage parseDeepSeekEditorCall(String text, boolean allowConversationActions) {
+        // 仅接受完整的单个无参编辑器调用，仍由工具执行器校验会话资源并发起用户确认。
+        if (allowConversationActions && DEEPSEEK_OPEN_EDITOR.matcher(text).matches()) {
+            return AgentAssistantMessage.builder().messageType(AgentMessageTypeConstants.TOOL_CALL)
+                    .content("在编辑器中打开当前草稿")
+                    .toolCall(new DraftToolCall(EditorTools.OPEN_DRAFT_EDITOR, null))
+                    .build();
+        }
+        return AgentAssistantMessage.builder().messageType(AgentMessageTypeConstants.TEXT)
+                .content("这次工具请求没有形成可确认的操作，请重试。")
+                .build();
     }
 
     private boolean isControlEnvelope(String rawText) {
