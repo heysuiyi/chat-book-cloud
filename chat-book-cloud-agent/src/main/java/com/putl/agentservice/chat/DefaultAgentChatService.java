@@ -211,12 +211,13 @@ public class DefaultAgentChatService implements AgentChatService {
                 0,
                 0);
         List<AgentMessageDO> messages = agentConversationWindowService.appendMessage(request.getSessionId(), recentMessages, userMessage);
+        var preflight = tools.preflight(userId, session, measurements.preflight::record);
         WritingAgentRuntime.ChatTurn turn = runtime.chat(session, messages, currentNotebook, writingNotebook,
-                () -> loadDraftDetail(session, measurements), request.getModelSelection(), () -> {
+                () -> readDraftForModel(session, preflight.draft(), measurements), request.getModelSelection(), () -> {
                     // 第一段可能是内部读取动作，续轮的可见增量独立解析。
                     previewState.rawBuffer.setLength(0);
                     return chunk -> handleStreamingChunk(chunk, previewConsumer, previewState);
-                }, tools.resources(userId, session, measurements.preflight::record), streamingControl);
+                }, preflight.resources(), streamingControl);
         measurements.chatModelCalls = turn.draftRead() ? 2 : 1;
         SceneDecision routedScene = turn.scene();
         AiInvocationResult<AgentAssistantMessage> aiReply = turn.reply();
@@ -602,6 +603,15 @@ public class DefaultAgentChatService implements AgentChatService {
         return StringUtils.hasText(value) ? value : defaultText(fallback);
     }
 
+    private DraftDetailDTO readDraftForModel(AgentSessionDO session, DraftDetailDTO preflight, ChatMeasurements measurements) {
+        if (isReadableDraft(session, preflight)) {
+            // 本轮复用同一份已授权稿件，下一轮对话或工具审批重新解析资源。
+            measurements.modelReadReusedPreflight = true;
+            return preflight;
+        }
+        return loadDraftDetail(session, measurements);
+    }
+
     private DraftDetailDTO loadDraftDetail(AgentSessionDO session, ChatMeasurements measurements) {
         if (session == null || session.getTargetDraftId() == null || session.getTargetDraftId() <= 0) {
             return null;
@@ -617,12 +627,14 @@ public class DefaultAgentChatService implements AgentChatService {
             return null;
         }
         DraftDetailDTO draft = draftResult.getData();
-        // 兼容的内部读取与工具目录共用可读状态，避免已删除稿件进入模型上下文。
+        return isReadableDraft(session, draft) ? draft : null;
+    }
+
+    private boolean isReadableDraft(AgentSessionDO session, DraftDetailDTO draft) {
         return draft != null && Objects.equals(draft.getDraftId(), session.getTargetDraftId())
                 && session.getUserId() != null && Objects.equals(draft.getUserId(), session.getUserId())
                 && draft.getCurrentVersionNo() != null && draft.getCurrentVersionNo() > 0
-                && ToolRegistry.DraftState.fromArticleStatus(draft.getStatus()).isReadable()
-                ? draft : null;
+                && ToolRegistry.DraftState.fromArticleStatus(draft.getStatus()).isReadable();
     }
 
     private NotebookSummary refreshNotebook(AgentSessionDO session, WritingNotebook writingNotebook,
@@ -966,6 +978,7 @@ public class DefaultAgentChatService implements AgentChatService {
         private int notebookSummaryCalls;
         private final ReadMeasurement preflight = new ReadMeasurement();
         private final ReadMeasurement modelRead = new ReadMeasurement();
+        private boolean modelReadReusedPreflight;
         private final ReadMeasurement proposal = new ReadMeasurement();
         private final ReadMeasurement toolResult = new ReadMeasurement();
         private long turnLatencyMs;
@@ -978,6 +991,7 @@ public class DefaultAgentChatService implements AgentChatService {
             payload.put("latencyMs", readLatencyMs(calls, nanos));
             payload.put("preflight", preflight.payload());
             payload.put("modelRead", modelRead.payload());
+            payload.put("modelReadReusedPreflight", modelReadReusedPreflight);
             payload.put("proposal", proposal.payload());
             payload.put("toolResult", toolResult.payload());
             return payload;

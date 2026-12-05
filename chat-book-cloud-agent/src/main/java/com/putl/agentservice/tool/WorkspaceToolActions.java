@@ -88,17 +88,23 @@ public class WorkspaceToolActions {
         };
     }
 
-    public Resources resources(String userId, AgentSessionDO session, LongConsumer elapsedNanos) {
+    public DraftPreflight preflight(String userId, AgentSessionDO session, LongConsumer elapsedNanos) {
         boolean hasPlan = planTools.hasPlan(session.getId(), userId);
         if (session.getTargetDraftId() == null) {
-            return new Resources(hasPlan, DraftState.UNBOUND, false);
+            return new DraftPreflight(new Resources(hasPlan, DraftState.UNBOUND, false), null);
         }
         try {
-            return Resources.forDraft(requireDraft(session, elapsedNanos), hasPlan);
+            var draft = requireDraft(session, elapsedNanos);
+            var resources = Resources.forDraft(draft, hasPlan);
+            return new DraftPreflight(resources, resources.canReadDraft() ? draft : null);
         } catch (IllegalArgumentException unavailable) {
             // 无法读取已绑定的稿件时继续保留绑定，防止重复创建首稿。
-            return new Resources(hasPlan, DraftState.UNAVAILABLE, false);
+            return new DraftPreflight(new Resources(hasPlan, DraftState.UNAVAILABLE, false), null);
         }
+    }
+
+    /** 已授权的预检数据仅交给本轮聊天；审批仍须独立读取。 */
+    public record DraftPreflight(Resources resources, DraftDetailDTO draft) {
     }
 
     public DraftDetailDTO requireDraft(Integer sessionId, String userId, LongConsumer elapsedNanos) {

@@ -42,7 +42,7 @@
 
 ### 对话按需读取稿件
 
-已关联稿件时，`WorkspaceToolActions.resources` 先通过 Article 的草稿详情接口判定工具可用性，首条模型请求获得资源状态，正文按需注入。需要据稿回答时，模型可发出一次内部 `read_current_draft`。服务端校验归属与当前版本，回传来源、UTF-16 正文范围及读取状态，再交回同一模型任务。摘录最多为正文前 12,000 个 UTF-16 代码单元。显式的 `read_article_draft` 则走工作台审批。
+已关联稿件时，`WorkspaceToolActions.resources` 先通过 Article 的草稿详情接口判定工具可用性，首条模型请求获得资源状态，正文按需注入。需要据稿回答时，模型可发出一次内部 `read_current_draft`。预检取得的详情通过稿件归属、版本与可读状态校验后，在本轮内复用。模型主动读稿时才注入版本、UTF-16 正文范围及读取状态。如果预检没有可用快照，模型读稿时向 Article 再查询一次。工具提议和审批继续独立查询所需的基准版本。摘录最多为正文前 12,000 个 UTF-16 代码单元。显式的 `read_article_draft` 则走工作台审批。
 
 流式完成事件新增 `telemetry.articleDraftDetails`，包含本轮 Article 草稿详情客户端调用的总次数、累计耗时及四个阶段。旧的 `draftReadCalls` 和 `draftReadLatencyMs` 继续表示模型按需取正文。审批执行前的稿件版本校验属于独立请求，服务日志单独记录该次调用。一次 Feign 客户端方法调用记为一次；连接层重试和其他 Article 接口的流量需要额外测量。真实模型的证据准确率、输入 token 和端到端耗时待测。 [资源判定](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/tool/WorkspaceToolActions.java) · [稿件读取回执](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/model/vo/DraftReadObservation.java)
 
@@ -53,7 +53,7 @@
 | `proposal` | 绑定工具提议涉及的稿件版本与文章对象。 |
 | `toolResult` | 首稿工具执行完毕后，读取结果供模型继续对话。 |
 
-各阶段提供 `calls` 和 `latencyMs`。有调用时成功和失败都计入，跳过时耗时为 `null`。总耗时在纳秒精度下相加后换算为毫秒，避免阶段内取整误差。
+各阶段提供 `calls` 和 `latencyMs`。当模型读取复用预检结果时，`modelReadReusedPreflight` 为 `true`，`modelRead.calls` 为零。有调用时成功和失败都计入，跳过时耗时为 `null`。总耗时在纳秒精度下相加后换算为毫秒，避免阶段内取整误差。
 
 ### 共享模型调度与停止
 

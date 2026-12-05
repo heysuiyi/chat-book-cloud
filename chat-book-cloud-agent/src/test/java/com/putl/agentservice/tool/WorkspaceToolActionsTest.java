@@ -22,6 +22,7 @@ import java.util.ArrayList;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -49,16 +50,32 @@ class WorkspaceToolActionsTest {
         var unbound = AgentSessionDO.builder().id(12).userId(8).build();
         var elapsed = new ArrayList<Long>();
 
-        assertEquals(ToolRegistry.DraftState.UNBOUND, actions.resources("8", unbound, elapsed::add).draftState());
+        assertEquals(ToolRegistry.DraftState.UNBOUND, actions.preflight("8", unbound, elapsed::add).resources().draftState());
         assertEquals(0, elapsed.size());
 
-        when(articles.getDraftDetail(24)).thenReturn(CommonResult.success(draft(4)))
+        var deleted = draft(6);
+        deleted.setStatus("DELETED");
+        var unowned = draft(7);
+        unowned.setUserId(9);
+        when(articles.getDraftDetail(24)).thenReturn(CommonResult.success(draft(4)),
+                CommonResult.success(draft(5)), CommonResult.success(deleted), CommonResult.success(unowned))
                 .thenThrow(new IllegalArgumentException("unavailable"));
         var bound = AgentSessionDO.builder().id(12).userId(8).targetDraftId(24).build();
 
-        assertEquals(ToolRegistry.DraftState.DRAFT, actions.resources("8", bound, elapsed::add).draftState());
-        assertEquals(ToolRegistry.DraftState.UNAVAILABLE, actions.resources("8", bound, elapsed::add).draftState());
-        assertEquals(2, elapsed.size());
+        var first = actions.preflight("8", bound, elapsed::add);
+        assertEquals(ToolRegistry.DraftState.DRAFT, first.resources().draftState());
+        assertEquals(4, first.draft().getCurrentVersionNo());
+        assertEquals(5, actions.preflight("8", bound, elapsed::add).draft().getCurrentVersionNo());
+        var removed = actions.preflight("8", bound, elapsed::add);
+        assertEquals(ToolRegistry.DraftState.DELETED, removed.resources().draftState());
+        assertNull(removed.draft());
+        var rejected = actions.preflight("8", bound, elapsed::add);
+        assertEquals(ToolRegistry.DraftState.UNAVAILABLE, rejected.resources().draftState());
+        assertNull(rejected.draft());
+        var failed = actions.preflight("8", bound, elapsed::add);
+        assertEquals(ToolRegistry.DraftState.UNAVAILABLE, failed.resources().draftState());
+        assertNull(failed.draft());
+        assertEquals(5, elapsed.size());
     }
 
     @Test

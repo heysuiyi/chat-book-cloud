@@ -53,8 +53,8 @@ public class ToolExecutor {
                 args.facts(), args.repair(), args.review(), args.markdown(), args.article(), args.preciseEdit());
     }
 
-    public ToolRegistry.Resources resources(String userId, AgentSessionDO session, LongConsumer elapsedNanos) {
-        return workspace.resources(userId, session, elapsedNanos);
+    public WorkspaceToolActions.DraftPreflight preflight(String userId, AgentSessionDO session, LongConsumer elapsedNanos) {
+        return workspace.preflight(userId, session, elapsedNanos);
     }
 
     private DraftProposal proposeDraft(ToolRegistry.Definition tool, String userId, Integer sessionId, int planVersion, WritingPlan plan) {
