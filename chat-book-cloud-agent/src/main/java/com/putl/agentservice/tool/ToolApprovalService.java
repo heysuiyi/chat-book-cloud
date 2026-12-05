@@ -16,6 +16,7 @@ import java.util.function.Function;
 public class ToolApprovalService {
 
     private static final Duration TTL = Duration.ofMinutes(30);
+    private static final String RECEIPT_UNCONFIRMED = "工具操作已执行，回执暂未确认，请先核对操作结果";
     private static final DefaultRedisScript<Long> DECIDE = new DefaultRedisScript<>("""
             if redis.call('get', KEYS[1]) ~= ARGV[1] then return 0 end
             redis.call('set', KEYS[1], ARGV[2], 'KEEPTTL')
@@ -99,15 +100,28 @@ public class ToolApprovalService {
         if (!Long.valueOf(1).equals(redis.execute(DECIDE, List.of(key), saved, runningJson))) {
             throw new IllegalArgumentException("工具请求正在处理，请稍后重试");
         }
+        Object output;
         try {
-            JsonNode result = JsonUtil.getObjectMapper().valueToTree(action.apply(approval));
-            var finished = new Approval(approval.tool(), sessionId, approval.baseVersion(), approval.arguments(), Status.COMPLETED, result);
-            redis.execute(DECIDE, List.of(key), runningJson, JsonUtil.toJsonString(finished));
-            return result;
+            output = action.apply(approval);
         } catch (RuntimeException error) {
-            redis.execute(DECIDE, List.of(key), runningJson, saved);
+            try {
+                redis.execute(DECIDE, List.of(key), runningJson, saved);
+            } catch (RuntimeException rollbackError) {
+                error.addSuppressed(rollbackError);
+            }
             throw error;
         }
+        // 动作已返回。回执状态不明时，重新开放同一审批可能再次执行写操作。
+        try {
+            JsonNode result = JsonUtil.getObjectMapper().valueToTree(output);
+            var finished = new Approval(approval.tool(), sessionId, approval.baseVersion(), approval.arguments(), Status.COMPLETED, result);
+            if (Long.valueOf(1).equals(redis.execute(DECIDE, List.of(key), runningJson, JsonUtil.toJsonString(finished)))) {
+                return result;
+            }
+        } catch (RuntimeException receiptError) {
+            throw new IllegalStateException(RECEIPT_UNCONFIRMED, receiptError);
+        }
+        throw new IllegalStateException(RECEIPT_UNCONFIRMED);
     }
 
     public Approval read(String userId, Integer sessionId, String id) {

@@ -20,7 +20,7 @@
 
 `DefaultAgentChatService` 校验会话并保存消息，`WritingAgentRuntime` 组装对话历史、记事本和工具可用性，再由 `DiscussionChatTask` 调用模型。普通回答或追问直接结束。文本结果可显式请求更新写作摘要。模型发出结构化 `tool_call` 时，`ToolRegistry` 按计划文档、稿件、文章状态和编辑器资源提供可用动作，`ToolExecutor` 绑定服务端读取的对象、版本和参数，返回 `tool_approval`。当前主流程使用 ChatBook 的结构化回复协议。 [聊天入口](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/chat/DefaultAgentChatService.java) · [工具注册](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/tool/ToolRegistry.java)
 
-工作台在输入框上方内联展示 `ToolApprovalPanel`。客户端通过 `GET /api/agent/tools/available` 检查当前审批，并通过 `POST /api/agent/tools/decision` 提交同一会话与 `approvalId` 的决定。Redis 审批记录有效期为 30 分钟。审批绑定当前作者和会话，执行前重新校验资源状态与基准版本。普通工具使用原子状态转换取得执行权，并在记录有效期内复用已完成结果。成功执行后，客户端用 `toolResultApprovalId` 发起后续对话，服务端从已存回执重建工具结果并按系统数据记入历史。 [审批服务](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/tool/ToolApprovalService.java) · [工作台审批面板](../chat-book-ui-blog/src/views/creator/components/agent/ToolApprovalPanel.vue)
+工作台在输入框上方内联展示 `ToolApprovalPanel`。客户端通过 `GET /api/agent/tools/available` 检查当前审批，并通过 `POST /api/agent/tools/decision` 提交同一会话与 `approvalId` 的决定。Redis 审批记录有效期为 30 分钟。审批绑定当前作者和会话，执行前重新校验资源状态与基准版本。普通工具使用原子状态转换取得执行权，并在记录有效期内复用已完成结果。 工具动作返回后，回执成功写入才向调用方返回完成结果。回执写入失败或审批已过期时，返回「回执暂未确认」。已保存的回执可重放，仍在执行态或已过期的审批凭据会拒绝再次执行。成功执行后，客户端用 `toolResultApprovalId` 发起后续对话，服务端从已存回执重建工具结果并按系统数据记入历史。 [审批服务](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/tool/ToolApprovalService.java) · [工作台审批面板](../chat-book-ui-blog/src/views/creator/components/agent/ToolApprovalPanel.vue)
 
 ### Markdown 计划与首稿
 
