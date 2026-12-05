@@ -71,6 +71,7 @@
         </ul>
 
         <PaginationControls
+          label="待审核文章分页"
           :page="reviewPage.pageNo"
           :total="reviewPage.total"
           :total-pages="reviewPage.totalPages"

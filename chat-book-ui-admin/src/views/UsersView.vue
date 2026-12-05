@@ -123,6 +123,7 @@
           </div>
 
           <PaginationControls
+            label="用户列表分页"
             :page="userPage.pageNo"
             :total="userPage.total"
             :total-pages="userPage.totalPages"

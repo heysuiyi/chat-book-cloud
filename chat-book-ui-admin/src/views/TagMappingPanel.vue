@@ -78,6 +78,7 @@
         </table>
       </div>
       <PaginationControls
+        label="标签映射分页"
         :page="mappings.pageNo"
         :total="mappings.total"
         :total-pages="mappings.totalPages"

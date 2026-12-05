@@ -1,19 +1,32 @@
 <template>
-    <nav v-if="pageCount > 1" class="ui-pagination" aria-label="分页">
-        <button type="button" class="ui-button" :disabled="disabled || currentPage <= 1" @click="go(currentPage - 1)">上一页</button>
-        <template v-for="(page, index) in pages" :key="page ?? `gap-${index}`">
-            <span v-if="page === null" aria-hidden="true">…</span>
-            <button v-else type="button" class="ui-button" :class="{ 'is-primary': page === currentPage }" :disabled="disabled"
-                :aria-label="`第 ${page} 页`" :aria-current="page === currentPage ? 'page' : undefined"
-                @click="go(page)">{{ page }}</button>
-        </template>
-        <button type="button" class="ui-button" :disabled="disabled || currentPage >= pageCount" @click="go(currentPage + 1)">下一页</button>
+    <nav v-if="pageCount > 1" class="ui-pagination" :aria-label="label">
+        <p class="ui-pagination__summary" role="status" :aria-busy="disabled">
+            第 {{ currentPage }} / {{ pageCount }} 页，共 {{ total }} 条
+        </p>
+        <div class="ui-pagination__actions">
+            <button type="button" class="ui-button" :disabled="disabled || currentPage <= 1"
+                @click="go(currentPage - 1)">上一页</button>
+            <template v-for="(page, index) in pages" :key="page ?? `gap-${index}`">
+                <span v-if="page === null" aria-hidden="true">…</span>
+                <button v-else type="button" class="ui-button" :class="{ 'is-primary': page === currentPage }" :disabled="disabled"
+                    :aria-label="`第 ${page} 页`" :aria-current="page === currentPage ? 'page' : undefined"
+                    @click="go(page)">{{ page }}</button>
+            </template>
+            <button type="button" class="ui-button" :disabled="disabled || currentPage >= pageCount"
+                @click="go(currentPage + 1)">下一页</button>
+        </div>
     </nav>
 </template>
 <script setup>
 import { computed } from 'vue';
 
-const props = defineProps({ disabled: Boolean, total: Number, pageSize: { type: Number, default: 10 }, currentPage: { type: Number, default: 1 } });
+const props = defineProps({
+    label: { type: String, default: '分页' },
+    disabled: Boolean,
+    total: Number,
+    pageSize: { type: Number, default: 10 },
+    currentPage: { type: Number, default: 1 }
+});
 const emit = defineEmits(['update:currentPage', 'current-change']);
 const pageCount = computed(() => Math.max(1, Math.ceil((props.total || 0) / props.pageSize)));
 const pages = computed(() => {
@@ -25,7 +38,7 @@ const pages = computed(() => {
 });
 
 function go(page) {
-    if (page === props.currentPage || page < 1 || page > pageCount.value) return;
+    if (props.disabled || page === props.currentPage || page < 1 || page > pageCount.value) return;
     emit('update:currentPage', page);
     emit('current-change', page);
 }

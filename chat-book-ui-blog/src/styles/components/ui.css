@@ -181,7 +181,18 @@
 .ui-check { display: inline-flex; align-items: center; gap: var(--space-1); cursor: pointer; }
 .ui-check input { accent-color: var(--color-primary); }
 .ui-upload { display: block; width: 100%; border: 0; background: transparent; color: inherit; font: inherit; }
-.ui-pagination { display: flex; align-items: center; justify-content: center; gap: var(--space-1); flex-wrap: wrap; }
+.ui-pagination,
+.ui-pagination__actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+}
+
+.ui-pagination { gap: var(--space-3); }
+.ui-pagination__actions { gap: var(--space-2); }
+.ui-pagination__summary { color: var(--text-color-secondary); font-size: var(--font-size-base); }
+.ui-pagination .ui-button { min-inline-size: var(--control-height-large); min-block-size: var(--control-height-large); }
 
 .ui-dropdown { position: relative; display: inline-flex; min-width: 0; }
 .ui-dropdown__trigger { display: inline-flex; min-width: 0; }

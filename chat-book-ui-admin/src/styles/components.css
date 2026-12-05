@@ -151,7 +151,7 @@
   .panel-action-button:hover,
   .table-action-button:hover,
   .header-action-button:hover,
-  .pagination-button:hover {
+  .pagination-button:enabled:hover {
     background: var(--cb-control-hover-surface);
   }
 
@@ -356,6 +356,10 @@
     @apply flex flex-wrap items-center gap-2;
   }
 
+  .pagination-button {
+    @apply min-h-11;
+  }
+
   .timeline {
     @apply flex flex-col gap-4;
   }
@@ -375,7 +379,7 @@
     @apply flex min-w-0 flex-1 flex-col gap-2;
   }
 
-  .pagination-button.is-disabled {
+  .pagination-button:disabled {
     @apply pointer-events-none opacity-45;
   }
 

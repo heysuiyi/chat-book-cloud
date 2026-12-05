@@ -32,7 +32,7 @@
             <p v-else class="activity-state" role="status">暂无文章</p>
 
             <div class="activity-page-control" v-if="totalArticles > pageSize">
-                <UiPagination :total="totalArticles" :page-size="pageSize"
+                <UiPagination label="我的文章分页" :total="totalArticles" :page-size="pageSize"
                     :current-page="currentPage" :disabled="loading" @update:current-page="handlePageChange" />
             </div>
         </section>

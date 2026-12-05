@@ -88,6 +88,7 @@
       </div>
 
       <PaginationControls
+        label="互动记录分页"
         :page="reviewPage.pageNo"
         :total="reviewPage.total"
         :total-pages="reviewPage.totalPages"

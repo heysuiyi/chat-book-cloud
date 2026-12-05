@@ -90,6 +90,7 @@
 
       <PaginationControls
         v-if="systemTagPage"
+        label="系统标签分页"
         :page="systemTagPage.pageNo"
         :total="systemTagPage.total"
         :total-pages="systemTagPage.totalPages"

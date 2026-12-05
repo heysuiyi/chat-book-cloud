@@ -19,7 +19,7 @@
         <p v-else class="activity-state" role="status">暂无草稿</p>
 
         <div v-if="totalDrafts > pageSize" class="activity-page-control">
-            <UiPagination :total="totalDrafts" :page-size="pageSize"
+            <UiPagination label="草稿分页" :total="totalDrafts" :page-size="pageSize"
                 :current-page="currentPage" :disabled="loading" @update:current-page="handlePageChange" />
         </div>
     </div>

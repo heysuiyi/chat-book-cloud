@@ -227,6 +227,7 @@
 
         <PaginationControls
           v-if="articlePage"
+          label="内容列表分页"
           :page="articlePage.pageNo"
           :total="articlePage.total"
           :total-pages="articlePage.totalPages"
