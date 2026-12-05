@@ -67,6 +67,9 @@ public class DiscussionChatTask extends AbstractModelTask<AgentAssistantMessage>
         if (context.isCanProposeOutline()) {
             builder.addUserMessage("当前会话可为新文章保存或更新待确认大纲。");
         }
+        if (context.isCanProposeFirstDraft()) {
+            builder.addUserMessage("当前会话已有可供作者确认的文章大纲，可以提出首稿。");
+        }
         if (context.getWritingPlan() != null) {
             builder.addUserMessage("当前写作计划数据:\n" + prettyJson(context.getWritingPlan()));
         }

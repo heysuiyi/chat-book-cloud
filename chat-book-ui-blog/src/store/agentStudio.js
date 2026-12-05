@@ -1198,6 +1198,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
     };
 
     const createDraftFromSession = async (generationMode) => {
+        if (generatingDraft.value) return;
         if (!sessionId.value) {
             notify.warning('请先开始一段主题讨论');
             return;

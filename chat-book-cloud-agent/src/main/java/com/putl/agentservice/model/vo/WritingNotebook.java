@@ -10,4 +10,7 @@ import com.putl.agentservice.enums.NotebookMode;
  * @param plan 当前计划内容。进入写作后，该版本冻结并作为首稿输入。旧草稿会话可能没有计划
  */
 public record WritingNotebook(NotebookMode mode, int planVersion, WritingPlan plan) {
+    public boolean hasDraftableOutline() {
+        return planVersion > 0 && plan != null && !plan.goal().isBlank() && !plan.outline().isEmpty();
+    }
 }

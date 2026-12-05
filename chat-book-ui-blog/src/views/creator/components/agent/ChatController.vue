@@ -97,6 +97,9 @@
                             <p v-else-if="store.chatting" class="composer-status" role="status">回复中</p>
                             <div v-show="!store.chatting && !store.chatPreviewSettled" v-if="!showWelcome"
                                 ref="planActionTarget" class="composer-plan-slot"></div>
+                            <FirstDraftConfirmation v-if="firstDraftProposal"
+                                :key="firstDraftProposal.id" :proposal="firstDraftProposal.payload"
+                                :disabled="inputDisabled || sending || store.chatting" />
                             <ProjectCandidateDialog v-if="store.writingNotebook?.mode === 'WRITING' && store.draft?.draftId"
                                 :instruction="projectProposal?.instruction ?? inputValue" :suggested="Boolean(projectProposal)"
                                 :disabled="inputDisabled || sending || store.chatting || store.revisingDraft" />
@@ -164,6 +167,7 @@ import MessageComposer from '@/components/common/MessageComposer.vue';
 import ModelPicker from '@/views/creator/components/agent/ModelPicker.vue';
 import WritingPlanPanel from '@/views/creator/components/agent/WritingPlanPanel.vue';
 import InteractiveFormCard from '@/views/creator/components/agent/InteractiveFormCard.vue';
+import FirstDraftConfirmation from '@/views/creator/components/agent/FirstDraftConfirmation.vue';
 import ProjectCandidateDialog from '@/views/creator/components/agent/ProjectCandidateDialog.vue';
 import StreamingMessageRenderer from '@/views/creator/components/agent/StreamingMessageRenderer.vue';
 import Check from '@lucide/vue/dist/esm/icons/check.mjs';
@@ -213,6 +217,16 @@ const projectProposal = computed(() => {
         || !proposal?.instruction || proposal.sessionId !== store.sessionId || proposal.draftId !== store.draft?.draftId
         || proposal.baseVersionNo !== store.draft?.versionNo) return null;
     return proposal;
+});
+const firstDraftProposal = computed(() => {
+    if (inputValue.value.trim() || store.draft?.draftId || store.loadingSession) return null;
+    const latest = store.visibleMessages?.at(-1);
+    const proposal = latest?.payload;
+    const notebook = store.writingNotebook;
+    if (latest?.role !== 'assistant' || latest.streaming || latest.messageType !== AGENT_MESSAGE_TYPE.FIRST_DRAFT_PROPOSAL
+        || !proposal || proposal.sessionId !== store.sessionId || proposal.planVersion !== notebook?.planVersion
+        || !notebook?.plan?.outline?.length) return null;
+    return latest;
 });
 const inputPlaceholder = computed(() => {
     if (store.hasPendingInteractiveForm) return '请先完成上方问题卡片';

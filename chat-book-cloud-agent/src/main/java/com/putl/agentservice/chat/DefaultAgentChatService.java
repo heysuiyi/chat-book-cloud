@@ -206,7 +206,7 @@ public class DefaultAgentChatService implements AgentChatService {
             }
             reply = AgentAssistantMessage.builder().messageType(AgentMessageTypeConstants.TEXT).content(content).build();
         }
-        Map<String, Object> projectProposal = null;
+        Map<String, Object> actionPayload = null;
         if (isProjectProposal(reply)) {
             DraftDetailDTO draftDetail = null;
             if (writingNotebook.mode() == NotebookMode.WRITING && request.getInteractionResponse() == null) {
@@ -215,11 +215,24 @@ public class DefaultAgentChatService implements AgentChatService {
                 streamingControl.throwIfCancelled();
             }
             if (draftDetail != null) {
-                projectProposal = Map.of("sessionId", session.getId(), "draftId", draftDetail.getDraftId(),
+                actionPayload = Map.of("sessionId", session.getId(), "draftId", draftDetail.getDraftId(),
                         "baseVersionNo", draftDetail.getCurrentVersionNo(), "instruction", preparedUserMessage.content());
             } else {
                 reply = AgentAssistantMessage.builder().messageType(AgentMessageTypeConstants.TEXT)
                         .content(reply.getContent()).build();
+            }
+        }
+        if (reply != null && AgentMessageTypeConstants.FIRST_DRAFT_PROPOSAL.equals(reply.getMessageType())) {
+            streamingControl.throwIfCancelled();
+            if (request.getInteractionResponse() == null && session.getTargetDraftId() == null
+                    && writingNotebook.hasDraftableOutline()) {
+                // 只交付确认所需的快照标识。计划确认和创建首稿仍由原有入口完成。
+                actionPayload = Map.of("sessionId", session.getId(), "planVersion", writingNotebook.planVersion());
+                reply = AgentAssistantMessage.builder().messageType(AgentMessageTypeConstants.FIRST_DRAFT_PROPOSAL)
+                        .content("可按当前大纲生成首稿，请在输入框旁确认。").build();
+            } else {
+                reply = AgentAssistantMessage.builder().messageType(AgentMessageTypeConstants.TEXT)
+                        .content("当前会话需要一份可用的新文章大纲才能生成首稿。").build();
             }
         }
         AssistantMessageResolution resolution = reconcileAssistantMessage(reply, previewState);
@@ -229,7 +242,7 @@ public class DefaultAgentChatService implements AgentChatService {
         // 仅模型显式请求或实际接受的结构化动作推进相应业务。
         boolean directReply = !updateNotebook && !outlineSaved && AgentMessageTypeConstants.TEXT.equals(assistant.getMessageType());
         Object assistantPayload = directReply ? Map.of("directReply", true)
-                : projectProposal == null ? assistant.getPayload() : projectProposal;
+                : actionPayload == null ? assistant.getPayload() : actionPayload;
         AgentMessageDO assistantMessage = saveMessage(
                 request.getSessionId(),
                 AgentMessageRole.ASSISTANT,
@@ -627,8 +640,8 @@ public class DefaultAgentChatService implements AgentChatService {
         if (!StringUtils.hasText(messageType)) {
             messageType = AgentMessageTypeConstants.TEXT;
         }
-        if (isProjectProposal(message)) {
-            return AgentAssistantMessage.builder().messageType(AgentMessageTypeConstants.PROJECT_CANDIDATE)
+        if (isProjectProposal(message) || AgentMessageTypeConstants.FIRST_DRAFT_PROPOSAL.equals(messageType)) {
+            return AgentAssistantMessage.builder().messageType(messageType)
                     .content(defaultText(message.getContent()).trim()).build();
         }
         if (!AgentMessageTypeConstants.INTERACTIVE_FORM.equals(messageType)) {

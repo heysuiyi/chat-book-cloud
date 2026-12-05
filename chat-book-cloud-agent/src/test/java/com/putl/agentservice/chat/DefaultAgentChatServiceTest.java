@@ -147,6 +147,53 @@ class DefaultAgentChatServiceTest {
     }
 
     @Test
+    void bindsFirstDraftProposalToTheCurrentPlanWithoutConfirmingIt() {
+        var plan = new WritingPlan("城市骑行", "", List.of("准备路线"), null, null, null);
+        when(writingPlans.snapshot(any(AgentSessionDO.class))).thenReturn(new WritingNotebook(NotebookMode.CHAT, 4, plan));
+        when(modelTaskGateway.chat(any(ModelTaskContext.class), any(), any(StreamingControl.class))).thenAnswer(call -> {
+            ModelTaskContext context = call.getArgument(0);
+            assertTrue(context.isCanProposeFirstDraft());
+            String raw = "<agent_final>{\"messageType\":\"first_draft_proposal\","
+                    + "\"planVersion\":99,\"sessionId\":99}</agent_final>";
+            return new AiInvocationResult<>(new ModelResponseParser().parseConversation(raw), 1, 1, 1, "test");
+        });
+        AgentChatRequest request = new AgentChatRequest();
+        request.setSessionId(101);
+        request.setContent("按这个大纲写首稿。");
+
+        service.chatByWebSocket("u-1", request);
+
+        verify(writingPlans, never()).confirm(any(), any());
+        verify(writingPlans, never()).propose(any(), any());
+        verify(articleClient, never()).getDraftDetail(any());
+        ArgumentCaptor<Object> events = ArgumentCaptor.forClass(Object.class);
+        verify(messagePublisher, times(2)).sendToUser(anyString(), events.capture());
+        var finalMessage = JsonUtil.parseTree(String.valueOf(events.getValue())).path("data").path("finalMessage");
+        assertEquals(AgentMessageTypeConstants.FIRST_DRAFT_PROPOSAL, finalMessage.path("messageType").asText());
+        var payload = finalMessage.path("payload");
+        if (payload.isTextual()) payload = JsonUtil.parseTree(payload.asText());
+        assertEquals(101, payload.path("sessionId").asInt());
+        assertEquals(4, payload.path("planVersion").asInt());
+    }
+
+    @Test
+    void returnsTextWhenAFirstDraftProposalHasNoUsableOutline() {
+        when(modelTaskGateway.chat(any(ModelTaskContext.class), any(), any(StreamingControl.class))).thenAnswer(call -> {
+            ModelTaskContext context = call.getArgument(0);
+            assertFalse(context.isCanProposeFirstDraft());
+            return new AiInvocationResult<>(AgentAssistantMessage.builder()
+                    .messageType(AgentMessageTypeConstants.FIRST_DRAFT_PROPOSAL).build(), 1, 1, 1, "test");
+        });
+        AgentChatRequest request = new AgentChatRequest();
+        request.setSessionId(101);
+        request.setContent("直接写首稿。");
+
+        assertEquals(AgentMessageTypeConstants.TEXT, service.chat(request).getMessage().getMessageType());
+
+        verify(writingPlans, never()).confirm(any(), any());
+    }
+
+    @Test
     void createsAnUnconfirmedOutlineFromTheChatCompletion() {
         String modelOutput = """
                 <agent_final>{"messageType":"article_outline","planProposal":

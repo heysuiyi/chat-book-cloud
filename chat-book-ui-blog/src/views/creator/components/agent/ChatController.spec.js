@@ -165,6 +165,30 @@ describe('ChatController', () => {
         otherSession.unmount();
     });
 
+    it('offers first-draft confirmation only for the matching session and plan', () => {
+        mockStore.sessionId = 11;
+        mockStore.writingNotebook = { mode: 'CHAT', planVersion: 3, plan: { goal: '骑行', outline: ['路线'] } };
+        mockStore.visibleMessages = [resolveCompletedStreamingMessage({}, {
+            finalMessage: {
+                id: 100, role: 'ASSISTANT', messageType: 'first_draft_proposal',
+                payload: { sessionId: 11, planVersion: 3 }, content: '可按大纲生成首稿。'
+            }
+        })];
+        const matches = () => {
+            const wrapper = mount(ChatController);
+            const found = wrapper.findAll('button').some(button => button.text() === '确认首稿');
+            wrapper.unmount();
+            return found;
+        };
+
+        expect(matches()).toBe(true);
+        mockStore.writingNotebook.planVersion = 4;
+        expect(matches()).toBe(false);
+        mockStore.writingNotebook.planVersion = 3;
+        mockStore.sessionId = 12;
+        expect(matches()).toBe(false);
+    });
+
     it('shows a direct reply without the previous writing context', () => {
         mockStore.writingNotebook = { mode: 'WRITING' };
         mockStore.draft = { draftId: 24, versionNo: 3 };

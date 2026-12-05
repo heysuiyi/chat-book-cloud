@@ -1,7 +1,8 @@
 export const AGENT_MESSAGE_TYPE = Object.freeze({
     TEXT: 'text',
     INTERACTIVE_FORM: 'interactive_form',
-    PROJECT_CANDIDATE: 'project_candidate'
+    PROJECT_CANDIDATE: 'project_candidate',
+    FIRST_DRAFT_PROPOSAL: 'first_draft_proposal'
 });
 
 const QUESTION_TYPE = Object.freeze({
@@ -15,8 +16,8 @@ export function normalizeAgentMessageType(type) {
     if (normalized === AGENT_MESSAGE_TYPE.INTERACTIVE_FORM) {
         return AGENT_MESSAGE_TYPE.INTERACTIVE_FORM;
     }
-    if (normalized === AGENT_MESSAGE_TYPE.PROJECT_CANDIDATE) {
-        return AGENT_MESSAGE_TYPE.PROJECT_CANDIDATE;
+    if (normalized === AGENT_MESSAGE_TYPE.PROJECT_CANDIDATE || normalized === AGENT_MESSAGE_TYPE.FIRST_DRAFT_PROPOSAL) {
+        return normalized;
     }
     return AGENT_MESSAGE_TYPE.TEXT;
 }
@@ -132,6 +133,11 @@ export function normalizeMessagePayload(messageType, payload) {
             || !Number.isInteger(raw.draftId) || raw.draftId <= 0
             || !Number.isInteger(raw?.baseVersionNo) || raw.baseVersionNo <= 0) return null;
         return { instruction, sessionId: raw.sessionId, draftId: raw.draftId, baseVersionNo: raw.baseVersionNo };
+    }
+    if (normalizeAgentMessageType(messageType) === AGENT_MESSAGE_TYPE.FIRST_DRAFT_PROPOSAL) {
+        if (!Number.isInteger(raw?.sessionId) || raw.sessionId <= 0
+            || !Number.isInteger(raw.planVersion) || raw.planVersion <= 0) return null;
+        return { sessionId: raw.sessionId, planVersion: raw.planVersion };
     }
     return raw;
 }
