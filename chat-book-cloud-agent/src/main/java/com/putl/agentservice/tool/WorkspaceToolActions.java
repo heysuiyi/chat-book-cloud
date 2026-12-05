@@ -7,6 +7,7 @@ import com.putl.agentservice.model.dto.RepairDraftRequest;
 import com.putl.agentservice.model.dto.ReviewDraftRequest;
 import com.putl.agentservice.model.vo.AgentAssistantMessage.DraftToolCall;
 import com.putl.agentservice.model.vo.WritingPlan;
+import com.putl.agentservice.notebook.PlanDocumentService;
 import com.putl.agentservice.notebook.WritingPlanService;
 import com.putl.agentservice.runtime.resource.ProjectResourceReader.ProjectFile;
 import com.putl.agentservice.tool.ToolRegistry.DraftState;
@@ -112,8 +113,8 @@ public class WorkspaceToolActions {
         return draft;
     }
 
-    public WritingPlan planForWriting(Integer sessionId, String userId) {
-        return planTools.planForWriting(sessionId, userId);
+    public PlanDocumentService.Document currentPlan(Integer sessionId, String userId) {
+        return planTools.currentDocument(sessionId, userId);
     }
 
     // 保留 Redis 审批参数和前端回执的形状，拆分前生成的审批仍可解码。

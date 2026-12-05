@@ -18,7 +18,15 @@ public class PlanDocumentService {
     }
 
     public Document current(Integer sessionId, String userId) {
-        plans.requireOwnedSession(sessionId, userId);
+        return currentInSession(sessionId, userId).document();
+    }
+
+    public SessionPlan currentInSession(Integer sessionId, String userId) {
+        var session = plans.requireOwnedSession(sessionId, userId);
+        return new SessionPlan(currentDocument(sessionId), session.getTargetDraftId() != null);
+    }
+
+    private Document currentDocument(Integer sessionId) {
         var document = documents.current(sessionId);
         return document == null ? new Document(0, "") : document;
     }
@@ -30,8 +38,15 @@ public class PlanDocumentService {
 
     @Transactional
     public Document save(Integer sessionId, String userId, int expectedVersion, String markdown) {
-        if (documents.lockSession(sessionId, userId) == null) throw new IllegalArgumentException("会话不存在或无权限访问");
-        var current = current(sessionId, userId);
+        // 首稿绑定也锁定这行会话。拿到锁后再判断绑定，覆盖用户确认与落稿并发的情况。
+        var session = documents.lockSession(sessionId, userId);
+        if (session == null) {
+            throw new IllegalArgumentException("会话不存在或无权限访问");
+        }
+        if (session.targetDraftId() != null) {
+            throw new IllegalArgumentException("当前会话已生成草稿，写作计划已锁定");
+        }
+        var current = currentDocument(sessionId);
         if (current.version() != expectedVersion) throw new IllegalArgumentException("计划文档已经更新，请重新发起操作");
         if (markdown == null || markdown.isBlank() || markdown.length() > 64000) {
             throw new IllegalArgumentException("请提供有效的 Markdown 写作计划");
@@ -70,6 +85,9 @@ public class PlanDocumentService {
     }
 
     public record Document(int version, String markdown) {
+    }
+
+    public record SessionPlan(Document document, boolean draftBound) {
     }
 
 }

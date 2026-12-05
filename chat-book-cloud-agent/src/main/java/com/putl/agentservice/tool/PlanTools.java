@@ -34,15 +34,16 @@ public class PlanTools {
         return List.of(
                 register(PLAN_DOCUMENT, READ_WRITING_PLAN, "查看写作计划", "读取当前会话的 Markdown 计划文档。", Resources::hasPlan),
                 register(PLAN_DOCUMENT, SAVE_WRITING_PLAN, "创建写作计划", "为当前会话创建计划。markdown 为完整正文。",
-                        resources -> !resources.hasPlan()),
+                        resources -> resources.canWritePlan() && !resources.hasPlan()),
                 register(PLAN_DOCUMENT, UPDATE_WRITING_PLAN, "修改写作计划",
                         "读取现有计划后提交修改。basePlanVersion 为读取到的版本，markdown 为修改后的完整正文。",
-                        Resources::hasPlan));
+                        resources -> resources.canWritePlan() && resources.hasPlan()));
     }
 
     Arguments bind(String userId, Integer sessionId, DraftToolCall call) {
-        var document = documents.current(sessionId, userId);
-        registry.requireAvailable(call.name(), Resources.forPlan(document));
+        var plan = documents.currentInSession(sessionId, userId);
+        registry.requireAvailable(call.name(), Resources.forPlan(plan));
+        var document = plan.document();
         if (READ_WRITING_PLAN.equals(call.name())) {
             return Arguments.forPlan(document.version(), null);
         }
@@ -58,8 +59,9 @@ public class PlanTools {
     }
 
     Result execute(String tool, String userId, Integer sessionId, Arguments args) {
-        var current = documents.current(sessionId, userId);
-        registry.requireAvailable(tool, Resources.forPlan(current));
+        var plan = documents.currentInSession(sessionId, userId);
+        registry.requireAvailable(tool, Resources.forPlan(plan));
+        var current = plan.document();
         if (current.version() != args.planVersion()) {
             throw new IllegalArgumentException("写作计划已变化，请重新发起操作");
         }
@@ -69,10 +71,18 @@ public class PlanTools {
     }
 
     boolean hasPlan(Integer sessionId, String userId) {
-        return !documents.current(sessionId, userId).markdown().isBlank();
+        return !currentDocument(sessionId, userId).markdown().isBlank();
+    }
+
+    PlanDocumentService.Document currentDocument(Integer sessionId, String userId) {
+        return documents.current(sessionId, userId);
     }
 
     WritingPlan planForWriting(Integer sessionId, String userId) {
-        return PlanDocumentService.forWriting(documents.current(sessionId, userId).markdown());
+        return PlanDocumentService.forWriting(currentDocument(sessionId, userId).markdown());
+    }
+
+    static boolean writesPlan(String tool) {
+        return SAVE_WRITING_PLAN.equals(tool) || UPDATE_WRITING_PLAN.equals(tool);
     }
 }

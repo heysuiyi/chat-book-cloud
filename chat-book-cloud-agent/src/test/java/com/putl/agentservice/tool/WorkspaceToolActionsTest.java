@@ -83,7 +83,7 @@ class WorkspaceToolActionsTest {
     @Test
     void planToolsResolveBySessionWithoutLookingUpADraft() {
         var document = new PlanDocumentService.Document(2, "# 本轮计划");
-        when(documents.current(12, "8")).thenReturn(document);
+        when(documents.currentInSession(12, "8")).thenReturn(new PlanDocumentService.SessionPlan(document, true));
         var tool = PlanTools.READ_WRITING_PLAN;
 
         var args = actions.bind("8", 12, new DraftToolCall(tool, null));
@@ -96,7 +96,7 @@ class WorkspaceToolActionsTest {
     void updatingAPlanSavesTheConfirmedMarkdownAgainstTheVersionReadByTheModel() {
         var current = new PlanDocumentService.Document(2, "# 原计划");
         var updated = new PlanDocumentService.Document(3, "# 修改后的计划");
-        when(documents.current(12, "8")).thenReturn(current);
+        when(documents.currentInSession(12, "8")).thenReturn(new PlanDocumentService.SessionPlan(current, false));
         when(documents.save(12, "8", 2, updated.markdown())).thenReturn(updated);
         var call = JsonUtil.parseObject("""
                 {"name":"update_writing_plan","basePlanVersion":2,"markdown":"# 修改后的计划"}
@@ -113,7 +113,8 @@ class WorkspaceToolActionsTest {
     void updatingAPlanRejectsStaleVersionsAtProposalAndExecution() {
         var v2 = new PlanDocumentService.Document(2, "# 原计划");
         var v3 = new PlanDocumentService.Document(3, "# 别处已更新");
-        when(documents.current(12, "8")).thenReturn(v2, v3, v3);
+        var newer = new PlanDocumentService.SessionPlan(v3, false);
+        when(documents.currentInSession(12, "8")).thenReturn(new PlanDocumentService.SessionPlan(v2, false), newer, newer);
         var call = JsonUtil.parseObject("""
                 {"name":"update_writing_plan","basePlanVersion":2,"markdown":"# 拟修改内容"}
                 """, DraftToolCall.class);
@@ -122,6 +123,20 @@ class WorkspaceToolActionsTest {
 
         assertThrows(IllegalArgumentException.class, () -> actions.execute(call.name(), "8", 12, args, null));
         assertThrows(IllegalArgumentException.class, () -> actions.bind("8", 12, call));
+        verify(documents, never()).save(12, "8", 2, call.markdown());
+    }
+
+    @Test
+    void aNewDraftInvalidatesPendingPlanUpdatesWithoutChangingThePlanVersion() {
+        var document = new PlanDocumentService.Document(2, "# 原计划");
+        when(documents.currentInSession(12, "8")).thenReturn(
+                new PlanDocumentService.SessionPlan(document, false), new PlanDocumentService.SessionPlan(document, true));
+        var call = JsonUtil.parseObject("""
+                {"name":"update_writing_plan","basePlanVersion":2,"markdown":"# 拟修改内容"}
+                """, DraftToolCall.class);
+        var args = actions.bind("8", 12, call);
+
+        assertThrows(IllegalArgumentException.class, () -> actions.execute(call.name(), "8", 12, args, null));
         verify(documents, never()).save(12, "8", 2, call.markdown());
     }
 

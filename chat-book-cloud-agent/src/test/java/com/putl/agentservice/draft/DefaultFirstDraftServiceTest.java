@@ -41,6 +41,7 @@ import com.putl.agentservice.model.vo.FirstDraftSection.Issue.Code;
 import com.putl.agentservice.model.vo.NotebookSummary;
 import com.putl.agentservice.model.vo.SceneDecision;
 import com.putl.agentservice.notebook.NotebookSummaryStore;
+import com.putl.agentservice.tool.ToolExecutor;
 import com.putl.articleservice.api.ArticleClient;
 import com.putl.articleservice.api.dto.CreateDraftResponse;
 import com.putl.articleservice.api.dto.CreateDraftRequest;
@@ -114,7 +115,7 @@ class DefaultFirstDraftServiceTest {
     private DraftEvidenceReviewTask evidenceTask;
 
     @Mock
-    private com.putl.agentservice.tool.ToolExecutor tools;
+    private ToolExecutor tools;
 
     private final Map<Key, ArticleDraftResult> checkpointRows = new HashMap<>();
     private DraftGenerationRegistry activeDraftGenerationRegistry;
@@ -171,7 +172,7 @@ class DefaultFirstDraftServiceTest {
         if (toolRun) {
             request.setApprovalId("draft-approval");
             when(tools.approvedDraftMaterial("1", request)).thenReturn(
-                    new WritingPlan(goal, "", List.of("结构"), null, null, null));
+                    new ToolExecutor.ApprovedDraftMaterial(new WritingPlan(goal, "", List.of("结构"), null, null, null), 3));
             when(writingPlans.commitToolFirstDraft(eq(11), eq("1"), any())).thenAnswer(invocation -> {
                 Supplier<CreateDraftResponse> create = invocation.getArgument(2);
                 return new WritingPlanService.DraftCommit(101, create.get());
@@ -219,8 +220,9 @@ class DefaultFirstDraftServiceTest {
         if (toolRun) {
             verify(writingPlans, never()).requireConfirmedPlan(any(), any());
             verify(writingPlans, never()).commitFirstDraft(any(), any(), any(), any());
+            verify(tools).requireCurrentDraftPlan("1", 11, 3);
             verify(articleClient).createDraft(org.mockito.ArgumentMatchers.argThat(
-                    draft -> Integer.valueOf(0).equals(draft.getSourcePlanVersion())));
+                    draft -> Integer.valueOf(3).equals(draft.getSourcePlanVersion())));
         }
 
         ArgumentCaptor<Object> payloadCaptor = ArgumentCaptor.forClass(Object.class);

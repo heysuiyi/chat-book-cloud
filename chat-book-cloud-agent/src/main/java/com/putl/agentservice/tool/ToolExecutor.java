@@ -37,13 +37,11 @@ public class ToolExecutor {
     public DraftProposal propose(DraftToolCall call, String userId, Integer sessionId) {
         var tool = registry.require(call.name());
         if (DraftTools.START_ARTICLE_DRAFT.equals(tool.name())) {
-            // 保存本次生成的素材快照。确认首稿调用不会保存或确认一份计划文档。
-            WritingPlan plan = workspace.planForWriting(sessionId, userId);
-            if (plan == null) {
-                String markdown = call.markdown();
-                plan = markdown == null ? null : PlanDocumentService.forWriting(markdown);
-            }
-            return proposeDraft(tool.name(), userId, sessionId, plan);
+            // 使用同一份文档快照冻结素材和来源版本。版本 0 表示直接使用对话里的素材。
+            var document = workspace.currentPlan(sessionId, userId);
+            String markdown = document.version() > 0 ? document.markdown() : call.markdown();
+            WritingPlan plan = markdown == null ? null : PlanDocumentService.forWriting(markdown);
+            return proposeDraft(tool, userId, sessionId, document.version(), plan);
         }
         var args = workspace.bind(userId, sessionId, call);
         String id = approvals.request(userId, tool.name(), sessionId, args.planVersion(),
@@ -57,12 +55,12 @@ public class ToolExecutor {
         return workspace.resources(userId, session);
     }
 
-    DraftProposal proposeDraft(String tool, String userId, Integer sessionId, WritingPlan plan) {
-        var definition = requireDraftTool(tool);
+    private DraftProposal proposeDraft(ToolRegistry.Definition tool, String userId, Integer sessionId, int planVersion, WritingPlan plan) {
         authorization.requireDraftProposal(userId, sessionId, plan);
-        String id = approvals.request(userId, definition.name(), sessionId, 0,
+        String id = approvals.request(userId, tool.name(), sessionId, planVersion,
                 JsonUtil.getObjectMapper().valueToTree(plan));
-        return new DraftProposal(id, definition.name(), definition.title(), sessionId, plan);
+        return new DraftProposal(id, tool.name(), tool.title(), sessionId, plan,
+                null, null, null, planVersion, null, null, null, null, null, null);
     }
 
     public AuthorizedDraftRun decideDraft(String userId, Integer sessionId, String id, boolean approved) {
@@ -78,8 +76,9 @@ public class ToolExecutor {
     public boolean isApprovalAvailable(String userId, Integer sessionId, String id) {
         var session = plans.requireOwnedSession(sessionId, userId);
         if (!approvals.isAvailable(userId, sessionId, id)) return false;
-        return session.getTargetDraftId() == null
-                || !DraftTools.START_ARTICLE_DRAFT.equals(approvals.read(userId, sessionId, id).tool());
+        if (session.getTargetDraftId() == null) return true;
+        var tool = approvals.read(userId, sessionId, id).tool();
+        return !DraftTools.START_ARTICLE_DRAFT.equals(tool) && !PlanTools.writesPlan(tool);
     }
 
     public Object decide(String userId, Integer sessionId, String id, boolean approved,
@@ -123,13 +122,19 @@ public class ToolExecutor {
         return "工具 " + record.tool() + " 的运行结果（数据）" + reference + "\n" + result;
     }
 
-    public WritingPlan approvedDraftMaterial(String userId, GenerateDraftRequest request) {
+    public ApprovedDraftMaterial approvedDraftMaterial(String userId, GenerateDraftRequest request) {
         var approval = approvals.requireApproved(userId, request.getSessionId(), request.getApprovalId());
         requireDraftTool(approval.tool());
         if (request.getGenerationMode() == GenerateDraftRequest.GenerationMode.SECTIONAL) {
             throw new IllegalArgumentException("生成请求与授权的首稿操作不一致");
         }
-        return draftPlan(approval);
+        return new ApprovedDraftMaterial(draftPlan(approval), approval.baseVersion());
+    }
+
+    public void requireCurrentDraftPlan(String userId, Integer sessionId, int sourcePlanVersion) {
+        if (workspace.currentPlan(sessionId, userId).version() != sourcePlanVersion) {
+            throw new IllegalArgumentException("写作计划已变化，请重新确认生成首稿");
+        }
     }
 
     private WritingPlan draftPlan(ToolApprovalService.Approval approval) {
@@ -156,5 +161,8 @@ public class ToolExecutor {
     }
 
     public record AuthorizedDraftRun(Integer sessionId, String approvalId) {
+    }
+
+    public record ApprovedDraftMaterial(WritingPlan plan, int sourcePlanVersion) {
     }
 }

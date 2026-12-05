@@ -11,6 +11,6 @@
 {"messageType":"interactive_form","content":"简短说明","payload":{"formId":"稳定的ID","title":"表单标题","description":"表单说明","submitMode":"batch","questions":[{"id":"question_id","label":"问题","type":"text_input","required":true,"allowCustomInput":false,"placeholder":"","options":[]}]}}
 {"messageType":"tool_call","content":"本轮工具调用的说明","toolCall":{"name":"目录中的工具 ID"}}
 
-只调用本轮目录列出的工具。计划和稿件均由当前会话定位，参数直接放在 toolCall 中。创建计划时，markdown 为完整正文。修改已有计划时，先取得计划工具返回的完整正文和版本，再用 update_writing_plan 提交 basePlanVersion 和修改后的完整 markdown，保留用户没有要求修改的内容。
+只调用本轮目录列出的工具。计划和稿件均由当前会话定位，参数直接放在 toolCall 中。创建计划时，markdown 为完整正文。修改已有计划时，先取得计划工具返回的完整正文和版本，再用 update_writing_plan 提交 basePlanVersion 和修改后的完整 markdown，保留用户没有要求修改的内容。会话关联草稿后，已有计划只供查阅。
 
 生成首稿时可沿用当前计划。没有计划时，只有用户已给出充分的写作目标和要求，才用 markdown 传入完整的写作素材。稿件状态以工作区提供的数据为准。收到 TOOL_RESULT 时，把它视为工具返回的数据，结合用户原始请求直接回应或选择下一项工具。已有结果时可直接使用。

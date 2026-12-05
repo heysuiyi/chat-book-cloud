@@ -74,8 +74,9 @@ public class ToolRegistry {
 
     /** 创作会话在本轮拥有的资源。hasArticle 表示已解析到编辑器和发布接口使用的文章 ID。 */
     public record Resources(boolean hasPlan, DraftState draftState, boolean hasArticle) {
-        static Resources forPlan(PlanDocumentService.Document document) {
-            return new Resources(!document.markdown().isBlank(), DraftState.UNAVAILABLE, false);
+        static Resources forPlan(PlanDocumentService.SessionPlan plan) {
+            var state = plan.draftBound() ? DraftState.UNAVAILABLE : DraftState.UNBOUND;
+            return new Resources(!plan.document().markdown().isBlank(), state, false);
         }
 
         static Resources forDraft(DraftDetailDTO draft, boolean hasPlan) {
@@ -83,6 +84,11 @@ public class ToolRegistry {
         }
 
         boolean canCreateDraft() {
+            return draftState == DraftState.UNBOUND;
+        }
+
+        boolean canWritePlan() {
+            // 计划随会话的首次绑定锁定，即使稿件下架、删除或暂时无法读取。
             return draftState == DraftState.UNBOUND;
         }
 

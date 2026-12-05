@@ -2,6 +2,7 @@ package com.putl.agentservice.notebook;
 
 import com.putl.agentservice.enums.NotebookMode;
 import com.putl.agentservice.mapper.PlanDocuments;
+import com.putl.agentservice.mapper.PlanDocuments.LockedSession;
 import com.putl.agentservice.mapper.entity.AgentSessionDO;
 import com.putl.agentservice.model.vo.WritingNotebook;
 import com.putl.agentservice.model.vo.WritingPlan;
@@ -12,6 +13,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -27,7 +29,7 @@ class PlanDocumentServiceTest {
         when(plans.snapshot(session)).thenReturn(new WritingNotebook(NotebookMode.WRITING, 4,
                 new WritingPlan("旧计划", "", List.of("旧大纲"), null, null, null)));
         assertEquals(new PlanDocumentService.Document(0, ""), service.current(12, "8"));
-        when(documents.lockSession(12, "8")).thenReturn(12);
+        when(documents.lockSession(12, "8")).thenReturn(new LockedSession(12, null));
         String markdown = "# 新计划\n\n- 先整理证据\n- 再写正文";
         var saved = service.save(12, "8", 0, markdown);
         when(documents.current(12)).thenReturn(saved);
@@ -36,5 +38,14 @@ class PlanDocumentServiceTest {
         assertEquals(markdown, service.current(12, "8").markdown());
         verify(documents).insert(12, 1, markdown);
         assertThrows(IllegalArgumentException.class, () -> service.save(12, "8", 0, "# 过期修改"));
+    }
+
+    @Test
+    void refusesToWriteWhenTheLockedSessionAlreadyHasADraft() {
+        when(documents.lockSession(12, "8")).thenReturn(new LockedSession(12, 24));
+
+        assertThrows(IllegalArgumentException.class, () -> service.save(12, "8", 2, "# 拟修改"));
+
+        verify(documents, never()).insert(12, 3, "# 拟修改");
     }
 }

@@ -3,6 +3,7 @@ package com.putl.agentservice.tool;
 import com.putl.agentservice.model.dto.GenerateDraftRequest;
 import com.putl.agentservice.model.vo.AgentAssistantMessage.DraftToolCall;
 import com.putl.agentservice.model.vo.WritingPlan;
+import com.putl.agentservice.notebook.PlanDocumentService;
 import com.putl.agentservice.notebook.WritingPlanService;
 import com.fasterxml.jackson.databind.JsonNode;
 import fun.amireux.chat.book.framework.common.utils.JsonUtil;
@@ -34,16 +35,19 @@ class ToolExecutorTest {
 
     @Test
     void registersOnlyKnownActionsAndDoesNotWriteAPlanWhenProposed() {
-        assertThrows(IllegalArgumentException.class, () -> tools.proposeDraft("publish_article", "8", 12, PLAN));
-        when(approvals.request("8", DRAFT, 12, 0, ARGUMENTS)).thenReturn("approval");
-        when(workspace.planForWriting(12, "8")).thenReturn(PLAN);
+        assertThrows(IllegalArgumentException.class, () -> tools.propose(new DraftToolCall("publish_article", null), "8", 12));
+        var document = new PlanDocumentService.Document(3, "# 文章主题\n\n## 从案例展开");
+        var plan = PlanDocumentService.forWriting(document.markdown());
+        when(approvals.request("8", DRAFT, 12, 3, JsonUtil.getObjectMapper().valueToTree(plan))).thenReturn("approval");
+        when(workspace.currentPlan(12, "8")).thenReturn(document);
 
         var proposal = tools.propose(new DraftToolCall(DRAFT, null), "8", 12);
 
-        verify(authorization).requireDraftProposal("8", 12, PLAN);
+        verify(authorization).requireDraftProposal("8", 12, plan);
         verifyNoInteractions(plans);
         assertEquals("approval", proposal.approvalId());
-        assertEquals(PLAN, proposal.plan());
+        assertEquals(plan, proposal.plan());
+        assertEquals(3, proposal.planVersion());
     }
 
     @Test
@@ -67,6 +71,13 @@ class ToolExecutorTest {
     }
 
     @Test
+    void rejectsADraftPreparedFromAnEarlierPlanVersion() {
+        when(workspace.currentPlan(12, "8")).thenReturn(new PlanDocumentService.Document(4, "# 新计划"));
+
+        assertThrows(IllegalArgumentException.class, () -> tools.requireCurrentDraftPlan("8", 12, 3));
+    }
+
+    @Test
     void usesTheApprovedMaterialWithoutConfirmingALegacyPlan() {
         var approved = new ToolApprovalService.Approval(DRAFT, 12, 0, ARGUMENTS, ToolApprovalService.Status.APPROVED);
         when(approvals.decide("8", 12, "approval", true)).thenReturn(approved);
@@ -79,7 +90,7 @@ class ToolExecutorTest {
         assertThrows(IllegalArgumentException.class, () -> tools.approvedDraftMaterial("8", request));
         request.setGenerationMode(null);
 
-        assertEquals(PLAN, tools.approvedDraftMaterial("8", request));
+        assertEquals(new ToolExecutor.ApprovedDraftMaterial(PLAN, 0), tools.approvedDraftMaterial("8", request));
         verify(plans).requireOwnedSession(12, "8");
         org.mockito.Mockito.verifyNoMoreInteractions(plans);
     }

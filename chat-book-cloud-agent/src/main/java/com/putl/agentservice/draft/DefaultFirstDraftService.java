@@ -188,11 +188,10 @@ public class DefaultFirstDraftService implements FirstDraftService {
         safeStreamingControl.throwIfCancelled();
         AgentSessionDO session = writingPlans.requireOwnedSession(request == null ? null : request.getSessionId(), userId);
         boolean toolRun = request.getApprovalId() != null;
-        Integer planVersion = toolRun ? null : request.getPlanVersion();
-        WritingPlan plan = chapterMaterial;
-        if (plan == null) {
-            plan = toolRun ? tools.approvedDraftMaterial(userId, request) : writingPlans.requireConfirmedPlan(session, planVersion);
-        }
+        var approved = toolRun ? tools.approvedDraftMaterial(userId, request) : null;
+        Integer planVersion = toolRun ? documentVersion(approved.sourcePlanVersion()) : request.getPlanVersion();
+        WritingPlan plan = toolRun ? approved.plan() : chapterMaterial;
+        if (plan == null) plan = writingPlans.requireConfirmedPlan(session, planVersion);
         if (session.getTargetDraftId() != null) {
             return existingDraft(session.getId(), session.getTargetDraftId(), planVersion);
         }
@@ -211,6 +210,10 @@ public class DefaultFirstDraftService implements FirstDraftService {
         safeStreamingControl.throwIfCancelled();
         Supplier<CreateDraftResponse> create = () -> {
             safeStreamingControl.throwIfCancelled();
+            // 回调在会话行锁内执行。生成期间如果计划已更新，就丢弃本次成文而不绑定错误版本。
+            if (toolRun) {
+                tools.requireCurrentDraftPlan(userId, session.getId(), approved.sourcePlanVersion());
+            }
             return createDraft(session, planVersion, draftResult, sectional);
         };
         WritingPlanService.DraftCommit committed = toolRun || chapterMaterial != null
@@ -241,12 +244,13 @@ public class DefaultFirstDraftService implements FirstDraftService {
             throw new IllegalStateException("无法读取已生成的草稿，请稍后重试");
         }
         DraftDetailDTO draft = result.getData();
+        Integer sourceVersion = draft.getSourcePlanVersion();
         SceneDecision scene = runtime.draftSaved(notebookSummaryStore.getNotebook(sessionId));
         return DraftGenerateResponse.builder()
                 .draftId(draftId)
                 .articleId(draft.getArticleId())
                 .versionNo(draft.getCurrentVersionNo())
-                .planVersion(planVersion)
+                .planVersion(sourceVersion == null ? planVersion : documentVersion(sourceVersion))
                 .title(draft.getTitle())
                 .summary(draft.getSummary())
                 .content(draft.getContent())
@@ -255,6 +259,10 @@ public class DefaultFirstDraftService implements FirstDraftService {
                 .assistantAction(scene.getAssistantAction())
                 .draftReadiness(scene.getDraftReadiness())
                 .build();
+    }
+
+    private static Integer documentVersion(int sourceVersion) {
+        return sourceVersion > 0 ? sourceVersion : null;
     }
 
     private CreateDraftResponse createDraft(AgentSessionDO session, Integer planVersion, ArticleDraftResult result,
