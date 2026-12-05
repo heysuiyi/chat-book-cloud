@@ -1,5 +1,7 @@
 # 创作 Harness 首版设计
 
+当前实现基线为 `30da2b7`，后续开发分支为 `creation-harness/next`。 [产品板块评分与验证记录](product-area-scorecard.md)
+
 ## 产品目标
 
 以数据驱动的创作为核心。数据、文字、文件和媒体都可作为素材，由 Harness 将意图和素材转为候选作品，交由作者审阅。文章是首个完整业务。用同一批资料生成结构化演示大纲，验证第二种表达形式。内核稳定后，再分批接入视频、完整 PPT 导出与发布。
@@ -14,27 +16,21 @@
 - **业务适配** 定义工具、产物格式、校验、审阅、采用与导出。文章沿用草稿版本与采用流程。演示大纲通过轻量适配验证 Loop、资源引用与恢复。
 - **用户界面** 每页以一个主要任务组织内容。参考 ChatGPT 和 Claude Code 的输入、过程反馈与审阅节奏，用留白、字重和色阶建立层次，减少分隔线和表单式堆叠。流式水墨动效仅在能说明生成状态时引入，并遵循减少动态效果的设置。
 
-## 对话驱动的创作
+## 当前对话与创作流程
 
-用户通过输入框请求大纲或正文。模型结合上下文选择补问、读取资料、生成大纲或生成正文，Harness 执行相应工具并回传产物。大纲既可作为用户明确请求的产物，也可作为模型按需使用的中间结果。
+`DefaultAgentChatService` 校验会话并保存消息，`WritingAgentRuntime` 组装对话历史、记事本和工具可用性，再由 `DiscussionChatTask` 调用模型。普通回答或追问直接结束。文本结果可显式请求更新写作摘要。模型发出结构化 `tool_call` 时，`ToolRegistry` 按计划文档、稿件、文章状态和编辑器资源提供可用动作，`ToolExecutor` 绑定服务端读取的对象、版本和参数，返回 `tool_approval`。当前主流程使用 ChatBook 的结构化回复协议。 [聊天入口](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/chat/DefaultAgentChatService.java) · [工具注册](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/tool/ToolRegistry.java)
 
-需要作者决策时，Harness 发出结构化确认请求。输入框旁的确认窗口说明拟执行动作和涉及的素材或版本，提供确认、取消和补充要求。确认绑定当前会话和待执行动作，测试覆盖取消、重复确认和切换会话。只读查找及已明确授权的创作请求可直接推进。
+工作台在输入框上方内联展示 `ToolApprovalPanel`。客户端通过 `GET /api/agent/tools/available` 检查当前审批，并通过 `POST /api/agent/tools/decision` 提交同一会话与 `approvalId` 的决定。Redis 审批记录有效期为 30 分钟。审批绑定当前作者和会话，执行前重新校验资源状态与基准版本。普通工具使用原子状态转换取得执行权，并在记录有效期内复用已完成结果。成功执行后，客户端用 `toolResultApprovalId` 发起后续对话，服务端从已存回执重建工具结果并按系统数据记入历史。 [审批服务](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/tool/ToolApprovalService.java) · [工作台审批面板](../chat-book-ui-blog/src/views/creator/components/agent/ToolApprovalPanel.vue)
 
-从 `ChatController` 的首稿按钮、`WritingPlanPanel` 的大纲入口和 `WritingAgentRuntime` 的场景路由开始，评估复用 `InteractiveFormCard`。先打通输入框、模型选工具、确认及产物回流，再移除「生成大纲」「确认并进入写作」「按节生成首稿」「按计划生成首稿」等固定阶段入口。保留会话和作品版本语义。
+### Markdown 计划与首稿
 
-### 逐轮判断是否需要执行
+- `read_writing_plan` 读取当前计划，包含版本和完整 Markdown。`save_writing_plan` 创建计划，`update_writing_plan` 以模型实际读到的版本更新完整文档。作者批准后，`PlanDocumentService` 在会话行锁内核对版本并追加文档。首稿关联后锁定计划。
+- `start_article_draft` 优先冻结当前 Markdown 计划。会话尚无计划时，可用工具参数提供足以写作的 Markdown，审批记录以来源版本 `0` 标识。作者批准后，工作台用 `approvalId` 走首稿 WebSocket。生成完毕在会话行锁内校验来源计划版本，再创建和绑定稿件。工作台展示进度与结果，作者可打开编辑器。
+- 历史会话的结构化计划兼容逻辑仍供内部路径读取。当前工作台使用工具审批办理计划读取、保存与首稿。部署已有库时，按仓库说明应用 Markdown 计划与文章身份迁移。 [计划文档服务](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/notebook/PlanDocumentService.java) · [首稿服务](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/draft/DefaultFirstDraftService.java) · [部署迁移](../README.md#agent-服务说明)
 
-每条消息通过同一个对话入口。模型结合本轮消息、历史和工作上下文，决定直接回复、追问，还是提出动作。寒暄、咨询和已经有草稿的会话都遵循同一协议。纯文本默认结束本轮，记录消息并保留现有写作状态。模型可以明确请求更新写作摘要，或返回受约束的表单或资料选择提议。后者由服务端按会话、作者和草稿版本校验，落稿继续依赖已有确认流程。
+### 编辑器、审稿与作者操作
 
-统一对话的调用链、模型返回格式、确认边界和测试场景详见独立设计。 [创作 Harness 对话与动作设计](creation-harness-conversation-design.md)
-
-### 从对话生成文章大纲
-
-新文章会话中，用户可以在输入框请求大纲。模型信息充分时可返回结构化计划，服务端按本轮基准版本保存为待确认的大纲。完成事件把最新计划交给工作台。作者可检查、编辑和确认该版本，之后按已确认计划生成首稿。如果用户正在保存或确认更新的版本，工作台显示最新版本。
-
-### 从对话发起首稿
-
-用户在有大纲的会话中请求写正文时，模型可提出首稿动作。服务端从本轮快照绑定会话和计划版本。作者在输入框旁查看目标与计划版本，确认后复用既有首稿入口。待确认的计划先走版本确认，编辑器再按确认版生成正文。
+工作台工具覆盖整篇改写、精确句段替换、审稿、事实标注、定点修复、项目资料改稿和打开编辑器。精确修改绑定唯一匹配的原文和作者批准的替换文本。会话中的改稿工具经审批后可保存并采用候选，Article 负责核对基准版本。编辑器内的 AI 助手另外提供针对正文或选区的对话和候选修改，作者决定是否应用。发布工具把当前保存版本提交审核，发布与下架由 Article 按文章状态处理。删除草稿需要二次确认。 [草稿工具](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/tool/DraftTools.java) · [编辑器助手](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/editor/DefaultEditorAssistService.java)
 
 ## 工具反馈与效率
 
@@ -46,7 +42,22 @@
 
 ### 对话按需读取稿件
 
-首条模型请求包含会话是否关联稿件的状态。模型需要依据稿件回答时，可返回 `read_current_draft`。服务端从当前会话定位稿件，校验作者和版本，并回传来源、UTF-16 正文区间和读取状态。每轮至多读取一次，结果交回同一模型任务。资料选择提议复用同轮已有的读取结果，候选保存和采用仍按已有的版本检查办理。 流式完成事件记录对话模型、摘要和稿件读取次数，以及读取和整轮耗时。 [测量口径与对照样本](creation-harness-conversation-design.md#调用与耗时基线)
+已关联稿件时，`WorkspaceToolActions.resources` 先通过 Article 的草稿详情接口判定工具可用性，首条模型请求获得资源状态，正文按需注入。需要据稿回答时，模型可发出一次内部 `read_current_draft`。服务端校验归属与当前版本，回传来源、UTF-16 正文范围及读取状态，再交回同一模型任务。摘录最多为正文前 12,000 个 UTF-16 代码单元。显式的 `read_article_draft` 则走工作台审批。
+
+流式完成事件新增 `telemetry.articleDraftDetails`，包含本轮 Article 草稿详情客户端调用的总次数、累计耗时及四个阶段。旧的 `draftReadCalls` 和 `draftReadLatencyMs` 继续表示模型按需取正文。审批执行前的稿件版本校验属于独立请求，服务日志单独记录该次调用。一次 Feign 客户端方法调用记为一次；连接层重试和其他 Article 接口的流量需要额外测量。真实模型的证据准确率、输入 token 和端到端耗时待测。 [资源判定](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/tool/WorkspaceToolActions.java) · [稿件读取回执](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/model/vo/DraftReadObservation.java)
+
+| 阶段 | 计量范围 |
+| --- | --- |
+| `preflight` | 为模型判定已关联稿件上的工具可用性。 |
+| `modelRead` | 模型发出 `read_current_draft` 后读取正文。 |
+| `proposal` | 绑定工具提议涉及的稿件版本与文章对象。 |
+| `toolResult` | 首稿工具执行完毕后，读取结果供模型继续对话。 |
+
+各阶段提供 `calls` 和 `latencyMs`。有调用时成功和失败都计入，跳过时耗时为 `null`。总耗时在纳秒精度下相加后换算为毫秒，避免阶段内取整误差。
+
+### 共享模型调度与停止
+
+已发布模型目录提供厂商、渠道、公开模型 ID 和按任务的默认配置，包含 Gemini 渠道支持。请求可自动选择或指定模型。调度器在 Redis 范围内共享厂商许可，维护等待预算及租约。聊天与首稿 WebSocket 请求按请求 ID 跨实例传递停止信号，许可在上游退出后归还，异常实例由租约到期回收。首稿章节检查点、修复运行、审批和模型许可分别保存在各自的业务层。通用 Loop 的断点恢复与跨业务重放仍是首版目标。 [模型调度说明](../README.md#模型执行与排队)
 
 ### 项目资料快照读取
 
@@ -74,9 +85,11 @@
 
 作者确认后调用 `POST /api/agent/draft/project/candidate/confirm`，只传 `sessionId` 和 `confirmationId`。请求正文以服务端暂存为准。确认在 Article 的版本事务中写入待采用版本，重复确认返回同一版号。首次保存遇到过期基准时需重新准备。正式采用继续走草稿版本采用入口。已部署的 Article 库先执行 `migrate-project-candidate-confirmation.sql`。
 
-创作工作台编辑已有草稿时，先在输入框写下修订要求，再用旁边的「项目资料」选择文本文件。弹窗展示未保存的候选和审稿结论，确认保存后可另行采用。准备期间可以取消。保存请求发出后等待明确回执。切换会话时清空当前对话框，过期回执无法替换新会话的草稿。
+工作台中的当前路径是 `revise_with_project_files` 审批。作者在审批面板选定本次资料，工具复用项目候选准备与确认服务。具备可保存的候选时，审批执行会保存并尝试采用该版本，同时返回审稿结果。候选的独立预览、确认和采用接口仍用于显式分步流程。 [项目候选接口](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/api/http/ProjectArticleCandidateController.java) · [项目改稿工具](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/tool/DraftTools.java)
 
-在已有草稿的编辑对话中，用户也可直接发送「按项目资料修订结论」。编辑模型可以返回 `project_candidate` 邀请。聊天服务为最终消息填入当前会话、草稿及采用版号，并保留用户的原始要求。最新邀请与当前版本一致时，输入框旁出现「选择项目资料」。用户选择文件并请求预览后，进入同一套确认与采用流程。
+### 书稿与表达形式
+
+`BookDraftService` 已提供书稿计划预览、章节生成和前置章节证据复验。`BookManuscriptService` 支持按固定章节版本检查、冻结与导出书稿。演示大纲仍是下一种表达形式的验证目标，待用同一批资料对照文章与演示大纲的工具反馈和恢复行为。 [Agent 章节入口](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/api/http/BookDraftController.java) · [Article 书稿入口](../chat-book-cloud-article/src/main/java/com/putl/articleservice/controller/BookManuscriptController.java)
 
 ## 首版验收
 
@@ -90,10 +103,11 @@
 
 ## 每小时迭代
 
-计划按 Asia/Shanghai 的每小时整点运行（`0 * * * *`）。上一轮仍在运行时跳过。发现遗留工作时先核对并续做，保护已有改动。后续开发在从 `master` 创建的 `creation-harness/iterations` 分支上接续最新迭代提交。
+平台迭代按 Asia/Shanghai 每小时整点运行。上一轮仍在运行时跳过，发现遗留工作时先核对并续做。后续从 `creation-harness/next` 的最新提交接续。
 
 1. 读评分表，核对分支、提交、工作区和上一轮验收。先处理阻塞或未完成切片，再选依赖已具备的低分事项。同分时优先影响首版验收且能在一轮验证的事项。
 2. 阅读生产入口、调用方、数据、事件契约及测试，记录层级、职责、依赖和需保留的行为。
 3. 查阅相关一手资料，记录发现、采用的做法和具体访问失败，继续可独立验证的工作。
 4. 先写本轮方案和验收，再按《代码简洁之道》实施小切片。复用现成逻辑，给不明显的约束、取舍和副作用补充注释。
-5. 通过正常入口测试，区分通过、失败与未运行项。更新评分表，记录日期、基准、模块、来源、验证、分数及下一入口。验收后提交 Git。 [产品板块评分](product-area-scorecard.md)
+5. 后端优先。先补齐工具调用度量与重复读取验证，再验证审批、版本校验、取消、重试与恢复。前端问题先记入评分表。后端稳定性验收及接口契约验证通过后，再调整创作工作台和编辑器，覆盖桌面、窄屏和键盘操作。
+6. 通过正常入口测试，区分通过、失败与未运行项。更新评分表，记录日期、基准、模块、来源、验证、分数及下一入口。验收后提交 Git。 [产品板块评分](product-area-scorecard.md)

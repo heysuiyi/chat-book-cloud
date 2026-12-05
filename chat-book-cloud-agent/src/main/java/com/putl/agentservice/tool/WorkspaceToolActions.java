@@ -1,5 +1,6 @@
 package com.putl.agentservice.tool;
 
+import com.putl.agentservice.draft.DraftDetailRead;
 import com.putl.agentservice.enums.DraftEditMode;
 import com.putl.agentservice.mapper.entity.AgentSessionDO;
 import com.putl.agentservice.model.dto.PreciseDraftEdit;
@@ -16,12 +17,16 @@ import com.putl.agentservice.tool.ToolRegistry.Resource;
 import com.putl.agentservice.tool.ToolRegistry.Resources;
 import com.putl.articleservice.api.ArticleClient;
 import com.putl.articleservice.api.dto.DraftDetailDTO;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.TimeUnit;
+import java.util.function.LongConsumer;
 
 /** 解析会话资源，冻结审批目标，并把操作分派到所属资源。 */
+@Slf4j
 @Component
 public class WorkspaceToolActions {
 
@@ -44,13 +49,13 @@ public class WorkspaceToolActions {
         this.articleTools = articleTools;
     }
 
-    public Arguments bind(String userId, Integer sessionId, DraftToolCall call) {
+    public Arguments bind(String userId, Integer sessionId, DraftToolCall call, LongConsumer elapsedNanos) {
         var resource = registry.resourceOf(call.name());
         if (resource == Resource.PLAN_DOCUMENT) {
             return planTools.bind(userId, sessionId, call);
         }
         var session = plans.requireOwnedSession(sessionId, userId);
-        var draft = requireDraft(session);
+        var draft = requireDraft(session, elapsedNanos);
         registry.requireAvailable(call.name(), Resources.forDraft(draft, false));
         var notebook = plans.snapshot(session);
         if (resource == Resource.DRAFT) {
@@ -65,7 +70,8 @@ public class WorkspaceToolActions {
             return planTools.execute(tool, userId, sessionId, args);
         }
 
-        var draft = requireDraft(sessionId, userId);
+        var draft = requireDraft(sessionId, userId, nanos -> log.info(
+                "Article draft detail read for tool approval. tool={}, elapsedMs={}", tool, TimeUnit.NANOSECONDS.toMillis(nanos)));
         // 确认期间可能发生保存、下架或删除。重新解析后才允许各资源处理已确认的操作。
         registry.requireAvailable(tool, Resources.forDraft(draft, false));
         if (!Objects.equals(draft.getDraftId(), args.draftId())
@@ -82,29 +88,29 @@ public class WorkspaceToolActions {
         };
     }
 
-    public Resources resources(String userId, AgentSessionDO session) {
+    public Resources resources(String userId, AgentSessionDO session, LongConsumer elapsedNanos) {
         boolean hasPlan = planTools.hasPlan(session.getId(), userId);
         if (session.getTargetDraftId() == null) {
             return new Resources(hasPlan, DraftState.UNBOUND, false);
         }
         try {
-            return Resources.forDraft(requireDraft(session), hasPlan);
+            return Resources.forDraft(requireDraft(session, elapsedNanos), hasPlan);
         } catch (IllegalArgumentException unavailable) {
             // 无法读取已绑定的稿件时继续保留绑定，防止重复创建首稿。
             return new Resources(hasPlan, DraftState.UNAVAILABLE, false);
         }
     }
 
-    public DraftDetailDTO requireDraft(Integer sessionId, String userId) {
-        return requireDraft(plans.requireOwnedSession(sessionId, userId));
+    public DraftDetailDTO requireDraft(Integer sessionId, String userId, LongConsumer elapsedNanos) {
+        return requireDraft(plans.requireOwnedSession(sessionId, userId), elapsedNanos);
     }
 
-    private DraftDetailDTO requireDraft(AgentSessionDO session) {
+    private DraftDetailDTO requireDraft(AgentSessionDO session, LongConsumer elapsedNanos) {
         Integer draftId = session.getTargetDraftId();
         if (draftId == null) {
             throw new IllegalArgumentException("当前会话尚未关联草稿");
         }
-        var result = articles.getDraftDetail(draftId);
+        var result = DraftDetailRead.fetch(articles, draftId, elapsedNanos);
         var draft = result == null || !result.isSuccess() ? null : result.getData();
         if (draft == null || !Objects.equals(draftId, draft.getDraftId())
                 || !Objects.equals(session.getUserId(), draft.getUserId())

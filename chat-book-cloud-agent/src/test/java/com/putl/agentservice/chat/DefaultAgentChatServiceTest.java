@@ -53,6 +53,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Executor;
+import java.util.function.LongConsumer;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -63,6 +64,7 @@ import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.lenient;
@@ -159,7 +161,7 @@ class DefaultAgentChatServiceTest {
         when(modelTaskGateway.chat(any(ModelTaskContext.class), any(), any(StreamingControl.class)))
                 .thenReturn(new AiInvocationResult<>(reply, 1, 1, 1, "test"));
         var call = reply.getToolCall();
-        when(tools.propose(call, "u-1", 101)).thenReturn(
+        when(tools.propose(eq(call), eq("u-1"), eq(101), any(LongConsumer.class))).thenReturn(
                 new ToolExecutor.DraftProposal("plan-approval", call.name(), "保存写作计划", 101, null));
         var request = new AgentChatRequest();
         request.setSessionId(101);
@@ -174,7 +176,10 @@ class DefaultAgentChatServiceTest {
 
     @Test
     void continuesTheConversationWithTheServerToolResultWithoutInsertingAUserMessage() {
-        when(tools.resultForModel("u-1", 101, "finished")).thenReturn("已保存草稿 v1");
+        when(tools.resultForModel(eq("u-1"), eq(101), eq("finished"), any(LongConsumer.class))).thenAnswer(call -> {
+            call.getArgument(3, LongConsumer.class).accept(3_000_000);
+            return "已保存草稿 v1";
+        });
         when(modelTaskGateway.chat(any(ModelTaskContext.class), any(), any(StreamingControl.class)))
                 .thenAnswer(invocation -> {
                     ModelTaskContext context = invocation.getArgument(0);
@@ -190,6 +195,9 @@ class DefaultAgentChatServiceTest {
         request.setToolResultApprovalId("finished");
 
         service.chatByWebSocket("u-1", request);
+        ArgumentCaptor<Object> events = ArgumentCaptor.forClass(Object.class);
+        verify(messagePublisher, times(3)).sendToUser(anyString(), events.capture());
+        assertArticleReads(events.getValue(), 0, 0, 0, 1);
 
         ArgumentCaptor<AgentMessageDO> rows = ArgumentCaptor.forClass(AgentMessageDO.class);
         verify(agentMessageMapper, times(2)).insert(rows.capture());
@@ -209,7 +217,7 @@ class DefaultAgentChatServiceTest {
                 """;
         when(modelTaskGateway.chat(any(ModelTaskContext.class), any(), any(StreamingControl.class)))
                 .thenReturn(new AiInvocationResult<>(new ModelResponseParser().parseConversation(reply), 1, 1, 1, "test"));
-        when(tools.propose(new AgentAssistantMessage.DraftToolCall(tool, null), "u-1", 101))
+        when(tools.propose(eq(new AgentAssistantMessage.DraftToolCall(tool, null)), eq("u-1"), eq(101), any(LongConsumer.class)))
                 .thenReturn(new ToolExecutor.DraftProposal("server-approval", tool, "生成文章草稿", 101, plan));
         var request = new AgentChatRequest();
         request.setSessionId(101);
@@ -239,7 +247,7 @@ class DefaultAgentChatServiceTest {
             return new AiInvocationResult<>(new ModelResponseParser().parseConversation(reply), 1, 1, 1, "deepseek-flash");
         });
         var proposedCall = new AgentAssistantMessage.DraftToolCall("open_draft_editor", null);
-        when(tools.propose(proposedCall, "u-1", 101)).thenReturn(
+        when(tools.propose(eq(proposedCall), eq("u-1"), eq(101), any(LongConsumer.class))).thenReturn(
                 new ToolExecutor.DraftProposal("editor-approval", proposedCall.name(), "在编辑器中打开草稿", 101, null));
         var request = new AgentChatRequest();
         request.setSessionId(101);
@@ -258,6 +266,10 @@ class DefaultAgentChatServiceTest {
         when(writingPlans.snapshot(any(AgentSessionDO.class))).thenReturn(new WritingNotebook(NotebookMode.WRITING, 2, null));
         when(writingPlans.requireOwnedSession(anyInt(), org.mockito.ArgumentMatchers.nullable(String.class)))
                 .thenReturn(AgentSessionDO.builder().id(101).userId(7).targetDraftId(24).sceneType(AgentSceneType.EDIT).build());
+        when(tools.resources(eq("u-1"), any(AgentSessionDO.class), any(LongConsumer.class))).thenAnswer(call -> {
+            call.getArgument(2, LongConsumer.class).accept(2_000_000);
+            return null;
+        });
         when(modelTaskGateway.chat(any(ModelTaskContext.class), any(), any(StreamingControl.class))).thenAnswer(call -> {
             ModelTaskContext context = call.getArgument(0);
             assertTrue(context.isLinkedDraft());
@@ -286,6 +298,7 @@ class DefaultAgentChatServiceTest {
         assertTrue(completion.contains("\"messageType\":\"text\""));
         assertTrue(!completion.contains("project_candidate"));
         assertTelemetry(events.getValue(), 1, 0, 0);
+        assertArticleReads(events.getValue(), 1, 0, 0, 0);
     }
 
     @Test
@@ -319,6 +332,10 @@ class DefaultAgentChatServiceTest {
                 .thenReturn(AgentSessionDO.builder().id(101).userId(7).targetDraftId(24).build());
         when(articleClient.getDraftDetail(24)).thenReturn(CommonResult.success(DraftDetailDTO.builder()
                 .draftId(24).userId(7).currentVersionNo(4).status("DRAFT").content("原稿结论。").build()));
+        when(tools.resources(eq("u-1"), any(AgentSessionDO.class), any(LongConsumer.class))).thenAnswer(call -> {
+            call.getArgument(2, LongConsumer.class).accept(2_000_000);
+            return null;
+        });
         when(modelTaskGateway.chat(any(ModelTaskContext.class), any(), any(StreamingControl.class))).thenAnswer(call -> {
             ModelTaskContext context = call.getArgument(0);
             java.util.function.Consumer<String> chunks = call.getArgument(1);
@@ -357,10 +374,26 @@ class DefaultAgentChatServiceTest {
         assertTrue(String.valueOf(events.getValue()).contains("\"directReply\":true"));
         assertFalse(events.getAllValues().toString().contains("read_current_draft"));
         assertTelemetry(events.getValue(), 2, 0, 1);
+        assertArticleReads(events.getValue(), 1, 1, 0, 0);
         var usage = JsonUtil.parseTree(String.valueOf(events.getValue())).path("data").path("usage");
         assertEquals(3, usage.path("tokenInput").asInt());
         assertEquals(4, usage.path("tokenOutput").asInt());
         assertEquals(5, usage.path("latencyMs").asInt());
+    }
+
+    private void assertArticleReads(Object event, int preflight, int model, int proposal, int toolResult) {
+        var io = JsonUtil.parseTree(String.valueOf(event)).path("data").path("telemetry").path("articleDraftDetails");
+        assertEquals(preflight, io.path("preflight").path("calls").asInt(-1));
+        assertEquals(model, io.path("modelRead").path("calls").asInt(-1));
+        assertEquals(proposal, io.path("proposal").path("calls").asInt(-1));
+        assertEquals(toolResult, io.path("toolResult").path("calls").asInt(-1));
+        int total = preflight + model + proposal + toolResult;
+        assertEquals(total, io.path("calls").asInt(-1));
+        if (total == 0) {
+            assertTrue(io.path("latencyMs").isNull());
+        } else {
+            assertTrue(io.path("latencyMs").asLong(-1) >= 0);
+        }
     }
 
     private void assertTelemetry(Object event, int chatCalls, int summaryCalls, int readCalls) {
@@ -407,7 +440,7 @@ class DefaultAgentChatServiceTest {
         AgentChatRequest request = new AgentChatRequest();
         request.setSessionId(101);
         request.setContent("用项目资料修订结论。");
-        when(tools.propose(any(), org.mockito.ArgumentMatchers.isNull(), org.mockito.ArgumentMatchers.eq(101)))
+        when(tools.propose(any(), org.mockito.ArgumentMatchers.isNull(), eq(101), any(LongConsumer.class)))
                 .thenThrow(new IllegalArgumentException("当前稿件无法读取或没有访问权限"));
 
         var response = service.chat(request);
@@ -446,6 +479,10 @@ class DefaultAgentChatServiceTest {
             when(articleClient.getDraftDetail(24)).thenReturn(CommonResult.success(DraftDetailDTO.builder()
                     .draftId(24).userId(7).currentVersionNo(4).status("DRAFT").build()));
         }
+        when(tools.resources(eq("u-1"), any(AgentSessionDO.class), any(LongConsumer.class))).thenAnswer(call -> {
+            call.getArgument(2, LongConsumer.class).accept(2_000_000);
+            return null;
+        });
         when(modelTaskGateway.chat(any(ModelTaskContext.class), any(), any(StreamingControl.class))).thenAnswer(call -> {
             ModelTaskContext context = call.getArgument(0);
             if (requestedRead && context.getDraftReadObservation() == null) {
@@ -459,9 +496,11 @@ class DefaultAgentChatServiceTest {
         request.setSessionId(101);
         request.setContent("按项目资料重写结论，保留时延条件");
         var call = new AgentAssistantMessage.DraftToolCall(DraftTools.PROJECT_REVISION, request.getContent());
-        when(tools.propose(call, "u-1", 101)).thenReturn(new ToolExecutor.DraftProposal(
-                "project-approval", call.name(), "使用项目资料改稿", 101, null, 4, request.getContent(),
-                null, 2, null, null, null, null, null, null, null));
+        when(tools.propose(eq(call), eq("u-1"), eq(101), any(LongConsumer.class))).thenAnswer(invocation -> {
+            invocation.getArgument(3, LongConsumer.class).accept(3_000_000);
+            return new ToolExecutor.DraftProposal("project-approval", call.name(), "使用项目资料改稿", 101, null,
+                    4, request.getContent(), null, 2, null, null, null, null, null, null, null);
+        });
 
         service.chatByWebSocket("u-1", request);
 
@@ -481,6 +520,7 @@ class DefaultAgentChatServiceTest {
         assertTrue(completion.contains("\"tool_approval\""));
         assertTrue(completion.contains("\"draftVersion\":4"));
         assertTelemetry(events.getValue(), requestedRead ? 2 : 1, 0, requestedRead ? 1 : 0);
+        assertArticleReads(events.getValue(), 1, requestedRead ? 1 : 0, 1, 0);
     }
 
     @Test
@@ -492,7 +532,7 @@ class DefaultAgentChatServiceTest {
         AgentChatRequest request = new AgentChatRequest();
         request.setSessionId(101);
         request.setContent("按资料修订");
-        when(tools.propose(any(), org.mockito.ArgumentMatchers.isNull(), org.mockito.ArgumentMatchers.eq(101)))
+        when(tools.propose(any(), org.mockito.ArgumentMatchers.isNull(), eq(101), any(LongConsumer.class)))
                 .thenThrow(new IllegalArgumentException("当前会话尚未关联草稿"));
 
         var response = service.chat(request);
@@ -593,6 +633,7 @@ class DefaultAgentChatServiceTest {
         verify(messagePublisher, times(5)).sendToUser(anyString(), payloadCaptor.capture());
         verify(modelTaskGateway).summarizeNotebook(any(), any(StreamingControl.class));
         assertTelemetry(payloadCaptor.getValue(), 1, 1, 0);
+        assertArticleReads(payloadCaptor.getValue(), 0, 0, 0, 0);
         List<String> payloads = payloadCaptor.getAllValues().stream().map(String::valueOf).toList();
 
         assertEquals(5, payloads.size());

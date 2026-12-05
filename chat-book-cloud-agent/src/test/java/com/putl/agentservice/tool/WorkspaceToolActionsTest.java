@@ -18,6 +18,7 @@ import fun.amireux.chat.book.framework.common.pojo.CommonResult;
 import fun.amireux.chat.book.framework.common.utils.JsonUtil;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -42,12 +43,31 @@ class WorkspaceToolActionsTest {
             new EditorTools(), articleTools);
 
     @Test
+    void preflightMeasuresTheClientCallAndMissingBindingDoesNotReadArticle() {
+        var document = new PlanDocumentService.Document(0, "");
+        when(documents.current(12, "8")).thenReturn(document);
+        var unbound = AgentSessionDO.builder().id(12).userId(8).build();
+        var elapsed = new ArrayList<Long>();
+
+        assertEquals(ToolRegistry.DraftState.UNBOUND, actions.resources("8", unbound, elapsed::add).draftState());
+        assertEquals(0, elapsed.size());
+
+        when(articles.getDraftDetail(24)).thenReturn(CommonResult.success(draft(4)))
+                .thenThrow(new IllegalArgumentException("unavailable"));
+        var bound = AgentSessionDO.builder().id(12).userId(8).targetDraftId(24).build();
+
+        assertEquals(ToolRegistry.DraftState.DRAFT, actions.resources("8", bound, elapsed::add).draftState());
+        assertEquals(ToolRegistry.DraftState.UNAVAILABLE, actions.resources("8", bound, elapsed::add).draftState());
+        assertEquals(2, elapsed.size());
+    }
+
+    @Test
     void approvalBindsTheCurrentDraftAndRejectsAVersionChangeBeforeExecution() {
         var session = ownedSession();
         when(plans.snapshot(session)).thenReturn(new WritingNotebook(NotebookMode.WRITING, 1, null));
         when(articles.getDraftDetail(24)).thenReturn(CommonResult.success(draft(4)), CommonResult.success(draft(5)));
 
-        var args = actions.bind("8", 12, new DraftToolCall(DraftTools.REVIEW_DRAFT, null));
+        var args = actions.bind("8", 12, new DraftToolCall(DraftTools.REVIEW_DRAFT, null), ignored -> {});
 
         assertEquals(4, args.draftVersion());
         assertThrows(IllegalArgumentException.class, () -> actions.execute(DraftTools.REVIEW_DRAFT, "8", 12, args, null));
@@ -66,7 +86,7 @@ class WorkspaceToolActionsTest {
         var response = DraftOptimizeResponse.builder().draftId(24).baseVersionNo(4).candidateVersionNo(5).build();
         when(drafts.preciseEdit(12, 24, 4, edit)).thenReturn(response);
 
-        var args = actions.bind("8", 12, call);
+        var args = actions.bind("8", 12, call, ignored -> {});
         assertEquals(edit, args.preciseEdit());
         verifyNoInteractions(drafts);
         assertEquals(response, actions.execute(call.name(), "8", 12, args, null).modelResult());
@@ -85,7 +105,7 @@ class WorkspaceToolActionsTest {
         var draft = draft(4);
         when(articles.getDraftDetail(24)).thenReturn(CommonResult.success(draft));
 
-        var args = actions.bind("8", 12, new DraftToolCall(EditorTools.OPEN_DRAFT_EDITOR, null));
+        var args = actions.bind("8", 12, new DraftToolCall(EditorTools.OPEN_DRAFT_EDITOR, null), ignored -> {});
         var result = actions.execute(EditorTools.OPEN_DRAFT_EDITOR, "8", 12, args, null);
 
         assertEquals(draft, result.editorDraft());
@@ -100,11 +120,11 @@ class WorkspaceToolActionsTest {
         pending.setStatus("PENDING_REVIEW");
         when(articles.getDraftDetail(24)).thenReturn(CommonResult.success(draft(4)), CommonResult.success(pending));
 
-        var args = actions.bind("8", 12, new DraftToolCall(DraftTools.DELETE_DRAFT, null));
+        var args = actions.bind("8", 12, new DraftToolCall(DraftTools.DELETE_DRAFT, null), ignored -> {});
 
         assertThrows(IllegalArgumentException.class, () -> actions.execute(DraftTools.DELETE_DRAFT, "8", 12, args, null));
         assertThrows(IllegalArgumentException.class,
-                () -> actions.bind("8", 12, new DraftToolCall(DraftTools.DELETE_DRAFT, null)));
+                () -> actions.bind("8", 12, new DraftToolCall(DraftTools.DELETE_DRAFT, null), ignored -> {}));
     }
 
     @Test
@@ -113,7 +133,7 @@ class WorkspaceToolActionsTest {
         when(documents.currentInSession(12, "8")).thenReturn(new PlanDocumentService.SessionPlan(document, true));
         var tool = PlanTools.READ_WRITING_PLAN;
 
-        var args = actions.bind("8", 12, new DraftToolCall(tool, null));
+        var args = actions.bind("8", 12, new DraftToolCall(tool, null), ignored -> {});
 
         assertEquals(document, actions.execute(tool, "8", 12, args, null).modelResult());
         verifyNoInteractions(articles, drafts);
@@ -129,7 +149,7 @@ class WorkspaceToolActionsTest {
                 {"name":"update_writing_plan","basePlanVersion":2,"markdown":"# 修改后的计划"}
                 """, DraftToolCall.class);
 
-        var args = actions.bind("8", 12, call);
+        var args = actions.bind("8", 12, call, ignored -> {});
         verify(documents, never()).save(12, "8", 2, updated.markdown());
 
         assertEquals(updated, actions.execute(call.name(), "8", 12, args, null).modelResult());
@@ -146,10 +166,10 @@ class WorkspaceToolActionsTest {
                 {"name":"update_writing_plan","basePlanVersion":2,"markdown":"# 拟修改内容"}
                 """, DraftToolCall.class);
 
-        var args = actions.bind("8", 12, call);
+        var args = actions.bind("8", 12, call, ignored -> {});
 
         assertThrows(IllegalArgumentException.class, () -> actions.execute(call.name(), "8", 12, args, null));
-        assertThrows(IllegalArgumentException.class, () -> actions.bind("8", 12, call));
+        assertThrows(IllegalArgumentException.class, () -> actions.bind("8", 12, call, ignored -> {}));
         verify(documents, never()).save(12, "8", 2, call.markdown());
     }
 
@@ -161,7 +181,7 @@ class WorkspaceToolActionsTest {
         var call = JsonUtil.parseObject("""
                 {"name":"update_writing_plan","basePlanVersion":2,"markdown":"# 拟修改内容"}
                 """, DraftToolCall.class);
-        var args = actions.bind("8", 12, call);
+        var args = actions.bind("8", 12, call, ignored -> {});
 
         assertThrows(IllegalArgumentException.class, () -> actions.execute(call.name(), "8", 12, args, null));
         verify(documents, never()).save(12, "8", 2, call.markdown());
@@ -176,7 +196,7 @@ class WorkspaceToolActionsTest {
         when(articles.changeWorkspaceArticle(command)).thenReturn(CommonResult.success("PENDING_REVIEW"));
         var tool = ArticleTools.PUBLISH_DRAFT;
 
-        var args = actions.bind("8", 12, new DraftToolCall(tool, null));
+        var args = actions.bind("8", 12, new DraftToolCall(tool, null), ignored -> {});
 
         assertEquals(Map.of("articleId", 42, "status", "PENDING_REVIEW"),
                 actions.execute(tool, "8", 12, args, null).modelResult());

@@ -14,6 +14,7 @@ import fun.amireux.chat.book.framework.common.utils.JsonUtil;
 import org.springframework.stereotype.Service;
 
 import java.util.Objects;
+import java.util.function.LongConsumer;
 import java.util.List;
 import java.util.Map;
 
@@ -35,7 +36,7 @@ public class ToolExecutor {
         this.workspace = workspace;
     }
 
-    public DraftProposal propose(DraftToolCall call, String userId, Integer sessionId) {
+    public DraftProposal propose(DraftToolCall call, String userId, Integer sessionId, LongConsumer elapsedNanos) {
         var tool = registry.require(call.name());
         if (DraftTools.START_ARTICLE_DRAFT.equals(tool.name())) {
             // 使用同一份文档快照冻结素材和来源版本。版本 0 表示直接使用对话里的素材。
@@ -44,7 +45,7 @@ public class ToolExecutor {
             WritingPlan plan = markdown == null ? null : PlanDocumentService.forWriting(markdown);
             return proposeDraft(tool, userId, sessionId, document.version(), plan);
         }
-        var args = workspace.bind(userId, sessionId, call);
+        var args = workspace.bind(userId, sessionId, call, elapsedNanos);
         String id = approvals.request(userId, tool.name(), sessionId, args.planVersion(),
                 JsonUtil.getObjectMapper().valueToTree(args));
         return new DraftProposal(id, tool.name(), tool.title(), sessionId, args.plan(),
@@ -52,8 +53,8 @@ public class ToolExecutor {
                 args.facts(), args.repair(), args.review(), args.markdown(), args.article(), args.preciseEdit());
     }
 
-    public ToolRegistry.Resources resources(String userId, AgentSessionDO session) {
-        return workspace.resources(userId, session);
+    public ToolRegistry.Resources resources(String userId, AgentSessionDO session, LongConsumer elapsedNanos) {
+        return workspace.resources(userId, session, elapsedNanos);
     }
 
     private DraftProposal proposeDraft(ToolRegistry.Definition tool, String userId, Integer sessionId, int planVersion, WritingPlan plan) {
@@ -100,12 +101,12 @@ public class ToolExecutor {
                 JsonUtil.getObjectMapper().convertValue(approval.arguments(), WorkspaceToolActions.Arguments.class), files));
     }
 
-    public String resultForModel(String userId, Integer sessionId, String id) {
+    public String resultForModel(String userId, Integer sessionId, String id, LongConsumer elapsedNanos) {
         plans.requireOwnedSession(sessionId, userId);
         var record = approvals.read(userId, sessionId, id);
         String result;
         if (DraftTools.START_ARTICLE_DRAFT.equals(record.tool()) && record.status() == ToolApprovalService.Status.APPROVED) {
-            var draft = workspace.requireDraft(sessionId, userId);
+            var draft = workspace.requireDraft(sessionId, userId, elapsedNanos);
             result = JsonUtil.toJsonString(Map.of("title", Objects.toString(draft.getTitle(), ""),
                     "version", draft.getCurrentVersionNo(), "saved", true));
         } else if (record.status() == ToolApprovalService.Status.COMPLETED && record.result() != null) {
