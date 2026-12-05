@@ -73,7 +73,7 @@ public class ToolApprovalService {
         String key = key(userId, id);
         String saved = redis.opsForValue().get(key);
         var approval = requireRecord(saved, sessionId);
-        if (!ToolRegistry.DELETE_DRAFT.equals(approval.tool())) throw new IllegalArgumentException("授权与删除操作不一致");
+        if (!DraftTools.DELETE_DRAFT.equals(approval.tool())) throw new IllegalArgumentException("授权与删除操作不一致");
         if (!finalConfirmation && approval.status() == Status.CONFIRM_DELETION) return false;
         if (finalConfirmation && approval.status() == Status.APPROVED) return true;
         Status expected = finalConfirmation ? Status.CONFIRM_DELETION : Status.PENDING;

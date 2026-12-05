@@ -26,6 +26,7 @@ class PlanDocumentServiceTest {
         when(plans.requireOwnedSession(12, "8")).thenReturn(session);
         when(plans.snapshot(session)).thenReturn(new WritingNotebook(NotebookMode.WRITING, 4,
                 new WritingPlan("旧计划", "", List.of("旧大纲"), null, null, null)));
+        assertEquals(new PlanDocumentService.Document(0, ""), service.current(12, "8"));
         when(documents.lockSession(12, "8")).thenReturn(12);
         String markdown = "# 新计划\n\n- 先整理证据\n- 再写正文";
         var saved = service.save(12, "8", 0, markdown);

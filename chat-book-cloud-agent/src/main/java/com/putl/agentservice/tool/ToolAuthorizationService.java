@@ -3,30 +3,27 @@ package com.putl.agentservice.tool;
 import com.putl.agentservice.mapper.entity.AgentSessionDO;
 import com.putl.agentservice.model.vo.WritingPlan;
 import com.putl.agentservice.notebook.WritingPlanService;
+import com.putl.agentservice.tool.ToolRegistry.DraftState;
+import com.putl.agentservice.tool.ToolRegistry.Resources;
 import org.springframework.stereotype.Service;
 
 @Service
 public class ToolAuthorizationService {
 
     private final WritingPlanService plans;
+    private final ToolRegistry registry;
 
-    public ToolAuthorizationService(WritingPlanService plans) {
+    public ToolAuthorizationService(WritingPlanService plans, ToolRegistry registry) {
         this.plans = plans;
+        this.registry = registry;
     }
 
-    public void requireDraftProposal(String userId, Integer sessionId, int baseVersion, WritingPlan plan) {
+    public void requireDraftProposal(String userId, Integer sessionId, WritingPlan plan) {
         AgentSessionDO session = plans.requireOwnedSession(sessionId, userId);
-        var current = plans.snapshot(session);
-        if (session.getTargetDraftId() != null || current.planVersion() != baseVersion || plan == null || plan.goal().isBlank()
-                || plan.outline().isEmpty()) {
+        registry.requireAvailable(DraftTools.START_ARTICLE_DRAFT,
+                new Resources(false, session.getTargetDraftId() == null ? DraftState.UNBOUND : DraftState.UNAVAILABLE, false));
+        if (plan == null || plan.goal().isBlank() || plan.outline().isEmpty()) {
             throw new IllegalArgumentException("当前会话无法生成首稿，请补充写作目标或重新发起创作");
-        }
-    }
-
-    public void requireApprovedDraft(String userId, Integer sessionId, int version, WritingPlan approvedPlan) {
-        var session = plans.requireOwnedSession(sessionId, userId);
-        if (!plans.requireConfirmedPlan(session, version).equals(approvedPlan)) {
-            throw new IllegalArgumentException("写作计划已经变化，请重新确认创作");
         }
     }
 }

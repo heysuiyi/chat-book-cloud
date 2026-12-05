@@ -780,6 +780,9 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             if (session.value) {
                 session.value.targetDraftId = draft.value?.draftId ?? null;
             }
+            if (draft.value?.draftId) {
+                applyWritingNotebook({ ...writingNotebook.value, mode: 'WRITING' });
+            }
             applyScenePayload(payload, notebook.value ? {
                 ...notebook.value,
                 currentScene: payload.currentScene ?? AGENT_SCENE_TYPE.DRAFT,
@@ -1275,12 +1278,11 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             }
             return true;
         }
-        if (result?.sessionId !== currentSessionId || result.approvalId !== proposal.approvalId || !result.planVersion) {
+        if (result?.sessionId !== currentSessionId || result.approvalId !== proposal.approvalId) {
             throw new Error('未能准备本次首稿生成');
         }
 
-        applyWritingNotebook({ mode: 'WRITING', planVersion: result.planVersion, plan: proposal.plan });
-        return startDraftGeneration(result);
+        return startDraftGeneration({ sessionId: currentSessionId, approvalId: result.approvalId });
     };
 
     const optimizeCurrentDraft = async (instruction, editMode = 'POLISH') => {

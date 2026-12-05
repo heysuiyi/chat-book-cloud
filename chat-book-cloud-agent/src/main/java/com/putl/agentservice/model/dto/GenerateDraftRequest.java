@@ -10,8 +10,8 @@ public class GenerateDraftRequest {
     @Schema(description = "会话 ID")
     private Integer sessionId;
 
-    /** 用户已确认的计划版本。生成首稿时必填，停止请求按会话定位。 */
-    @Schema(description = "已确认的计划书版本")
+    /** 旧版生成入口使用的计划版本，工具生成使用 approvalId。 */
+    @Schema(description = "旧版入口的计划书版本")
     private Integer planVersion;
 
     @Schema(description = "首稿生成方式，省略时一次生成")

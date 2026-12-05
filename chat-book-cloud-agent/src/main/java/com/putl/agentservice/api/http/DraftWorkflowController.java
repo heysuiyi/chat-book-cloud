@@ -15,8 +15,6 @@ import com.putl.agentservice.model.vo.DraftRepairResponse;
 import com.putl.agentservice.model.vo.DraftReviewReport;
 import com.putl.agentservice.draft.FirstDraftService;
 import com.putl.agentservice.draft.DraftRevisionService;
-import com.putl.agentservice.tool.ToolExecutor;
-import fun.amireux.chat.book.framework.common.context.UserContext;
 import fun.amireux.chat.book.framework.common.pojo.CommonResult;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -32,22 +30,16 @@ public class DraftWorkflowController {
 
     private final FirstDraftService firstDraftService;
     private final DraftRevisionService draftRevisionService;
-    private final ToolExecutor tools;
 
     public DraftWorkflowController(FirstDraftService firstDraftService,
-                                DraftRevisionService draftRevisionService,
-                                ToolExecutor tools) {
+                                DraftRevisionService draftRevisionService) {
         this.firstDraftService = firstDraftService;
         this.draftRevisionService = draftRevisionService;
-        this.tools = tools;
     }
 
     @Operation(summary = "从会话生成草稿")
     @PostMapping("/generate")
     public CommonResult<DraftGenerateResponse> generate(@RequestBody GenerateDraftRequest request) {
-        if (request.getApprovalId() != null) {
-            tools.requireDraftAuthorization(UserContext.getUserId(), request);
-        }
         return CommonResult.success(firstDraftService.generateDraft(request));
     }
 

@@ -6,15 +6,20 @@ import com.putl.agentservice.mapper.entity.AgentSessionDO;
 import com.putl.agentservice.model.vo.AgentAssistantMessage.DraftToolCall;
 import com.putl.agentservice.model.vo.WritingNotebook;
 import com.putl.agentservice.enums.NotebookMode;
+import com.putl.agentservice.notebook.PlanDocumentService;
 import com.putl.agentservice.notebook.WritingPlanService;
 import com.putl.articleservice.api.ArticleClient;
 import com.putl.articleservice.api.dto.DraftDetailDTO;
+import com.putl.articleservice.api.dto.WorkspaceArticleCommand;
 import fun.amireux.chat.book.framework.common.pojo.CommonResult;
 import org.junit.jupiter.api.Test;
+
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -23,9 +28,13 @@ class WorkspaceToolActionsTest {
     private final WritingPlanService plans = mock(WritingPlanService.class);
     private final ArticleClient articles = mock(ArticleClient.class);
     private final DraftRevisionService drafts = mock(DraftRevisionService.class);
-    private final WorkspaceToolActions actions = new WorkspaceToolActions(plans, articles, drafts,
-            mock(ProjectCandidateConfirmation.class), mock(ToolApprovalService.class),
-            mock(com.putl.agentservice.notebook.PlanDocumentService.class));
+    private final PlanDocumentService documents = mock(PlanDocumentService.class);
+    private final ToolRegistry registry = new ToolRegistry();
+    private final PlanTools planTools = new PlanTools(documents, registry);
+    private final ArticleTools articleTools = new ArticleTools(articles);
+    private final WorkspaceToolActions actions = new WorkspaceToolActions(registry, plans, articles, planTools,
+            new DraftTools(drafts, mock(ProjectCandidateConfirmation.class), mock(ToolApprovalService.class), planTools, articleTools),
+            new EditorTools(), articleTools);
 
     @Test
     void approvalBindsTheCurrentDraftAndRejectsAVersionChangeBeforeExecution() {
@@ -33,10 +42,10 @@ class WorkspaceToolActionsTest {
         when(plans.snapshot(session)).thenReturn(new WritingNotebook(NotebookMode.WRITING, 1, null));
         when(articles.getDraftDetail(24)).thenReturn(CommonResult.success(draft(4)), CommonResult.success(draft(5)));
 
-        var args = actions.bind("8", 12, new DraftToolCall(ToolRegistry.REVIEW_DRAFT, null));
+        var args = actions.bind("8", 12, new DraftToolCall(DraftTools.REVIEW_DRAFT, null));
 
         assertEquals(4, args.draftVersion());
-        assertThrows(IllegalArgumentException.class, () -> actions.execute(ToolRegistry.REVIEW_DRAFT, "8", 12, args, null));
+        assertThrows(IllegalArgumentException.class, () -> actions.execute(DraftTools.REVIEW_DRAFT, "8", 12, args, null));
         verifyNoInteractions(drafts);
     }
 
@@ -47,10 +56,54 @@ class WorkspaceToolActionsTest {
         var draft = draft(4);
         when(articles.getDraftDetail(24)).thenReturn(CommonResult.success(draft));
 
-        var args = actions.bind("8", 12, new DraftToolCall(ToolRegistry.OPEN_DRAFT_EDITOR, null));
-        var result = actions.execute(ToolRegistry.OPEN_DRAFT_EDITOR, "8", 12, args, null);
+        var args = actions.bind("8", 12, new DraftToolCall(EditorTools.OPEN_DRAFT_EDITOR, null));
+        var result = actions.execute(EditorTools.OPEN_DRAFT_EDITOR, "8", 12, args, null);
 
         assertEquals(draft, result.editorDraft());
+        verifyNoInteractions(drafts);
+    }
+
+    @Test
+    void aStatusChangeInvalidatesAnApprovalEvenWhenTheVersionHasNotChanged() {
+        var session = ownedSession();
+        when(plans.snapshot(session)).thenReturn(new WritingNotebook(NotebookMode.WRITING, 1, null));
+        var pending = draft(4);
+        pending.setStatus("PENDING_REVIEW");
+        when(articles.getDraftDetail(24)).thenReturn(CommonResult.success(draft(4)), CommonResult.success(pending));
+
+        var args = actions.bind("8", 12, new DraftToolCall(DraftTools.DELETE_DRAFT, null));
+
+        assertThrows(IllegalArgumentException.class, () -> actions.execute(DraftTools.DELETE_DRAFT, "8", 12, args, null));
+        assertThrows(IllegalArgumentException.class,
+                () -> actions.bind("8", 12, new DraftToolCall(DraftTools.DELETE_DRAFT, null)));
+    }
+
+    @Test
+    void planToolsResolveBySessionWithoutLookingUpADraft() {
+        var document = new PlanDocumentService.Document(2, "# 本轮计划");
+        when(documents.current(12, "8")).thenReturn(document);
+        var tool = PlanTools.READ_WRITING_PLAN;
+
+        var args = actions.bind("8", 12, new DraftToolCall(tool, null));
+
+        assertEquals(document, actions.execute(tool, "8", 12, args, null).modelResult());
+        verifyNoInteractions(articles, drafts);
+    }
+
+    @Test
+    void articleToolsPublishTheVersionFrozenAtApproval() {
+        var session = ownedSession();
+        when(plans.snapshot(session)).thenReturn(new WritingNotebook(NotebookMode.WRITING, 1, null));
+        when(articles.getDraftDetail(24)).thenReturn(CommonResult.success(draft(4)));
+        var command = new WorkspaceArticleCommand(42, 24, 8, 4, WorkspaceArticleCommand.Action.PUBLISH);
+        when(articles.changeWorkspaceArticle(command)).thenReturn(CommonResult.success("PENDING_REVIEW"));
+        var tool = ArticleTools.PUBLISH_DRAFT;
+
+        var args = actions.bind("8", 12, new DraftToolCall(tool, null));
+
+        assertEquals(Map.of("articleId", 42, "status", "PENDING_REVIEW"),
+                actions.execute(tool, "8", 12, args, null).modelResult());
+        verify(articles).changeWorkspaceArticle(command);
         verifyNoInteractions(drafts);
     }
 

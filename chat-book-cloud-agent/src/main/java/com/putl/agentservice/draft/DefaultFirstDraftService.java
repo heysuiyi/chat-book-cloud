@@ -16,6 +16,7 @@ import com.putl.agentservice.model.vo.DraftGenerateResponse;
 import com.putl.agentservice.model.vo.NotebookSummary;
 import com.putl.agentservice.model.vo.SceneDecision;
 import com.putl.agentservice.runtime.WritingAgentRuntime;
+import com.putl.agentservice.tool.ToolExecutor;
 import com.putl.agentservice.notebook.NotebookSummaryStore;
 import com.putl.agentservice.draft.FirstDraftService;
 import com.putl.articleservice.api.ArticleClient;
@@ -34,12 +35,17 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.Executor;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 @Slf4j
 @Service
 public class DefaultFirstDraftService implements FirstDraftService {
 
+    // 文章服务用来源会话和版本去重。工具首稿使用固定的 0，重试不会因计划文档改变而创建副本。
+    private static final int TOOL_DRAFT_SOURCE_VERSION = 0;
+
     private final WritingPlanService writingPlans;
+    private final ToolExecutor tools;
     private final WritingAgentRuntime runtime;
     private final ArticleClient articleClient;
     private final NotebookSummaryStore notebookSummaryStore;
@@ -55,8 +61,10 @@ public class DefaultFirstDraftService implements FirstDraftService {
                                       MessagePublisher messagePublisher,
                                       DraftGenerationRegistry activeDraftGenerationRegistry,
                                       SectionalFirstDraft sectionalFirstDraft,
+                                      ToolExecutor tools,
                                       @Qualifier("agentChatStreamExecutor") Executor agentChatStreamExecutor) {
         this.writingPlans = writingPlans;
+        this.tools = tools;
         this.runtime = runtime;
         this.articleClient = articleClient;
         this.notebookSummaryStore = notebookSummaryStore;
@@ -108,7 +116,7 @@ public class DefaultFirstDraftService implements FirstDraftService {
         handle.onCancel(executionThread::interrupt);
         try {
             log.info("Starting agent draft generation. sessionId={}, userId={}", sessionId, handle.getUserId());
-            sendIfActive(handle, AgentStreamEventConstants.ARTIFACT_STARTED, payload(sessionId, "statusText", "正在读取已确认的计划书..."));
+            sendIfActive(handle, AgentStreamEventConstants.ARTIFACT_STARTED, payload(sessionId, "statusText", "正在准备写作素材..."));
             sendIfActive(handle, AgentStreamEventConstants.ARTIFACT_STATUS, payload(sessionId, "statusText", "正在生成首稿内容..."));
             DraftGenerateResponse response = doGenerateDraft(
                     handle.getUserId(),
@@ -171,8 +179,10 @@ public class DefaultFirstDraftService implements FirstDraftService {
         StreamingControl safeStreamingControl = streamingControl == null ? StreamingControl.noop() : streamingControl;
         safeStreamingControl.throwIfCancelled();
         AgentSessionDO session = writingPlans.requireOwnedSession(request == null ? null : request.getSessionId(), userId);
-        Integer planVersion = request.getPlanVersion();
-        WritingPlan plan = writingPlans.requireConfirmedPlan(session, planVersion);
+        boolean toolRun = request.getApprovalId() != null;
+        Integer planVersion = toolRun ? null : request.getPlanVersion();
+        WritingPlan plan = toolRun ? tools.approvedDraftMaterial(userId, request)
+                : writingPlans.requireConfirmedPlan(session, planVersion);
         if (session.getTargetDraftId() != null) {
             return existingDraft(session.getId(), session.getTargetDraftId(), planVersion);
         }
@@ -189,10 +199,13 @@ public class DefaultFirstDraftService implements FirstDraftService {
         }
 
         safeStreamingControl.throwIfCancelled();
-        WritingPlanService.DraftCommit committed = writingPlans.commitFirstDraft(session.getId(), userId, planVersion, () -> {
+        Supplier<CreateDraftResponse> create = () -> {
             safeStreamingControl.throwIfCancelled();
             return createDraft(session, planVersion, draftResult, sectional);
-        });
+        };
+        WritingPlanService.DraftCommit committed = toolRun
+                ? writingPlans.commitToolFirstDraft(session.getId(), userId, create)
+                : writingPlans.commitFirstDraft(session.getId(), userId, planVersion, create);
         if (committed.created() == null || committed.created().isReused()) {
             return existingDraft(session.getId(), committed.draftId(), planVersion);
         }
@@ -239,12 +252,13 @@ public class DefaultFirstDraftService implements FirstDraftService {
         CreateDraftRequest createDraftRequest = new CreateDraftRequest();
         createDraftRequest.setUserId(session.getUserId());
         createDraftRequest.setSourceSessionId(session.getId());
-        createDraftRequest.setSourcePlanVersion(planVersion);
+        createDraftRequest.setSourcePlanVersion(planVersion == null ? TOOL_DRAFT_SOURCE_VERSION : planVersion);
         createDraftRequest.setTitle(result.getTitle());
         createDraftRequest.setSummary(result.getSummary());
         createDraftRequest.setContent(result.getContent());
         createDraftRequest.setSourceType("CREATE");
-        createDraftRequest.setInstruction("根据已确认的计划书 v" + planVersion + (sectional ? " 按节生成首稿" : " 生成首稿"));
+        createDraftRequest.setInstruction(planVersion == null ? "通过创作工具生成首稿"
+                : "根据已确认的计划书 v" + planVersion + (sectional ? " 按节生成首稿" : " 生成首稿"));
 
         CommonResult<CreateDraftResponse> createDraftResult = articleClient.createDraft(createDraftRequest);
         if (createDraftResult == null) {

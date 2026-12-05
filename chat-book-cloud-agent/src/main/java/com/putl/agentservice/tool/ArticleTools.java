@@ -1,0 +1,56 @@
+package com.putl.agentservice.tool;
+
+import com.putl.agentservice.tool.ToolRegistry.DraftState;
+import com.putl.agentservice.tool.ToolRegistry.Resources;
+import com.putl.agentservice.tool.WorkspaceToolActions.Result;
+import com.putl.articleservice.api.ArticleClient;
+import com.putl.articleservice.api.dto.DraftDetailDTO;
+import com.putl.articleservice.api.dto.WorkspaceArticleCommand;
+import com.putl.articleservice.api.dto.WorkspaceArticleCommand.Action;
+import org.springframework.stereotype.Component;
+
+import java.util.List;
+import java.util.Map;
+
+import static com.putl.agentservice.tool.ToolRegistry.Resource.ARTICLE;
+import static com.putl.agentservice.tool.ToolRegistry.register;
+
+/** 管理当前稿件对应文章的发布状态。 */
+@Component
+public class ArticleTools {
+
+    public static final String PUBLISH_DRAFT = "publish_article_draft";
+    public static final String UNPUBLISH_ARTICLE = "unpublish_article";
+
+    private final ArticleClient articles;
+
+    public ArticleTools(ArticleClient articles) {
+        this.articles = articles;
+    }
+
+    static List<ToolRegistry.Registration> registrations() {
+        return List.of(
+                register(ARTICLE, PUBLISH_DRAFT, "提交发布", "把当前草稿或已下架文章的保存版本提交发布审核。请先在编辑器补齐发布信息。",
+                        Resources::canManageUnpublishedArticle),
+                register(ARTICLE, UNPUBLISH_ARTICLE, "下架文章", "停止公开展示当前已发布的文章。",
+                        resources -> resources.hasArticle() && resources.draftState() == DraftState.PUBLISHED));
+    }
+
+    Result execute(String tool, DraftDetailDTO draft) {
+        return switch (tool) {
+            case PUBLISH_DRAFT -> changeStatus(draft, Action.PUBLISH);
+            case UNPUBLISH_ARTICLE -> changeStatus(draft, Action.UNPUBLISH);
+            default -> throw new IllegalArgumentException("此文章工具当前不可用");
+        };
+    }
+
+    Result changeStatus(DraftDetailDTO draft, Action action) {
+        // Article 服务在更新状态的事务内再次检查作者、文章身份和草稿版本。
+        var result = articles.changeWorkspaceArticle(new WorkspaceArticleCommand(draft.getArticleId(), draft.getDraftId(),
+                draft.getUserId(), draft.getCurrentVersionNo(), action));
+        if (result == null || !result.isSuccess()) {
+            throw new IllegalArgumentException(result == null ? "文章服务暂不可用" : result.getMsg());
+        }
+        return new Result(Map.of("articleId", draft.getArticleId(), "status", result.getData()), null);
+    }
+}

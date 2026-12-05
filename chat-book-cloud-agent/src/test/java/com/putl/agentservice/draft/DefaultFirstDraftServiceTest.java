@@ -113,6 +113,9 @@ class DefaultFirstDraftServiceTest {
     @Mock
     private DraftEvidenceReviewTask evidenceTask;
 
+    @Mock
+    private com.putl.agentservice.tool.ToolExecutor tools;
+
     private final Map<Key, ArticleDraftResult> checkpointRows = new HashMap<>();
     private DraftGenerationRegistry activeDraftGenerationRegistry;
     private DefaultFirstDraftService service;
@@ -140,7 +143,7 @@ class DefaultFirstDraftServiceTest {
                         checkpointRows.putIfAbsent(key, draft);
                     }
                 }, new SectionContentReview(sectionEngine, evidenceTask)),
-                directExecutor);
+                tools, directExecutor);
 
         org.mockito.Mockito.lenient().when(sectionEngine.execute(eq(evidenceTask), any(ModelTaskContext.class), isNull(), any()))
                 .thenReturn(new AiInvocationResult<>(new Assessment(List.of(), true, "覆盖节目标"), 1, 1, 1, "test"));
@@ -159,8 +162,23 @@ class DefaultFirstDraftServiceTest {
                 .thenReturn(NotebookSummary.builder().build());
     }
 
-    @Test
-    void generateDraftByWebSocketShouldStreamAndPublishDoneEvent() {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void generateDraftByWebSocketShouldStreamAndPublishDoneEvent(boolean toolRun) {
+        GenerateDraftRequest request = new GenerateDraftRequest();
+        request.setSessionId(11);
+        String goal = toolRun ? "Markdown 计划主题" : "已确认目标";
+        if (toolRun) {
+            request.setApprovalId("draft-approval");
+            when(tools.approvedDraftMaterial("1", request)).thenReturn(
+                    new WritingPlan(goal, "", List.of("结构"), null, null, null));
+            when(writingPlans.commitToolFirstDraft(eq(11), eq("1"), any())).thenAnswer(invocation -> {
+                Supplier<CreateDraftResponse> create = invocation.getArgument(2);
+                return new WritingPlanService.DraftCommit(101, create.get());
+            });
+        } else {
+            request.setPlanVersion(2);
+        }
         when(agentSceneRouter.draftGeneratedDecision(any(NotebookSummary.class))).thenReturn(SceneDecision.builder()
                 .currentScene(AgentSceneType.DRAFT)
                 .nextScene(AgentSceneType.EDIT)
@@ -174,7 +192,7 @@ class DefaultFirstDraftServiceTest {
         doAnswer(invocation -> {
             @SuppressWarnings("unchecked")
             ModelTaskContext context = invocation.getArgument(0);
-            org.junit.jupiter.api.Assertions.assertEquals("已确认目标", context.getWritingPlan().goal());
+            assertEquals(goal, context.getWritingPlan().goal());
             org.junit.jupiter.api.Assertions.assertNull(context.getMessages());
             org.junit.jupiter.api.Assertions.assertTrue(context.getRuntimeInstructions().contains("写作状态"));
             Consumer<String> chunkConsumer = invocation.getArgument(1, Consumer.class);
@@ -196,10 +214,14 @@ class DefaultFirstDraftServiceTest {
                 .versionNo(1)
                 .build()));
 
-        GenerateDraftRequest request = new GenerateDraftRequest();
-        request.setSessionId(11);
-        request.setPlanVersion(2);
         service.generateDraftByWebSocket("1", request);
+
+        if (toolRun) {
+            verify(writingPlans, never()).requireConfirmedPlan(any(), any());
+            verify(writingPlans, never()).commitFirstDraft(any(), any(), any(), any());
+            verify(articleClient).createDraft(org.mockito.ArgumentMatchers.argThat(
+                    draft -> Integer.valueOf(0).equals(draft.getSourcePlanVersion())));
+        }
 
         ArgumentCaptor<Object> payloadCaptor = ArgumentCaptor.forClass(Object.class);
         verify(messagePublisher, atLeastOnce()).sendToUser(org.mockito.ArgumentMatchers.eq("1"), payloadCaptor.capture());

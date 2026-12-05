@@ -18,11 +18,9 @@ public class PlanDocumentService {
     }
 
     public Document current(Integer sessionId, String userId) {
-        var session = plans.requireOwnedSession(sessionId, userId);
+        plans.requireOwnedSession(sessionId, userId);
         var document = documents.current(sessionId);
-        if (document != null) return document;
-        var legacy = plans.snapshot(session);
-        return new Document(0, legacy.plan() == null ? "" : render(legacy.plan()));
+        return document == null ? new Document(0, "") : document;
     }
 
     @Transactional

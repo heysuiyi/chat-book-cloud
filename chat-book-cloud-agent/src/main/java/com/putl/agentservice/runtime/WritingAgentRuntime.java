@@ -110,7 +110,7 @@ public class WritingAgentRuntime {
     /**
      * 执行显式发起的首稿生成任务。
      *
-     * @param plan 调用方已校验版本的冻结计划。它是本次首稿的唯一素材输入
+     * @param plan 调用方准备的写作素材快照，可取自当前计划文档
      * @param chunkConsumer 模型增量的接收方，为空时使用同步请求
      * @param control 当前任务的取消信号
      * @return 待服务层校验并保存的完整草稿数据
@@ -121,7 +121,7 @@ public class WritingAgentRuntime {
                                                                 StreamingControl control) {
         return modelTasks.generateDraft(ModelTaskContext.builder()
                 .writingPlan(plan)
-                .runtimeInstructions("当前为写作状态，本轮任务为首稿生成。按已确认的计划完成文章，保留其目标、"
+                .runtimeInstructions("当前为写作状态，本轮任务为首稿生成。参考本次计划或写作素材完成文章，保留其目标、"
                         + "目标读者、结构和风格。待确认问题不得写成确定的事实。使用任务指定的 JSON 格式。")
                 .build(), chunkConsumer, control);
     }

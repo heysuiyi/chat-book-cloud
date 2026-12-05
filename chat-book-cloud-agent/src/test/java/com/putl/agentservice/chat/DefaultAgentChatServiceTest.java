@@ -2,7 +2,8 @@ package com.putl.agentservice.chat;
 
 import com.putl.agentservice.notebook.WritingPlanService;
 import com.putl.agentservice.tool.ToolExecutor;
-import com.putl.agentservice.tool.ToolRegistry;
+import com.putl.agentservice.tool.DraftTools;
+import com.putl.agentservice.tool.PlanTools;
 import com.putl.agentservice.client.ModelTaskGateway;
 import com.putl.agentservice.client.engine.response.ModelResponseParser;
 import com.putl.agentservice.runtime.WritingAgentRuntime;
@@ -158,8 +159,8 @@ class DefaultAgentChatServiceTest {
         when(modelTaskGateway.chat(any(ModelTaskContext.class), any(), any(StreamingControl.class)))
                 .thenReturn(new AiInvocationResult<>(AgentAssistantMessage.builder()
                         .messageType(AgentMessageTypeConstants.ARTICLE_OUTLINE).planProposal(plan).build(), 1, 1, 1, "test"));
-        var call = new AgentAssistantMessage.DraftToolCall(ToolRegistry.SAVE_WRITING_PLAN, plan);
-        when(tools.propose(call, "u-1", 101, 0, null)).thenReturn(
+        var call = new AgentAssistantMessage.DraftToolCall(PlanTools.SAVE_WRITING_PLAN, plan);
+        when(tools.propose(call, "u-1", 101)).thenReturn(
                 new ToolExecutor.DraftProposal("plan-approval", call.name(), "保存写作计划", 101, plan));
         var request = new AgentChatRequest();
         request.setSessionId(101);
@@ -201,7 +202,7 @@ class DefaultAgentChatServiceTest {
 
     @Test
     void deliversOnlyTheServerBoundToolApprovalInTheCompletedMessage() {
-        String tool = ToolRegistry.START_ARTICLE_DRAFT;
+        String tool = DraftTools.START_ARTICLE_DRAFT;
         var plan = new WritingPlan("城市骑行", "", List.of("路线选择"), null, null, null);
         when(writingPlans.snapshot(any(AgentSessionDO.class))).thenReturn(new WritingNotebook(NotebookMode.CHAT, 4, plan));
         String reply = """
@@ -211,7 +212,7 @@ class DefaultAgentChatServiceTest {
                 """;
         when(modelTaskGateway.chat(any(ModelTaskContext.class), any(), any(StreamingControl.class)))
                 .thenReturn(new AiInvocationResult<>(new ModelResponseParser().parseConversation(reply), 1, 1, 1, "test"));
-        when(tools.propose(new AgentAssistantMessage.DraftToolCall(tool, null), "u-1", 101, 4, plan))
+        when(tools.propose(new AgentAssistantMessage.DraftToolCall(tool, null), "u-1", 101))
                 .thenReturn(new ToolExecutor.DraftProposal("server-approval", tool, "生成文章草稿", 101, plan));
         var request = new AgentChatRequest();
         request.setSessionId(101);
@@ -292,7 +293,7 @@ class DefaultAgentChatServiceTest {
         when(writingPlans.requireOwnedSession(anyInt(), org.mockito.ArgumentMatchers.nullable(String.class)))
                 .thenReturn(AgentSessionDO.builder().id(101).userId(7).targetDraftId(24).build());
         when(articleClient.getDraftDetail(24)).thenReturn(CommonResult.success(DraftDetailDTO.builder()
-                .draftId(24).userId(7).currentVersionNo(4).content("原稿结论。").build()));
+                .draftId(24).userId(7).currentVersionNo(4).status("DRAFT").content("原稿结论。").build()));
         when(modelTaskGateway.chat(any(ModelTaskContext.class), any(), any(StreamingControl.class))).thenAnswer(call -> {
             ModelTaskContext context = call.getArgument(0);
             java.util.function.Consumer<String> chunks = call.getArgument(1);
@@ -358,13 +359,15 @@ class DefaultAgentChatServiceTest {
                 .messageType(AgentMessageTypeConstants.READ_CURRENT_DRAFT).build(), 1, 1, 1, "test");
     }
 
-    @Test
-    void excludesAnUnownedDraftFromModelContextAndRejectsItsProposal() {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void excludesDeletedOrUnownedDraftsFromModelContextAndRejectsTheirProposals(boolean deleted) {
         when(writingPlans.snapshot(any(AgentSessionDO.class))).thenReturn(new WritingNotebook(NotebookMode.WRITING, 2, null));
         when(writingPlans.requireOwnedSession(anyInt(), org.mockito.ArgumentMatchers.nullable(String.class)))
                 .thenReturn(AgentSessionDO.builder().id(101).userId(7).targetDraftId(24).build());
         when(articleClient.getDraftDetail(24)).thenReturn(CommonResult.success(DraftDetailDTO.builder()
-                .draftId(24).userId(8).currentVersionNo(4).content("其他作者的草稿").build()));
+                .draftId(24).userId(deleted ? 7 : 8).currentVersionNo(4)
+                .status(deleted ? "DELETED" : "DRAFT").content("不可读取的草稿").build()));
         when(modelTaskGateway.chat(any(ModelTaskContext.class), any(), any(StreamingControl.class))).thenAnswer(call -> {
             ModelTaskContext context = call.getArgument(0);
             if (context.getDraftReadObservation() == null) {
@@ -379,8 +382,7 @@ class DefaultAgentChatServiceTest {
         AgentChatRequest request = new AgentChatRequest();
         request.setSessionId(101);
         request.setContent("用项目资料修订结论。");
-        when(tools.propose(any(), org.mockito.ArgumentMatchers.isNull(), org.mockito.ArgumentMatchers.eq(101),
-                org.mockito.ArgumentMatchers.eq(2), org.mockito.ArgumentMatchers.isNull()))
+        when(tools.propose(any(), org.mockito.ArgumentMatchers.isNull(), org.mockito.ArgumentMatchers.eq(101)))
                 .thenThrow(new IllegalArgumentException("当前稿件无法读取或没有访问权限"));
 
         var response = service.chat(request);
@@ -417,7 +419,7 @@ class DefaultAgentChatServiceTest {
                 .thenReturn(AgentSessionDO.builder().id(101).userId(7).targetDraftId(24).sceneType(AgentSceneType.EDIT).build());
         if (requestedRead) {
             when(articleClient.getDraftDetail(24)).thenReturn(CommonResult.success(DraftDetailDTO.builder()
-                    .draftId(24).userId(7).currentVersionNo(4).build()));
+                    .draftId(24).userId(7).currentVersionNo(4).status("DRAFT").build()));
         }
         when(modelTaskGateway.chat(any(ModelTaskContext.class), any(), any(StreamingControl.class))).thenAnswer(call -> {
             ModelTaskContext context = call.getArgument(0);
@@ -431,8 +433,8 @@ class DefaultAgentChatServiceTest {
         AgentChatRequest request = new AgentChatRequest();
         request.setSessionId(101);
         request.setContent("按项目资料重写结论，保留时延条件");
-        var call = new AgentAssistantMessage.DraftToolCall(ToolRegistry.PROJECT_REVISION, null, request.getContent());
-        when(tools.propose(call, "u-1", 101, 2, null)).thenReturn(new ToolExecutor.DraftProposal(
+        var call = new AgentAssistantMessage.DraftToolCall(DraftTools.PROJECT_REVISION, null, request.getContent());
+        when(tools.propose(call, "u-1", 101)).thenReturn(new ToolExecutor.DraftProposal(
                 "project-approval", call.name(), "使用项目资料改稿", 101, null, 4, request.getContent(),
                 null, 2, null, null, null, null, null, null));
 
@@ -465,8 +467,7 @@ class DefaultAgentChatServiceTest {
         AgentChatRequest request = new AgentChatRequest();
         request.setSessionId(101);
         request.setContent("按资料修订");
-        when(tools.propose(any(), org.mockito.ArgumentMatchers.isNull(), org.mockito.ArgumentMatchers.eq(101),
-                org.mockito.ArgumentMatchers.eq(0), org.mockito.ArgumentMatchers.isNull()))
+        when(tools.propose(any(), org.mockito.ArgumentMatchers.isNull(), org.mockito.ArgumentMatchers.eq(101)))
                 .thenThrow(new IllegalArgumentException("当前会话尚未关联草稿"));
 
         var response = service.chat(request);

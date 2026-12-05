@@ -1,6 +1,8 @@
 package com.putl.agentservice.chat;
 
 import com.putl.agentservice.tool.ToolExecutor;
+import com.putl.agentservice.tool.DraftTools;
+import com.putl.agentservice.tool.PlanTools;
 import com.putl.agentservice.tool.ToolRegistry;
 
 import com.putl.agentservice.notebook.WritingPlanService;
@@ -207,7 +209,7 @@ public class DefaultAgentChatService implements AgentChatService {
                 if (request.getInteractionResponse() != null) {
                     throw new IllegalArgumentException("工具请求缺少必要参数");
                 }
-                toolProposal = tools.propose(call, userId, session.getId(), writingNotebook.planVersion(), writingNotebook.plan());
+                toolProposal = tools.propose(call, userId, session.getId());
                 reply = AgentAssistantMessage.builder().messageType(AgentMessageTypeConstants.TOOL_APPROVAL)
                         .content(reply.getContent()).build();
             } catch (IllegalArgumentException ex) {
@@ -579,10 +581,11 @@ public class DefaultAgentChatService implements AgentChatService {
             return null;
         }
         DraftDetailDTO draft = draftResult.getData();
-        // 归属核验先于模型上下文装配，也保护以草稿为基础的后续动作。
+        // 兼容的内部读取与工具目录共用可读状态，避免已删除稿件进入模型上下文。
         return draft != null && Objects.equals(draft.getDraftId(), session.getTargetDraftId())
                 && session.getUserId() != null && Objects.equals(draft.getUserId(), session.getUserId())
                 && draft.getCurrentVersionNo() != null && draft.getCurrentVersionNo() > 0
+                && ToolRegistry.DraftState.fromArticleStatus(draft.getStatus()).isReadable()
                 ? draft : null;
     }
 
@@ -608,11 +611,11 @@ public class DefaultAgentChatService implements AgentChatService {
         return switch (defaultText(reply.getMessageType())) {
             case AgentMessageTypeConstants.TOOL_CALL -> reply.getToolCall();
             case AgentMessageTypeConstants.ARTICLE_OUTLINE -> new AgentAssistantMessage.DraftToolCall(
-                    ToolRegistry.SAVE_WRITING_PLAN, reply.getPlanProposal());
+                    PlanTools.SAVE_WRITING_PLAN, reply.getPlanProposal());
             case AgentMessageTypeConstants.FIRST_DRAFT_PROPOSAL -> new AgentAssistantMessage.DraftToolCall(
-                    ToolRegistry.START_ARTICLE_DRAFT, null);
+                    DraftTools.START_ARTICLE_DRAFT, null);
             case AgentMessageTypeConstants.PROJECT_CANDIDATE -> new AgentAssistantMessage.DraftToolCall(
-                    ToolRegistry.PROJECT_REVISION, null, instruction);
+                    DraftTools.PROJECT_REVISION, null, instruction);
             default -> null;
         };
     }

@@ -150,34 +150,6 @@ public class WritingPlanService {
         return notebook.plan();
     }
 
-    /** 原子保存并确认作者已看过的工具计划。重复提交同一计划可以恢复编辑器跳转。 */
-    public int freezeApprovedDraftPlan(String userId, Integer sessionId, int baseVersion, WritingPlan plan) {
-        AgentSessionDO session = requireOwnedSession(sessionId, userId);
-        WritingNotebook current = snapshot(session);
-        int approvedVersion = baseVersion + 1;
-        if (current.mode() == NotebookMode.WRITING && current.planVersion() == approvedVersion
-                && Objects.equals(current.plan(), plan)) {
-            return approvedVersion;
-        }
-        if (plan == null || plan.goal().isBlank() || plan.outline().isEmpty() || session.getTargetDraftId() != null
-                || current.planVersion() != baseVersion) {
-            throw new IllegalArgumentException("写作计划已经变化，请重新发起创作");
-        }
-        int changed = sessions.update(null, Wrappers.<AgentSessionDO>lambdaUpdate()
-                .eq(AgentSessionDO::getId, sessionId)
-                .eq(AgentSessionDO::getNotebookMode, current.mode())
-                .ne(AgentSessionDO::getStatus, AgentSessionStatus.DELETED)
-                .isNull(AgentSessionDO::getTargetDraftId)
-                .eq(AgentSessionDO::getPlanVersion, baseVersion)
-                .set(AgentSessionDO::getWritingPlan, JsonUtil.toJsonString(plan))
-                .set(AgentSessionDO::getPlanVersion, approvedVersion)
-                .set(AgentSessionDO::getNotebookMode, NotebookMode.WRITING));
-        if (changed == 0 && !Objects.equals(plan, requireConfirmedPlan(requireOwnedSession(sessionId, userId), approvedVersion))) {
-            throw new IllegalArgumentException("写作计划已经变化，请重新发起创作");
-        }
-        return approvedVersion;
-    }
-
     /**
      * 串行提交首稿关联。模型调用应在事务外完成；仅在提交过程中锁定会话。
      * 竞争请求发现首稿已关联时直接复用该草稿。远端写入异常交由调用方报告。
@@ -191,14 +163,29 @@ public class WritingPlanService {
     @Transactional
     public DraftCommit commitFirstDraft(Integer sessionId, String userId, Integer planVersion,
                                                  Supplier<CreateDraftResponse> createDraft) {
-        AgentSessionDO session = requireOwner(sessions.selectOne(Wrappers.<AgentSessionDO>lambdaQuery()
-                .eq(AgentSessionDO::getId, sessionId).last("FOR UPDATE")), userId);
+        AgentSessionDO session = lockOwnedSession(sessionId, userId);
         requireConfirmedPlan(session, planVersion);
+        return bindFirstDraft(session, createDraft);
+    }
+
+    /** 工具的首次落稿只提交稿件关联，生成素材保存在本次工具授权里。 */
+    @Transactional
+    public DraftCommit commitToolFirstDraft(Integer sessionId, String userId, Supplier<CreateDraftResponse> createDraft) {
+        return bindFirstDraft(lockOwnedSession(sessionId, userId), createDraft);
+    }
+
+    private AgentSessionDO lockOwnedSession(Integer sessionId, String userId) {
+        return requireOwner(sessions.selectOne(Wrappers.<AgentSessionDO>lambdaQuery()
+                .eq(AgentSessionDO::getId, sessionId).last("FOR UPDATE")), userId);
+    }
+
+    private DraftCommit bindFirstDraft(AgentSessionDO session, Supplier<CreateDraftResponse> createDraft) {
         if (session.getTargetDraftId() != null) {
             return new DraftCommit(session.getTargetDraftId(), null);
         }
         CreateDraftResponse draft = createDraft.get();
-        sessions.updateById(AgentSessionDO.builder().id(sessionId).targetDraftId(draft.getDraftId()).build());
+        sessions.updateById(AgentSessionDO.builder().id(session.getId()).targetDraftId(draft.getDraftId())
+                .targetArticleId(draft.getArticleId()).notebookMode(NotebookMode.WRITING).build());
         return new DraftCommit(draft.getDraftId(), draft);
     }
 

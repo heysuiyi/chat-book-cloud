@@ -1,5 +1,7 @@
 package com.putl.agentservice.tool;
 
+import com.putl.agentservice.tool.ToolRegistry.DraftState;
+import com.putl.agentservice.tool.ToolRegistry.Resources;
 import org.junit.jupiter.api.Test;
 
 import java.util.Set;
@@ -7,6 +9,8 @@ import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ToolRegistryTest {
@@ -14,19 +18,35 @@ class ToolRegistryTest {
 
     @Test
     void limitsTheModelCatalogToResourcesInTheCurrentWorkspace() {
-        assertEquals(Set.of("list_article_drafts", "save_writing_plan", "start_article_draft"), names(false, "EMPTY"));
-        var draft = names(true, "DRAFT");
+        assertEquals(Set.of("save_writing_plan", "start_article_draft"), names(new Resources(false, DraftState.UNBOUND, false)));
+        var draft = names(new Resources(true, DraftState.DRAFT, true));
         assertTrue(draft.containsAll(Set.of("open_draft_editor", "read_writing_plan", "delete_article_draft", "publish_article_draft")));
         assertFalse(draft.contains("start_article_draft"));
         assertFalse(draft.contains("list_published_articles"));
-        var published = names(true, "PUBLISHED");
-        assertTrue(published.containsAll(Set.of("list_published_articles", "unpublish_article")));
-        assertFalse(published.contains("delete_article_draft"));
-        assertFalse(published.contains("open_draft_editor"));
+        assertEquals(Set.of("save_writing_plan", "read_writing_plan", "read_article_draft", "unpublish_article"),
+                names(new Resources(true, DraftState.PUBLISHED, true)));
+        assertEquals(Set.of("save_writing_plan", "read_article_draft"),
+                names(new Resources(false, DraftState.PENDING_REVIEW, true)));
+        assertEquals(Set.of("save_writing_plan", "read_article_draft", "open_draft_editor", "publish_article_draft"),
+                names(new Resources(false, DraftState.UNPUBLISHED, true)));
+        assertEquals(Set.of("save_writing_plan"), names(new Resources(false, DraftState.DELETED, true)));
+        assertEquals(Set.of("save_writing_plan"), names(new Resources(false, DraftState.UNAVAILABLE, false)));
     }
 
-    private Set<String> names(boolean plan, String status) {
-        return registry.definitions(new ToolRegistry.Resources(plan, status)).stream()
+    @Test
+    void requiresTheSameResourcesForModelExposureAndToolCalls() {
+        var draftWithoutArticle = new Resources(false, DraftState.DRAFT, false);
+
+        assertDoesNotThrow(() -> registry.requireAvailable(DraftTools.READ_DRAFT, draftWithoutArticle));
+        assertFalse(names(draftWithoutArticle).contains(EditorTools.OPEN_DRAFT_EDITOR));
+        assertThrows(IllegalArgumentException.class,
+                () -> registry.requireAvailable(EditorTools.OPEN_DRAFT_EDITOR, draftWithoutArticle));
+        assertThrows(IllegalArgumentException.class, () -> registry.require("list_article_drafts"));
+        assertThrows(IllegalArgumentException.class, () -> registry.require("list_published_articles"));
+    }
+
+    private Set<String> names(Resources resources) {
+        return registry.definitions(resources).stream()
                 .map(ToolRegistry.Definition::name).collect(Collectors.toSet());
     }
 }
