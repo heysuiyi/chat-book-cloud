@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { mount, flushPromises } from '@vue/test-utils';
+import { mount, flushPromises, DOMWrapper } from '@vue/test-utils';
 import { createPinia } from 'pinia';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import ModelPicker from './ModelPicker.vue';
@@ -29,6 +29,7 @@ describe('Agent model and thinking control', () => {
         const pinia = createPinia();
         const picker = mount(ModelPicker, { global: { plugins: [pinia], stubs: { Teleport: true } } });
         const store = useAgentModelsStore(pinia);
+        store.select('deepseek', 'deepseek-flash');
 
         await picker.get('.model-trigger').trigger('click');
         await flushPromises();
@@ -40,9 +41,9 @@ describe('Agent model and thinking control', () => {
         await picker.get('.model-heading').trigger('click');
         await flushPromises();
         expect(picker.get('[role="dialog"]').attributes('aria-label')).toBe('选择模型');
-        await picker.get('input[type="search"]').setValue('OpenAI');
-        expect(picker.findAll('.model-item').map(item => item.text())).toEqual(['GPT 5.4']);
-        await picker.get('.model-item').trigger('click');
+        const options = picker.findAll('.model-item');
+        expect(options.map(item => item.text())).toEqual(['DeepSeek Flash', 'GPT 5.4']);
+        await options[1].trigger('click');
 
         expect(picker.get('[role="dialog"]').attributes('aria-label')).toBe('思考强度');
         expect(picker.get('.model-heading').text()).toContain('GPT 5.4');
@@ -109,14 +110,46 @@ describe('Agent model and thinking control', () => {
         expect(store.addManualModel('deepseek', 'unpublished-model')).toBe(false);
     });
 
-    it('sends explicit Auto only when chosen from a managed model directory', async () => {
+    it('defaults to Auto with a flat picker and keeps a saved fixed model across reloads', async () => {
         const store = useAgentModelsStore(createPinia());
-        api.providers.mockResolvedValue({ defaultProviderId: 'deepseek', managed: true, providers: [] });
-        await store.ensureProviders(true);
-        expect(store.requestSelection).toBeUndefined();
-        store.selectAuto();
         expect(store.requestSelection).toEqual({ mode: 'AUTO' });
-        store.select('deepseek', 'deepseek-chat');
-        expect(store.requestSelection).toEqual({ providerId: 'deepseek', modelId: 'deepseek-chat', effort: null });
+        const directory = await api.providers();
+        api.providers.mockResolvedValue({ ...directory, managed: true });
+        const pinia = createPinia();
+        const picker = mount(ModelPicker, {
+            attachTo: document.body,
+            global: { plugins: [pinia] }
+        });
+        const dialog = () => new DOMWrapper(document.querySelector('.model-popover'));
+        const preferences = useAgentModelsStore(pinia);
+        expect(picker.get('.model-trigger-label').text()).toBe('自动选择');
+        await picker.get('.model-trigger').trigger('click');
+        await dialog().get('.model-heading').trigger('click');
+        await flushPromises();
+
+        const options = dialog().findAll('.model-item');
+        expect(options.map(item => item.text())).toEqual(['自动选择', 'DeepSeek Flash', 'GPT 5.4']);
+        expect(options[0].attributes('aria-pressed')).toBe('true');
+        expect(dialog().find('input[type="search"]').exists()).toBe(false);
+        expect(dialog().text()).not.toContain('服务端默认');
+        expect(dialog().find('.provider-label').exists()).toBe(false);
+        expect(document.activeElement).toBe(dialog().get('.model-back').element);
+
+        await options[2].trigger('click');
+        expect(useAgentModelsStore(createPinia()).requestSelection).toEqual({
+            providerId: 'openai', modelId: 'gpt-5.4', effort: null
+        });
+        await dialog().get('.model-heading').trigger('click');
+        await dialog().get('.model-item').trigger('click');
+        expect(preferences.requestSelection).toEqual({ mode: 'AUTO' });
+        expect(useAgentModelsStore(createPinia()).requestSelection).toEqual({ mode: 'AUTO' });
+        picker.unmount();
+    });
+
+    it('uses the server fallback with an old directory that lacks Auto support', async () => {
+        const store = useAgentModelsStore(createPinia());
+        await store.ensureProviders();
+        expect(store.canSelectAuto).toBe(false);
+        expect(store.requestSelection).toBeUndefined();
     });
 });

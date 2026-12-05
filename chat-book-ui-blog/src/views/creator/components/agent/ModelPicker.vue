@@ -37,34 +37,22 @@
 
                 <template v-else>
                     <div class="model-menu-title">
-                        <button type="button" class="model-back" aria-label="返回思考强度" @click="backToEffort">
+                        <button ref="backButton" type="button" class="model-back" aria-label="返回思考强度" @click="backToEffort">
                             <ChevronLeft :size="16" aria-hidden="true" />
                         </button>
                         <span>选择模型</span>
                     </div>
-                    <label class="model-search">
-                        <Search :size="16" aria-hidden="true" />
-                        <input ref="search" v-model="query" type="search" placeholder="搜索模型或厂商" aria-label="搜索模型或厂商" />
-                    </label>
-
                     <div class="model-list" aria-label="可选模型">
-                        <button v-if="showAuto" type="button" class="model-item" :aria-pressed="store.auto" @click="chooseAuto">
+                        <button v-if="store.canSelectAuto" type="button" class="model-item" :aria-pressed="store.auto" @click="chooseAuto">
                             <span>自动选择</span><Check v-if="store.auto" :size="15" aria-hidden="true" />
                         </button>
-                        <button v-if="showDefault" type="button" class="model-item" :aria-pressed="!store.selection && !store.auto" @click="choose()">
-                            <span>服务端默认</span><Check v-if="!store.selection && !store.auto" :size="15" aria-hidden="true" />
+                        <button v-for="{ provider, model } in options" :key="provider.id + ':' + model.id" type="button" class="model-item"
+                            :disabled="!provider.configured" :aria-pressed="isSelected(provider.id, model.id)" @click="choose(provider.id, model.id)">
+                            <span>{{ displayModelName(model) }}</span>
+                            <Check v-if="isSelected(provider.id, model.id)" :size="15" aria-hidden="true" />
                         </button>
-                        <div v-for="{ provider, models } in groups" :key="provider.id" class="model-group">
-                            <p class="provider-label">{{ provider.label }}<span v-if="!provider.configured"> · 未配置密钥</span></p>
-                            <button v-for="model in models" :key="model.id" type="button" class="model-item"
-                                :disabled="!provider.configured" :aria-pressed="isSelected(provider.id, model.id)" @click="choose(provider.id, model.id)">
-                                <span>{{ displayModelName(model) }}</span>
-                                <Check v-if="isSelected(provider.id, model.id)" :size="15" aria-hidden="true" />
-                            </button>
-                            <p v-if="store.loadingCatalogs[provider.id]" class="model-status" role="status">正在读取模型目录…</p>
-                        </div>
-                        <p v-if="store.loadingProviders" class="model-status" role="status">正在读取模型厂商…</p>
-                        <p v-else-if="!loadingCatalogs && !showDefault && !showAuto && !groups.length" class="model-status" role="status">没有匹配的模型</p>
+                        <p v-if="store.loadingProviders || loadingCatalogs" class="model-status" role="status">正在读取模型目录…</p>
+                        <p v-else-if="!options.length && !store.catalogError" class="model-status" role="status">暂无可选模型</p>
                     </div>
                     <p v-if="store.catalogError" class="model-status" role="status">{{ store.catalogError }}</p>
                 </template>
@@ -79,18 +67,16 @@ import Check from '@lucide/vue/dist/esm/icons/check.mjs';
 import ChevronDown from '@lucide/vue/dist/esm/icons/chevron-down.mjs';
 import ChevronLeft from '@lucide/vue/dist/esm/icons/chevron-left.mjs';
 import ChevronRight from '@lucide/vue/dist/esm/icons/chevron-right.mjs';
-import Search from '@lucide/vue/dist/esm/icons/search.mjs';
 import Zap from '@lucide/vue/dist/esm/icons/zap.mjs';
 import { useAgentModelsStore } from '@/store/agentModels.js';
 
 const store = useAgentModelsStore();
 const open = ref(false);
 const showingModels = ref(false);
-const query = ref('');
 const root = ref(null);
 const trigger = ref(null);
 const modelHeading = ref(null);
-const search = ref(null);
+const backButton = ref(null);
 const popover = ref(null);
 const position = ref({});
 const modelName = computed(() => store.auto ? '自动选择' : displayModelName(store.activeModel));
@@ -100,19 +86,12 @@ const effortProgress = computed(() => effortIndex.value / (store.supportedEffort
 const effortStatus = computed(() => {
     if (store.catalogError) return store.catalogError;
     if (store.loadingProviders || loadingCatalogs.value) return '正在读取模型设置…';
-    if (store.auto) return store.managedDirectory ? '根据任务和厂商可用名额选择模型' : '自动选择暂不可用';
+    if (store.auto) return '根据任务和厂商可用名额选择模型';
     return store.activeModel ? '使用厂商默认思考设置' : '请选择模型';
 });
-const searchTerm = computed(() => query.value.trim().toLowerCase());
-const showDefault = computed(() => '默认 服务端 default'.includes(searchTerm.value));
-const showAuto = computed(() => store.managedDirectory && '自动选择 auto'.includes(searchTerm.value));
 const loadingCatalogs = computed(() => Object.keys(store.loadingCatalogs).length > 0);
-const groups = computed(() => store.providers.map(provider => {
-    const matchesProvider = `${provider.label} ${provider.id}`.toLowerCase().includes(searchTerm.value);
-    const models = store.modelsFor(provider.id).filter(model =>
-        matchesProvider || `${displayModelName(model)} ${model.id}`.toLowerCase().includes(searchTerm.value));
-    return { provider, models };
-}).filter(({ models }) => models.length || !searchTerm.value));
+const options = computed(() => store.providers.flatMap(provider =>
+    store.modelsFor(provider.id).map(model => ({ provider, model }))));
 const labels = { '': '默认', none: '关闭', minimal: '极低', low: '低', medium: '中', high: '高', xhigh: '很高', max: '最大' };
 
 function displayModelName(model) {
@@ -166,14 +145,9 @@ function toggle() {
 
 function openModels() {
     showingModels.value = true;
-    query.value = '';
     positionPopover();
     store.loadSelectableCatalogs();
-    nextTick(() => {
-        const firstControl = window.matchMedia?.('(pointer: coarse)').matches
-            ? popover.value?.querySelector('.model-back') : search.value;
-        firstControl?.focus();
-    });
+    nextTick(() => backButton.value?.focus());
 }
 
 function backToEffort() {
@@ -196,7 +170,7 @@ function handleEscape(event) {
 }
 
 function choose(providerId, modelId) {
-    if (providerId ? !isSelected(providerId, modelId) : store.selection || store.auto) store.select(providerId, modelId);
+    if (!isSelected(providerId, modelId)) store.select(providerId, modelId);
     backToEffort();
 }
 
@@ -262,7 +236,7 @@ onBeforeUnmount(() => {
     display: flex; flex: 1; min-width: 0; align-items: center; justify-content: center; gap: 4px;
     padding-inline-end: 20px;
 }
-.model-heading-icon, .model-heading-effort, .model-heading-arrow, .provider-label, .model-status { color: var(--picker-muted); }
+.model-heading-icon, .model-heading-effort, .model-heading-arrow, .model-status { color: var(--picker-muted); }
 .model-heading svg, .model-heading-effort { flex-shrink: 0; }
 .model-heading:hover, .model-back:hover, .model-item:hover, .model-item[aria-pressed="true"] { background: var(--picker-hover); }
 .effort-slider {
@@ -304,15 +278,7 @@ onBeforeUnmount(() => {
 }
 .model-menu-title { display: flex; align-items: center; gap: .35rem; font-size: .84rem; font-weight: 600; }
 .model-back { min-height: 28px; padding-inline: 5px; border-radius: 6px; }
-.model-search {
-    display: flex; align-items: center; gap: .5rem; padding: 0 .55rem; margin-top: .4rem;
-    border: 1px solid var(--border-color-base); border-radius: 8px;
-}
-.model-search input {
-    width: 100%; min-width: 0; min-height: 36px; padding: 0; border: 0; outline: none;
-    background: transparent; color: inherit; font: inherit; font-size: max(16px, .85rem);
-}
-.model-search:focus-within, .effort-input:focus-visible, .model-heading:focus-visible,
+.effort-input:focus-visible, .model-heading:focus-visible,
 .model-back:focus-visible, .model-item:focus-visible {
     outline: 2px solid var(--color-primary-active); outline-offset: 2px;
 }
@@ -324,5 +290,5 @@ onBeforeUnmount(() => {
 }
 .model-item span { overflow-wrap: anywhere; }
 .model-item:disabled { opacity: .55; cursor: default; }
-.provider-label, .model-status { margin: .45rem .55rem .2rem; font-size: .75rem; }
+.model-status { margin: .45rem .55rem .2rem; font-size: .75rem; }
 </style>

@@ -53,7 +53,7 @@ watch(
 
 onMounted(() => {
     modelPreferences.ensureProviders().then(() => {
-        const providerId = modelPreferences.selection?.providerId || modelPreferences.defaultProviderId;
+        const providerId = modelPreferences.activeProvider?.id;
         if (providerId) modelPreferences.loadCatalog(providerId);
     });
     store.refreshSessionHistory();
