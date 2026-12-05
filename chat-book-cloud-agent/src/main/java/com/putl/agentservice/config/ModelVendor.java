@@ -7,7 +7,8 @@ public enum ModelVendor {
     MINIMAX("MiniMax", false),
     DEEPSEEK("DeepSeek", true),
     OPENAI("OpenAI", true),
-    ANTHROPIC("Anthropic", true);
+    ANTHROPIC("Anthropic", true),
+    GEMINI("Gemini", true);
 
     private final String id = name().toLowerCase(Locale.ROOT);
     private final String displayName;

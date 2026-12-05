@@ -2,6 +2,7 @@ package com.putl.agentservice.client.engine.catalog;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.putl.agentservice.client.engine.provider.GeminiApi;
 import com.putl.agentservice.config.AgentModelProperties;
 import com.putl.agentservice.config.ModelVendor;
 import org.springframework.stereotype.Service;
@@ -49,7 +50,8 @@ public class ModelCatalogService {
             throw new IllegalArgumentException("请先输入厂商 API Key");
         }
         try {
-            return new Catalog("dynamic", discover(vendor.id(), settings));
+            return new Catalog("dynamic", vendor == ModelVendor.GEMINI
+                    ? discoverGemini(settings) : discover(vendor.id(), settings));
         } catch (CatalogHttpException ex) {
             if (ex.status == 401 || ex.status == 403) throw new CatalogAccessDenied();
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "厂商模型目录请求失败（HTTP " + ex.status + "）");
@@ -74,6 +76,37 @@ public class ModelCatalogService {
     private static final class CatalogHttpException extends IOException {
         private final int status;
         private CatalogHttpException(int status) { this.status = status; }
+    }
+
+    private List<Model> discoverGemini(AgentModelProperties.Provider settings) throws IOException, InterruptedException {
+        Map<String, Model> models = new LinkedHashMap<>();
+        String pageToken = null;
+        for (int page = 0; page < 10; page++) {
+            HttpRequest request = HttpRequest.newBuilder(GeminiApi.models(settings, pageToken))
+                    .timeout(Duration.ofSeconds(8)).header("Accept", "application/json").GET().build();
+            HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() != 200) throw new CatalogHttpException(response.statusCode());
+            JsonNode payload = json.readTree(response.body());
+            if (!payload.path("models").isArray()) throw new IOException("模型目录响应无效");
+            for (JsonNode item : payload.path("models")) {
+                String id = GeminiApi.modelId(item.path("name").asText());
+                if (id == null || !supportsGeminiText(item)) continue;
+                int limit = item.path("outputTokenLimit").asInt();
+                models.putIfAbsent(id, new Model(id, item.path("displayName").asText(id), List.of(), "native",
+                        limit > 0 ? limit : null));
+            }
+            String next = payload.path("nextPageToken").asText();
+            if (next.isBlank() || next.equals(pageToken)) break;
+            pageToken = next;
+        }
+        return List.copyOf(models.values());
+    }
+
+    private static boolean supportsGeminiText(JsonNode model) {
+        for (JsonNode method : model.path("supportedGenerationMethods")) {
+            if ("generateContent".equals(method.asText())) return true;
+        }
+        return false;
     }
 
     private List<Model> discover(String provider, AgentModelProperties.Provider settings) throws IOException, InterruptedException {

@@ -76,5 +76,5 @@ CREATE TABLE IF NOT EXISTS agent_model_config_state (
 
 INSERT IGNORE INTO agent_model_provider (id, adapter_code, display_name) VALUES
     ('minimax', 'minimax', 'MiniMax'), ('deepseek', 'deepseek', 'DeepSeek'),
-    ('openai', 'openai', 'OpenAI'), ('anthropic', 'anthropic', 'Anthropic');
+    ('openai', 'openai', 'OpenAI'), ('anthropic', 'anthropic', 'Anthropic'), ('gemini', 'gemini', 'Gemini');
 INSERT IGNORE INTO agent_model_config_state (id) VALUES (1);

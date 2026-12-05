@@ -7,6 +7,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 
 import static com.putl.agentservice.configuration.channel.ModelManagementRevisions.conflict;
@@ -14,6 +15,8 @@ import static com.putl.agentservice.configuration.channel.ModelManagementRevisio
 @Service
 public class LegacyModelMigration {
     private static final String LEGACY_CHANNEL = "legacy-default";
+    private static final List<ModelVendor> LEGACY_VENDORS =
+            List.of(ModelVendor.MINIMAX, ModelVendor.DEEPSEEK, ModelVendor.OPENAI, ModelVendor.ANTHROPIC);
     private final LegacyModelConfigurationReader legacy;
     private final ModelDirectoryRepository repository;
     private final ChannelCredentials credentials;
@@ -33,7 +36,7 @@ public class LegacyModelMigration {
         if (state.managed()) throw conflict("渠道目录已启用");
         var current = repository.load();
         boolean changed = false;
-        for (ModelVendor vendor : ModelVendor.values()) {
+        for (ModelVendor vendor : LEGACY_VENDORS) {
             var source = legacy.provider(vendor.id());
             var channel = importedChannel(current, vendor.id());
             if (channel != null) {
@@ -52,7 +55,7 @@ public class LegacyModelMigration {
         var state = revisions.lock(expected);
         if (state.managed()) return state.revision();
         var directory = repository.load();
-        for (ModelVendor vendor : ModelVendor.values()) {
+        for (ModelVendor vendor : LEGACY_VENDORS) {
             var source = legacy.provider(vendor.id());
             if (source.usable()) {
                 var channel = importedChannel(directory, vendor.id());

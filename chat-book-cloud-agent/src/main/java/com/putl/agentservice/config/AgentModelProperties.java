@@ -14,6 +14,7 @@ public class AgentModelProperties {
     private Provider anthropic = new Provider("https://api.anthropic.com", "claude-sonnet-4-6");
     private Provider minimax = new Provider("https://api.minimax.io/anthropic", "MiniMax-M3.1-Flash");
     private Provider deepseek = new Provider("https://api.deepseek.com", "deepseek-flash");
+    private Provider gemini = new Provider("https://generativelanguage.googleapis.com", null);
     private Provider openai;
     private Provider codex = new Provider("https://api.openai.com", "gpt-5.4");
 
@@ -38,6 +39,7 @@ public class AgentModelProperties {
                     ? new Provider("https://api.anthropic.com", "claude-sonnet-4-6") : anthropic;
             case MINIMAX -> legacyMiniMax() && !StringUtils.hasText(minimax.getApiKey()) ? anthropic : minimax;
             case DEEPSEEK -> deepseek;
+            case GEMINI -> gemini;
         };
     }
 
