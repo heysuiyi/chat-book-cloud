@@ -76,7 +76,7 @@ it.each([false, true])('查找、查看资料和返回只切换聊天内容区�
         await list.get('li button').trigger('click');
         const draft = wrapper.get('.chat-thread textarea');
         await draft.setValue('还没发出的消息');
-        if (compact) await wrapper.get('button[aria-label="展开二级导航"]').trigger('click');
+        if (compact) await wrapper.get('button[aria-label="展开更多菜单"]').trigger('click');
         await wrapper.get(launcherSelector).trigger('click');
 
         const discovery = await vi.waitFor(() => wrapper.get('.chat-discovery-pane'));

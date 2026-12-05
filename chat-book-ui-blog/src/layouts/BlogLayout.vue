@@ -35,8 +35,8 @@ provide('workspaceAccountProfile', computed(() => navigation.value?.profile));
     --workspace-rail-width: 56px;
     --workspace-panel-width: 256px;
     --workspace-frame-gap: 0px;
-    --workspace-viewport-height: calc(100dvh - 2 * var(--workspace-frame-gap));
-    --workspace-start: var(--workspace-rail-width);
+    --workspace-bottom-inset: 0px;
+    --workspace-viewport-height: calc(100dvh - 2 * var(--workspace-frame-gap) - var(--workspace-bottom-inset));
     --workspace-rail-surface: color-mix(in srgb, var(--text-color-primary) 7%, var(--bg-color-base));
     --workspace-panel-surface: color-mix(in srgb, var(--text-color-primary) 3%, var(--bg-color-base));
     --workspace-content-surface: color-mix(in srgb, var(--bg-color-white) 30%, var(--bg-color-base));
@@ -49,10 +49,6 @@ provide('workspaceAccountProfile', computed(() => navigation.value?.profile));
 
 @media (min-width: 821px) {
     .app-layout { --workspace-frame-gap: 12px; }
-
-    .app-layout:has(.workspace-section-nav.is-open) {
-        --workspace-start: calc(var(--workspace-rail-width) + var(--workspace-panel-width));
-    }
 
     .workspace-content {
         margin: var(--workspace-frame-gap);
@@ -87,8 +83,8 @@ provide('workspaceAccountProfile', computed(() => navigation.value?.profile));
 
 @media (max-width: 820px) {
     .app-layout {
-        --workspace-rail-width: 48px;
-        --workspace-panel-width: 252px;
+        --workspace-bottom-inset: calc(56px + env(safe-area-inset-bottom));
+        padding-bottom: var(--workspace-bottom-inset);
     }
 }
 </style>
