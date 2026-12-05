@@ -6,6 +6,7 @@ import com.putl.agentservice.model.vo.NotebookSummary;
 import com.putl.agentservice.model.vo.WritingPlan;
 import com.putl.agentservice.model.vo.FirstDraftSection;
 import com.putl.agentservice.model.vo.DraftRewriteTurn;
+import com.putl.agentservice.model.vo.ProjectReadTurn;
 import com.putl.agentservice.model.dto.AgentModelSelection;
 import com.putl.agentservice.model.dto.ProposeDraftFactsRequest.Fact;
 import com.putl.agentservice.model.dto.ReviewDraftRequest.Evidence;
@@ -73,6 +74,8 @@ public class ModelTaskContext {
 
     /** 复杂改写的原稿、候选及校验意见。 */
     private final DraftRewriteTurn draftEditTurn;
+
+    private final ProjectReadTurn projectReadTurn;
 
     /** 审稿请求携带的资料摘录快照。 */
     private final List<Evidence> reviewEvidence;

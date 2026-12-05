@@ -16,6 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -36,7 +37,7 @@ class ProjectResourceReaderTest {
                 new ProjectFile("server/AGENTS.md", "后端约定"),
                 new ProjectFile(VUE_PATH, VUE_TEXT)), VUE_PATH, null, 2, VUE_TEXT.length());
 
-        MockMvcBuilders.standaloneSetup(new ProjectResourceController(reader)).build()
+        MockMvcBuilders.standaloneSetup(new ProjectResourceController(reader, mock(ProjectReadLoop.class))).build()
                 .perform(post("/agent/resources/read").contentType(MediaType.APPLICATION_JSON)
                         .content(JsonUtil.toJsonString(request)))
                 .andExpect(status().isOk())

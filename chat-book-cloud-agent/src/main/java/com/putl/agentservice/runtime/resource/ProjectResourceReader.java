@@ -19,31 +19,58 @@ public class ProjectResourceReader {
 
     /** 只读取本轮快照。项目路径是来源标识，不能访问宿主机文件系统。 */
     public ReadResult read(ReadRequest request) {
-        String projectId = request.projectId();
+        return open(request.projectId(), request.files())
+                .read(request.path(), request.expectedVersion(), request.startOffset(), request.endOffset(), Integer.MAX_VALUE);
+    }
+
+    Snapshot open(String projectId, List<ProjectFile> files) {
         if (projectId == null || projectId.isBlank()) {
             throw new IllegalArgumentException("请提供资料所属项目");
         }
-        String path = relativePath(request.path());
-        Map<String, String> files = index(request.files());
-        String content = files.get(path);
-        ResourceType type = resourceType(path);
-        if (content == null) {
-            return new ReadResult(Status.MISSING, projectId, path, type, null, null, List.of());
-        }
-        String version = version(content);
-        if (request.expectedVersion() != null && !version.equals(request.expectedVersion())) {
-            return new ReadResult(Status.CHANGED, projectId, path, type, version, null, List.of());
+        return new Snapshot(projectId, Map.copyOf(index(files)));
+    }
+
+    static final class Snapshot {
+
+        private final String projectId;
+        private final Map<String, String> files;
+
+        private Snapshot(String projectId, Map<String, String> files) {
+            this.projectId = projectId;
+            this.files = files;
         }
 
-        int start = request.startOffset() == null ? 0 : request.startOffset();
-        int end = request.endOffset() == null ? content.length() : request.endOffset();
-        if (start < 0 || end < start || end > content.length()
-                || splitsSurrogatePair(content, start) || splitsSurrogatePair(content, end)) {
-            throw new IllegalArgumentException("资料摘录范围无效，请使用原文的 UTF-16 边界");
+        List<String> paths() {
+            return files.keySet().stream().sorted().toList();
         }
-        Status status = start == 0 && end == content.length() ? Status.FOUND : Status.PARTIAL;
-        return new ReadResult(status, projectId, path, type, version,
-                new Excerpt(start, end, content.substring(start, end)), scopedRules(path, files));
+
+        ReadResult read(String requestedPath, String expectedVersion, Integer startOffset, Integer endOffset,
+                        int maxLength) {
+            String path = relativePath(requestedPath);
+            String content = files.get(path);
+            ResourceType type = resourceType(path);
+            if (content == null) {
+                return new ReadResult(Status.MISSING, projectId, path, type, null, null, List.of());
+            }
+            String version = version(content);
+            if (expectedVersion != null && !version.equals(expectedVersion)) {
+                return new ReadResult(Status.CHANGED, projectId, path, type, version, null, List.of());
+            }
+
+            int start = startOffset == null ? 0 : startOffset;
+            int requestedEnd = endOffset == null ? content.length() : endOffset;
+            if (start < 0 || requestedEnd < start || requestedEnd > content.length()
+                    || splitsSurrogatePair(content, start) || splitsSurrogatePair(content, requestedEnd)) {
+                throw new IllegalArgumentException("资料摘录范围无效，请使用原文的 UTF-16 边界");
+            }
+            int end = start + Math.min(requestedEnd - start, maxLength);
+            if (splitsSurrogatePair(content, end)) {
+                end--;
+            }
+            Status status = start == 0 && end == content.length() ? Status.FOUND : Status.PARTIAL;
+            return new ReadResult(status, projectId, path, type, version,
+                    new Excerpt(start, end, content.substring(start, end)), scopedRules(path, files));
+        }
     }
 
     private static Map<String, String> index(List<ProjectFile> entries) {
