@@ -37,9 +37,10 @@ class LegacyModelMigrationTest {
                 .thenAnswer(call -> modelIds.incrementAndGet());
         doAnswer(call -> {
             channels.add(new ModelDirectory.Channel(channels.size() + 1, call.getArgument(0), call.getArgument(1),
-                    call.getArgument(2), call.getArgument(3), call.getArgument(4), 1, false, call.getArgument(5)));
+                    call.getArgument(2), call.getArgument(3), call.getArgument(4), call.getArgument(5), 1, false,
+                    call.getArgument(6)));
             return null;
-        }).when(repository).insertChannel(anyString(), anyString(), anyString(), anyString(), anyBoolean(), anyLong());
+        }).when(repository).insertChannel(anyString(), anyString(), anyString(), anyString(), isNull(), anyBoolean(), anyLong());
         doAnswer(call -> {
             state.set(call.getArgument(0));
             return null;

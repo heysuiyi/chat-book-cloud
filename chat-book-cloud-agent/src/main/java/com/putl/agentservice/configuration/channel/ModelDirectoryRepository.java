@@ -56,7 +56,7 @@ public class ModelDirectoryRepository {
                   ON s.namespace=CONCAT('agent.ai.channel.', c.id) AND s.config_key='api_key' AND s.value_type='STRING'
                 ORDER BY c.id
                 """, (rs, row) -> new Channel(rs.getLong("id"), rs.getString("provider_id"), rs.getString("code"),
-                rs.getString("name"), rs.getString("endpoint_ref"), rs.getBoolean("enabled"),
+                rs.getString("name"), rs.getString("endpoint_ref"), rs.getString("base_url"), rs.getBoolean("enabled"),
                 rs.getLong("connection_version"), rs.getBoolean("configured"), rs.getObject("legacy_source_version", Long.class)));
         var models = jdbc.query("SELECT * FROM agent_model ORDER BY id", (rs, row) ->
                 new Model(rs.getLong("id"), rs.getString("provider_id"), rs.getString("model_key"),
@@ -78,18 +78,23 @@ public class ModelDirectoryRepository {
                 channelId).stream().findFirst();
     }
 
-    void insertChannel(String provider, String code, String name, String endpoint, boolean enabled, Long legacyVersion) {
+    void insertChannel(String provider, String code, String name, String endpoint, String baseUrl,
+                       boolean enabled, Long legacyVersion) {
         jdbc.update("""
-                INSERT INTO agent_model_channel (provider_id, code, name, endpoint_ref, enabled, legacy_source_version)
-                VALUES (?, ?, ?, ?, ?, ?)
-                """, provider, code, name, endpoint, enabled, legacyVersion);
+                INSERT INTO agent_model_channel (provider_id, code, name, endpoint_ref, base_url, enabled, legacy_source_version)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """, provider, code, name, endpoint, baseUrl, enabled, legacyVersion);
     }
 
-    void updateChannel(Channel channel, String name, String endpoint, boolean enabled, long connectionVersion) {
+    void updateChannel(Channel channel, String name, String endpoint, String baseUrl, boolean enabled, long connectionVersion) {
         jdbc.update("""
-                UPDATE agent_model_channel SET name=?, endpoint_ref=?, enabled=?, version=version+1, connection_version=?
+                UPDATE agent_model_channel SET name=?, endpoint_ref=?, base_url=?, enabled=?, version=version+1, connection_version=?
                 WHERE id=?
-                """, name, endpoint, enabled, connectionVersion, channel.id());
+                """, name, endpoint, baseUrl, enabled, connectionVersion, channel.id());
+    }
+
+    void setChannelEnabled(long id, boolean enabled) {
+        jdbc.update("UPDATE agent_model_channel SET enabled=?, version=version+1 WHERE id=?", enabled, id);
     }
 
     void setProviderEnabled(String providerId, boolean enabled) {

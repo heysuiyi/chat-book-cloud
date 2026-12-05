@@ -118,7 +118,7 @@ class ManagedModelDirectoryTest {
     private ModelDirectory directory(long revision, boolean managed, boolean enabled, long connectionVersion) {
         return new ModelDirectory(new State(revision, managed, "openai"),
                 List.of(new Provider("openai", "openai", "OpenAI", true)),
-                List.of(new Channel(1, "openai", "primary", "Primary", "provider-default",
+                List.of(new Channel(1, "openai", "primary", "Primary", "provider-default", null,
                         enabled, connectionVersion, true, null)),
                 List.of(new Model(2, "openai", "writer", "Writer", 1L, true)),
                 List.of(new Binding(1, 2, "writer-v2", true,

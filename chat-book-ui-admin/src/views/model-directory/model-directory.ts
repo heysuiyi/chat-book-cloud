@@ -5,6 +5,7 @@ export type Channel = {
   code: string;
   name: string;
   endpointRef: string;
+  baseUrl: string | null;
   enabled: boolean;
   configured: boolean;
   connectionVersion: number;

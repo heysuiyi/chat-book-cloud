@@ -7,6 +7,7 @@ import org.springframework.util.StringUtils;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
+import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -50,8 +51,9 @@ public class ChannelAdministration {
         if (request.clearApiKey()) throw new IllegalArgumentException("新渠道无需清除凭证");
         if (directory.channels().stream().anyMatch(value -> value.providerId().equals(provider.id())
                 && value.code().equals(request.code()))) throw conflict("渠道编码已存在");
-        credentials.endpoint(provider.adapterCode(), request.endpointRef());
-        repository.insertChannel(provider.id(), request.code(), label(request.name(), 120), request.endpointRef(), false, null);
+        credentials.endpoint(provider.adapterCode(), request.endpointRef(), request.baseUrl());
+        repository.insertChannel(provider.id(), request.code(), label(request.name(), 120), request.endpointRef(),
+                request.baseUrl(), false, null);
         var channel = repository.load().channels().stream().filter(value ->
                 value.providerId().equals(provider.id()) && value.code().equals(request.code())).findFirst().orElseThrow();
         credentials.save(channel.id(), request.apiKey(), false, actor);
@@ -64,9 +66,10 @@ public class ChannelAdministration {
         var directory = repository.load();
         var channel = channel(directory, id);
         var provider = provider(directory, channel.providerId());
-        credentials.endpoint(provider.adapterCode(), request.endpointRef());
+        credentials.endpoint(provider.adapterCode(), request.endpointRef(), request.baseUrl());
         if (request.clearApiKey() && request.apiKey() != null) throw new IllegalArgumentException("不能同时替换和清除 API Key");
         boolean connectionChanged = !channel.endpointRef().equals(request.endpointRef())
+                || !Objects.equals(channel.baseUrl(), request.baseUrl())
                 || request.apiKey() != null || request.clearApiKey();
         if (connectionChanged && !request.clearApiKey() && directory.models().stream()
                 .map(model -> directory.route(model, Instant.now())).flatMap(java.util.Optional::stream)
@@ -74,7 +77,7 @@ public class ChannelAdministration {
             throw conflict("请先验证新的渠道并切换首选渠道，或停用当前渠道后修改连接");
         }
         credentials.save(id, request.apiKey(), request.clearApiKey(), actor);
-        repository.updateChannel(channel, label(request.name(), 120), request.endpointRef(),
+        repository.updateChannel(channel, label(request.name(), 120), request.endpointRef(), request.baseUrl(),
                 channel.enabled() && !request.clearApiKey(), channel.connectionVersion() + (connectionChanged ? 1 : 0));
         return revisions.publish(state, "CHANNEL_UPDATED", actor);
     }
@@ -90,7 +93,7 @@ public class ChannelAdministration {
                 throw conflict("请先配置凭证并验证至少一个已启用的模型绑定");
             }
         }
-        repository.updateChannel(channel, channel.name(), channel.endpointRef(), request.enabled(), channel.connectionVersion());
+        repository.setChannelEnabled(id, request.enabled());
         return finishAvailability(state, request.replacement(), "CHANNEL_STATUS", actor);
     }
 

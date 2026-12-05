@@ -13,8 +13,13 @@ public final class ChannelManagementCommands {
             if (enabled == null) throw new IllegalArgumentException("请提供启用状态");
         }
     }
-    public record ChannelEdit(long revision, String providerId, String code, String name, String endpointRef,
+    public record ChannelEdit(long revision, String providerId, String code, String name, String endpointRef, String baseUrl,
                               @JsonProperty(access = JsonProperty.Access.WRITE_ONLY) String apiKey, boolean clearApiKey) {
+        public ChannelEdit {
+            if (endpointRef == null) endpointRef = ChannelCredentials.PROVIDER_DEFAULT;
+            if (baseUrl != null) baseUrl = baseUrl.strip();
+        }
+
         @Override public String toString() {
             return "ChannelEdit[revision=" + revision + ", providerId=" + providerId + ", code=" + code + "]";
         }

@@ -29,7 +29,7 @@ class ChannelCredentials {
         var defaults = deployment.settings(adapter);
         var settings = new AgentModelProperties.Provider();
         settings.setChannelId(channel.id());
-        settings.setBaseUrl(endpoint(adapter, channel.endpointRef()));
+        settings.setBaseUrl(endpoint(adapter, channel.endpointRef(), channel.baseUrl()));
         String key = overrideKey == null ? readKey(channel.id()) : overrideKey;
         validateKey(key);
         if (!StringUtils.hasText(key)) throw new IllegalStateException("渠道未配置 API Key");
@@ -42,14 +42,29 @@ class ChannelCredentials {
         return settings;
     }
 
-    String endpoint(String provider, String reference) {
-        String endpoint = PROVIDER_DEFAULT.equals(reference) ? deployment.settings(provider).getBaseUrl()
-                : properties.getEndpoints().get(reference);
+    String endpoint(String provider, String reference, String baseUrl) {
+        if (baseUrl != null) {
+            if (!PROVIDER_DEFAULT.equals(reference)) throw new IllegalArgumentException("自定义 Base URL 不能与地址别名同时使用");
+            if (baseUrl.length() > 2048) throw new IllegalArgumentException("Base URL 最长为 2048 个字符");
+            return validateEndpoint(baseUrl);
+        }
+        String endpoint = PROVIDER_DEFAULT.equals(reference)
+                ? deployment.settings(provider).getBaseUrl() : properties.getEndpoints().get(reference);
         if (!StringUtils.hasText(endpoint)) throw new IllegalArgumentException("渠道地址引用未在服务端配置");
-        URI uri = URI.create(endpoint);
-        if (uri.getHost() == null || uri.getUserInfo() != null || uri.getQuery() != null || uri.getFragment() != null
+        return validateEndpoint(endpoint);
+    }
+
+    private static String validateEndpoint(String endpoint) {
+        URI uri;
+        try {
+            uri = URI.create(endpoint);
+        } catch (IllegalArgumentException ex) {
+            throw new IllegalArgumentException("Base URL 格式无效");
+        }
+        if (uri.getHost() == null || uri.getRawUserInfo() != null || uri.getRawQuery() != null || uri.getRawFragment() != null
+                || uri.getPort() == 0 || uri.getPort() > 65535
                 || !("https".equalsIgnoreCase(uri.getScheme()) || "http".equalsIgnoreCase(uri.getScheme()))) {
-            throw new IllegalArgumentException("渠道地址格式无效");
+            throw new IllegalArgumentException("Base URL 必须是有效的 HTTP 或 HTTPS 地址，且不含账号、查询参数或片段");
         }
         return endpoint;
     }

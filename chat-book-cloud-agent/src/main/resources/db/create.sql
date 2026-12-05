@@ -101,6 +101,7 @@ CREATE TABLE IF NOT EXISTS agent_model_channel (
     code VARCHAR(48) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
     name VARCHAR(120) NOT NULL,
     endpoint_ref VARCHAR(64) NOT NULL,
+    base_url VARCHAR(2048) NULL,
     enabled BOOLEAN NOT NULL DEFAULT FALSE,
     version BIGINT NOT NULL DEFAULT 1,
     connection_version BIGINT NOT NULL DEFAULT 1,

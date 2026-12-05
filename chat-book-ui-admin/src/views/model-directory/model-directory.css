@@ -343,11 +343,17 @@
 }
 
 .directory-search,
+.directory-field-action,
 .directory-form label {
   display: grid;
   gap: 5px;
   font-size: 13px;
   font-weight: 650;
+}
+
+.directory-input-action {
+  display: flex;
+  gap: 8px;
 }
 
 .directory-search {

@@ -307,31 +307,50 @@
         <label
           >渠道名称<input v-model.trim="channelForm.name" required maxlength="120" :disabled="busy"
         /></label>
-        <label
-          >渠道编码<input
-            v-model.trim="channelForm.code"
-            required
-            pattern="[a-z0-9][a-z0-9\-]{0,47}"
-            :disabled="busy || !!channelForm.id"
-          />
-          <small>小写字母、数字和连字符，创建后固定。</small></label
-        >
+        <div class="directory-field-action">
+          <label for="channel-code">渠道编码</label>
+          <div class="directory-input-action">
+            <input
+              id="channel-code"
+              v-model.trim="channelForm.code"
+              required
+              pattern="[a-z0-9][a-z0-9\-]{0,47}"
+              aria-describedby="channel-code-hint"
+              :disabled="busy || !!channelForm.id"
+            />
+            <button
+              v-if="!channelForm.id"
+              class="directory-button"
+              type="button"
+              :disabled="busy"
+              @click="channelForm.code = generateChannelCode()"
+            >
+              重新生成
+            </button>
+          </div>
+          <small id="channel-code-hint">小写字母、数字和连字符，创建后固定。</small>
+        </div>
         <label>
           上游 Base URL
           <select v-model="channelForm.endpointSource" :disabled="busy || channelForm.inUse">
             <option value="default">使用 {{ provider.displayName }} 默认地址</option>
-            <option value="alias">使用服务端配置的地址别名</option>
+            <option value="custom">使用自定义 URL</option>
+            <option v-if="channelForm.endpointAlias" value="alias">
+              保留现有地址别名（{{ channelForm.endpointAlias }}）
+            </option>
           </select>
         </label>
-        <label v-if="channelForm.endpointSource === 'alias'">
-          地址别名
+        <label v-if="channelForm.endpointSource === 'custom'">
+          自定义 Base URL
           <input
-            v-model.trim="channelForm.endpointAlias"
+            v-model.trim="channelForm.baseUrl"
+            type="url"
+            placeholder="https://gateway.example.com"
             required
-            maxlength="64"
+            maxlength="2048"
             :disabled="busy || channelForm.inUse"
           />
-          <small>填写 Agent 服务配置 agent.model-management.endpoints 下的别名。</small>
+          <small>填写上游服务的 HTTP 或 HTTPS 基础地址。</small>
         </label>
         <label
           >API Key<input
@@ -544,8 +563,9 @@ const channelForm = ref<{
   id?: number;
   name: string;
   code: string;
-  endpointSource: "default" | "alias";
+  endpointSource: "default" | "custom" | "alias";
   endpointAlias: string;
+  baseUrl: string;
   apiKey: string;
   clearApiKey: boolean;
   configured: boolean;
@@ -601,15 +621,23 @@ function channelBindings(id?: number) {
   return props.directory.bindings.filter((binding) => binding.channelId === id);
 }
 
+function generateChannelCode() {
+  const bytes = crypto.getRandomValues(new Uint8Array(6));
+  const suffix = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return `${props.provider.adapterCode}-${suffix}`;
+}
+
 function openChannelForm(channel?: Channel) {
-  const endpoint = channel?.endpointRef ?? defaultEndpointRef;
-  const usesDefault = endpoint === defaultEndpointRef;
+  const endpointAlias =
+    channel?.endpointRef && channel.endpointRef !== defaultEndpointRef ? channel.endpointRef : "";
+  const baseUrl = channel?.baseUrl ?? "";
   channelForm.value = {
     id: channel?.id,
     name: channel?.name ?? "",
-    code: channel?.code ?? "",
-    endpointSource: usesDefault ? "default" : "alias",
-    endpointAlias: usesDefault ? "" : endpoint,
+    code: channel?.code ?? generateChannelCode(),
+    endpointSource: baseUrl ? "custom" : endpointAlias ? "alias" : "default",
+    endpointAlias,
+    baseUrl,
     apiKey: "",
     clearApiKey: false,
     configured: channel?.configured ?? false,
@@ -632,7 +660,8 @@ async function saveChannel() {
       providerId: props.provider.id,
       code: form.code,
       name: form.name,
-      endpointRef: form.endpointSource === "default" ? defaultEndpointRef : form.endpointAlias,
+      endpointRef: form.endpointSource === "alias" ? form.endpointAlias : defaultEndpointRef,
+      baseUrl: form.endpointSource === "custom" ? form.baseUrl : null,
       apiKey: form.clearApiKey ? null : form.apiKey || null,
       clearApiKey: form.clearApiKey,
     },

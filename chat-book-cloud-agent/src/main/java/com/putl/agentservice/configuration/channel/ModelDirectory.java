@@ -13,7 +13,7 @@ public record ModelDirectory(State state, List<Provider> providers, List<Channel
                              List<Model> models, List<Binding> bindings, List<TaskDefault> defaults) {
     public record State(long revision, boolean managed, String defaultProviderId) {}
     public record Provider(String id, String adapterCode, String displayName, boolean enabled) {}
-    public record Channel(long id, String providerId, String code, String name, String endpointRef,
+    public record Channel(long id, String providerId, String code, String name, String endpointRef, String baseUrl,
                           boolean enabled, long connectionVersion, boolean configured, Long legacySourceVersion) {}
     public record Model(long id, String providerId, String modelKey, String displayName,
                         Long preferredChannelId, boolean enabled) {}

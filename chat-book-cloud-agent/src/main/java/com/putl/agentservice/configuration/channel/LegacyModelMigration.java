@@ -69,7 +69,7 @@ public class LegacyModelMigration {
 
     private void importProvider(ModelVendor vendor, LegacyModelConfigurationReader.ProviderSnapshot source, String actor) {
         repository.insertChannel(vendor.id(), LEGACY_CHANNEL, vendor.displayName() + " · 旧配置",
-                ChannelCredentials.PROVIDER_DEFAULT, source.usable(), source.version());
+                ChannelCredentials.PROVIDER_DEFAULT, null, source.usable(), source.version());
         var directory = repository.load();
         var channel = importedChannel(directory, vendor.id());
         String apiKey = source.settings().getApiKey();
