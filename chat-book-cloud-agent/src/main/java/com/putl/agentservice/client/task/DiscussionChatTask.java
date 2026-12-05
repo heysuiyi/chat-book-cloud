@@ -10,9 +10,6 @@ import com.putl.agentservice.constants.PromptTemplates;
 import com.putl.agentservice.model.vo.AgentAssistantMessage;
 import org.springframework.stereotype.Component;
 
-import java.util.Map;
-
-
 @Component
 public class DiscussionChatTask extends AbstractModelTask<AgentAssistantMessage> {
 
@@ -62,11 +59,10 @@ public class DiscussionChatTask extends AbstractModelTask<AgentAssistantMessage>
                 0.2,
                 loadTemplate(PromptTemplates.DISCUSSION_CHAT));
         builder.addUserMessage("当前记事本数据:\n" + prettyJson(normalizeNotebook(context.getNotebookSummary())));
-        if (context.getCurrentTitle() != null || context.getCurrentContent() != null) {
-            builder.addUserMessage("当前草稿数据:\n" + prettyJson(Map.of(
-                    "title", text(context.getCurrentTitle()),
-                    "summary", text(context.getCurrentSummary()),
-                    "content", text(context.getCurrentContent()))));
+        if (context.getDraftReadObservation() != null) {
+            builder.addUserMessage("当前稿件读取结果，仅供本轮参考：\n" + prettyJson(context.getDraftReadObservation()));
+        } else if (context.isLinkedDraft()) {
+            builder.addUserMessage("当前会话已关联稿件。需要依据稿件回答时可请求读取。");
         }
         if (context.getWritingPlan() != null) {
             builder.addUserMessage("当前写作计划数据:\n" + prettyJson(context.getWritingPlan()));
@@ -83,6 +79,6 @@ public class DiscussionChatTask extends AbstractModelTask<AgentAssistantMessage>
      */
     @Override
     public AgentAssistantMessage parseResponse(String rawText) {
-        return aiResponseParser.parseChatWithProjectProposal(rawText);
+        return aiResponseParser.parseConversation(rawText);
     }
 }

@@ -153,7 +153,6 @@ public class DefaultAgentChatService implements AgentChatService {
         AgentSessionDO session = writingPlans.requireOwnedSession(request == null ? null : request.getSessionId(), userId);
         WritingNotebook writingNotebook = writingPlans.snapshot(session);
         NotebookSummary currentNotebook = notebookSummaryStore.getNotebook(session.getId());
-        DraftDetailDTO draftDetail = loadDraftDetail(session);
         List<AgentMessageDO> recentMessages = agentConversationWindowService.getRecentMessages(request.getSessionId());
         AgentMessageDO userMessage = saveMessage(
                 request.getSessionId(),
@@ -166,8 +165,11 @@ public class DefaultAgentChatService implements AgentChatService {
                 0);
         List<AgentMessageDO> messages = agentConversationWindowService.appendMessage(request.getSessionId(), recentMessages, userMessage);
         WritingAgentRuntime.ChatTurn turn = runtime.chat(session, messages, currentNotebook, writingNotebook,
-                draftDetail, request.getModelSelection(),
-                chunk -> handleStreamingChunk(chunk, previewConsumer, previewState), streamingControl);
+                () -> loadDraftDetail(session), request.getModelSelection(), () -> {
+                    // 第一段可能是内部读取动作，续轮的可见增量独立解析。
+                    previewState.rawBuffer.setLength(0);
+                    return chunk -> handleStreamingChunk(chunk, previewConsumer, previewState);
+                }, streamingControl);
         SceneDecision routedScene = turn.scene();
         AiInvocationResult<AgentAssistantMessage> aiReply = turn.reply();
         AgentAssistantMessage reply = aiReply.getData();
@@ -187,9 +189,13 @@ public class DefaultAgentChatService implements AgentChatService {
         }
         Map<String, Object> projectProposal = null;
         if (isProjectProposal(reply)) {
-            if (writingNotebook.mode() == NotebookMode.WRITING && request.getInteractionResponse() == null
-                    && draftDetail != null
-                    && draftDetail.getCurrentVersionNo() != null && draftDetail.getCurrentVersionNo() > 0) {
+            DraftDetailDTO draftDetail = null;
+            if (writingNotebook.mode() == NotebookMode.WRITING && request.getInteractionResponse() == null) {
+                streamingControl.throwIfCancelled();
+                draftDetail = turn.draftRead() ? turn.draft() : loadDraftDetail(session);
+                streamingControl.throwIfCancelled();
+            }
+            if (draftDetail != null) {
                 projectProposal = Map.of("sessionId", session.getId(), "draftId", draftDetail.getDraftId(),
                         "baseVersionNo", draftDetail.getCurrentVersionNo(), "instruction", preparedUserMessage.content());
             } else {
@@ -218,9 +224,11 @@ public class DefaultAgentChatService implements AgentChatService {
                 request.getSessionId(), messages, assistantMessage);
         SceneDecision finalizedScene = routedScene;
         if (updateNotebook) {
+            boolean hasDraft = turn.draftRead() ? turn.draft() != null
+                    : session.getTargetDraftId() != null && session.getTargetDraftId() > 0;
             NotebookSummary refreshed = refreshNotebook(session, writingNotebook, completedMessages,
-                    currentNotebook, routedScene, draftDetail != null, request.getModelSelection());
-            finalizedScene = runtime.completeTurn(routedScene, refreshed, draftDetail != null);
+                    currentNotebook, routedScene, hasDraft, request.getModelSelection());
+            finalizedScene = runtime.completeTurn(routedScene, refreshed, hasDraft);
         }
         StreamingChatSummary streamSummary = buildStreamSummary(previewState, resolution);
         logChatStreamTelemetry(request == null ? null : request.getSessionId(), aiReply, assistant, streamSummary);
@@ -540,7 +548,13 @@ public class DefaultAgentChatService implements AgentChatService {
         if (session == null || session.getTargetDraftId() == null || session.getTargetDraftId() <= 0) {
             return null;
         }
-        CommonResult<DraftDetailDTO> draftResult = articleClient.getDraftDetail(session.getTargetDraftId());
+        CommonResult<DraftDetailDTO> draftResult;
+        try {
+            draftResult = articleClient.getDraftDetail(session.getTargetDraftId());
+        } catch (RuntimeException ex) {
+            log.warn("Unable to read chat draft. sessionId={}, errorType={}", session.getId(), ex.getClass().getSimpleName());
+            return null;
+        }
         if (draftResult == null || !draftResult.isSuccess()) {
             return null;
         }
@@ -548,6 +562,7 @@ public class DefaultAgentChatService implements AgentChatService {
         // 归属核验先于模型上下文装配，也保护以草稿为基础的后续动作。
         return draft != null && Objects.equals(draft.getDraftId(), session.getTargetDraftId())
                 && session.getUserId() != null && Objects.equals(draft.getUserId(), session.getUserId())
+                && draft.getCurrentVersionNo() != null && draft.getCurrentVersionNo() > 0
                 ? draft : null;
     }
 

@@ -36,6 +36,10 @@
 - 研究结构化读取、跨来源读取接口及由版本或锚点保护的编辑。 [oh-my-pi](https://github.com/can1357/oh-my-pi)
 - 参考开发预览中的插件式核心，结合已有写作模块验证最小适配面。 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)
 
+### 对话按需读取稿件
+
+首条模型请求包含会话是否关联稿件的状态。模型需要依据稿件回答时，可返回 `read_current_draft`。服务端从当前会话定位稿件，校验作者和版本，并回传来源、UTF-16 正文区间和读取状态。每轮至多读取一次，结果交回同一模型任务。资料选择提议复用同轮已有的读取结果，候选保存和采用仍按已有的版本检查办理。
+
 ### 项目资料快照读取
 
 `POST /api/agent/resources/read` 接收 `projectId`、文本快照 `files`（每项含 `path` 和 `text`）及目标 `path`。可带 `expectedVersion` 和 UTF-16 半开区间 `startOffset`、`endOffset`。路径以项目为根，使用斜杠分隔。资料来源仅限本次提交的文本快照。

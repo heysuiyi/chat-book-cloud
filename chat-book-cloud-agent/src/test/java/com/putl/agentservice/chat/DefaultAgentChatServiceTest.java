@@ -3,7 +3,6 @@ package com.putl.agentservice.chat;
 import com.putl.agentservice.notebook.WritingPlanService;
 import com.putl.agentservice.client.ModelTaskGateway;
 import com.putl.agentservice.runtime.WritingAgentRuntime;
-import com.putl.agentservice.client.engine.stream.StreamingCancelledException;
 import com.putl.agentservice.client.engine.stream.StreamingControl;
 import com.putl.agentservice.config.AgentChatProperties;
 import com.putl.agentservice.constants.AgentMessageTypeConstants;
@@ -26,6 +25,7 @@ import com.putl.agentservice.model.dto.InteractionResponseRequest;
 import com.putl.agentservice.model.vo.AgentAssistantMessage;
 import com.putl.agentservice.model.vo.AiInvocationResult;
 import com.putl.agentservice.model.vo.AgentChatResponse;
+import com.putl.agentservice.model.vo.DraftReadObservation;
 import com.putl.agentservice.model.vo.InteractiveFormPayload;
 import com.putl.agentservice.model.vo.InteractiveOption;
 import com.putl.agentservice.model.vo.InteractiveQuestion;
@@ -42,6 +42,8 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -150,6 +152,8 @@ class DefaultAgentChatServiceTest {
                 .thenReturn(AgentSessionDO.builder().id(101).userId(7).targetDraftId(24).sceneType(AgentSceneType.EDIT).build());
         when(modelTaskGateway.chat(any(ModelTaskContext.class), any(), any(StreamingControl.class))).thenAnswer(call -> {
             ModelTaskContext context = call.getArgument(0);
+            assertTrue(context.isLinkedDraft());
+            assertNull(context.getDraftReadObservation());
             assertEquals("先这样吧。", context.getMessages().get(context.getMessages().size() - 1).getContent());
             return new AiInvocationResult<>(AgentAssistantMessage.builder()
                     .messageType(AgentMessageTypeConstants.TEXT).content("行，先把改写放一放。").build(),
@@ -165,6 +169,8 @@ class DefaultAgentChatServiceTest {
 
         verify(notebookSummaryStore, never()).saveNotebook(anyInt(), any());
         verify(modelTaskGateway, never()).summarizeNotebook(any());
+        verify(modelTaskGateway, times(1)).chat(any(), any(), any());
+        verify(articleClient, never()).getDraftDetail(any());
         ArgumentCaptor<Object> events = ArgumentCaptor.forClass(Object.class);
         verify(messagePublisher, times(3)).sendToUser(anyString(), events.capture());
         String completion = String.valueOf(events.getValue());
@@ -206,22 +212,46 @@ class DefaultAgentChatServiceTest {
                 .draftId(24).userId(7).currentVersionNo(4).content("原稿结论。").build()));
         when(modelTaskGateway.chat(any(ModelTaskContext.class), any(), any(StreamingControl.class))).thenAnswer(call -> {
             ModelTaskContext context = call.getArgument(0);
-            assertEquals("原稿结论。", context.getCurrentContent());
+            java.util.function.Consumer<String> chunks = call.getArgument(1);
+            if (context.getDraftReadObservation() == null) {
+                verify(articleClient, never()).getDraftDetail(any());
+                assertTrue(context.isLinkedDraft());
+                assertNull(context.getCurrentContent());
+                chunks.accept("<agent_final>{\"messageType\":\"read_current_draft\"}</agent_final>");
+                return requestDraftRead();
+            }
+            var observation = context.getDraftReadObservation();
+            assertEquals(new DraftReadObservation(DraftReadObservation.Status.FOUND, 24, 4, null, null,
+                    "原稿结论。", 0, 5), observation);
+            chunks.accept("这句省略了适用条件。");
             return new AiInvocationResult<>(AgentAssistantMessage.builder()
-                    .messageType(AgentMessageTypeConstants.TEXT).content("这句省略了适用条件。").build(), 1, 1, 1, "test");
+                    .messageType(AgentMessageTypeConstants.TEXT).content("这句省略了适用条件。").build(), 2, 3, 4, "test");
         });
         AgentChatRequest request = new AgentChatRequest();
         request.setSessionId(101);
         request.setContent("你觉得这个结论为什么读起来别扭？");
 
-        var response = service.chat(request);
+        service.chatByWebSocket("u-1", request);
 
-        assertTrue(response.isDirectReply());
-        assertEquals("这句省略了适用条件。", response.getReply());
-        assertEquals(NotebookMode.WRITING, response.getWritingNotebook().mode());
         verify(articleClient, times(1)).getDraftDetail(24);
-        org.mockito.Mockito.verifyNoMoreInteractions(articleClient);
+        verify(modelTaskGateway, times(2)).chat(any(), any(), any());
         verify(notebookSummaryStore, never()).saveNotebook(anyInt(), any());
+        ArgumentCaptor<AgentMessageDO> messages = ArgumentCaptor.forClass(AgentMessageDO.class);
+        verify(agentMessageMapper, times(2)).insert(messages.capture());
+        var reply = messages.getValue();
+        assertEquals("这句省略了适用条件。", reply.getContent());
+        assertEquals(3, reply.getTokenInput());
+        assertEquals(4, reply.getTokenOutput());
+        ArgumentCaptor<Object> events = ArgumentCaptor.forClass(Object.class);
+        verify(messagePublisher, times(3)).sendToUser(anyString(), events.capture());
+        assertTrue(String.valueOf(events.getAllValues().get(1)).contains("\"delta\":\"这句省略了适用条件。\""));
+        assertTrue(String.valueOf(events.getValue()).contains("\"directReply\":true"));
+        assertFalse(events.getAllValues().toString().contains("read_current_draft"));
+    }
+
+    private AiInvocationResult<AgentAssistantMessage> requestDraftRead() {
+        return new AiInvocationResult<>(AgentAssistantMessage.builder()
+                .messageType(AgentMessageTypeConstants.READ_CURRENT_DRAFT).build(), 1, 1, 1, "test");
     }
 
     @Test
@@ -233,7 +263,11 @@ class DefaultAgentChatServiceTest {
                 .draftId(24).userId(8).currentVersionNo(4).content("其他作者的草稿").build()));
         when(modelTaskGateway.chat(any(ModelTaskContext.class), any(), any(StreamingControl.class))).thenAnswer(call -> {
             ModelTaskContext context = call.getArgument(0);
-            assertNull(context.getCurrentContent());
+            if (context.getDraftReadObservation() == null) {
+                return requestDraftRead();
+            }
+            assertEquals(DraftReadObservation.Status.UNAVAILABLE, context.getDraftReadObservation().status());
+            assertNull(context.getDraftReadObservation().excerpt());
             return new AiInvocationResult<>(AgentAssistantMessage.builder()
                     .messageType(AgentMessageTypeConstants.PROJECT_CANDIDATE).content("请选择资料。").build(),
                     1, 1, 1, "test");
@@ -249,22 +283,47 @@ class DefaultAgentChatServiceTest {
     }
 
     @Test
-    void bindsEditingProposalToTheOriginalInstructionAndCurrentDraftInStreamingCompletion() {
+    void repeatedReadAfterUnavailableDraftStopsWithoutRetryingArticle() {
+        when(writingPlans.requireOwnedSession(anyInt(), org.mockito.ArgumentMatchers.nullable(String.class)))
+                .thenReturn(AgentSessionDO.builder().id(101).userId(7).targetDraftId(24).build());
+        when(articleClient.getDraftDetail(24)).thenThrow(new IllegalStateException("Article unreachable"));
+        when(modelTaskGateway.chat(any(ModelTaskContext.class), any(), any(StreamingControl.class))).thenAnswer(call -> requestDraftRead());
+        AgentChatRequest request = new AgentChatRequest();
+        request.setSessionId(101);
+        request.setContent("看一下当前稿。");
+
+        var response = service.chat(request);
+
+        assertTrue(response.isDirectReply());
+        assertTrue(response.getReply().contains("无法继续读取"));
+        verify(articleClient).getDraftDetail(24);
+        verify(modelTaskGateway, times(2)).chat(any(), any(), any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void bindsEditingProposalToTheOriginalInstructionAndCurrentDraftInStreamingCompletion(boolean requestedRead) {
         when(writingPlans.snapshot(any(AgentSessionDO.class))).thenReturn(new WritingNotebook(NotebookMode.WRITING, 2, null));
         when(writingPlans.requireOwnedSession(anyInt(), org.mockito.ArgumentMatchers.nullable(String.class)))
                 .thenReturn(AgentSessionDO.builder().id(101).userId(7).targetDraftId(24).sceneType(AgentSceneType.EDIT).build());
         when(articleClient.getDraftDetail(24)).thenReturn(CommonResult.success(DraftDetailDTO.builder()
                 .draftId(24).userId(7).currentVersionNo(4).build()));
-        when(modelTaskGateway.chat(any(ModelTaskContext.class), any(), any(StreamingControl.class)))
-                .thenReturn(new AiInvocationResult<>(AgentAssistantMessage.builder()
-                        .messageType(AgentMessageTypeConstants.PROJECT_CANDIDATE).content("请选择用于修订的资料。").build(),
-                        1, 1, 1, "test"));
+        when(modelTaskGateway.chat(any(ModelTaskContext.class), any(), any(StreamingControl.class))).thenAnswer(call -> {
+            ModelTaskContext context = call.getArgument(0);
+            if (requestedRead && context.getDraftReadObservation() == null) {
+                return requestDraftRead();
+            }
+            return new AiInvocationResult<>(AgentAssistantMessage.builder()
+                    .messageType(AgentMessageTypeConstants.PROJECT_CANDIDATE).content("请选择用于修订的资料。").build(),
+                    1, 1, 1, "test");
+        });
         AgentChatRequest request = new AgentChatRequest();
         request.setSessionId(101);
         request.setContent("按项目资料重写结论，保留时延条件");
 
         service.chatByWebSocket("u-1", request);
 
+        verify(articleClient, times(1)).getDraftDetail(24);
         ArgumentCaptor<AgentMessageDO> messages = ArgumentCaptor.forClass(AgentMessageDO.class);
         verify(agentMessageMapper, times(2)).insert(messages.capture());
         var finalMessage = messages.getValue();
@@ -530,6 +589,8 @@ class DefaultAgentChatServiceTest {
 
     @Test
     void cancelChatByWebSocketShouldPublishStoppedEventAndSkipDone() {
+        when(writingPlans.requireOwnedSession(anyInt(), org.mockito.ArgumentMatchers.nullable(String.class)))
+                .thenReturn(AgentSessionDO.builder().id(101).userId(7).targetDraftId(24).build());
         AgentChatRequest request = new AgentChatRequest();
         request.setSessionId(101);
         request.setContent("帮我整理一个选题");
@@ -540,7 +601,7 @@ class DefaultAgentChatServiceTest {
             consumer.accept("先");
             service.cancelChatByWebSocket("u-1", request);
             if (streamingControl.isCancelled()) {
-                throw new StreamingCancelledException();
+                return requestDraftRead();
             }
             return new AiInvocationResult<>(
                     AgentAssistantMessage.builder()
@@ -556,6 +617,8 @@ class DefaultAgentChatServiceTest {
         ArgumentCaptor<Object> payloadCaptor = ArgumentCaptor.forClass(Object.class);
 
         service.chatByWebSocket("u-1", request);
+
+        verify(articleClient, never()).getDraftDetail(any());
 
         verify(messagePublisher, times(3)).sendToUser(anyString(), payloadCaptor.capture());
         List<String> payloads = payloadCaptor.getAllValues().stream().map(String::valueOf).toList();

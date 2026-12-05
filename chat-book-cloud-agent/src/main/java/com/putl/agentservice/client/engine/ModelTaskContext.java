@@ -5,6 +5,7 @@ import com.putl.agentservice.model.vo.NotebookSummary;
 import com.putl.agentservice.model.vo.WritingPlan;
 import com.putl.agentservice.model.vo.FirstDraftSection;
 import com.putl.agentservice.model.vo.DraftRewriteTurn;
+import com.putl.agentservice.model.vo.DraftReadObservation;
 import com.putl.agentservice.model.vo.ProjectReadTurn;
 import com.putl.agentservice.model.dto.AgentModelSelection;
 import com.putl.agentservice.model.dto.ProposeDraftFactsRequest.Fact;
@@ -55,6 +56,11 @@ public class ModelTaskContext {
      * 当前文章内容
      */
     private final String currentContent;
+
+    private final boolean linkedDraft;
+
+    /** 缺省表示本轮尚未读取。不可用的读取也会产生观察。 */
+    private final DraftReadObservation draftReadObservation;
 
     /** Runtime 生成的本轮模式和任务指令。 */
     private final String runtimeInstructions;

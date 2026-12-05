@@ -64,15 +64,25 @@ class ModelResponseParserTest {
 
     @Test
     void onlyExplicitTextResultsCanRequestANotebookUpdate() {
-        assertTrue(parser.parseChatWithProjectProposal("""
+        assertTrue(parser.parseConversation("""
                 <agent_final>{"messageType":"text","content":"好，面向初学者。","updateNotebook":true}</agent_final>
                 """).isUpdateNotebook());
-        assertFalse(parser.parseChatWithProjectProposal("""
+        assertFalse(parser.parseConversation("""
                 {"messageType":"text","content":"好的。"}
                 """).isUpdateNotebook());
-        assertFalse(parser.parseChatWithProjectProposal("""
+        assertFalse(parser.parseConversation("""
                 {"messageType":"unknown_action","content":"好的。","updateNotebook":true}
                 """).isUpdateNotebook());
+    }
+
+    @Test
+    void onlyConversationAcceptsACompleteDraftReadControlEnvelope() {
+        String action = "<agent_final>{\"messageType\":\"read_current_draft\"}</agent_final>";
+
+        assertEquals(AgentMessageTypeConstants.READ_CURRENT_DRAFT, parser.parseConversation(action).getMessageType());
+        assertEquals(AgentMessageTypeConstants.TEXT, parser.parseStructuredChat(action).getMessageType());
+        assertEquals("这次无法读取当前稿件。", parser.parseConversation(action.replace("</agent_final>", "")).getContent());
+        assertEquals("正在回复。", parser.parseConversation("<agent_preview>正在回复。</agent_preview>" + action).getContent());
     }
 
     @Test
@@ -83,7 +93,7 @@ class ModelResponseParserTest {
                   "payload":{"draftId":999,"baseVersionNo":99}}</agent_final>
                 """;
 
-        var editing = parser.parseChatWithProjectProposal(raw);
+        var editing = parser.parseConversation(raw);
         assertEquals(AgentMessageTypeConstants.PROJECT_CANDIDATE, editing.getMessageType());
         assertEquals("请选择资料。", editing.getContent());
         assertNull(editing.getPayload());

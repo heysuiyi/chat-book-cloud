@@ -40,11 +40,11 @@ public class ModelResponseParser {
         return parseStructuredChat(rawText, false);
     }
 
-    public AgentAssistantMessage parseChatWithProjectProposal(String rawText) {
+    public AgentAssistantMessage parseConversation(String rawText) {
         return parseStructuredChat(rawText, true);
     }
 
-    private AgentAssistantMessage parseStructuredChat(String rawText, boolean allowProjectProposal) {
+    private AgentAssistantMessage parseStructuredChat(String rawText, boolean allowConversationActions) {
         String previewText = ChatResponseEnvelope.extractPreview(rawText).trim();
         String payload = extractJsonPayload(rawText);
         AgentAssistantMessage parsed = JsonUtil.parseObject(payload, AgentAssistantMessage.class);
@@ -60,11 +60,21 @@ public class ModelResponseParser {
                     .build();
         }
         String fallback = StringUtils.hasText(previewText) ? previewText : rawText;
-        if (allowProjectProposal && AgentMessageTypeConstants.PROJECT_CANDIDATE.equalsIgnoreCase(
+        if (allowConversationActions && AgentMessageTypeConstants.PROJECT_CANDIDATE.equalsIgnoreCase(
                 defaultText(parsed.getMessageType()).trim()) && StringUtils.hasText(parsed.getContent())) {
             // 草稿版本和原始要求由聊天服务绑定。模型只决定是否提出动作。
             return AgentAssistantMessage.builder().messageType(AgentMessageTypeConstants.PROJECT_CANDIDATE)
                     .content(parsed.getContent().trim()).build();
+        }
+        if (AgentMessageTypeConstants.READ_CURRENT_DRAFT.equals(parsed.getMessageType())) {
+            // 内部动作没有可见预览，只有完整的控制回执可以触发读取。
+            if (allowConversationActions && defaultText(rawText).strip().startsWith(ChatResponseEnvelope.FINAL_OPEN_TAG)
+                    && StringUtils.hasText(ChatResponseEnvelope.extractFinalPayload(rawText))
+                    && parsed.getPayload() == null && !parsed.isUpdateNotebook()
+                    && !StringUtils.hasText(parsed.getContent())) {
+                return AgentAssistantMessage.builder().messageType(AgentMessageTypeConstants.READ_CURRENT_DRAFT).build();
+            }
+            return normalizeStructuredChat(parsed, StringUtils.hasText(previewText) ? previewText : "这次无法读取当前稿件。");
         }
         return normalizeStructuredChat(parsed, fallback);
     }

@@ -1,6 +1,7 @@
 package com.putl.agentservice.runtime;
 
 import com.putl.agentservice.client.ModelTaskGateway;
+import com.putl.agentservice.constants.AgentMessageTypeConstants;
 import com.putl.agentservice.model.dto.AgentModelSelection;
 import com.putl.agentservice.model.dto.ReviewDraftRequest.Evidence;
 import com.putl.agentservice.client.engine.stream.StreamingControl;
@@ -14,6 +15,7 @@ import com.putl.agentservice.mapper.entity.AgentSessionDO;
 import com.putl.agentservice.model.vo.AgentAssistantMessage;
 import com.putl.agentservice.model.vo.AiInvocationResult;
 import com.putl.agentservice.model.vo.ArticleDraftResult;
+import com.putl.agentservice.model.vo.DraftReadObservation;
 import com.putl.agentservice.model.vo.NotebookSummary;
 import com.putl.agentservice.model.vo.SceneDecision;
 import com.putl.agentservice.chat.ChatSceneRouter;
@@ -22,6 +24,7 @@ import org.springframework.stereotype.Component;
 
 import java.util.List;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 /**
  * 写作记事本的运行边界。
@@ -49,9 +52,9 @@ public class WritingAgentRuntime {
      * @param messages 按时间排序的消息窗口，包含本轮已记录的用户消息
      * @param notebook 当前记事本摘要
      * @param writingNotebook 进入本轮时读取的持久化状态及计划版本
-     * @param draft 已关联的草稿详情，无草稿上下文时为空
+     * @param readDraft 从当前会话读取已校验归属的稿件
      * @param modelSelection 用户本轮所选厂商、模型和思考档位
-     * @param chunkConsumer 模型增量的接收方，为空时使用同步请求
+     * @param startPreview 每次模型调用开始时创建独立的流式增量接收方
      * @param control 当前任务的取消信号
      * @return 本轮路由和完整模型回复，增量仅用于预览
      * @throws RuntimeException 模型请求、解析失败或任务取消
@@ -60,21 +63,45 @@ public class WritingAgentRuntime {
                          List<AgentMessageDO> messages,
                          NotebookSummary notebook,
                          WritingNotebook writingNotebook,
-                         DraftDetailDTO draft,
+                         Supplier<DraftDetailDTO> readDraft,
                          AgentModelSelection modelSelection,
-                         Consumer<String> chunkConsumer,
+                         Supplier<Consumer<String>> startPreview,
                          StreamingControl control) {
-        SceneDecision scene = sceneRouter.chatState(session, notebook, draft != null);
-        AiInvocationResult<AgentAssistantMessage> reply = modelTasks.chat(ModelTaskContext.builder()
+        boolean linkedDraft = session.getTargetDraftId() != null && session.getTargetDraftId() > 0;
+        SceneDecision scene = sceneRouter.chatState(session, notebook, linkedDraft);
+        var context = ModelTaskContext.builder()
                 .messages(messages)
                 .notebookSummary(notebook)
                 .writingPlan(writingNotebook.plan())
                 .modelSelection(modelSelection)
-                .currentTitle(draft == null ? null : draft.getTitle())
-                .currentSummary(draft == null ? null : draft.getSummary())
-                .currentContent(draft == null ? null : draft.getContent())
-                .build(), chunkConsumer, control);
-        return new ChatTurn(scene, reply);
+                .linkedDraft(linkedDraft);
+        var firstReply = modelTasks.chat(context.build(), startPreview.get(), control);
+        if (!requestsDraftRead(firstReply.getData())) {
+            return new ChatTurn(scene, firstReply, false, null);
+        }
+
+        control.throwIfCancelled();
+        DraftDetailDTO draft = linkedDraft ? readDraft.get() : null;
+        control.throwIfCancelled();
+        // 每轮只提供一次读取结果，防止反复读取或跨版本拼接。
+        var finalReply = modelTasks.chat(context.draftReadObservation(DraftReadObservation.from(draft)).build(),
+                startPreview.get(), control);
+        if (requestsDraftRead(finalReply.getData())) {
+            finalReply.setData(AgentAssistantMessage.builder().messageType(AgentMessageTypeConstants.TEXT)
+                    .content("这次无法继续读取稿件。你可以贴出希望讨论的段落。").build());
+        }
+        finalReply.setTokenInput(sum(firstReply.getTokenInput(), finalReply.getTokenInput()));
+        finalReply.setTokenOutput(sum(firstReply.getTokenOutput(), finalReply.getTokenOutput()));
+        finalReply.setLatencyMs(sum(firstReply.getLatencyMs(), finalReply.getLatencyMs()));
+        return new ChatTurn(scene, finalReply, true, draft);
+    }
+
+    private boolean requestsDraftRead(AgentAssistantMessage reply) {
+        return reply != null && AgentMessageTypeConstants.READ_CURRENT_DRAFT.equals(reply.getMessageType());
+    }
+
+    private Integer sum(Integer first, Integer second) {
+        return first == null || second == null ? null : first + second;
     }
 
     /**
@@ -228,12 +255,8 @@ public class WritingAgentRuntime {
         return sceneRouter.draftGeneratedDecision(notebook);
     }
 
-    /**
-     * 聊天任务的运行结果。
-     *
-     * @param scene 模型调用前确定的路由
-     * @param reply 模型调用完成后解析出的回复和统计信息
-     */
-    public record ChatTurn(SceneDecision scene, AiInvocationResult<AgentAssistantMessage> reply) {
+    /** 读取过但稿件不可用时，draftRead 为 true，draft 为空。 */
+    public record ChatTurn(SceneDecision scene, AiInvocationResult<AgentAssistantMessage> reply,
+                           boolean draftRead, DraftDetailDTO draft) {
     }
 }
