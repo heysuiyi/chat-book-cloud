@@ -176,6 +176,22 @@ public class DefaultAgentChatService implements AgentChatService {
         SceneDecision routedScene = turn.scene();
         AiInvocationResult<AgentAssistantMessage> aiReply = turn.reply();
         AgentAssistantMessage reply = aiReply.getData();
+        boolean outlineSaved = false;
+        if (reply != null && AgentMessageTypeConstants.ARTICLE_OUTLINE.equals(reply.getMessageType())) {
+            WritingPlan plan = reply.getPlanProposal();
+            String feedback = "本轮未生成可保存的大纲。你可以明确文章主题和希望覆盖的内容。";
+            if (writingNotebook.mode() == NotebookMode.CHAT && session.getTargetDraftId() == null
+                    && request.getInteractionResponse() == null && plan != null
+                    && !plan.goal().isBlank() && !plan.outline().isEmpty()) {
+                streamingControl.throwIfCancelled();
+                // 模型只提供计划内容。基准来自本轮开始时的会话快照。
+                WritingNotebook saved = writingPlans.propose(session, plan);
+                outlineSaved = saved.mode() == NotebookMode.CHAT && Objects.equals(saved.plan(), plan);
+                feedback = outlineSaved ? "写作大纲 v" + saved.planVersion() + " 已生成，可在写作计划中审阅。"
+                        : "写作计划已有更新，请查看当前版本。";
+            }
+            reply = AgentAssistantMessage.builder().messageType(AgentMessageTypeConstants.TEXT).content(feedback).build();
+        }
         boolean updateNotebook = request.getInteractionResponse() != null || (reply != null && reply.isUpdateNotebook());
         boolean unexpectedForm = writingNotebook.mode() == NotebookMode.CHAT && reply != null
                 && AgentMessageTypeConstants.INTERACTIVE_FORM.equalsIgnoreCase(defaultText(reply.getMessageType()).trim());
@@ -211,7 +227,7 @@ public class DefaultAgentChatService implements AgentChatService {
         AgentAssistantMessage assistant = resolution.message();
         aiReply.setData(assistant);
         // 仅模型显式请求或实际接受的结构化动作推进相应业务。
-        boolean directReply = !updateNotebook && AgentMessageTypeConstants.TEXT.equals(assistant.getMessageType());
+        boolean directReply = !updateNotebook && !outlineSaved && AgentMessageTypeConstants.TEXT.equals(assistant.getMessageType());
         Object assistantPayload = directReply ? Map.of("directReply", true)
                 : projectProposal == null ? assistant.getPayload() : projectProposal;
         AgentMessageDO assistantMessage = saveMessage(

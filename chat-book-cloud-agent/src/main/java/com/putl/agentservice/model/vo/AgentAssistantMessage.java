@@ -22,6 +22,9 @@ public class AgentAssistantMessage {
     @Schema(description = "交互式表单载荷")
     private InteractiveFormPayload payload;
 
+    /** 对话模型提出的未确认写作计划，服务端绑定基准版本。 */
+    private WritingPlan planProposal;
+
     /** 模型明确请求记录本轮形成的创作决定，缺省为 false。 */
     private boolean updateNotebook;
 }

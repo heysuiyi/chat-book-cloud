@@ -84,9 +84,16 @@ function loadPlan() {
 }
 
 watch(() => store.sessionId, loadPlan, { immediate: true });
-watch(notebook, () => {
+watch(notebook, async (next, previous) => {
     if (!dirty.value || isWriting.value) {
+        const sessionId = store.sessionId;
         loadPlan();
+        if (next?.mode === 'CHAT' && next.plan && next.planVersion > (previous?.planVersion ?? 0)) {
+            await nextTick();
+            if (sessionId === store.sessionId && notebook.value === next && planDetails.value) {
+                planDetails.value.open = true;
+            }
+        }
     } else if (outdated.value) {
         notice.value = '计划已更新。当前修改仍在表单中，读取最新计划会替换这些修改。';
     }

@@ -55,6 +55,21 @@ describe('WritingPlanPanel', () => {
         expect(wrapper.get('textarea').element.value).toBe('通勤路线');
     });
 
+    it('opens the plan carried by a conversation completion', async () => {
+        store.writingNotebook = { mode: 'CHAT', planVersion: 0, plan: null };
+        const wrapper = mount(WritingPlanPanel);
+
+        store.applyWritingNotebook({
+            mode: 'CHAT', planVersion: 1, plan: { goal: '通勤骑行', outline: ['选路线', '看天气'] }
+        });
+        await flushPromises();
+
+        expect(wrapper.get('details').element.open).toBe(true);
+        expect(wrapper.get('textarea').element.value).toBe('选路线\n看天气');
+        expect(api.generate).not.toHaveBeenCalled();
+        expect(api.confirm).not.toHaveBeenCalled();
+    });
+
     it('saves edits against the displayed revision, then confirms the saved revision', async () => {
         const saved = { mode: 'CHAT', planVersion: 3, plan: { goal: '新主题' } };
         api.save.mockResolvedValue(saved);

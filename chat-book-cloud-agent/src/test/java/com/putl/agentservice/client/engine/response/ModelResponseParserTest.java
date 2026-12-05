@@ -86,6 +86,20 @@ class ModelResponseParserTest {
     }
 
     @Test
+    void onlyConversationAcceptsACompleteOutlineWithTypedPlan() {
+        String action = """
+                <agent_final>{"messageType":"article_outline",
+                "planProposal":{"goal":"通勤骑行","outline":["选路线","看天气"],"planVersion":99}}</agent_final>
+                """;
+        var parsed = parser.parseConversation(action);
+        assertEquals(AgentMessageTypeConstants.ARTICLE_OUTLINE, parsed.getMessageType());
+        assertEquals("通勤骑行", parsed.getPlanProposal().goal());
+        assertEquals(2, parsed.getPlanProposal().outline().size());
+        assertNull(parser.parseStructuredChat(action).getPlanProposal());
+        assertNull(parser.parseConversation(action.replace("</agent_final>", "")).getPlanProposal());
+    }
+
+    @Test
     void acceptsProjectProposalsOnlyWhenEnabled() {
         String raw = """
                 <agent_preview>请选择资料。</agent_preview>

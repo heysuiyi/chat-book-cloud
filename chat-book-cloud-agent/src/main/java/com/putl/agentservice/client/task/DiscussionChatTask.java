@@ -64,6 +64,9 @@ public class DiscussionChatTask extends AbstractModelTask<AgentAssistantMessage>
         } else if (context.isLinkedDraft()) {
             builder.addUserMessage("当前会话已关联稿件。需要依据稿件回答时可请求读取。");
         }
+        if (context.isCanProposeOutline()) {
+            builder.addUserMessage("当前会话可为新文章保存或更新待确认大纲。");
+        }
         if (context.getWritingPlan() != null) {
             builder.addUserMessage("当前写作计划数据:\n" + prettyJson(context.getWritingPlan()));
         }
