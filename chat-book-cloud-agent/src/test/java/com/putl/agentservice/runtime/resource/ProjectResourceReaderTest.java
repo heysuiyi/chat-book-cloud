@@ -1,0 +1,97 @@
+package com.putl.agentservice.runtime.resource;
+
+import com.putl.agentservice.api.http.ProjectResourceController;
+import com.putl.agentservice.runtime.resource.ProjectResourceReader.ProjectFile;
+import com.putl.agentservice.runtime.resource.ProjectResourceReader.ReadRequest;
+import com.putl.agentservice.runtime.resource.ProjectResourceReader.RuleReference;
+import com.putl.agentservice.runtime.resource.ProjectResourceReader.Status;
+import fun.amireux.chat.book.framework.common.utils.JsonUtil;
+import org.junit.jupiter.api.Test;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+class ProjectResourceReaderTest {
+
+    private static final String VUE_PATH = "web/components/Panel.vue";
+    private static final String VUE_TEXT = "🧪<template />";
+    private final ProjectResourceReader reader = new ProjectResourceReader();
+
+    @Test
+    void returnsPinnedExcerptAndNearestRulesThroughHttp() throws Exception {
+        var request = new ReadRequest("demo", List.of(
+                new ProjectFile("AGENTS.md", "根约定"),
+                new ProjectFile("web/AGENTS.md", "前端约定"),
+                new ProjectFile("web/components/AGENTS.md", "组件约定"),
+                new ProjectFile("web/components/CLAUDE.md", "组件补充约定"),
+                new ProjectFile("server/AGENTS.md", "后端约定"),
+                new ProjectFile(VUE_PATH, VUE_TEXT)), VUE_PATH, null, 2, VUE_TEXT.length());
+
+        MockMvcBuilders.standaloneSetup(new ProjectResourceController(reader)).build()
+                .perform(post("/agent/resources/read").contentType(MediaType.APPLICATION_JSON)
+                        .content(JsonUtil.toJsonString(request)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("PARTIAL"))
+                .andExpect(jsonPath("$.data.projectId").value("demo"))
+                .andExpect(jsonPath("$.data.path").value(VUE_PATH))
+                .andExpect(jsonPath("$.data.type").value("VUE"))
+                .andExpect(jsonPath("$.data.excerpt.startOffset").value(2))
+                .andExpect(jsonPath("$.data.excerpt.endOffset").value(VUE_TEXT.length()))
+                .andExpect(jsonPath("$.data.excerpt.text").value("<template />"))
+                .andExpect(jsonPath("$.data.rules.length()").value(4))
+                .andExpect(jsonPath("$.data.rules[0].path").value("web/components/AGENTS.md"))
+                .andExpect(jsonPath("$.data.rules[1].path").value("web/components/CLAUDE.md"))
+                .andExpect(jsonPath("$.data.rules[2].scope").value("web/"))
+                .andExpect(jsonPath("$.data.rules[3].scope").value(""));
+
+        RuleReference reference = reader.read(request).rules().get(0);
+        var rule = reader.read(new ReadRequest("demo", request.files(), reference.path(), reference.version(), null, null));
+        assertEquals(Status.FOUND, rule.status());
+        assertEquals("组件约定", rule.excerpt().text());
+        assertTrue(rule.rules().stream().noneMatch(item -> item.path().equals(reference.path())));
+    }
+
+    @Test
+    void distinguishesAbsentAndChangedResourcesAndFindsNoRulesAboveRoot() {
+        var files = List.of(new ProjectFile("notes.md", "资料"));
+        var original = reader.read(new ReadRequest("demo", files, "notes.md", null, null, null));
+        assertEquals(Status.FOUND, original.status());
+        assertTrue(original.rules().isEmpty());
+        assertTrue(original.version().matches("sha256:[0-9a-f]{64}"));
+
+        var missing = reader.read(new ReadRequest("demo", files, "missing.md", null, null, null));
+        assertEquals(Status.MISSING, missing.status());
+        assertNull(missing.version());
+        assertNull(missing.excerpt());
+
+        var updated = List.of(new ProjectFile("notes.md", "新版资料"));
+        var stale = reader.read(new ReadRequest("demo", updated, "notes.md", original.version(), null, null));
+        assertEquals(Status.CHANGED, stale.status());
+        assertEquals(reader.read(new ReadRequest("demo", updated, "notes.md", null, null, null)).version(), stale.version());
+        assertNull(stale.excerpt());
+    }
+
+    @Test
+    void rejectsAmbiguousPathsAndInvalidExcerptBoundaries() {
+        var file = new ProjectFile(VUE_PATH, VUE_TEXT);
+        for (String path : List.of("../Panel.vue", "/Panel.vue", "web/./Panel.vue", "web//Panel.vue", "C:/Panel.vue")) {
+            assertThrows(IllegalArgumentException.class, () -> reader.read(
+                    new ReadRequest("demo", List.of(file), path, null, null, null)));
+        }
+        assertThrows(IllegalArgumentException.class, () -> reader.read(
+                new ReadRequest("demo", List.of(file, file), VUE_PATH, null, null, null)));
+        assertThrows(IllegalArgumentException.class, () -> reader.read(
+                new ReadRequest("demo", List.of(file), VUE_PATH, null, 1, 2)));
+        assertThrows(IllegalArgumentException.class, () -> reader.read(
+                new ReadRequest("demo", List.of(file), VUE_PATH, null, 0, VUE_TEXT.length() + 1)));
+    }
+}

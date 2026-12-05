@@ -30,6 +30,14 @@
 - 研究结构化读取、跨来源读取接口及由版本或锚点保护的编辑。 [oh-my-pi](https://github.com/can1357/oh-my-pi)
 - 参考开发预览中的插件式核心，结合已有写作模块验证最小适配面。 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)
 
+### 项目资料快照读取
+
+`POST /api/agent/resources/read` 接收 `projectId`、文本快照 `files`（每项含 `path` 和 `text`）及目标 `path`。可带 `expectedVersion` 和 UTF-16 半开区间 `startOffset`、`endOffset`。路径以项目为根，使用斜杠分隔。资料来源仅限本次提交的文本快照。
+
+结果包含项目、路径、类型和内容 SHA-256。完整读取返回 `FOUND`，指定片段返回 `PARTIAL`。路径缺失返回 `MISSING`。指纹变化返回 `CHANGED` 和新指纹，调用方需明确选择是否重读。
+
+适用约定从目标目录向项目根查找，同级先 `AGENTS.md` 再 `CLAUDE.md`。返回路径、目录作用域及版本，最近的适用约定优先。可通过同一工具按版本另读约定全文。Vue 文件标记为 `VUE`，由所属前端目录提供约定。当前接口供调用方直接验收，后续由 Loop 在一次运行中选用工具并管理快照。
+
 ## 首版验收
 
 1. 同一组带版本的素材分别产出文章候选与演示大纲，复用同一套 Loop、工具反馈和运行状态。
