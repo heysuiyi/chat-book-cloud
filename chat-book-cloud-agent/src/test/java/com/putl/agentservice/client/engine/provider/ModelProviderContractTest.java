@@ -53,7 +53,7 @@ class ModelProviderContractTest {
         server.createContext("/", this::respond);
         server.start();
         base = "http://127.0.0.1:" + server.getAddress().getPort();
-        for (String id : List.of("openai", "deepseek", "anthropic", "minimax")) {
+        for (String id : List.of("openai", "deepseek", "anthropic", "minimax", "gemini")) {
             var settings = properties.settings(id);
             settings.setBaseUrl(base + "/" + id);
             settings.setApiKey("fixture-credential-" + id);
@@ -66,19 +66,57 @@ class ModelProviderContractTest {
     }
 
     @Test
-    void registersFourConcreteVendorAdaptersInSpring() {
+    void registersConcreteVendorAdaptersInSpring() {
         new ApplicationContextRunner()
                 .withUserConfiguration(MessagesProviderConfiguration.class, ModelProviderRegistry.class,
-                        OpenAiModelProvider.class, DeepSeekModelProvider.class)
+                        OpenAiModelProvider.class, DeepSeekModelProvider.class, GeminiModelProvider.class)
                 .withBean(ObjectMapper.class, () -> new ObjectMapper())
                 .run(context -> {
-                    assertEquals(4, context.getBeansOfType(ModelProvider.class).size());
+                    assertEquals(5, context.getBeansOfType(ModelProvider.class).size());
                     ModelProviderRegistry factory = context.getBean(ModelProviderRegistry.class);
                     assertInstanceOf(MiniMaxModelProvider.class, factory.resolve("minimax"));
                     assertInstanceOf(DeepSeekModelProvider.class, factory.resolve("deepseek"));
                     assertInstanceOf(OpenAiModelProvider.class, factory.resolve("openai"));
                     assertInstanceOf(AnthropicModelProvider.class, factory.resolve("anthropic"));
+                    assertInstanceOf(GeminiModelProvider.class, factory.resolve("gemini"));
                 });
+    }
+
+    @Test
+    void geminiUsesChannelSnapshotAndReturnsOnlyVisibleText() {
+        var provider = new GeminiModelProvider(properties, json);
+        var snapshot = new AgentModelProperties.Provider(base + "/gemini/v1beta/", null);
+        snapshot.setApiKey("channel+key");
+        var request = ModelRequest.builder().model("models/gemini-4-carbon").systemPrompt("system notes")
+                .addUserMessage("Question").addAssistantMessage("Previous answer").addUserMessage("Follow up")
+                .maxOutputTokens(150).temperature(0.4).build();
+        var result = provider.execute(request, snapshot);
+        assertEquals("visible text", result.getData());
+        assertEquals(2, result.getTokenInput());
+        assertEquals(3, result.getTokenOutput());
+        assertEquals("/gemini/v1beta/models/gemini-4-carbon:generateContent?key=channel%2Bkey", seen.get(0).path());
+        JsonNode body = seen.get(0).body();
+        assertEquals("system notes", body.at("/systemInstruction/parts/0/text").asText());
+        assertEquals("model", body.at("/contents/1/role").asText());
+        assertEquals(150, body.at("/generationConfig/maxOutputTokens").asInt());
+        assertEquals(0.4, body.at("/generationConfig/temperature").asDouble());
+
+        List<String> chunks = new ArrayList<>();
+        var streamed = provider.executeStream(request, chunks::add, StreamingControl.noop(), snapshot);
+        assertEquals(List.of("visible", " text"), chunks);
+        assertEquals("visible text", streamed.getData());
+        assertEquals(3, streamed.getTokenOutput());
+        assertEquals("/gemini/v1beta/models/gemini-4-carbon:streamGenerateContent?key=channel%2Bkey&alt=sse", seen.get(1).path());
+    }
+
+    @Test
+    void discoversGeminiGenerationModelsAcrossPages() {
+        var catalog = new ModelCatalogService(json).discoverForAdmin("gemini", properties.settings("gemini"));
+        assertEquals(List.of("gemini-4-carbon", "gemini-other"), catalog.models().stream()
+                .map(ModelCatalogService.Model::id).toList());
+        assertEquals(8192, catalog.models().get(0).maxOutputTokens());
+        assertEquals("Gemini Carbon", catalog.models().get(0).label());
+        assertEquals("/gemini/v1beta/models?key=fixture-credential-gemini&pageToken=next%2Bpage", seen.get(1).path());
     }
 
     @Test
@@ -254,10 +292,33 @@ class ModelProviderContractTest {
         JsonNode body = request.length == 0 ? json.createObjectNode() : json.readTree(request);
         seen.add(new ObservedRequest(path, auth, body));
 
-        boolean stream = body.path("stream").asBoolean();
+        boolean stream = body.path("stream").asBoolean() || path.contains(":streamGenerateContent?");
         String model = body.path("model").asText("test");
         String result;
-        if (path.equals("/openai/v1/models")) {
+        if (path.equals("/gemini/v1beta/models?key=fixture-credential-gemini")) {
+            result = """
+                {"models":[{"name":"models/gemini-4-carbon","displayName":"Gemini Carbon","outputTokenLimit":8192,
+                 "supportedGenerationMethods":["generateContent"]},
+                 {"name":"models/embedding","supportedGenerationMethods":["embedContent"]}],"nextPageToken":"next+page"}
+                """;
+        } else if (path.equals("/gemini/v1beta/models?key=fixture-credential-gemini&pageToken=next%2Bpage")) {
+            result = """
+                {"models":[{"name":"models/gemini-other","supportedGenerationMethods":["generateContent"]}]}
+                """;
+        } else if (path.startsWith("/gemini/v1beta/models/gemini-4-carbon:") && stream) {
+            result = """
+                data: {"candidates":[{"content":{"parts":[{"thought":true,"text":"hidden"},{"text":"visible"}]}}]}
+
+                data: {"candidates":[{"content":{"parts":[{"text":" text"}]},"finishReason":"STOP"}],
+                data:  "usageMetadata":{"promptTokenCount":2,"candidatesTokenCount":3}}
+
+                """;
+        } else if (path.startsWith("/gemini/v1beta/models/gemini-4-carbon:generateContent?")) {
+            result = """
+                {"candidates":[{"content":{"parts":[{"thought":true,"text":"hidden"},{"text":"visible text"}]},"finishReason":"STOP"}],
+                 "usageMetadata":{"promptTokenCount":2,"candidatesTokenCount":3}}
+                """;
+        } else if (path.equals("/openai/v1/models")) {
             result = "{\"data\":[{\"id\":\"gpt-5.4\"},{\"id\":\"text-embedding-3-small\"}]}";
         } else if (path.equals("/deepseek/models") && "Bearer rejected-fixture".equals(auth)) {
             exchange.sendResponseHeaders(401, -1);
