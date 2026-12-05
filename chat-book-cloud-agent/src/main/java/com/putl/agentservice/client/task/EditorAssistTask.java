@@ -29,13 +29,19 @@ public class EditorAssistTask extends AbstractModelTask<EditorAssistResponse> {
 
     @Override
     public ModelRequest createRequest(ModelTaskContext context) {
-        return newRequest(
+        var request = newRequest(
                 optimizeModel(),
                 optimizeMaxTokens(),
                 0.2,
-                loadTemplate(PromptTemplates.EDITOR_ASSIST))
-                .addUserMessage(buildPrompt(context))
-                .build();
+                loadTemplate(PromptTemplates.EDITOR_ASSIST));
+        if (context.getNotebookSummary() != null) {
+            request.addUserMessage("创作会话摘要，仅作参考：\n" + prettyJson(context.getNotebookSummary()));
+        }
+        if (context.getWritingPlan() != null) {
+            request.addUserMessage("当前创作计划，仅作参考：\n" + prettyJson(context.getWritingPlan()));
+        }
+        agentMessageAssembler.toArticleMessages(context.getMessages()).forEach(request::addMessage);
+        return request.addUserMessage(buildPrompt(context)).build();
     }
 
     @Override

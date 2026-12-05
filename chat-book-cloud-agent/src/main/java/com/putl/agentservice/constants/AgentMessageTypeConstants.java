@@ -19,4 +19,6 @@ public final class AgentMessageTypeConstants {
     public static final String TOOL_CALL = "tool_call";
 
     public static final String TOOL_RESULT = "tool_result";
+
+    public static final String EDITOR_SUGGESTION = "editor_suggestion";
 }

@@ -25,7 +25,9 @@
             </section>
 
             <section ref="messageListRef" class="editor-ai-panel__messages custom-scrollbar">
-                <div v-if="messages.length === 0" class="editor-ai-panel__empty">
+                <p v-if="loadingHistory" role="status">正在加载创作会话…</p>
+                <p v-else-if="historyError" role="status">{{ historyError }}</p>
+                <div v-else-if="messages.length === 0" class="editor-ai-panel__empty">
                     <p class="editor-ai-panel__empty-title">这里就是你的编辑对话区</p>
                     <p class="editor-ai-panel__empty-text">
                         可以直接说“把这段改得更有故事感”“这一节论证还缺什么”“续写一个转场段落”。如果 AI 产出了可应用的正文修改，你再决定要不要应用。
@@ -95,7 +97,7 @@
                     resize="none"
                     :autosize="{ minRows: 3, maxRows: 8 }"
                     maxlength="1000"
-                    :disabled="requesting || disabled || !hasEditor"
+                    :disabled="requesting || loadingHistory || disabled || !hasEditor"
                     :placeholder="inputPlaceholder"
                     @keydown.ctrl.enter.prevent="handleSendMessage"
                 />
@@ -107,7 +109,7 @@
                     <UiButton
                         type="primary"
                         :loading="requesting"
-                        :disabled="disabled || !hasEditor || !inputValue.trim()"
+                        :disabled="loadingHistory || disabled || !hasEditor || !inputValue.trim()"
                         @click="handleSendMessage"
                     >
                         发送消息
@@ -127,7 +129,7 @@ import { notify } from '@/utils/feedback.js';
 import { X as Close } from '@/components/ui/icons.js';
 
 import { buildRichTextEditorHtml } from '@/components/common/rich-text/content-pipeline.js';
-import { assistEditorContent } from '@/views/creator/_domain/agent.js';
+import { assistEditorContent, getEditorConversation } from '@/views/creator/_domain/agent.js';
 
 const APPLY_TARGET = Object.freeze({
     CHAT_ONLY: 'chat_only',
@@ -149,13 +151,21 @@ const props = defineProps({
         type: String,
         default: ''
     },
+    articleId: {
+        type: Number,
+        default: null
+    },
+    sessionId: {
+        type: Number,
+        default: null
+    },
     disabled: {
         type: Boolean,
         default: false
     }
 });
 
-defineEmits(['close']);
+const emit = defineEmits(['close', 'conversation']);
 
 const editorInstance = computed(() => unref(props.editor));
 const hasEditor = computed(() => Boolean(editorInstance.value?.state?.doc));
@@ -164,6 +174,10 @@ const inputValue = ref('');
 const applyTarget = ref(APPLY_TARGET.CHAT_ONLY);
 const messageListRef = ref(null);
 const messages = ref([]);
+const conversationSessionId = ref(null);
+const loadingHistory = ref(false);
+const historyError = ref('');
+let conversationRevision = 0;
 const selectionState = ref({
     from: 0,
     to: 0,
@@ -277,7 +291,7 @@ const scrollMessagesToBottom = async () => {
 };
 
 const createMessage = (role, content, extras = {}) => ({
-    id: `${Date.now()}-${Math.random()}`,
+    id: extras.id ?? `${Date.now()}-${Math.random()}`,
     role,
     content,
     targetLabel: extras.targetLabel || '',
@@ -339,15 +353,6 @@ const getEditorPlainText = () => {
         }
     }
     return editor.state.doc.textBetween(0, editor.state.doc.content.size, '\n\n', '\n\n');
-};
-
-const serializeHistory = (limit = 6) => {
-    return messages.value
-        .slice(-limit)
-        .map((message) => ({
-            role: message.role,
-            content: message.content
-        }));
 };
 
 const applyResultToEditor = (markdown, target, selectionSnapshot) => {
@@ -428,7 +433,7 @@ const handleApplyMessage = (messageId) => {
 };
 
 const runAssist = async ({ mode, instruction, target }) => {
-    if (requesting.value || props.disabled) {
+    if (requesting.value || loadingHistory.value || props.disabled) {
         return;
     }
     if (!hasEditor.value) {
@@ -450,24 +455,35 @@ const runAssist = async ({ mode, instruction, target }) => {
 
     const finalInstruction = String(instruction || '').trim();
     const userMessage = finalInstruction;
+    if (!userMessage) return;
 
+    const revision = conversationRevision;
+    const articleId = props.articleId;
+    const sessionId = conversationSessionId.value ?? props.sessionId;
+    requesting.value = true;
     messages.value.push(createMessage('user', userMessage, {
         targetLabel: resolveTargetLabel(target)
     }));
     await scrollMessagesToBottom();
+    if (revision !== conversationRevision) return;
 
-    requesting.value = true;
     try {
         const response = await assistEditorContent({
+            articleId,
+            sessionId,
             mode,
             applyTarget: normalizeApplyTarget(target),
             instruction: finalInstruction,
             title: props.title,
             summary: props.summary,
             content: fullContent,
-            selectedText: selectionSnapshot.text,
-            history: serializeHistory()
+            selectedText: selectionSnapshot.text
         });
+        if (revision !== conversationRevision) return;
+        if (response?.sessionId) {
+            conversationSessionId.value = response.sessionId;
+            emit('conversation', response.sessionId);
+        }
         const resultMarkdown = String(response?.result || '').trim();
         const replyText = String(response?.reply || '').trim()
             || (resultMarkdown ? '我给出了一版候选修改，你可以决定是否应用到正文。' : '我先从当前文章角度给你一点建议。');
@@ -489,6 +505,7 @@ const runAssist = async ({ mode, instruction, target }) => {
             notify.success('AI 已生成候选修改');
         }
     } catch (error) {
+        if (revision !== conversationRevision) return;
         console.error('Failed to assist editor content:', error);
         messages.value.push(createMessage(
             'assistant',
@@ -496,9 +513,11 @@ const runAssist = async ({ mode, instruction, target }) => {
         ));
         notify.error(error?.message || 'AI 编辑失败，请稍后重试');
     } finally {
-        requesting.value = false;
-        await scrollMessagesToBottom();
-        syncSelectionState();
+        if (revision === conversationRevision) {
+            requesting.value = false;
+            await scrollMessagesToBottom();
+            syncSelectionState();
+        }
     }
 };
 
@@ -507,6 +526,33 @@ const handleSendMessage = () => runAssist({
     instruction: inputValue.value.trim(),
     target: applyTarget.value
 });
+
+watch([() => props.articleId, () => props.sessionId], async ([articleId, sessionId], previous = []) => {
+    const [previousArticleId] = previous;
+    if (sessionId && sessionId === conversationSessionId.value
+        && (articleId === previousArticleId || !previousArticleId)) return;
+
+    // 换文章时丢弃旧响应和待应用选区，消息统一由服务端会话恢复。
+    const revision = ++conversationRevision;
+    conversationSessionId.value = null;
+    messages.value = [];
+    requesting.value = false;
+    historyError.value = '';
+    loadingHistory.value = Boolean(articleId || sessionId);
+    if (!loadingHistory.value) return;
+    try {
+        const history = await getEditorConversation(articleId, sessionId);
+        if (revision !== conversationRevision) return;
+        conversationSessionId.value = history?.sessionId ?? null;
+        messages.value = (history?.messages ?? []).map((message) => createMessage(
+            String(message.role).toLowerCase(), message.content, { id: message.id }
+        ));
+    } catch {
+        if (revision === conversationRevision) historyError.value = '暂时无法加载创作会话。';
+    } finally {
+        if (revision === conversationRevision) loadingHistory.value = false;
+    }
+}, { immediate: true });
 
 watch(editorInstance, (nextEditor, prevEditor) => {
     detachEditorListeners(prevEditor);
@@ -518,6 +564,7 @@ watch(() => messages.value.length, () => {
 });
 
 onBeforeUnmount(() => {
+    conversationRevision++;
     detachEditorListeners(editorInstance.value);
 });
 </script>

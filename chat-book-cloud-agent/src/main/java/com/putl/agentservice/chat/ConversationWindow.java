@@ -9,4 +9,6 @@ public interface ConversationWindow {
     List<AgentMessageDO> getRecentMessages(Integer sessionId);
 
     List<AgentMessageDO> appendMessage(Integer sessionId, List<AgentMessageDO> currentWindow, AgentMessageDO message);
+
+    void invalidate(Integer sessionId);
 }

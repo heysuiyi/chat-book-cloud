@@ -195,7 +195,7 @@ export function useEditorLogic() {
         saveState.value = result.status === 0 ? SAVE_STATE_ENUM.DRAFT : SAVE_STATE_ENUM.PUBLISHED;
 
         if (articleId.value && route.params.id !== String(articleId.value)) {
-            router.replace(`/text/${articleId.value}`);
+            router.replace({ name: 'Edit', params: { id: articleId.value }, query: route.query });
         }
         if (message) {
             notify.success(message);

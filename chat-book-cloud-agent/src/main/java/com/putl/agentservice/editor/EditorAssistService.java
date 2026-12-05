@@ -5,5 +5,5 @@ import com.putl.agentservice.model.vo.EditorAssistResponse;
 
 public interface EditorAssistService {
 
-    EditorAssistResponse assist(EditorAssistRequest request);
+    EditorAssistResponse assist(String userId, EditorAssistRequest request);
 }

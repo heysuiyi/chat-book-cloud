@@ -116,6 +116,10 @@ export function assistEditorContent(params) {
     });
 }
 
+export function getEditorConversation(articleId, sessionId) {
+    return request.get('/agent/editor/conversation', { params: { articleId, sessionId } });
+}
+
 export function normalizeAgentDraft(source = {}) {
     return {
         articleId: source.articleId ?? null,

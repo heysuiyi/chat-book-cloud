@@ -38,13 +38,14 @@ const modelPreferences = useAgentModelsStore();
 // Watch Route for session ID changes
 watch(
     () => route.params.sessionId,
-    async (nextSessionId) => {
+    async (nextSessionId, previousSessionId) => {
         const parsedId = nextSessionId ? Number(nextSessionId) : null;
         if (!parsedId) {
             store.resetStudioState();
             return;
         }
-        if (store.sessionId === parsedId) {
+        // 从编辑器返回时重读同一会话，包含编辑器刚写入的消息。
+        if (previousSessionId !== undefined && store.sessionId === parsedId) {
             return;
         }
         await store.hydrateSession(parsedId);

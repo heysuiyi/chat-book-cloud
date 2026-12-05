@@ -61,8 +61,14 @@ public class RedisConversationWindow implements ConversationWindow {
             return updatedWindow;
         }
 
-        overwriteCache(key, updatedWindow);
+        // 编辑器可能已提交消息并清掉了缓存，此时从数据库重建，避免回填旧窗口。
+        overwriteCache(key, agentMessageMapper.selectRecentMessages(sessionId, recentWindowSize()));
         return updatedWindow;
+    }
+
+    @Override
+    public void invalidate(Integer sessionId) {
+        objectRedisTemplate.delete(recentWindowKey(sessionId));
     }
 
     private AgentMessageDO toAgentMessage(Object value) {

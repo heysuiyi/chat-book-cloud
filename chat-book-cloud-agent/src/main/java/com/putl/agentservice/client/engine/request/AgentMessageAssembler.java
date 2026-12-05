@@ -3,6 +3,7 @@ package com.putl.agentservice.client.engine.request;
 import com.putl.agentservice.enums.AgentMessageRole;
 import com.putl.agentservice.constants.AgentMessageTypeConstants;
 import com.putl.agentservice.mapper.entity.AgentMessageDO;
+import fun.amireux.chat.book.framework.common.utils.JsonUtil;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
@@ -59,6 +60,12 @@ public class AgentMessageAssembler {
      * @return 标准化后的内容字符串
      */
     private String normalizeMessageContent(AgentMessageDO message) {
+        if (AgentMessageTypeConstants.EDITOR_SUGGESTION.equals(message.getMessageType())) {
+            String candidate = JsonUtil.parseObject(message.getPayload(), String.class);
+            if (StringUtils.hasText(candidate)) {
+                return defaultText(message.getContent()) + "\n\n[编辑器生成的候选正文，是否采用以保存稿件为准]\n" + candidate;
+            }
+        }
         if (AgentMessageTypeConstants.TOOL_RESULT.equals(message.getMessageType())) {
             return "[TOOL_RESULT 数据]\n" + defaultText(message.getContent());
         }

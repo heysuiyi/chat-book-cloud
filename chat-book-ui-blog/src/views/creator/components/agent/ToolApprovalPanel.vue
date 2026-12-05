@@ -60,9 +60,10 @@ import { useAgentStudioStore } from '@/store/agentStudio.js';
 import { isAgentToolAvailable } from '@/views/creator/_domain/agent.js';
 
 const props = defineProps({ proposal: { type: Object, required: true } });
-const emit = defineEmits(['deciding', 'decided']);
+const emit = defineEmits(['decided']);
 const store = useAgentStudioStore();
 const busy = ref(false);
+defineExpose({ busy });
 const checking = ref(true);
 const error = ref('');
 const confirmDeletion = ref(false);
@@ -90,7 +91,6 @@ async function decide(approved) {
     const proposal = props.proposal;
     busy.value = true;
     error.value = '';
-    emit('deciding', proposal.approvalId);
     try {
         const sources = approved && requiresFiles.value ? await Promise.all(files.value.map(async file => ({
             path: file.webkitRelativePath || file.name,
@@ -108,7 +108,6 @@ async function decide(approved) {
         error.value = failure?.message || '无法处理本次工具授权，请重试';
     } finally {
         busy.value = false;
-        emit('deciding', null);
     }
 }
 </script>

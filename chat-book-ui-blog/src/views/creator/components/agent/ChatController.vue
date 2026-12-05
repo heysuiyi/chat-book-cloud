@@ -64,7 +64,7 @@
                         :message="pendingForm" :disabled="store.chatting || store.generatingDraft"
                         @submit="handleInteractiveSubmit(pendingForm, $event)" />
                     <ToolApprovalPanel v-if="toolProposal" v-show="!store.generatingDraft" :key="toolProposal.approvalId"
-                        :proposal="toolProposal" @deciding="decidingTool = $event" @decided="dismissedTools.add($event)" />
+                        ref="toolApprovalPanel" :proposal="toolProposal" @decided="dismissedTools.add($event)" />
                     <MessageComposer
                         v-model="inputValue"
                         :max-length="messageMaxLength"
@@ -159,7 +159,7 @@ const chatBodyRef = ref(null);
 const composerColumn = ref(null);
 const messageList = ref(null);
 const sending = ref(false);
-const decidingTool = ref(null);
+const toolApprovalPanel = ref(null);
 const dismissedTools = ref(new Set());
 const copiedMessageId = ref(null);
 const shouldAutoFollow = ref(true);
@@ -181,7 +181,7 @@ const latestDirectReply = computed(() => {
 const deletingActiveSession = computed(() => Boolean(store.deletingSessionId && store.deletingSessionId === store.sessionId));
 const inputDisabled = computed(() => (
     store.loadingSession || store.creatingSession || store.generatingDraft || store.hasPendingInteractiveForm
-    || Boolean(decidingTool.value) || deletingActiveSession.value
+    || toolApprovalPanel.value?.busy || deletingActiveSession.value
 ));
 const pendingForm = computed(() => store.hasPendingInteractiveForm
     ? store.visibleMessages?.findLast(message => message.role === 'assistant'
@@ -300,7 +300,6 @@ const scheduleAutoScroll = () => {
 };
 
 watch(() => store.sessionId, () => {
-    decidingTool.value = null;
     shouldAutoFollow.value = true;
     copiedMessageId.value = null;
     scheduleAutoScroll();

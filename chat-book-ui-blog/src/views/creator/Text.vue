@@ -157,7 +157,9 @@
                     :editor="editor"
                     :title="title"
                     :summary="publishForm.abstractText"
-
+                    :article-id="articleId"
+                    :session-id="creativeSessionId"
+                    @conversation="rememberEditorConversation"
                     @close="toggleRight"
                 />
             </div>
@@ -173,7 +175,9 @@
                     :editor="editor"
                     :title="title"
                     :summary="publishForm.abstractText"
-
+                    :article-id="articleId"
+                    :session-id="creativeSessionId"
+                    @conversation="rememberEditorConversation"
                     @close="toggleRight"
                 />
             </UiOverlay>
@@ -205,8 +209,8 @@
 import UiButton from '@/components/ui/UiButton.vue';
 import UiOverlay from '@/components/ui/UiOverlay.vue';
 import { UiIcon } from '@/components/ui/primitives.js';
-import { ref } from 'vue';
-import { onBeforeRouteLeave, onBeforeRouteUpdate, useRouter } from 'vue-router';
+import { computed, ref } from 'vue';
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router';
 import { useEditorLogic } from './_hooks/useEditorLogic.js';
 import { CATEGORY_NAMES } from '@/constants';
 import CreativeHeader from '@/views/creator/components/CreativeHeader.vue';
@@ -258,6 +262,18 @@ const {
 const categoryOptions = CATEGORY_NAMES;
 const { articleTheme } = useSiteTheme();
 const router = useRouter();
+const route = useRoute();
+const creativeSessionId = computed(() => {
+    const raw = route.query?.sessionId;
+    const id = typeof raw === 'string' ? Number(raw) : 0;
+    return Number.isSafeInteger(id) && id > 0 ? id : null;
+});
+
+const rememberEditorConversation = (sessionId) => {
+    if (!articleId.value && sessionId && !creativeSessionId.value) {
+        return router.replace({ query: { ...route.query, sessionId } });
+    }
+};
 
 const handleMouseMove = (event) => {
     onMouseMove(event, containerRef.value);

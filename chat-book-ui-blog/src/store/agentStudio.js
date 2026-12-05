@@ -1239,7 +1239,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             await sendMessage('', proposal.approvalId);
             if (result?.editorDraft?.articleId && sessionId.value === currentSessionId) {
 
-                await router.push({ name: 'Edit', params: { id: result.editorDraft.articleId } });
+                await router.push({ name: 'Edit', params: { id: result.editorDraft.articleId }, query: { sessionId: currentSessionId } });
             }
             return true;
         }
@@ -1518,7 +1518,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             notify.warning('草稿尚未关联文章');
             return;
         }
-        await router.push({ name: 'Edit', params: { id: finalDraft.articleId } });
+        await router.push({ name: 'Edit', params: { id: finalDraft.articleId }, query: { sessionId: sessionId.value } });
     };
 
     const submitInteractiveForm = async (message, answersMap = {}) => {

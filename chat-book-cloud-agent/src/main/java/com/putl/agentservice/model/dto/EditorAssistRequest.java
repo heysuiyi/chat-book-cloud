@@ -3,11 +3,15 @@ package com.putl.agentservice.model.dto;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 
-import java.util.List;
-
 @Data
 @Schema(description = "编辑器 AI 辅助请求")
 public class EditorAssistRequest {
+
+    @Schema(description = "编辑器当前文章 ID")
+    private Integer articleId;
+
+    @Schema(description = "从创作会话进入编辑器时的会话 ID")
+    private Integer sessionId;
 
     @Schema(description = "任务模式，CONTINUE / EDIT")
     private String mode;
@@ -30,6 +34,4 @@ public class EditorAssistRequest {
     @Schema(description = "当前选中文本")
     private String selectedText;
 
-    @Schema(description = "最近对话消息")
-    private List<EditorAssistMessage> history;
 }

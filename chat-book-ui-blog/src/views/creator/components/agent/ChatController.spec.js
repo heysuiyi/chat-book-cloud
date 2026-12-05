@@ -2,11 +2,12 @@
 
 import { flushPromises, mount } from '@vue/test-utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { reactive } from 'vue';
 
 import ChatController from './ChatController.vue';
 import { resolveCompletedStreamingMessage } from '@/views/creator/_domain/agent-message.js';
 
-const mockStore = vi.hoisted(() => ({
+const mockStore = reactive({
     sessionHeading: '',
     currentSceneLabel: '讨论共创',
     nextSceneLabel: '首稿生成',
@@ -31,7 +32,7 @@ const mockStore = vi.hoisted(() => ({
     submitInteractiveForm: vi.fn(),
     decideWorkspaceTool: vi.fn(),
     cancelProjectCandidate: vi.fn()
-}));
+});
 
 vi.mock('./ModelPicker.vue', () => ({
     default: { template: '<button type="button" aria-label="模型和思考强度" />' }
@@ -162,6 +163,41 @@ describe('ChatController', () => {
         wrapper.unmount();
         mockStore.sessionId = 12;
         expect(mount(ChatController).find('.tool-approval').exists()).toBe(false);
+    });
+
+    it('accepts a follow-up after the resumed reply replaces the approval panel', async () => {
+        mockStore.sessionId = 11;
+        mockStore.visibleMessages = [resolveCompletedStreamingMessage({}, {
+            finalMessage: { id: 16, role: 'ASSISTANT', messageType: 'tool_approval', payload: {
+                tool: 'read_article_draft', approvalId: 'read-draft', sessionId: 11, title: '读取当前草稿'
+            } }
+        })];
+        const decision = Promise.withResolvers();
+        mockStore.decideWorkspaceTool.mockReturnValueOnce(decision.promise);
+        mockStore.sendMessage.mockResolvedValueOnce(true);
+        const wrapper = mount(ChatController);
+        await flushPromises();
+
+        const textarea = wrapper.get('.message-composer textarea');
+        await wrapper.get('.tool-approval button:last-child').trigger('click');
+        expect(textarea.element.disabled).toBe(true);
+
+        mockStore.chatting = true;
+        const reply = { id: 17, role: 'assistant', messageType: 'text', content: '已读取当前草稿。', streaming: true };
+        mockStore.visibleMessages.push(reply);
+        await flushPromises();
+        expect(wrapper.find('.tool-approval').exists()).toBe(false);
+
+        decision.resolve(true);
+        mockStore.visibleMessages[1] = { ...reply, streaming: false };
+        mockStore.chatting = false;
+        await flushPromises();
+
+        expect(textarea.element.disabled).toBe(false);
+        await textarea.setValue('继续讨论这篇草稿');
+        await textarea.trigger('keydown', { key: 'Enter' });
+        expect(mockStore.sendMessage).toHaveBeenCalledWith('继续讨论这篇草稿');
+        wrapper.unmount();
     });
 
     it('waits for a second explicit confirmation before completing deletion', async () => {

@@ -13,6 +13,9 @@ import lombok.NoArgsConstructor;
 @Schema(description = "编辑器 AI 辅助响应")
 public class EditorAssistResponse {
 
+    @Schema(description = "本轮使用的创作会话 ID，由服务端设置")
+    private Integer sessionId;
+
     @Schema(description = "给用户看的简短说明")
     private String reply;
 
