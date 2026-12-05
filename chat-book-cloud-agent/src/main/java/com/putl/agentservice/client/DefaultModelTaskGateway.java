@@ -3,14 +3,11 @@ package com.putl.agentservice.client;
 import com.putl.agentservice.client.engine.ModelTaskContext;
 import com.putl.agentservice.client.engine.ModelTaskExecutor;
 import com.putl.agentservice.client.engine.stream.StreamingControl;
-import com.putl.agentservice.client.task.EditingChatTask;
 import com.putl.agentservice.client.task.DiscussionChatTask;
 import com.putl.agentservice.client.task.FirstDraftTask;
 import com.putl.agentservice.client.task.DraftPolishTask;
-import com.putl.agentservice.client.task.LearningChatTask;
 import com.putl.agentservice.client.task.ArticleSummaryTask;
 import com.putl.agentservice.client.task.NotebookSummaryTask;
-import com.putl.agentservice.enums.AgentSceneType;
 import com.putl.agentservice.model.vo.AgentAssistantMessage;
 import com.putl.agentservice.model.vo.AiInvocationResult;
 import com.putl.agentservice.model.vo.ArticleDraftResult;
@@ -29,8 +26,6 @@ public class DefaultModelTaskGateway implements ModelTaskGateway {
 
     private final ModelTaskExecutor executionEngine;
     private final DiscussionChatTask discussionChatTask;
-    private final LearningChatTask learningChatTask;
-    private final EditingChatTask editingChatTask;
     private final FirstDraftTask firstDraftTask;
     private final DraftPolishTask draftPolishTask;
     private final ArticleSummaryTask articleSummaryTask;
@@ -40,9 +35,7 @@ public class DefaultModelTaskGateway implements ModelTaskGateway {
      * 构造文章 AI 任务网关
      *
      * @param executionEngine           执行引擎，负责任务的统一调度和执行
-     * @param discussionChatTask        文章对话任务，处理普通讨论场景
-     * @param learningChatTask          学习模式任务，处理深度学习场景
-     * @param editingChatTask       编辑对话任务，处理编辑修改场景
+     * @param discussionChatTask        统一对话任务
      * @param firstDraftTask  首稿生成任务，按已确认计划生成草稿
      * @param draftPolishTask  草稿优化任务，负责对现有草稿进行优化改进
      * @param articleSummaryTask 摘要提取任务，负责从文章内容中提取关键摘要
@@ -50,16 +43,12 @@ public class DefaultModelTaskGateway implements ModelTaskGateway {
      */
     public DefaultModelTaskGateway(ModelTaskExecutor executionEngine,
                                      DiscussionChatTask discussionChatTask,
-                                     LearningChatTask learningChatTask,
-                                     EditingChatTask editingChatTask,
                                      FirstDraftTask firstDraftTask,
                                      DraftPolishTask draftPolishTask,
                                      ArticleSummaryTask articleSummaryTask,
                                      NotebookSummaryTask notebookSummaryTask) {
         this.executionEngine = executionEngine;
         this.discussionChatTask = discussionChatTask;
-        this.learningChatTask = learningChatTask;
-        this.editingChatTask = editingChatTask;
         this.firstDraftTask = firstDraftTask;
         this.draftPolishTask = draftPolishTask;
         this.articleSummaryTask = articleSummaryTask;
@@ -86,8 +75,7 @@ public class DefaultModelTaskGateway implements ModelTaskGateway {
     @Override
     public AiInvocationResult<AgentAssistantMessage> chat(ModelTaskContext context,
                                                           Consumer<String> chunkConsumer, StreamingControl control) {
-        AgentSceneType scene = context.getSceneType() == null ? AgentSceneType.DISCUSS : context.getSceneType();
-        return executionEngine.execute(resolveChatTask(scene.toRuntimeScene()), context, chunkConsumer, control);
+        return executionEngine.execute(discussionChatTask, context, chunkConsumer, control);
     }
 
     @Override
@@ -106,17 +94,4 @@ public class DefaultModelTaskGateway implements ModelTaskGateway {
         return executionEngine.execute(notebookSummaryTask, context);
     }
 
-    /**
-     * 根据场景类型解析对应的聊天任务
-     *
-     * @param sceneType 场景类型枚举值
-     * @return 对应的文章AI任务实例
-     */
-    private com.putl.agentservice.client.engine.ModelTask<AgentAssistantMessage> resolveChatTask(AgentSceneType sceneType) {
-        return switch (sceneType) {
-            case LEARN -> learningChatTask;
-            case EDIT -> editingChatTask;
-            default -> discussionChatTask;
-        };
-    }
 }

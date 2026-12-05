@@ -6,6 +6,7 @@ import com.putl.agentservice.model.vo.ArticleDraftResult;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -62,14 +63,27 @@ class ModelResponseParserTest {
     }
 
     @Test
-    void onlyEditingResponsesCanProposeAProjectCandidate() {
+    void onlyExplicitTextResultsCanRequestANotebookUpdate() {
+        assertTrue(parser.parseChatWithProjectProposal("""
+                <agent_final>{"messageType":"text","content":"好，面向初学者。","updateNotebook":true}</agent_final>
+                """).isUpdateNotebook());
+        assertFalse(parser.parseChatWithProjectProposal("""
+                {"messageType":"text","content":"好的。"}
+                """).isUpdateNotebook());
+        assertFalse(parser.parseChatWithProjectProposal("""
+                {"messageType":"unknown_action","content":"好的。","updateNotebook":true}
+                """).isUpdateNotebook());
+    }
+
+    @Test
+    void acceptsProjectProposalsOnlyWhenEnabled() {
         String raw = """
                 <agent_preview>请选择资料。</agent_preview>
                 <agent_final>{"messageType":"project_candidate","content":"请选择资料。",
                   "payload":{"draftId":999,"baseVersionNo":99}}</agent_final>
                 """;
 
-        var editing = parser.parseEditingChat(raw);
+        var editing = parser.parseChatWithProjectProposal(raw);
         assertEquals(AgentMessageTypeConstants.PROJECT_CANDIDATE, editing.getMessageType());
         assertEquals("请选择资料。", editing.getContent());
         assertNull(editing.getPayload());

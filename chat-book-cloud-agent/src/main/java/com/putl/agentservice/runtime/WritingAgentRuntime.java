@@ -5,11 +5,8 @@ import com.putl.agentservice.model.dto.AgentModelSelection;
 import com.putl.agentservice.model.dto.ReviewDraftRequest.Evidence;
 import com.putl.agentservice.client.engine.stream.StreamingControl;
 import com.putl.agentservice.client.engine.ModelTaskContext;
-import com.putl.agentservice.enums.AgentAssistantAction;
-import com.putl.agentservice.enums.AgentSceneType;
-import com.putl.agentservice.enums.DraftReadiness;
-import com.putl.agentservice.enums.NotebookMode;
 import com.putl.agentservice.enums.DraftEditMode;
+import com.putl.agentservice.enums.NotebookMode;
 import com.putl.agentservice.model.vo.WritingNotebook;
 import com.putl.agentservice.model.vo.WritingPlan;
 import com.putl.agentservice.mapper.entity.AgentMessageDO;
@@ -28,7 +25,7 @@ import java.util.function.Consumer;
 
 /**
  * 写作记事本的运行边界。
- * 聊天入口根据上下文选任务，显式的写作入口负责生成首稿。
+ * 聊天入口由模型根据上下文回复或提出动作，显式的写作入口负责生成首稿。
  * 本层接收调用方准备好的上下文，返回模型结果和场景决策。
  * 会话、消息和草稿的读取、写入及流式协议由服务层负责。
  */
@@ -46,8 +43,7 @@ public class WritingAgentRuntime {
     }
 
     /**
-     * 根据本轮用户输入和当前记事本执行一次聊天任务。
-     * 路由中的成稿建议供界面展示，首稿生成由独立命令触发。
+     * 用同一任务处理每条用户消息。场景元数据服务于现有工作台，首稿生成由独立命令触发。
      *
      * @param session 当前会话，用于确定场景基线
      * @param messages 按时间排序的消息窗口，包含本轮已记录的用户消息
@@ -68,34 +64,14 @@ public class WritingAgentRuntime {
                          AgentModelSelection modelSelection,
                          Consumer<String> chunkConsumer,
                          StreamingControl control) {
-        SceneDecision scene = sceneRouter.route(session, messages, notebook, draft != null);
-        String instructions = writingNotebook.mode() == NotebookMode.CHAT
-                ? "当前是写作讨论阶段。用 text 回复，帮助用户选定写作方向。"
-                : "大纲已确认。围绕已确认的计划和现有草稿讨论修改，明确拟修改的范围。"
-                    + "下一步建议应针对当前计划或草稿。";
+        SceneDecision scene = sceneRouter.chatState(session, notebook, draft != null);
         AiInvocationResult<AgentAssistantMessage> reply = modelTasks.chat(ModelTaskContext.builder()
                 .messages(messages)
                 .notebookSummary(notebook)
                 .writingPlan(writingNotebook.plan())
                 .modelSelection(modelSelection)
-                .sceneType(scene.getCurrentScene())
                 .currentTitle(draft == null ? null : draft.getTitle())
                 .currentSummary(draft == null ? null : draft.getSummary())
-                .currentContent(draft == null ? null : draft.getContent())
-                .runtimeInstructions(instructions + " 若当前只是闲聊或询问看法，请直接回应当前消息；只有本轮明确交办时才提出创作动作。")
-                .build(), chunkConsumer, control);
-        return new ChatTurn(scene, reply);
-    }
-
-    public ChatTurn replyDirectly(List<AgentMessageDO> messages, DraftDetailDTO draft, AgentModelSelection modelSelection,
-                                  Consumer<String> chunkConsumer, StreamingControl control) {
-        var scene = SceneDecision.builder().currentScene(AgentSceneType.DISCUSS).nextScene(AgentSceneType.DISCUSS)
-                .assistantAction(AgentAssistantAction.ASK).draftReadiness(DraftReadiness.NOT_READY).build();
-        var reply = modelTasks.chat(ModelTaskContext.builder()
-                .messages(messages)
-                .modelSelection(modelSelection)
-                .sceneType(scene.getCurrentScene())
-                .directReply(true)
                 .currentContent(draft == null ? null : draft.getContent())
                 .build(), chunkConsumer, control);
         return new ChatTurn(scene, reply);

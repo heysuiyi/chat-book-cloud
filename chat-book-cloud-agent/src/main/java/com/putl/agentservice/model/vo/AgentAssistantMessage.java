@@ -21,4 +21,7 @@ public class AgentAssistantMessage {
 
     @Schema(description = "交互式表单载荷")
     private InteractiveFormPayload payload;
+
+    /** 模型明确请求记录本轮形成的创作决定，缺省为 false。 */
+    private boolean updateNotebook;
 }

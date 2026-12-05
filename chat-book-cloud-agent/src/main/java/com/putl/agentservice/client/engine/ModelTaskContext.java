@@ -1,6 +1,5 @@
 package com.putl.agentservice.client.engine;
 
-import com.putl.agentservice.enums.AgentSceneType;
 import com.putl.agentservice.mapper.entity.AgentMessageDO;
 import com.putl.agentservice.model.vo.NotebookSummary;
 import com.putl.agentservice.model.vo.WritingPlan;
@@ -38,11 +37,6 @@ public class ModelTaskContext {
     private final NotebookSummary notebookSummary;
 
     /**
-     * 代理场景类型，决定使用哪种处理策略
-     */
-    private final AgentSceneType sceneType;
-
-    /**
      * 指令内容，用于优化或特定任务
      */
     private final String instruction;
@@ -64,9 +58,6 @@ public class ModelTaskContext {
 
     /** Runtime 生成的本轮模式和任务指令。 */
     private final String runtimeInstructions;
-
-    /** 直接回复沿用讨论任务的模型与流协议，跳过写作上下文装配。 */
-    private final boolean directReply;
 
     /** 当前计划数据，首稿任务使用已确认快照。 */
     private final WritingPlan writingPlan;

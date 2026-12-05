@@ -40,7 +40,7 @@ public class ModelResponseParser {
         return parseStructuredChat(rawText, false);
     }
 
-    public AgentAssistantMessage parseEditingChat(String rawText) {
+    public AgentAssistantMessage parseChatWithProjectProposal(String rawText) {
         return parseStructuredChat(rawText, true);
     }
 
@@ -86,6 +86,7 @@ public class ModelResponseParser {
             return AgentAssistantMessage.builder()
                     .messageType(AgentMessageTypeConstants.TEXT)
                     .content(resolveTextContent(raw.getContent(), fallbackText))
+                    .updateNotebook(AgentMessageTypeConstants.TEXT.equals(messageType) && raw.isUpdateNotebook())
                     .payload(null)
                     .build();
         }
