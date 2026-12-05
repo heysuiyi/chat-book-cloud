@@ -40,7 +40,7 @@ public class ToolApprovalService {
         String saved = redis.opsForValue().get(key);
         Approval current = requireRecord(saved, sessionId);
         Status status = approved ? Status.APPROVED : Status.DECLINED;
-        if (current.status() == Status.PENDING) {
+        if (current.status() == Status.PENDING || (!approved && current.status() == Status.CONFIRM_DELETION)) {
             Approval next = new Approval(current.tool(), current.sessionId(), current.baseVersion(), current.arguments(), status);
             if (Long.valueOf(1).equals(redis.execute(DECIDE, List.of(key), saved, JsonUtil.toJsonString(next)))) {
                 return next;
@@ -65,7 +65,25 @@ public class ToolApprovalService {
         String saved = redis.opsForValue().get(key(userId, id));
         var approval = saved == null ? null : JsonUtil.parseObject(saved, Approval.class);
         return approval != null && Objects.equals(approval.sessionId(), sessionId)
-                && (approval.status() == Status.PENDING || approval.status() == Status.APPROVED);
+                && (approval.status() == Status.PENDING || approval.status() == Status.CONFIRM_DELETION
+                || approval.status() == Status.APPROVED);
+    }
+
+    public boolean confirmDeletion(String userId, Integer sessionId, String id, boolean finalConfirmation) {
+        String key = key(userId, id);
+        String saved = redis.opsForValue().get(key);
+        var approval = requireRecord(saved, sessionId);
+        if (!ToolRegistry.DELETE_DRAFT.equals(approval.tool())) throw new IllegalArgumentException("授权与删除操作不一致");
+        if (!finalConfirmation && approval.status() == Status.CONFIRM_DELETION) return false;
+        if (finalConfirmation && approval.status() == Status.APPROVED) return true;
+        Status expected = finalConfirmation ? Status.CONFIRM_DELETION : Status.PENDING;
+        if (approval.status() != expected) throw new IllegalArgumentException("请按顺序完成两次删除确认");
+        Status nextStatus = finalConfirmation ? Status.APPROVED : Status.CONFIRM_DELETION;
+        var next = new Approval(approval.tool(), sessionId, approval.baseVersion(), approval.arguments(), nextStatus);
+        if (!Long.valueOf(1).equals(redis.execute(DECIDE, List.of(key), saved, JsonUtil.toJsonString(next)))) {
+            throw new IllegalArgumentException("确认状态已变化，请重试");
+        }
+        return finalConfirmation;
     }
 
     public JsonNode executeOnce(String userId, Integer sessionId, String id, Function<Approval, Object> action) {
@@ -118,6 +136,6 @@ public class ToolApprovalService {
     }
 
     public enum Status {
-        PENDING, APPROVED, DECLINED, RUNNING, COMPLETED
+        PENDING, CONFIRM_DELETION, APPROVED, DECLINED, RUNNING, COMPLETED
     }
 }

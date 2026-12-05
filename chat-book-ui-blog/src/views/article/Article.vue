@@ -88,7 +88,8 @@ const {
     openDefaultPanel
 } = useArticleLogic(articleId);
 
-const articleHtml = computed(() => buildRichTextHtml(article.value?.content || '', 'html'));
+const articleHtml = computed(() => buildRichTextHtml(article.value?.content || '',
+    article.value?.contentFormat === 'MARKDOWN' ? 'markdown' : 'html'));
 const { articleTheme } = useSiteTheme();
 
 const isFollowing = computed(() => authorRelation.value >= 0);

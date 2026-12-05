@@ -512,7 +512,7 @@ class WritingPersistenceMysqlTest {
         context.register(Transactions.class);
         context.registerBean(DataSourceTransactionManager.class, () -> new DataSourceTransactionManager(datasource));
         context.registerBean(DraftService.class, () -> new DraftServiceImpl(template.getMapper(ArticleDraftMapper.class),
-                template.getMapper(ArticleDraftVersionMapper.class), template.getMapper(ArticleDraftRepairRunMapper.class)));
+                template.getMapper(ArticleDraftVersionMapper.class), template.getMapper(ArticleDraftRepairRunMapper.class), org.mockito.Mockito.mock(WorkspaceArticleProjection.class)));
         context.registerBean(BookManuscriptService.class, () -> new BookManuscriptService(
                 template.getMapper(ArticleDraftMapper.class), template.getMapper(ArticleBookEditionMapper.class),
                 new BookEvidenceTrace(template.getMapper(ArticleDraftRepairRunMapper.class),

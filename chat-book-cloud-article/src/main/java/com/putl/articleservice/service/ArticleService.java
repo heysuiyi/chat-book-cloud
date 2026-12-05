@@ -17,6 +17,13 @@ import java.util.List;
  * @since 2025-01-13 20:46:01
  */
 public interface ArticleService {
+    String changeWorkspaceArticle(com.putl.articleservice.api.dto.WorkspaceArticleCommand command);
+
+    java.util.List<com.putl.articleservice.api.dto.WorkspaceArticleItem> listWorkspaceArticles(Integer userId, boolean published);
+
+    void transitionOwnedArticle(Integer articleId, boolean deleteDraft);
+
+    void republishOwnedArticle(Integer articleId);
 
     ArticleVO getArticleInfo(Integer articleId);
 

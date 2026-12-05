@@ -81,6 +81,24 @@ public class ArticleController {
         return CommonResult.success();
     }
 
+    @DeleteMapping("/draft")
+    public CommonResult<Void> deleteDraft(@RequestParam("id") Integer id) {
+        articleService.transitionOwnedArticle(id, true);
+        return CommonResult.success();
+    }
+
+    @PostMapping("/unpublish")
+    public CommonResult<Void> unpublish(@RequestParam("id") Integer id) {
+        articleService.transitionOwnedArticle(id, false);
+        return CommonResult.success();
+    }
+
+    @PostMapping("/republish")
+    public CommonResult<Void> republish(@RequestParam("id") Integer id) {
+        articleService.republishOwnedArticle(id);
+        return CommonResult.success();
+    }
+
     @Operation(summary = "查询文章总数")
     @GetMapping("/queryCount")
     public CommonResult<Long> queryCount() {

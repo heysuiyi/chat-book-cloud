@@ -180,7 +180,7 @@ public class DefaultAgentChatService implements AgentChatService {
                     // 第一段可能是内部读取动作，续轮的可见增量独立解析。
                     previewState.rawBuffer.setLength(0);
                     return chunk -> handleStreamingChunk(chunk, previewConsumer, previewState);
-                }, streamingControl);
+                }, tools.resources(userId, session), streamingControl);
         measurements.chatModelCalls = turn.draftRead() ? 2 : 1;
         SceneDecision routedScene = turn.scene();
         AiInvocationResult<AgentAssistantMessage> aiReply = turn.reply();

@@ -199,6 +199,7 @@ public class DefaultFirstDraftService implements FirstDraftService {
         SceneDecision sceneDecision = updateNotebookAfterDraftGeneration(session.getId());
         return DraftGenerateResponse.builder()
                 .draftId(committed.draftId())
+                .articleId(committed.created().getArticleId())
                 .versionNo(committed.created().getVersionNo())
                 .planVersion(planVersion)
                 .title(draftResult.getTitle())
@@ -220,6 +221,7 @@ public class DefaultFirstDraftService implements FirstDraftService {
         SceneDecision scene = runtime.draftSaved(notebookSummaryStore.getNotebook(sessionId));
         return DraftGenerateResponse.builder()
                 .draftId(draftId)
+                .articleId(draft.getArticleId())
                 .versionNo(draft.getCurrentVersionNo())
                 .planVersion(planVersion)
                 .title(draft.getTitle())
@@ -329,6 +331,7 @@ public class DefaultFirstDraftService implements FirstDraftService {
     private Map<String, Object> finalArtifactPayload(DraftGenerateResponse response) {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("draftId", response == null ? null : response.getDraftId());
+        payload.put("articleId", response == null ? null : response.getArticleId());
         payload.put("versionNo", response == null ? null : response.getVersionNo());
         payload.put("title", response == null ? "" : defaultText(response.getTitle(), ""));
         payload.put("summary", response == null ? "" : defaultText(response.getSummary(), ""));

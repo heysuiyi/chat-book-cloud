@@ -37,6 +37,7 @@ public class ArticleInfoDO implements Serializable {
 
     //内容
     private String content;
+    private String contentFormat;
 
     //创建时间
     private LocalDateTime createTime;

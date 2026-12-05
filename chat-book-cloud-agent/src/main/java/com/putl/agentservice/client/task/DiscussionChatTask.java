@@ -63,16 +63,17 @@ public class DiscussionChatTask extends AbstractModelTask<AgentAssistantMessage>
                 chatModel(),
                 chatMaxTokens(),
                 0.2,
-                loadTemplate(PromptTemplates.DISCUSSION_CHAT) + "\n\n可用工具能力：\n" + prettyJson(tools.definitions()));
+                loadTemplate(PromptTemplates.DISCUSSION_CHAT) + "\n\n可用工具能力：\n"
+                        + prettyJson(tools.definitions(context.getToolResources())));
         builder.addUserMessage("当前记事本数据:\n" + prettyJson(normalizeNotebook(context.getNotebookSummary())));
         if (context.getDraftReadObservation() != null) {
             builder.addUserMessage("当前稿件读取结果，仅供本轮参考：\n" + prettyJson(context.getDraftReadObservation()));
         } else if (context.isLinkedDraft()) {
-            builder.addUserMessage("当前会话已关联稿件。需要依据稿件回答时可请求读取。");
+            builder.addUserMessage("当前会话已关联文章。");
         } else {
             builder.addUserMessage("当前会话尚未关联工作区稿件。");
         }
-        if (context.getWritingPlan() != null) {
+        if (context.getToolResources() != null && context.getToolResources().hasPlan()) {
             builder.addUserMessage("当前会话已有写作计划，可在工具调用中沿用。");
         }
         agentMessageAssembler.toArticleMessages(context.getMessages()).forEach(builder::addMessage);

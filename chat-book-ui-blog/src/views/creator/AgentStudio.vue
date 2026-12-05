@@ -3,20 +3,35 @@
         <Teleport to="#workspace-agent-sessions" defer>
             <SessionSidebar />
         </Teleport>
-        <ChatController />
+        <div class="workspace-content">
+            <ChatController />
+            <aside v-if="planDocument" class="plan-document" aria-label="写作计划">
+                <header class="plan-document-header">
+                    <h2>写作计划</h2>
+                    <span v-if="planDocument.version">v{{ planDocument.version }}</span>
+                    <UiButton text size="small" aria-label="关闭计划" @click="store.openPlanDocument = null">关闭</UiButton>
+                </header>
+                <RichTextViewer :html="planHtml" variant="article" />
+            </aside>
+        </div>
     </div>
 </template>
 
 <script setup>
-import { onBeforeUnmount, onMounted, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { useAgentModelsStore } from '@/store/agentModels.js';
 import { useAgentStudioStore } from '@/store/agentStudio.js';
 import SessionSidebar from '@/views/creator/components/agent/SessionSidebar.vue';
 import ChatController from '@/views/creator/components/agent/ChatController.vue';
+import RichTextViewer from '@/components/common/rich-text/RichTextViewer.vue';
+import { buildRichTextHtml } from '@/components/common/rich-text/content-pipeline.js';
+import UiButton from '@/components/ui/UiButton.vue';
 
 const route = useRoute();
 const store = useAgentStudioStore();
+const planDocument = computed(() => store.openPlanDocument?.sessionId === store.sessionId ? store.openPlanDocument : null);
+const planHtml = computed(() => buildRichTextHtml(planDocument.value?.markdown || '', 'markdown'));
 const modelPreferences = useAgentModelsStore();
 
 // --- Hydrate Logic ---
@@ -60,5 +75,28 @@ onBeforeUnmount(() => {
     flex-direction: column;
     overflow: hidden;
     background: var(--bg-color-white);
+}
+
+.workspace-content {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+}
+
+.workspace-content > :first-child { flex: 1; min-width: 0; }
+.plan-document {
+    width: clamp(18rem, 34%, 34rem);
+    flex: none;
+    overflow: auto;
+    padding: 0 1rem 1rem;
+    border-inline-start: 1px solid var(--border-color-base);
+    background: var(--bg-color-white);
+}
+.plan-document-header { display: flex; align-items: center; gap: 0.6rem; padding-block: 0.7rem; }
+.plan-document-header h2 { margin: 0; font-size: 1rem; }
+.plan-document-header > :last-child { margin-inline-start: auto; }
+@media (max-width: 760px) {
+    .workspace-content { flex-direction: column; }
+    .plan-document { width: 100%; max-height: 42%; border-inline-start: 0; border-block-start: 1px solid var(--border-color-base); }
 }
 </style>

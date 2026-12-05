@@ -504,6 +504,14 @@ public class ArticlePagePageServiceImpl extends BaseAbstractArticle implements A
         );
     }
 
+    @Override
+    public PageResult<ArticleListVO> getManagedArticlePage(Integer pageNo, Integer pageSize, Integer userId) {
+        return toBean(pageNo, pageSize, Wrappers.<ArticleDO>lambdaQuery()
+                .eq(ArticleDO::getUserId, userId)
+                .in(ArticleDO::getStatus, ArticleStatus.PUBLISHED, ArticleStatus.UNPUBLISHED, ArticleStatus.PENDING_REVIEW)
+                .orderByDesc(ArticleDO::getUpdateTime, ArticleDO::getId));
+    }
+
     /**
      * 获取用户草稿箱文章列表，状态为草稿，按照创建时间倒序排列。
      *

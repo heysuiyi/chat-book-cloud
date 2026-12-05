@@ -19,6 +19,8 @@ public class DraftGenerateResponse {
     @Schema(description = "草稿 ID")
     private Integer draftId;
 
+    private Integer articleId;
+
     @Schema(description = "版本号")
     private Integer versionNo;
 

@@ -2,9 +2,11 @@ package com.putl.agentservice.tool;
 
 import com.putl.agentservice.model.dto.GenerateDraftRequest;
 import com.putl.agentservice.model.dto.ReviewDraftRequest;
+import com.putl.agentservice.mapper.entity.AgentSessionDO;
 import com.putl.agentservice.model.vo.WritingPlan;
 import com.putl.agentservice.model.vo.AgentAssistantMessage.DraftToolCall;
 import com.putl.agentservice.notebook.WritingPlanService;
+import com.putl.agentservice.notebook.PlanDocumentService;
 import com.putl.agentservice.runtime.resource.ProjectResourceReader.ProjectFile;
 import com.fasterxml.jackson.databind.JsonNode;
 import fun.amireux.chat.book.framework.common.utils.JsonUtil;
@@ -34,7 +36,12 @@ public class ToolExecutor {
 
     public DraftProposal propose(DraftToolCall call, String userId, Integer sessionId, int baseVersion, WritingPlan currentPlan) {
         if (ToolRegistry.START_ARTICLE_DRAFT.equals(call.name())) {
-            return proposeDraft(call.name(), userId, sessionId, baseVersion, call.plan() == null ? currentPlan : call.plan());
+            WritingPlan plan = call.plan();
+            if (plan == null) {
+                String markdown = call.markdown() == null ? workspace.currentPlan(sessionId, userId).markdown() : call.markdown();
+                plan = markdown.isBlank() ? currentPlan : PlanDocumentService.forWriting(markdown);
+            }
+            return proposeDraft(call.name(), userId, sessionId, baseVersion, plan);
         }
         var tool = registry.require(call.name());
         var args = workspace.bind(userId, sessionId, call);
@@ -42,7 +49,13 @@ public class ToolExecutor {
                 JsonUtil.getObjectMapper().valueToTree(args));
         return new DraftProposal(id, tool.name(), tool.title(), sessionId, args.plan(),
                 args.draftVersion(), args.instruction(), args.candidateVersionNo(), args.planVersion(), args.editMode(),
-                args.facts(), args.repair(), args.review());
+                args.facts(), args.repair(), args.review(), args.markdown(), args.article());
+    }
+
+    public ToolRegistry.Resources resources(String userId, AgentSessionDO session) {
+        boolean hasPlan = !workspace.currentPlan(session.getId(), userId).markdown().isBlank();
+        return new ToolRegistry.Resources(hasPlan, session.getTargetDraftId() == null ? "EMPTY"
+                : workspace.articleStatus(session.getId(), userId));
     }
 
     public DraftProposal proposeDraft(String tool, String userId, Integer sessionId, int baseVersion, WritingPlan plan) {
@@ -71,12 +84,19 @@ public class ToolExecutor {
                 || !ToolRegistry.START_ARTICLE_DRAFT.equals(approvals.read(userId, sessionId, id).tool());
     }
 
-    public Object decide(String userId, Integer sessionId, String id, boolean approved, List<ProjectFile> files) {
+    public Object decide(String userId, Integer sessionId, String id, boolean approved,
+                         boolean finalConfirmation, List<ProjectFile> files) {
         plans.requireOwnedSession(sessionId, userId);
         var record = approvals.read(userId, sessionId, id);
         if (ToolRegistry.START_ARTICLE_DRAFT.equals(record.tool())) return decideDraft(userId, sessionId, id, approved);
         if (approved && record.status() == ToolApprovalService.Status.COMPLETED) return record.result();
-        approvals.decide(userId, sessionId, id, approved);
+        if (approved && ToolRegistry.DELETE_DRAFT.equals(record.tool())) {
+            if (!approvals.confirmDeletion(userId, sessionId, id, finalConfirmation)) {
+                return Map.of("requiresSecondConfirmation", true);
+            }
+        } else {
+            approvals.decide(userId, sessionId, id, approved);
+        }
         if (!approved) return null;
         return approvals.executeOnce(userId, sessionId, id, approval -> workspace.execute(approval.tool(), userId, sessionId,
                 JsonUtil.getObjectMapper().convertValue(approval.arguments(), WorkspaceToolActions.Arguments.class), files));
@@ -130,9 +150,10 @@ public class ToolExecutor {
                                 Integer draftVersion, String instruction, Integer candidateVersionNo, Integer planVersion,
                                 com.putl.agentservice.enums.DraftEditMode editMode,
                                 List<com.putl.agentservice.model.dto.ProposeDraftFactsRequest.Fact> facts,
-                                com.putl.agentservice.model.dto.RepairDraftRequest repair, ReviewDraftRequest review) {
+                                com.putl.agentservice.model.dto.RepairDraftRequest repair, ReviewDraftRequest review, String markdown,
+                                WorkspaceToolActions.ArticleTarget article) {
         public DraftProposal(String approvalId, String tool, String title, Integer sessionId, WritingPlan plan) {
-            this(approvalId, tool, title, sessionId, plan, null, null, null, null, null, null, null, null);
+            this(approvalId, tool, title, sessionId, plan, null, null, null, null, null, null, null, null, null, null);
         }
     }
 

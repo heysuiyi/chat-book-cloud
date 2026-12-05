@@ -10,6 +10,13 @@ import com.putl.articleservice.api.dto.FinishDraftRepairRequest;
 import com.putl.articleservice.api.dto.StartDraftRepairRequest;
 
 public interface DraftService {
+    Integer currentVersion(Integer draftId);
+
+    Integer createEditorHistory(Integer userId, String title, String summary, String content);
+
+    void lockWorkspaceVersion(Integer draftId, Integer userId, Integer version);
+
+    Integer saveEditorVersion(Integer draftId, Integer userId, Integer baseVersion, String title, String summary, String content);
 
     /**
      * 创建草稿。提供来源会话及已确认计划版本时，重复提交复用同一草稿。

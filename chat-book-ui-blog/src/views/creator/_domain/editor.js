@@ -31,6 +31,7 @@ export function hasMeaningfulContent(articleId, title, html) {
 export function buildArticlePayload(rawData) {
     return {
         id: rawData.articleId,
+        ...(rawData.currentVersionNo != null ? { currentVersionNo: rawData.currentVersionNo } : {}),
         title: rawData.title,
         content: rawData.html,
         category: rawData.publishForm.category,

@@ -54,6 +54,8 @@ public interface ArticlePageService {
     // 发表文章列表
     PageResult<ArticleListVO> getUserArticlePage(Integer pageNo, Integer pageSize, Integer userId);
 
+    PageResult<ArticleListVO> getManagedArticlePage(Integer pageNo, Integer pageSize, Integer userId);
+
     // 草稿箱文章列表
     PageResult<ArticleListVO> getUserDraftArticlePage(Integer pageNo, Integer pageSize, Integer userId);
 

@@ -30,13 +30,16 @@ public class DraftServiceImpl implements DraftService {
     private final ArticleDraftMapper articleDraftMapper;
     private final ArticleDraftVersionMapper articleDraftVersionMapper;
     private final ArticleDraftRepairRunMapper repairRuns;
+    private final WorkspaceArticleProjection articleProjection;
 
     public DraftServiceImpl(ArticleDraftMapper articleDraftMapper,
                             ArticleDraftVersionMapper articleDraftVersionMapper,
-                            ArticleDraftRepairRunMapper repairRuns) {
+                            ArticleDraftRepairRunMapper repairRuns,
+                            WorkspaceArticleProjection articleProjection) {
         this.articleDraftMapper = articleDraftMapper;
         this.articleDraftVersionMapper = articleDraftVersionMapper;
         this.repairRuns = repairRuns;
+        this.articleProjection = articleProjection;
     }
 
     @Override
@@ -66,21 +69,36 @@ public class DraftServiceImpl implements DraftService {
             return reusedDraft(concurrent);
         }
 
-        articleDraftVersionMapper.insert(ArticleDraftVersionDO.builder()
-                .draftId(draft.getId())
-                .versionNo(1)
-                .sourceType(request.getSourceType())
-                .instruction(request.getInstruction())
-                .title(request.getTitle())
-                .summary(request.getSummary())
-                .content(request.getContent())
-                .adopted(1)
-                .build());
+        insertInitialVersion(draft, request.getSourceType(), request.getInstruction());
 
         return CreateDraftResponse.builder()
                 .draftId(draft.getId())
+                .articleId(articleProjection.attach(draft))
                 .versionNo(1)
                 .build();
+    }
+
+    @Override
+    @Transactional
+    public Integer createEditorHistory(Integer userId, String title, String summary, String content) {
+        var draft = ArticleDraftDO.builder().userId(userId).title(Objects.toString(title, ""))
+                .summary(summary).content(content).currentVersionNo(1).status("DRAFT").build();
+        articleDraftMapper.insert(draft);
+        insertInitialVersion(draft, "USER_EDIT", null);
+        return draft.getId();
+    }
+
+    private void insertInitialVersion(ArticleDraftDO draft, String sourceType, String instruction) {
+        articleDraftVersionMapper.insert(ArticleDraftVersionDO.builder()
+                .draftId(draft.getId())
+                .versionNo(1)
+                .sourceType(sourceType)
+                .instruction(instruction)
+                .title(draft.getTitle())
+                .summary(draft.getSummary())
+                .content(draft.getContent())
+                .adopted(1)
+                .build());
     }
 
     /**
@@ -102,8 +120,10 @@ public class DraftServiceImpl implements DraftService {
     }
 
     private CreateDraftResponse reusedDraft(ArticleDraftDO draft) {
+        var article = articleProjection.find(draft.getId());
         return CreateDraftResponse.builder()
                 .draftId(draft.getId())
+                .articleId(article == null ? null : article.getId())
                 .versionNo(draft.getCurrentVersionNo())
                 .reused(true)
                 .build();
@@ -242,15 +262,21 @@ public class DraftServiceImpl implements DraftService {
     @Override
     public DraftDetailDTO getDraftDetail(Integer draftId) {
         ArticleDraftDO draft = articleDraftMapper.selectById(draftId);
+        if (draft == null) throw new IllegalArgumentException("草稿不存在");
+        var article = articleProjection.find(draftId);
+        if (article != null && article.getStatus() == com.putl.articleservice.enums.ArticleStatus.DELETED) {
+            throw new IllegalArgumentException("草稿已删除");
+        }
         return DraftDetailDTO.builder()
                 .draftId(draft.getId())
+                .articleId(article == null ? null : article.getId())
                 .userId(draft.getUserId())
                 .sourceSessionId(draft.getSourceSessionId())
                 .title(draft.getTitle())
                 .summary(draft.getSummary())
                 .content(draft.getContent())
                 .currentVersionNo(draft.getCurrentVersionNo())
-                .status(draft.getStatus())
+                .status(article == null ? draft.getStatus() : article.getStatus().name())
                 .build();
     }
 
@@ -270,9 +296,50 @@ public class DraftServiceImpl implements DraftService {
         }
         requireBaseVersion(draft, version.getBaseVersionNo());
 
+        articleProjection.updateDraft(draft.getId(), version.getTitle(), version.getSummary(), version.getContent());
+        promote(draft.getId(), version);
+    }
+
+    @Override
+    public Integer currentVersion(Integer draftId) {
+        var draft = articleDraftMapper.selectById(draftId);
+        return draft == null ? null : draft.getCurrentVersionNo();
+    }
+
+    @Override
+    @Transactional
+    public void lockWorkspaceVersion(Integer draftId, Integer userId, Integer version) {
+        var draft = lockDraft(draftId);
+        if (!Objects.equals(draft.getUserId(), userId)) throw new IllegalArgumentException("草稿不可访问");
+        requireBaseVersion(draft, version);
+    }
+
+    @Override
+    @Transactional
+    public Integer saveEditorVersion(Integer draftId, Integer userId, Integer baseVersion, String title, String summary, String content) {
+        var draft = lockDraft(draftId);
+        if (!Objects.equals(draft.getUserId(), userId)) throw new IllegalArgumentException("草稿不可访问");
+        requireBaseVersion(draft, baseVersion);
+        if (Objects.equals(draft.getTitle(), title) && Objects.equals(draft.getSummary(), summary)
+                && Objects.equals(draft.getContent(), content)) return baseVersion;
+        var request = new CreateDraftVersionRequest();
+        request.setDraftId(draftId);
+        request.setBaseVersionNo(baseVersion);
+        request.setSourceType("USER_EDIT");
+        request.setTitle(title);
+        request.setSummary(summary);
+        request.setContent(content);
+        int version = insertCandidate(draft, request).getVersionNo();
+        var saved = articleDraftVersionMapper.selectOne(Wrappers.<ArticleDraftVersionDO>lambdaQuery()
+                .eq(ArticleDraftVersionDO::getDraftId, draftId).eq(ArticleDraftVersionDO::getVersionNo, version));
+        promote(draftId, saved);
+        return version;
+    }
+
+    private void promote(Integer draftId, ArticleDraftVersionDO version) {
         articleDraftVersionMapper.update(ArticleDraftVersionDO.builder().adopted(0).build(),
                 Wrappers.<ArticleDraftVersionDO>lambdaUpdate()
-                        .eq(ArticleDraftVersionDO::getDraftId, draft.getId())
+                        .eq(ArticleDraftVersionDO::getDraftId, draftId)
                         .eq(ArticleDraftVersionDO::getAdopted, 1));
         articleDraftVersionMapper.updateById(ArticleDraftVersionDO.builder()
                 .id(version.getId())
@@ -280,7 +347,7 @@ public class DraftServiceImpl implements DraftService {
                 .build());
 
         articleDraftMapper.updateById(ArticleDraftDO.builder()
-                .id(request.getDraftId())
+                .id(draftId)
                 .title(version.getTitle())
                 .summary(version.getSummary())
                 .content(version.getContent())

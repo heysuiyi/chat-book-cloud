@@ -30,9 +30,11 @@ public class ToolApprovalController {
     @PostMapping("/decision")
     public CommonResult<Object> decide(@RequestBody Decision request) {
         return CommonResult.success(tools.decide(
-                UserContext.getUserId(), request.sessionId(), request.approvalId(), request.approved(), request.files()));
+                UserContext.getUserId(), request.sessionId(), request.approvalId(), request.approved(),
+                request.finalConfirmation(), request.files()));
     }
 
-    public record Decision(Integer sessionId, String approvalId, boolean approved, List<ProjectFile> files) {
+    public record Decision(Integer sessionId, String approvalId, boolean approved,
+                           boolean finalConfirmation, List<ProjectFile> files) {
     }
 }

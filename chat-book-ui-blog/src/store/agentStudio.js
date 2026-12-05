@@ -27,8 +27,7 @@ import {
     prepareProjectCandidate as prepareProjectCandidateRequest,
     proposeAgentDraftFacts,
     repairAgentDraft,
-    reviewAgentDraft,
-    saveAgentDraftImport
+    reviewAgentDraft
 } from '@/views/creator/_domain/agent.js';
 import {
     AGENT_MESSAGE_TYPE,
@@ -160,6 +159,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
     const messages = ref([]);
     const notebook = ref(null);
     const writingNotebook = ref(null);
+    const openPlanDocument = ref(null);
     const currentScene = ref(AGENT_SCENE_TYPE.DISCUSS);
     const nextScene = ref(AGENT_SCENE_TYPE.DISCUSS);
     const draftReadiness = ref(AGENT_DRAFT_READINESS.NOT_READY);
@@ -1255,19 +1255,23 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         });
     };
 
-    const decideWorkspaceTool = async (proposal, approved, files) => {
+    const decideWorkspaceTool = async (proposal, approved, files, finalConfirmation = false) => {
         const currentSessionId = sessionId.value;
         if (proposal.sessionId !== currentSessionId || deletingSessionId.value === currentSessionId) return false;
-        const result = await decideAgentTool({ sessionId: currentSessionId, approvalId: proposal.approvalId, approved,
+        const result = await decideAgentTool({ sessionId: currentSessionId, approvalId: proposal.approvalId, approved, finalConfirmation,
             ...(files?.length ? { files } : {}) });
         if (sessionId.value !== currentSessionId || deletingSessionId.value === currentSessionId) return false;
         if (!approved) return true;
+        if (result?.requiresSecondConfirmation) return result;
         if (proposal.tool !== 'start_article_draft') {
+            if (['save_writing_plan', 'read_writing_plan'].includes(proposal.tool)
+                && typeof result?.modelResult?.markdown === 'string') {
+                openPlanDocument.value = { ...result.modelResult, sessionId: currentSessionId };
+            }
             await sendMessage('', proposal.approvalId);
-            if (result?.editorDraft && sessionId.value === currentSessionId) {
+            if (result?.editorDraft?.articleId && sessionId.value === currentSessionId) {
                 clearAgentGenerationIntent();
-                saveAgentDraftImport(normalizeAgentDraft(result.editorDraft));
-                await router.push({ name: 'Write' });
+                await router.push({ name: 'Edit', params: { id: result.editorDraft.articleId } });
             }
             return true;
         }
@@ -1543,8 +1547,11 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             return;
         }
         clearAgentGenerationIntent();
-        saveAgentDraftImport(finalDraft);
-        await router.push('/text');
+        if (!finalDraft.articleId) {
+            notify.warning('草稿尚未关联文章');
+            return;
+        }
+        await router.push({ name: 'Edit', params: { id: finalDraft.articleId } });
     };
 
     const submitInteractiveForm = async (message, answersMap = {}) => {
@@ -1628,6 +1635,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         notebook,
         writingNotebook,
         applyWritingNotebook,
+        openPlanDocument,
         refreshWritingNotebook,
         currentScene,
         nextScene,

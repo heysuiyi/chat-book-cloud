@@ -11,6 +11,7 @@ public enum ArticleStatus {
     DRAFT(0),
     PENDING_REVIEW(1),
     PUBLISHED(2),
+    UNPUBLISHED(3),
     DELETED(-1);
 
     @EnumValue

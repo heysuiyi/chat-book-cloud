@@ -58,6 +58,7 @@ public class ModelTaskContext {
     private final String currentContent;
 
     private final boolean linkedDraft;
+    private final com.putl.agentservice.tool.ToolRegistry.Resources toolResources;
 
     private final boolean canProposeOutline;
 

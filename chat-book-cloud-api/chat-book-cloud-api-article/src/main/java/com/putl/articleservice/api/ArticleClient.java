@@ -11,6 +11,8 @@ import com.putl.articleservice.api.dto.DraftVersionAdoptRequest;
 import com.putl.articleservice.api.dto.FinishDraftRepairRequest;
 import com.putl.articleservice.api.dto.StartDraftRepairRequest;
 import com.putl.articleservice.api.dto.SaveDraftReviewRequest;
+import com.putl.articleservice.api.dto.WorkspaceArticleCommand;
+import com.putl.articleservice.api.dto.WorkspaceArticleItem;
 import com.putl.articleservice.api.fallback.ArticleClientFallback;
 import fun.amireux.chat.book.framework.common.pojo.CommonResult;
 import org.springframework.cloud.openfeign.FeignClient;
@@ -114,6 +116,13 @@ public interface ArticleClient {
      */
     @PostMapping("/draft/internal/version/adopt")
     CommonResult<Void> adoptDraftVersion(@RequestBody DraftVersionAdoptRequest request);
+
+    @PostMapping("/draft/internal/article/status")
+    CommonResult<String> changeWorkspaceArticle(@RequestBody WorkspaceArticleCommand command);
+
+    @GetMapping("/draft/internal/article/list")
+    CommonResult<List<WorkspaceArticleItem>> listWorkspaceArticles(@RequestParam("userId") Integer userId,
+                                                                 @RequestParam("published") boolean published);
 
     /**
      * 清除热门页面缓存

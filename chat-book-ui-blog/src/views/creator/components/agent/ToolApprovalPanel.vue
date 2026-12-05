@@ -1,10 +1,16 @@
 <template>
     <section class="tool-approval" aria-labelledby="tool-approval-title">
-        <h2 id="tool-approval-title">{{ proposal.title }}</h2>
+        <h2 id="tool-approval-title">{{ confirmDeletion ? '再次确认删除草稿' : proposal.title }}</h2>
+        <p v-if="confirmDeletion">删除后，这篇文章将从草稿箱移除。</p>
+        <p v-if="proposal.article?.title">{{ proposal.article.title }}</p>
         <p v-if="proposal.draftVersion">当前草稿 v{{ proposal.draftVersion }}</p>
         <p v-if="proposal.candidateVersionNo">拟采用 v{{ proposal.candidateVersionNo }}</p>
         <p v-if="proposal.planVersion && !proposal.draftVersion">写作计划 v{{ proposal.planVersion }}</p>
         <p v-if="proposal.instruction">{{ proposal.instruction }}</p>
+        <details v-if="proposal.markdown && proposal.tool === 'save_writing_plan'">
+            <summary>查看拟保存的计划</summary>
+            <pre class="plan-preview">{{ proposal.markdown }}</pre>
+        </details>
         <p v-if="proposal.editMode">{{ proposal.editMode === 'POLISH' ? '润色' : '改写并校验' }}</p>
         <p v-if="requiresFiles">使用所选资料生成并保存候选版本。</p>
         <p v-if="proposal.repair">将「{{ proposal.repair.target.claim }}」替换为「{{ proposal.repair.replacement }}」</p>
@@ -41,7 +47,7 @@
         <div class="approval-actions">
             <UiButton :disabled="busy || checking" @click="decide(false)">继续讨论</UiButton>
             <UiButton type="primary" :disabled="busy || checking || (requiresFiles && !files.length)" @click="decide(true)">
-                {{ proposal.tool === 'start_article_draft' ? '确认生成' : '允许本次操作' }}
+                {{ confirmDeletion ? '确认删除' : proposal.tool === 'start_article_draft' ? '确认生成' : '允许本次操作' }}
             </UiButton>
         </div>
     </section>
@@ -59,6 +65,7 @@ const store = useAgentStudioStore();
 const busy = ref(false);
 const checking = ref(true);
 const error = ref('');
+const confirmDeletion = ref(false);
 const files = ref([]);
 const requiresFiles = computed(() => props.proposal.tool === 'revise_with_project_files');
 const additionalDetails = computed(() => [
@@ -89,8 +96,12 @@ async function decide(approved) {
             path: file.webkitRelativePath || file.name,
             text: await file.text()
         }))) : undefined;
-        if (await store.decideWorkspaceTool(proposal, approved, sources)
-            && (!approved || proposal.tool !== 'start_article_draft')) {
+        const result = confirmDeletion.value
+            ? await store.decideWorkspaceTool(proposal, approved, sources, true)
+            : await store.decideWorkspaceTool(proposal, approved, sources);
+        if (result?.requiresSecondConfirmation) {
+            confirmDeletion.value = true;
+        } else if (result && (!approved || proposal.tool !== 'start_article_draft')) {
             emit('decided', proposal.approvalId);
         }
     } catch (failure) {
@@ -118,5 +129,6 @@ async function decide(approved) {
 .tool-approval :is(h2, h3, p, ol, ul) { margin-block: 0; }
 .tool-approval h2 { font-size: 1rem; }
 .tool-approval h3 { font-size: 0.95rem; }
+.plan-preview { white-space: pre-wrap; overflow-wrap: anywhere; }
 .approval-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 </style>

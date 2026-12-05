@@ -9,7 +9,9 @@ import com.putl.articleservice.api.dto.DraftVersionAdoptRequest;
 import com.putl.articleservice.api.dto.FinishDraftRepairRequest;
 import com.putl.articleservice.api.dto.StartDraftRepairRequest;
 import com.putl.articleservice.api.dto.SaveDraftReviewRequest;
+import com.putl.articleservice.api.dto.WorkspaceArticleCommand;
 import com.putl.articleservice.service.DraftService;
+import com.putl.articleservice.service.ArticleService;
 import com.putl.articleservice.service.DraftReviewArchive;
 import fun.amireux.chat.book.framework.common.pojo.CommonResult;
 import io.swagger.v3.oas.annotations.Operation;
@@ -30,6 +32,18 @@ public class DraftController {
 
     private final DraftService draftService;
     private final DraftReviewArchive reviewArchive;
+    private final ArticleService articles;
+
+    @PostMapping("/internal/article/status")
+    public CommonResult<String> changeArticle(@RequestBody WorkspaceArticleCommand command) {
+        return CommonResult.success(articles.changeWorkspaceArticle(command));
+    }
+
+    @GetMapping("/internal/article/list")
+    public CommonResult<java.util.List<com.putl.articleservice.api.dto.WorkspaceArticleItem>> listArticles(
+            @RequestParam("userId") Integer userId, @RequestParam("published") boolean published) {
+        return CommonResult.success(articles.listWorkspaceArticles(userId, published));
+    }
 
     @Operation(summary = "创建草稿")
     @PostMapping("/internal/create")

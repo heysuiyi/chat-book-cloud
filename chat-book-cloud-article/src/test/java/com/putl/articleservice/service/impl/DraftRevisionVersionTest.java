@@ -22,7 +22,7 @@ class DraftRevisionVersionTest {
 
     private final ArticleDraftMapper drafts = mock(ArticleDraftMapper.class);
     private final ArticleDraftVersionMapper versions = mock(ArticleDraftVersionMapper.class);
-    private final DraftServiceImpl service = new DraftServiceImpl(drafts, versions, mock(ArticleDraftRepairRunMapper.class));
+    private final DraftServiceImpl service = new DraftServiceImpl(drafts, versions, mock(ArticleDraftRepairRunMapper.class), mock(WorkspaceArticleProjection.class));
 
     @Test
     void allocatesAfterLatestCandidateButKeepsTheApprovedBase() {

@@ -66,6 +66,7 @@ public class WritingAgentRuntime {
                          Supplier<DraftDetailDTO> readDraft,
                          AgentModelSelection modelSelection,
                          Supplier<Consumer<String>> startPreview,
+                         com.putl.agentservice.tool.ToolRegistry.Resources toolResources,
                          StreamingControl control) {
         boolean linkedDraft = session.getTargetDraftId() != null && session.getTargetDraftId() > 0;
         SceneDecision scene = sceneRouter.chatState(session, notebook, linkedDraft);
@@ -75,6 +76,7 @@ public class WritingAgentRuntime {
                 .writingPlan(writingNotebook.plan())
                 .modelSelection(modelSelection)
                 .linkedDraft(linkedDraft)
+                .toolResources(toolResources)
                 .canProposeOutline(writingNotebook.mode() == NotebookMode.CHAT && session.getTargetDraftId() == null);
         var firstReply = modelTasks.chat(context.build(), startPreview.get(), control);
         if (!requestsDraftRead(firstReply.getData())) {

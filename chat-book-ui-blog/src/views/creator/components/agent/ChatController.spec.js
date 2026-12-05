@@ -164,6 +164,28 @@ describe('ChatController', () => {
         expect(mount(ChatController).find('.tool-approval').exists()).toBe(false);
     });
 
+    it('waits for a second explicit confirmation before completing deletion', async () => {
+        mockStore.sessionId = 11;
+        const proposal = { tool: 'delete_article_draft', approvalId: 'remove', sessionId: 11,
+            title: '删除草稿', article: { articleId: 42, title: '当前稿件' }, draftVersion: 1 };
+        mockStore.visibleMessages = [resolveCompletedStreamingMessage({}, {
+            finalMessage: { id: 18, role: 'ASSISTANT', messageType: 'tool_approval', payload: proposal }
+        })];
+        mockStore.decideWorkspaceTool.mockResolvedValueOnce({ requiresSecondConfirmation: true }).mockResolvedValueOnce(true);
+        const wrapper = mount(ChatController);
+        await flushPromises();
+        await wrapper.get('.tool-approval button[type="button"]:last-child').trigger('click');
+        await flushPromises();
+
+        expect(wrapper.get('.tool-approval h2').text()).toBe('再次确认删除草稿');
+        expect(mockStore.decideWorkspaceTool.mock.calls).toEqual([[proposal, true, undefined]]);
+        await wrapper.get('.tool-approval button[type="button"]:last-child').trigger('click');
+        await flushPromises();
+
+        expect(mockStore.decideWorkspaceTool.mock.calls[1]).toEqual([proposal, true, undefined, true]);
+        expect(wrapper.find('.tool-approval').exists()).toBe(false);
+    });
+
     it('shows a direct reply without the previous writing context', () => {
         mockStore.writingNotebook = { mode: 'WRITING' };
         mockStore.draft = { draftId: 24, versionNo: 3 };

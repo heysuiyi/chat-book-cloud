@@ -520,6 +520,7 @@ npm run build
 
 管理员可在后台「系统接入 → Agent 模型配置」设置默认厂商和 API Key。支持查询的厂商使用当前 API Key 实时读取模型列表，任务模型从返回结果中选择。未开放查询接口的厂商填写其提供的模型 ID。
 已有库先执行 [Agent 配置迁移](chat-book-cloud-agent/src/main/resources/db/migrate-system-config.sql)。
+升级创作工作台时，在 Article 库执行一次 [文章身份迁移](chat-book-cloud-article/src/main/resources/db/migrate-workspace-article-identity.sql)，在 Agent 库执行 [Markdown 计划文档迁移](chat-book-cloud-agent/src/main/resources/db/migrate-agent-plan-document.sql)，再部署新版本服务。
 各后端服务使用同一份部署专用 `CHAT_BOOK_JWT_SECRET`，至少 32 字节。切换签名密钥后，原登录令牌需要重新签发。
 
 配置值使用 AES-256-GCM 加密后持久化到 MySQL。为 Agent 配置 `SYSTEM_CONFIG_ACTIVE_KEY_ID`

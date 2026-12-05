@@ -28,6 +28,8 @@ public class ArticleDO implements Serializable {
     //主键id
     private Integer id;
 
+    private Integer workspaceDraftId;
+
     //作者id
     private Integer userId;
 

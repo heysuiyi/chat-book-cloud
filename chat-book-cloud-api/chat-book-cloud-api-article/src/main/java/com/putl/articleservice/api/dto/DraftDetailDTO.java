@@ -11,6 +11,7 @@ import lombok.NoArgsConstructor;
 @AllArgsConstructor
 public class DraftDetailDTO {
     private Integer draftId;
+    private Integer articleId;
     private Integer userId;
     private Integer sourceSessionId;
     private String title;

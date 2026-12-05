@@ -140,6 +140,7 @@ export function assistEditorContent(params) {
 
 export function normalizeAgentDraft(source = {}) {
     return {
+        articleId: source.articleId ?? null,
         draftId: source.draftId ?? null,
         versionNo: source.versionNo ?? source.currentVersionNo ?? source.candidateVersionNo ?? null,
         baseVersionNo: source.baseVersionNo ?? null,

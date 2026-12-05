@@ -19,6 +19,8 @@ public class ArticleCommandResult {
     @Schema(description = "文章ID")
     private Integer articleId;
 
+    private Integer currentVersionNo;
+
     @Schema(description = "文章状态")
     private ArticleStatus status;
 

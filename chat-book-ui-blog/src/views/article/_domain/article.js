@@ -73,6 +73,22 @@ export function deleteArticle(id) {
     return request.delete(`/article/delete`, { params: { id } });
 }
 
+export function deleteArticleDraft(id) {
+    return request.delete('/article/draft', { params: { id } });
+}
+
+export function unpublishArticle(id) {
+    return request.post('/article/unpublish', null, { params: { id } });
+}
+
+export function republishArticle(id) {
+    return request.post('/article/republish', null, { params: { id } });
+}
+
+export function getManagedArticlePage(pageNo, pageSize) {
+    return request.post('/article/managedArticlePage', { pageNo, pageSize });
+}
+
 /**
  * 获取最新文章列?
  * @param {number} pageNo

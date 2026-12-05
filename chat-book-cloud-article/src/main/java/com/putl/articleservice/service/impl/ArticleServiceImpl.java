@@ -5,6 +5,8 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.putl.articleservice.controller.vo.ArticleCommandResult;
 import com.putl.articleservice.controller.vo.ArticleReviewResultVO;
 import com.putl.articleservice.controller.vo.ArticleVO;
+import com.putl.articleservice.api.dto.WorkspaceArticleCommand;
+import com.putl.articleservice.api.dto.WorkspaceArticleItem;
 import com.putl.articleservice.enums.ArticleReviewAction;
 import com.putl.articleservice.enums.ArticleStatus;
 import com.putl.articleservice.exception.ArticleNotFoundException;
@@ -19,6 +21,7 @@ import com.putl.articleservice.mapper.entity.ArticleInfoDO;
 import com.putl.articleservice.mapper.entity.ArticleReviewLogDO;
 import com.putl.articleservice.service.ArticleTagService;
 import com.putl.articleservice.service.ArticleService;
+import com.putl.articleservice.service.DraftService;
 import com.putl.articleservice.service.AuthorTagService;
 import com.putl.articleservice.service.SystemTagService;
 import com.putl.articleservice.utils.PageResult;
@@ -34,7 +37,6 @@ import fun.amireux.chat.book.framework.common.utils.JsonUtil;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.cache.annotation.CacheEvict;
-import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -45,6 +47,7 @@ import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -66,9 +69,79 @@ public class ArticleServiceImpl extends BaseAbstractArticle implements ArticleSe
     private final ArticleTagService articleTagService;
     private final AuthorTagService authorTagService;
     private final SystemTagService systemTagService;
+    private final DraftService workspaceDrafts;
 
     @Override
-    @Cacheable(value = "articleCache", key = "#articleId", unless = "#result == null")
+    @Transactional
+    public String changeWorkspaceArticle(WorkspaceArticleCommand command) {
+        workspaceDrafts.lockWorkspaceVersion(command.draftId(), command.userId(), command.version());
+        var article = articleMapper.selectOne(Wrappers.<ArticleDO>lambdaQuery()
+                .eq(ArticleDO::getId, command.articleId()).last("FOR UPDATE"));
+        if (article == null || !Objects.equals(article.getWorkspaceDraftId(), command.draftId())
+                || !Objects.equals(article.getUserId(), command.userId()) || command.action() == null) {
+            throw new IllegalArgumentException("文章与当前授权不匹配");
+        }
+        var expected = command.action() == WorkspaceArticleCommand.Action.UNPUBLISH ? ArticleStatus.PUBLISHED : ArticleStatus.DRAFT;
+        if (article.getStatus() != expected && !(command.action() == WorkspaceArticleCommand.Action.PUBLISH
+                && article.getStatus() == ArticleStatus.UNPUBLISHED)) {
+            throw new IllegalArgumentException("文章状态已变化，请重新发起操作");
+        }
+        var target = switch (command.action()) {
+            case PUBLISH -> validateStoredPublication(article);
+            case UNPUBLISH -> ArticleStatus.UNPUBLISHED;
+            case DELETE_DRAFT -> ArticleStatus.DELETED;
+        };
+        articleMapper.updateById(ArticleDO.builder().id(article.getId()).status(target).updateTime(LocalDateTime.now()).build());
+        return target.name();
+    }
+
+    @Override
+    public List<WorkspaceArticleItem> listWorkspaceArticles(Integer userId, boolean published) {
+        return articleMapper.selectList(Wrappers.<ArticleDO>lambdaQuery()
+                .eq(ArticleDO::getUserId, userId)
+                .in(ArticleDO::getStatus, published ? List.of(ArticleStatus.PUBLISHED, ArticleStatus.UNPUBLISHED)
+                        : List.of(ArticleStatus.DRAFT))
+                .orderByDesc(ArticleDO::getUpdateTime, ArticleDO::getId).last("LIMIT 20"))
+                .stream().map(article -> new WorkspaceArticleItem(article.getId(), article.getTitle(), article.getStatus().name())).toList();
+    }
+
+    @Override
+    @Transactional
+    public void transitionOwnedArticle(Integer articleId, boolean deleteDraft) {
+        var article = articleMapper.selectOne(Wrappers.<ArticleDO>lambdaQuery()
+                .eq(ArticleDO::getId, articleId).last("FOR UPDATE"));
+        var expected = deleteDraft ? ArticleStatus.DRAFT : ArticleStatus.PUBLISHED;
+        if (article == null || article.getStatus() != expected) {
+            throw new BusinessException(409, "文章状态已变化，请刷新后重试");
+        }
+        validateOwnership(article);
+        var target = deleteDraft ? ArticleStatus.DELETED : ArticleStatus.UNPUBLISHED;
+        articleMapper.updateById(ArticleDO.builder().id(articleId).status(target).updateTime(LocalDateTime.now()).build());
+    }
+
+    @Override
+    @Transactional
+    public void republishOwnedArticle(Integer articleId) {
+        var article = articleMapper.selectOne(Wrappers.<ArticleDO>lambdaQuery()
+                .eq(ArticleDO::getId, articleId).last("FOR UPDATE"));
+        if (article == null || article.getStatus() != ArticleStatus.UNPUBLISHED) {
+            throw new BusinessException(409, "文章状态已变化，请刷新后重试");
+        }
+        validateOwnership(article);
+        var target = validateStoredPublication(article);
+        articleMapper.updateById(ArticleDO.builder().id(articleId).status(target).updateTime(LocalDateTime.now()).build());
+    }
+
+    private ArticleStatus validateStoredPublication(ArticleDO article) {
+        var metadata = ArticleVO.builder().articleType(article.getArticleType())
+                .creationStatements(parseCreationStatements(article.getCreationStatement()))
+                .authorTags(authorTagService.getArticleAuthorTags(article.getId())).build();
+        validateArticleCommand(metadata, ArticleStatus.PENDING_REVIEW);
+        return REVIEW_REQUIRED ? ArticleStatus.PENDING_REVIEW : ArticleStatus.PUBLISHED;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public ArticleVO getArticleInfo(Integer articleId) {
         ArticleDO articleDO = articleMapper.selectById(articleId);
         if (articleDO == null || articleDO.getStatus() == ArticleStatus.DELETED) {
@@ -80,12 +153,16 @@ public class ArticleServiceImpl extends BaseAbstractArticle implements ArticleSe
 
         ArticleVO articleVO = BeanUtil.toBean(articleDO, ArticleVO.class);
         articleVO.setUpdatedAt(articleDO.getUpdateTime());
+        if (articleDO.getWorkspaceDraftId() != null) {
+            articleVO.setCurrentVersionNo(workspaceDrafts.currentVersion(articleDO.getWorkspaceDraftId()));
+        }
         articleVO.setCreationStatements(parseCreationStatements(articleDO.getCreationStatement()));
 
         ArticleInfoDO articleInfoDO = articleInfoMapper.selectOne(Wrappers.<ArticleInfoDO>lambdaQuery()
                 .eq(ArticleInfoDO::getArticleId, articleId));
         if (articleInfoDO != null) {
             articleVO.setContent(articleInfoDO.getContent());
+            articleVO.setContentFormat(articleInfoDO.getContentFormat());
             if ((articleVO.getUserName() == null || articleVO.getUserName().isBlank()) && articleInfoDO.getUserName() != null) {
                 articleVO.setUserName(articleInfoDO.getUserName());
             }
@@ -106,6 +183,7 @@ public class ArticleServiceImpl extends BaseAbstractArticle implements ArticleSe
     }
 
     @Override
+    @Transactional(readOnly = true)
     public ArticleVO getArticleDetail(Integer articleId) {
         return getArticleInfo(articleId);
     }
@@ -238,13 +316,17 @@ public class ArticleServiceImpl extends BaseAbstractArticle implements ArticleSe
 
         return ArticleCommandResult.builder()
                 .articleId(savedArticle.getId())
+                .currentVersionNo(savedArticle.getWorkspaceDraftId() == null ? null :
+                        workspaceDrafts.currentVersion(savedArticle.getWorkspaceDraftId()))
                 .status(savedArticle.getStatus())
                 .updatedAt(savedArticle.getUpdateTime())
                 .build();
     }
 
     private ArticleDO createArticle(ArticleVO command, Integer currentUserId, String usernameSnapshot, ArticleStatus targetStatus) {
+        Integer draftId = workspaceDrafts.createEditorHistory(currentUserId, command.getTitle(), command.getAbstractText(), command.getContent());
         ArticleDO articleDO = ArticleDO.builder()
+                .workspaceDraftId(draftId)
                 .userId(currentUserId)
                 .userName(usernameSnapshot)
                 .title(command.getTitle())
@@ -257,7 +339,7 @@ public class ArticleServiceImpl extends BaseAbstractArticle implements ArticleSe
                 .status(targetStatus)
                 .build();
         articleMapper.insert(articleDO);
-        upsertArticleInfo(articleDO, command.getContent(), usernameSnapshot);
+        upsertArticleInfo(articleDO, command.getContent(), usernameSnapshot, command.getContentFormat());
         articleTagService.replaceArticleTags(articleDO.getId(), currentUserId, command.getAuthorTags());
         return articleMapper.selectById(articleDO.getId());
     }
@@ -269,9 +351,34 @@ public class ArticleServiceImpl extends BaseAbstractArticle implements ArticleSe
         }
         validateOwnership(existing);
         validateOptimisticLock(existing, command);
+        Integer workspaceDraftId = existing.getWorkspaceDraftId();
+        if (existing.getWorkspaceDraftId() != null) {
+            workspaceDrafts.saveEditorVersion(existing.getWorkspaceDraftId(), currentUserId, command.getCurrentVersionNo(),
+                    command.getTitle(), command.getAbstractText(), command.getContent());
+            var locked = articleMapper.selectOne(Wrappers.<ArticleDO>lambdaQuery()
+                    .eq(ArticleDO::getId, existing.getId()).last("FOR UPDATE"));
+            if (locked == null || locked.getStatus() != existing.getStatus()
+                    || (locked.getStatus() != ArticleStatus.DRAFT && locked.getStatus() != ArticleStatus.UNPUBLISHED)) {
+                throw new BusinessException(409, "文章状态已变化，请先下架或等待审核完成");
+            }
+        } else {
+            var locked = articleMapper.selectOne(Wrappers.<ArticleDO>lambdaQuery()
+                    .eq(ArticleDO::getId, existing.getId()).last("FOR UPDATE"));
+            if (locked == null || locked.getStatus() == ArticleStatus.DELETED || locked.getWorkspaceDraftId() != null) {
+                throw new BusinessException(409, "文章已更新，请刷新后重试");
+            }
+            validateOptimisticLock(locked, command);
+            var previous = articleInfoMapper.selectOne(Wrappers.<ArticleInfoDO>lambdaQuery()
+                    .eq(ArticleInfoDO::getArticleId, locked.getId()).last("FOR UPDATE"));
+            workspaceDraftId = workspaceDrafts.createEditorHistory(currentUserId, locked.getTitle(), locked.getAbstractText(),
+                    previous == null ? "" : previous.getContent());
+            workspaceDrafts.saveEditorVersion(workspaceDraftId, currentUserId, 1,
+                    command.getTitle(), command.getAbstractText(), command.getContent());
+        }
 
         ArticleDO articleDO = ArticleDO.builder()
                 .id(existing.getId())
+                .workspaceDraftId(workspaceDraftId)
                 .userId(currentUserId)
                 .userName(usernameSnapshot != null ? usernameSnapshot : existing.getUserName())
                 .title(command.getTitle())
@@ -281,33 +388,39 @@ public class ArticleServiceImpl extends BaseAbstractArticle implements ArticleSe
                 .abstractText(command.getAbstractText())
                 .articleType(normalizeArticleType(command.getArticleType()))
                 .creationStatement(joinCreationStatements(command.getCreationStatements()))
-                .status(targetStatus)
+                .status(targetStatus == ArticleStatus.DRAFT && existing.getStatus() == ArticleStatus.UNPUBLISHED
+                        ? ArticleStatus.UNPUBLISHED : targetStatus)
+                .updateTime(LocalDateTime.now())
                 .build();
         articleMapper.updateById(articleDO);
-        upsertArticleInfo(articleMapper.selectById(existing.getId()), command.getContent(), articleDO.getUserName());
+        upsertArticleInfo(articleMapper.selectById(existing.getId()), command.getContent(), articleDO.getUserName(), command.getContentFormat());
         articleTagService.replaceArticleTags(existing.getId(), currentUserId, command.getAuthorTags());
         return articleMapper.selectById(existing.getId());
     }
 
-    private void upsertArticleInfo(ArticleDO articleDO, String content, String usernameSnapshot) {
+    private void upsertArticleInfo(ArticleDO articleDO, String content, String usernameSnapshot, String contentFormat) {
+        String format = "MARKDOWN".equals(contentFormat) ? "MARKDOWN" : "HTML";
+        String authorName = usernameSnapshot == null ? articleDO.getUserName() : usernameSnapshot;
         ArticleInfoDO articleInfoDO = articleInfoMapper.selectOne(Wrappers.<ArticleInfoDO>lambdaQuery()
                 .eq(ArticleInfoDO::getArticleId, articleDO.getId()));
         if (articleInfoDO == null) {
             articleInfoMapper.insert(ArticleInfoDO.builder()
                     .articleId(articleDO.getId())
                     .userId(articleDO.getUserId())
-                    .userName(usernameSnapshot)
+                    .userName(authorName)
                     .title(articleDO.getTitle())
                     .content(content == null ? "" : content)
+                    .contentFormat(format)
                     .build());
             return;
         }
 
         articleInfoDO.setUserId(articleDO.getUserId());
-        articleInfoDO.setUserName(usernameSnapshot);
+        articleInfoDO.setUserName(authorName);
         articleInfoDO.setTitle(articleDO.getTitle());
         if (content != null) {
             articleInfoDO.setContent(content);
+            articleInfoDO.setContentFormat(format);
         }
         articleInfoMapper.updateById(articleInfoDO);
     }

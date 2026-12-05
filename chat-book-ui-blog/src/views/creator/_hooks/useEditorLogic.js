@@ -107,6 +107,7 @@ export function useEditorLogic() {
 
     const articleId = ref(route.params.id ? Number(route.params.id) : null);
     const lastSavedAt = ref(null);
+    const currentVersionNo = ref(null);
     const isSaving = ref(false);
     const summaryGenerating = ref(false);
     const saveState = ref(SAVE_STATE_ENUM.SAVED);
@@ -188,6 +189,7 @@ export function useEditorLogic() {
 
     const buildCurrentPayload = () => buildArticlePayload({
         articleId: articleId.value,
+        currentVersionNo: currentVersionNo.value,
         title: title.value,
         html: html.value,
         publishForm: publishForm.value,
@@ -272,6 +274,7 @@ export function useEditorLogic() {
     const resetForAgentGeneration = () => {
         articleId.value = null;
         lastSavedAt.value = null;
+        currentVersionNo.value = null;
         title.value = '';
         applyPublishFormState({});
         applyEditorHtml('');
@@ -340,6 +343,7 @@ export function useEditorLogic() {
         if (!result) return;
         articleId.value = result.articleId;
         lastSavedAt.value = result.updatedAt || null;
+        currentVersionNo.value = result.currentVersionNo ?? null;
         isSaving.value = false;
         hasUnsavedChanges.value = false;
         saveState.value = result.status === 0 ? SAVE_STATE_ENUM.DRAFT : SAVE_STATE_ENUM.PUBLISHED;
@@ -559,6 +563,7 @@ export function useEditorLogic() {
             const sourceData = restoreLocalDraft ? loadDraft(userId.value, articleId.value) : data;
             setHydratingWindow(!restoreLocalDraft);
             articleId.value = sourceData.id || articleId.value;
+            currentVersionNo.value = sourceData.currentVersionNo ?? data.currentVersionNo ?? null;
             title.value = sourceData.title || '';
             applyPublishFormState(sourceData);
 
@@ -568,7 +573,8 @@ export function useEditorLogic() {
                 : (sourceData.status === 0 ? SAVE_STATE_ENUM.DRAFT : SAVE_STATE_ENUM.PUBLISHED);
             hasUnsavedChanges.value = restoreLocalDraft;
 
-            applyEditorHtml(sourceData.content || '');
+            applyEditorHtml(sourceData.contentFormat === 'MARKDOWN'
+                ? buildRichTextEditorHtml(sourceData.content || '', 'markdown') : sourceData.content || '');
         });
 
         articleSocketService.connect();

@@ -1,7 +1,7 @@
 import { ref, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
 import { notify, confirmAction } from '@/utils/feedback.js';
-import { getUserArticlePage, deleteArticle, getCreatorDashboard } from '@/views/article/_domain/article.js';
+import { getManagedArticlePage, deleteArticle, getCreatorDashboard, unpublishArticle, republishArticle } from '@/views/article/_domain/article.js';
 
 export function useCreativeLogic() {
     const router = useRouter();
@@ -40,7 +40,7 @@ export function useCreativeLogic() {
         loading.value = true;
         failed.value = false;
         try {
-            const response = await getUserArticlePage(currentPage.value, pageSize.value);
+            const response = await getManagedArticlePage(currentPage.value, pageSize.value);
             if (!Array.isArray(response?.list)) {
                 throw new Error('Invalid article page');
             }
@@ -60,6 +60,40 @@ export function useCreativeLogic() {
 
     const handleEdit = (article) => {
         router.push(`/text/${article.id}`);
+    };
+
+    const handleUnpublish = async (article) => {
+        try {
+            await confirmAction('停止公开展示这篇文章？', '确认下架', {
+                confirmButtonText: '下架文章', cancelButtonText: '取消', type: 'warning'
+            });
+        } catch {
+            return;
+        }
+        try {
+            await unpublishArticle(article.id);
+            notify.success('文章已下架');
+            await Promise.all([fetchArticles(), fetchDashboard()]);
+        } catch (error) {
+            notify.error(error?.message || '文章下架失败');
+        }
+    };
+
+    const handleRepublish = async (article) => {
+        try {
+            await confirmAction('将这篇文章重新提交发布审核？', '确认重新发布', {
+                confirmButtonText: '提交审核', cancelButtonText: '取消', type: 'warning'
+            });
+        } catch {
+            return;
+        }
+        try {
+            await republishArticle(article.id);
+            notify.success('文章已提交审核');
+            await fetchArticles();
+        } catch (error) {
+            notify.error(error?.message || '提交发布失败');
+        }
     };
 
     const handleDelete = async (article) => {
@@ -104,6 +138,8 @@ export function useCreativeLogic() {
         dashboardFailed,
         fetchDashboard,
         handleEdit,
+        handleUnpublish,
+        handleRepublish,
         handleDelete
     };
 }

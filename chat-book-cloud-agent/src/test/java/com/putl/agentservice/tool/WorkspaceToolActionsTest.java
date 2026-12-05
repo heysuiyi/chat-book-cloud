@@ -24,7 +24,8 @@ class WorkspaceToolActionsTest {
     private final ArticleClient articles = mock(ArticleClient.class);
     private final DraftRevisionService drafts = mock(DraftRevisionService.class);
     private final WorkspaceToolActions actions = new WorkspaceToolActions(plans, articles, drafts,
-            mock(ProjectCandidateConfirmation.class), mock(ToolApprovalService.class));
+            mock(ProjectCandidateConfirmation.class), mock(ToolApprovalService.class),
+            mock(com.putl.agentservice.notebook.PlanDocumentService.class));
 
     @Test
     void approvalBindsTheCurrentDraftAndRejectsAVersionChangeBeforeExecution() {
@@ -60,6 +61,7 @@ class WorkspaceToolActionsTest {
     }
 
     private DraftDetailDTO draft(int version) {
-        return DraftDetailDTO.builder().draftId(24).userId(8).currentVersionNo(version).content("稿件正文").build();
+        return DraftDetailDTO.builder().draftId(24).articleId(42).userId(8).currentVersionNo(version)
+                .status("DRAFT").content("稿件正文").build();
     }
 }

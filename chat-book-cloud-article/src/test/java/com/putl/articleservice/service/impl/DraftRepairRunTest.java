@@ -29,7 +29,7 @@ class DraftRepairRunTest {
     private final ArticleDraftMapper drafts = mock(ArticleDraftMapper.class);
     private final ArticleDraftVersionMapper versions = mock(ArticleDraftVersionMapper.class);
     private final ArticleDraftRepairRunMapper runs = mock(ArticleDraftRepairRunMapper.class);
-    private final DraftServiceImpl service = new DraftServiceImpl(drafts, versions, runs);
+    private final DraftServiceImpl service = new DraftServiceImpl(drafts, versions, runs, mock(WorkspaceArticleProjection.class));
 
     @Test
     void resumesAnUnfinishedRunWithoutInsertingAnotherCheckpoint() {
@@ -41,7 +41,7 @@ class DraftRepairRunTest {
         assertEquals(INPUT, inserted.getValue().getInputJson());
         when(runs.selectOne(any())).thenReturn(inserted.getValue());
 
-        assertEquals(new DraftRepairRunResult(null, null), new DraftServiceImpl(drafts, versions, runs).startDraftRepair(request));
+        assertEquals(new DraftRepairRunResult(null, null), new DraftServiceImpl(drafts, versions, runs, mock(WorkspaceArticleProjection.class)).startDraftRepair(request));
         verify(runs).insert(any(ArticleDraftRepairRunDO.class));
         verifyNoInteractions(versions);
     }

@@ -22,6 +22,8 @@ public class ArticleVO {
     @Schema(description = "文章ID")
     private Integer id;
 
+    private Integer currentVersionNo;
+
     @Schema(description = "文章标题")
     private String title;
 
@@ -40,6 +42,7 @@ public class ArticleVO {
 
     @Schema(description = "文章内容")
     private String content;
+    private String contentFormat;
 
     @Schema(description = "文章封面")
     @JsonSerialize(using = FileUrlSerializer.class)

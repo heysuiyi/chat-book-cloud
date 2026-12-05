@@ -23,6 +23,8 @@
                 <ArticleListCard v-for="article in articles" :key="article.id" :post="article" heading="h3" detailed>
                     <template #actions>
                         <UiButton link type="primary" @click="handleEdit(article)">编辑</UiButton>
+                        <UiButton v-if="article.status === 2" link @click="handleUnpublish(article)">下架</UiButton>
+                        <UiButton v-if="article.status === 3" link @click="handleRepublish(article)">重新发布</UiButton>
                         <UiButton link type="danger" @click="handleDelete(article)">删除</UiButton>
                     </template>
                 </ArticleListCard>
@@ -58,7 +60,7 @@ const {
     dashboardFailed,
     fetchDashboard,
     handleEdit,
-    handleDelete
+    handleDelete, handleUnpublish, handleRepublish
 } = useCreativeLogic();
 </script>
 

@@ -4,6 +4,7 @@ create table article
 (
     id            int auto_increment comment '主键id'
         primary key,
+    workspace_draft_id int null,
     user_id       int                                    not null comment '作者id',
     user_name     varchar(30)  default ''                not null,
     title         varchar(48)  default ''                not null comment '标题',
@@ -13,9 +14,10 @@ create table article
     abstract_text varchar(255) default ''                not null comment '摘要',
     article_type  varchar(16)  default ''                not null comment '文章类型 ORIGINAL/REPRINT/TRANSLATION',
     creation_statement varchar(128) default ''           not null comment '创作声明，逗号分隔 PERSONAL_VIEW/NETWORK_SOURCE/AI_ASSISTED',
-    status        tinyint      default 0                 not null comment '文章状态 0-草稿、1待审核、2已发布、-1删除',
+    status        tinyint      default 0                 not null comment '文章状态 0-草稿、1待审核、2已发布、3已下架、-1删除',
     create_time   datetime     default CURRENT_TIMESTAMP not null comment '创建时间',
     update_time   datetime     default CURRENT_TIMESTAMP not null comment '最后更新时间',
+    unique key uk_article_workspace_draft (workspace_draft_id),
     key idx_article_status_time (status, create_time, id),
     key idx_article_category_status_time (category, status, create_time, id),
     key idx_article_content_type_status_time (content_type, status, create_time, id),
@@ -129,7 +131,8 @@ create table article_info
     article_id  int                                    not null comment '文章id',
     user_name   varchar(48)  default ''                not null comment '作者昵称',
     title       varchar(255) default ''                not null comment '文章标题',
-    content     text                                   not null comment '内容',
+    content     longtext                               not null comment '内容',
+    content_format varchar(8) default 'HTML'           not null,
     create_time datetime     default CURRENT_TIMESTAMP not null comment '创建时间',
     update_time datetime     default CURRENT_TIMESTAMP not null,
     constraint uk_article_info_article_id
