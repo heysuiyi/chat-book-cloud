@@ -77,7 +77,7 @@ public class ModelTaskContext {
 
     private final ProjectReadTurn projectReadTurn;
 
-    /** 审稿请求携带的资料摘录快照。 */
+    /** 项目候选生成或审稿使用的资料摘录快照。 */
     private final List<Evidence> reviewEvidence;
 
     /** 定点修复的复验范围，普通审稿时为空。 */

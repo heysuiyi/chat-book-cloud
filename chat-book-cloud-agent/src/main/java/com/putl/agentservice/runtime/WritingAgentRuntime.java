@@ -2,6 +2,7 @@ package com.putl.agentservice.runtime;
 
 import com.putl.agentservice.client.ModelTaskGateway;
 import com.putl.agentservice.model.dto.AgentModelSelection;
+import com.putl.agentservice.model.dto.ReviewDraftRequest.Evidence;
 import com.putl.agentservice.client.engine.stream.StreamingControl;
 import com.putl.agentservice.client.engine.ModelTaskContext;
 import com.putl.agentservice.enums.NotebookMode;
@@ -100,6 +101,20 @@ public class WritingAgentRuntime {
                 .runtimeInstructions("当前为写作状态，本轮任务为首稿生成。按已确认的计划完成文章，保留其目标、"
                         + "目标读者、结构和风格。待确认问题不得写成确定的事实。使用任务指定的 JSON 格式。")
                 .build(), chunkConsumer, control);
+    }
+
+    /** 在保存前预览同一批项目证据支撑的候选，校验及生命周期由业务适配器处理。 */
+    public ArticleDraftResult generateProjectCandidate(WritingPlan plan, List<Evidence> evidence) {
+        var response = modelTasks.generateDraft(ModelTaskContext.builder()
+                .writingPlan(plan)
+                .reviewEvidence(evidence)
+                .build(), null, StreamingControl.noop());
+        ArticleDraftResult candidate = response == null ? null : response.getData();
+        String invalid = DraftRewriteLoop.invalidCandidate(candidate);
+        if (invalid != null) {
+            throw new IllegalStateException(invalid);
+        }
+        return candidate;
     }
 
     /**
