@@ -1,5 +1,5 @@
 <template>
-    <form class="message-composer" @submit.prevent="submit">
+    <form ref="form" class="message-composer" @submit.prevent="submit">
         <UiInput
             v-model="model"
             type="textarea"
@@ -35,7 +35,7 @@
 </template>
 
 <script setup>
-import { computed } from 'vue';
+import { computed, nextTick, ref } from 'vue';
 import UiButton from '@/components/ui/UiButton.vue';
 import UiInput from '@/components/ui/UiInput.vue';
 import { UiIcon } from '@/components/ui/primitives.js';
@@ -52,7 +52,17 @@ const props = defineProps({
 });
 const model = defineModel({ default: '' });
 const emit = defineEmits(['send']);
+const form = ref(null);
 const canSend = computed(() => !props.disabled && !props.sendDisabled && !props.sending && Boolean(model.value.trim()));
+
+async function focusSelection(start, end) {
+    await nextTick();
+    const textarea = form.value?.querySelector('textarea');
+    textarea?.focus();
+    textarea?.setSelectionRange(start, end);
+}
+
+defineExpose({ focusSelection });
 
 function submit() {
     if (canSend.value) emit('send');

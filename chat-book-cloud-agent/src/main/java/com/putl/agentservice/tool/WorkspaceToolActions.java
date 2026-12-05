@@ -2,6 +2,7 @@ package com.putl.agentservice.tool;
 
 import com.putl.agentservice.enums.DraftEditMode;
 import com.putl.agentservice.mapper.entity.AgentSessionDO;
+import com.putl.agentservice.model.dto.PreciseDraftEdit;
 import com.putl.agentservice.model.dto.ProposeDraftFactsRequest.Fact;
 import com.putl.agentservice.model.dto.RepairDraftRequest;
 import com.putl.agentservice.model.dto.ReviewDraftRequest;
@@ -121,15 +122,15 @@ public class WorkspaceToolActions {
     public record Arguments(int planVersion, Integer draftId, Integer draftVersion, WritingPlan plan,
                             String instruction, DraftEditMode editMode, Integer candidateVersionNo,
                             List<Fact> facts, RepairDraftRequest repair, ReviewDraftRequest review, String markdown,
-                            ArticleTarget article) {
+                            ArticleTarget article, PreciseDraftEdit preciseEdit) {
 
         static Arguments forPlan(int version, String markdown) {
-            return new Arguments(version, null, null, null, null, null, null, null, null, null, markdown, null);
+            return new Arguments(version, null, null, null, null, null, null, null, null, null, markdown, null, null);
         }
 
         static Arguments forDraft(int planVersion, DraftDetailDTO draft) {
             return new Arguments(planVersion, draft.getDraftId(), draft.getCurrentVersionNo(), null,
-                    null, null, null, null, null, null, null, ArticleTarget.from(draft));
+                    null, null, null, null, null, null, null, ArticleTarget.from(draft), null);
         }
     }
 

@@ -167,9 +167,10 @@
             <UiOverlay
                 v-if="layoutState.isMobile"
                 v-model="layoutState.rightOpen"
-                title="AI 智能助手"
+                class="editor-ai-drawer"
+                title="AI 编辑助手"
                 direction="btt"
-                size="80vh"
+                size="80dvh"
             >
                 <EditorAiPanel
                     :editor="editor"
@@ -364,6 +365,14 @@ onBeforeRouteUpdate(async (to, from) => {
 <style scoped>
 .editor-layout.route-view {
     flex: none;
+}
+
+.editor-ai-drawer :deep(.ui-overlay__header) {
+    display: none;
+}
+
+.editor-ai-drawer :deep(.ui-overlay__body) {
+    padding: 0;
 }
 
 .summary-area {

@@ -55,25 +55,28 @@
             </div>
 
             <footer class="chat-footer">
-                <div ref="composerColumn" class="chat-column composer-column">
+                <div class="chat-column composer-column">
                     <button v-if="!showWelcome && !store.loadingSession && !shouldAutoFollow"
                         type="button" class="jump-to-latest" @click="jumpToLatest">
                         <UiIcon aria-hidden="true"><ArrowDown /></UiIcon> 回到最新
                     </button>
                     <InteractiveFormCard v-if="pendingForm" :key="pendingForm.id"
                         :message="pendingForm" :disabled="store.chatting || store.generatingDraft"
-                        @submit="handleInteractiveSubmit(pendingForm, $event)" />
-                    <ToolApprovalPanel v-if="toolProposal" v-show="!store.generatingDraft" :key="toolProposal.approvalId"
-                        ref="toolApprovalPanel" :proposal="toolProposal" @decided="dismissedTools.add($event)" />
+                        @submit="store.submitInteractiveForm(pendingForm, $event)" />
+                    <ToolApprovalPanel v-if="toolProposal"
+                        :key="`${toolProposal.sessionId}:${toolProposal.approvalId}`"
+                        ref="toolApprovalPanel" :proposal="toolProposal" />
                     <MessageComposer
-                        v-model="inputValue"
+                        :key="store.sessionId"
+                        ref="messageComposer"
+                        v-model="store.messageDraft"
                         :max-length="messageMaxLength"
                         :min-rows="showWelcome ? 2 : 1"
                         label="创作消息"
                         :placeholder="inputPlaceholder"
                         :disabled="inputDisabled"
                         :send-disabled="store.chatting || store.interruptingChat"
-                        :sending="sending"
+                        :sending="store.sendingMessageDraft"
                         @send="handleSend"
                     >
                         <template #leading>
@@ -102,7 +105,7 @@
                                             role="menuitem"
                                             :data-tone="starter.tone"
                                             :command="starter.instruction"
-                                            :disabled="inputDisabled || inputValue.length + starter.instruction.length + 2 > messageMaxLength"
+                                            :disabled="inputDisabled || buildStarterMessage(starter.instruction).length > messageMaxLength"
                                         >
                                             <span class="writing-starter-icon" aria-hidden="true"><UiIcon><component :is="starter.icon" /></UiIcon></span>
                                             <span>{{ starter.label }}</span>
@@ -125,7 +128,6 @@
                             </UiButton>
                         </template>
                     </MessageComposer>
-                    <!-- 输入框下方只保留 AI 提醒。发送快捷键由 MessageComposer 处理。 -->
                     <p class="footer-hint">AI 也可能出错，请核查重要信息</p>
                 </div>
             </footer>
@@ -138,7 +140,7 @@ import UiButton from '@/components/ui/UiButton.vue';
 import UiDropdown from '@/components/ui/UiDropdown.vue';
 import UiDropdownItem from '@/components/ui/UiDropdownItem.vue';
 import { UiIcon, UiSkeleton } from '@/components/ui/primitives.js';
-import { computed, ref, watch, nextTick, onBeforeUnmount } from 'vue';
+import { computed, ref, watch, onBeforeUnmount } from 'vue';
 import { useAgentStudioStore } from '@/store/agentStudio.js';
 import { buildRichTextHtml } from '@/components/common/rich-text/content-pipeline.js';
 import RichTextViewer from '@/components/common/rich-text/RichTextViewer.vue';
@@ -154,13 +156,10 @@ import { AGENT_MESSAGE_TYPE } from '@/views/creator/_domain/agent-interaction.js
 import { ArrowDown, Compass, List, Plus, Square, WandSparkles } from '@/components/ui/icons.js';
 
 const store = useAgentStudioStore();
-const inputValue = ref('');
 const chatBodyRef = ref(null);
-const composerColumn = ref(null);
+const messageComposer = ref(null);
 const messageList = ref(null);
-const sending = ref(false);
 const toolApprovalPanel = ref(null);
-const dismissedTools = ref(new Set());
 const copiedMessageId = ref(null);
 const shouldAutoFollow = ref(true);
 const scrollbarInset = ref(0);
@@ -168,6 +167,7 @@ let scheduledScrollFrame = null;
 let lastScrollTop = 0;
 const AUTO_SCROLL_THRESHOLD_PX = 40;
 const messageMaxLength = 1200;
+const starterTopic = '写作主题';
 const writingStarters = [
     { label: '梳理思路', icon: WandSparkles, tone: 'violet', instruction: '帮我梳理值得展开的观点和需要补充的证据。' },
     { label: '找切入点', icon: Compass, tone: 'teal', instruction: '给我几个适合开篇的切入点，帮我选一个值得写的角度。' },
@@ -183,16 +183,16 @@ const inputDisabled = computed(() => (
     store.loadingSession || store.creatingSession || store.generatingDraft || store.hasPendingInteractiveForm
     || toolApprovalPanel.value?.busy || deletingActiveSession.value
 ));
-const pendingForm = computed(() => store.hasPendingInteractiveForm
+const pendingForm = computed(() => !store.loadingSession && store.hasPendingInteractiveForm
     ? store.visibleMessages?.findLast(message => message.role === 'assistant'
         && message.messageType === AGENT_MESSAGE_TYPE.INTERACTIVE_FORM && message.payload?.formId && !message.interactionResponse)
     : null);
 const toolProposal = computed(() => {
+    if (store.loadingSession || !store.sessionId) return null;
     const latest = store.visibleMessages?.at(-1);
     if (latest?.role !== 'assistant' || latest.streaming || latest.messageType !== AGENT_MESSAGE_TYPE.TOOL_APPROVAL) return null;
     const proposal = latest.payload;
-    if (!proposal?.tool || !proposal.title || proposal.sessionId !== store.sessionId
-        || !proposal.approvalId || dismissedTools.value.has(proposal.approvalId)) return null;
+    if (!proposal?.tool || !proposal.title || proposal.sessionId !== store.sessionId || !proposal.approvalId) return null;
     return proposal;
 });
 const inputPlaceholder = computed(() => {
@@ -200,24 +200,10 @@ const inputPlaceholder = computed(() => {
     return showWelcome.value ? '写下你想探讨的主题或问题…' : '继续你的讨论…';
 });
 
-const handleSend = async () => {
-    if (sending.value || !inputValue.value.trim()) return;
-
-    const content = inputValue.value;
-    const originalSessionId = store.sessionId;
-    sending.value = true;
-    inputValue.value = '';
+const handleSend = () => {
     shouldAutoFollow.value = true;
     scheduleAutoScroll();
-
-    try {
-        const sent = await store.sendMessage(content);
-        if (sent === false && (!originalSessionId || originalSessionId === store.sessionId) && !inputValue.value) {
-            inputValue.value = content;
-        }
-    } finally {
-        sending.value = false;
-    }
+    return store.submitMessageDraft();
 };
 
 const copyReply = async (message) => {
@@ -229,32 +215,28 @@ const copyReply = async (message) => {
     }
 };
 
-const applyWritingStarter = async (instruction) => {
-    const textarea = composerColumn.value?.querySelector('textarea');
-    if (!textarea) return;
+const buildStarterMessage = (instruction) => {
+    const draft = store.messageDraft;
+    return draft.trim() ? `${draft}\n\n${instruction}` : `我想写一篇关于「${starterTopic}」的文章。${instruction}`;
+};
 
-    const topic = '写作主题';
-    const draft = inputValue.value;
-    const hasDraft = Boolean(draft.trim());
-    const message = hasDraft ? `${draft}\n\n${instruction}` : `我想写一篇关于「${topic}」的文章。${instruction}`;
-    const selectionStart = hasDraft ? message.length : message.indexOf(topic);
-    const selectionEnd = hasDraft ? selectionStart : selectionStart + topic.length;
-
-    inputValue.value = message;
-    textarea.focus();
-    await nextTick();
-    textarea.setSelectionRange(selectionStart, selectionEnd);
+const applyWritingStarter = (instruction) => {
+    const message = buildStarterMessage(instruction);
+    if (inputDisabled.value || message.length > messageMaxLength) return;
+    const selectTopic = !store.messageDraft.trim();
+    store.messageDraft = message;
+    const start = selectTopic ? message.indexOf(starterTopic) : message.length;
+    messageComposer.value?.focusSelection(start, selectTopic ? start + starterTopic.length : start);
 };
 
 const handleInterrupt = async () => {
-    if (!inputValue.value.trim() && store.latestUserEditableMessage) {
-        inputValue.value = store.latestUserEditableMessage;
+    if (!store.messageDraft.trim() && store.latestUserEditableMessage) {
+        store.messageDraft = store.latestUserEditableMessage;
     }
     await store.interruptChat();
 };
 
 const renderHtml = (content) => buildRichTextHtml(content || '', 'markdown');
-const handleInteractiveSubmit = (message, answers) => store.submitInteractiveForm(message, answers);
 
 const cancelScheduledAutoScroll = () => {
     if (scheduledScrollFrame == null) return;
@@ -370,15 +352,6 @@ onBeforeUnmount(cancelScheduledAutoScroll);
     white-space: nowrap;
 }
 
-
-.send-btn {
-    --control-bg: var(--color-primary);
-    --control-border: var(--color-primary);
-    --control-hover-bg: var(--color-primary-hover);
-    --control-hover-border: var(--color-primary-hover);
-    --control-active-bg: var(--color-primary-active);
-    --control-active-border: var(--color-primary-active);
-}
 
 .chat-main {
     min-height: 0;
@@ -546,11 +519,6 @@ onBeforeUnmount(cancelScheduledAutoScroll);
     color: var(--text-color-secondary);
     font-size: 12px;
     text-align: center;
-}
-
-.msg-interactive-card {
-    flex: 1;
-    min-width: 0;
 }
 
 .streaming-hint {

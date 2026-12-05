@@ -1,6 +1,7 @@
 package com.putl.agentservice.tool;
 
 import com.putl.agentservice.model.dto.GenerateDraftRequest;
+import com.putl.agentservice.model.dto.PreciseDraftEdit;
 import com.putl.agentservice.model.dto.ReviewDraftRequest;
 import com.putl.agentservice.mapper.entity.AgentSessionDO;
 import com.putl.agentservice.model.vo.WritingPlan;
@@ -48,7 +49,7 @@ public class ToolExecutor {
                 JsonUtil.getObjectMapper().valueToTree(args));
         return new DraftProposal(id, tool.name(), tool.title(), sessionId, args.plan(),
                 args.draftVersion(), args.instruction(), args.candidateVersionNo(), args.planVersion(), args.editMode(),
-                args.facts(), args.repair(), args.review(), args.markdown(), args.article());
+                args.facts(), args.repair(), args.review(), args.markdown(), args.article(), args.preciseEdit());
     }
 
     public ToolRegistry.Resources resources(String userId, AgentSessionDO session) {
@@ -60,7 +61,7 @@ public class ToolExecutor {
         String id = approvals.request(userId, tool.name(), sessionId, planVersion,
                 JsonUtil.getObjectMapper().valueToTree(plan));
         return new DraftProposal(id, tool.name(), tool.title(), sessionId, plan,
-                null, null, null, planVersion, null, null, null, null, null, null);
+                null, null, null, planVersion, null, null, null, null, null, null, null);
     }
 
     public AuthorizedDraftRun decideDraft(String userId, Integer sessionId, String id, boolean approved) {
@@ -154,9 +155,9 @@ public class ToolExecutor {
                                 com.putl.agentservice.enums.DraftEditMode editMode,
                                 List<com.putl.agentservice.model.dto.ProposeDraftFactsRequest.Fact> facts,
                                 com.putl.agentservice.model.dto.RepairDraftRequest repair, ReviewDraftRequest review, String markdown,
-                                WorkspaceToolActions.ArticleTarget article) {
+                                WorkspaceToolActions.ArticleTarget article, PreciseDraftEdit preciseEdit) {
         public DraftProposal(String approvalId, String tool, String title, Integer sessionId, WritingPlan plan) {
-            this(approvalId, tool, title, sessionId, plan, null, null, null, null, null, null, null, null, null, null);
+            this(approvalId, tool, title, sessionId, plan, null, null, null, null, null, null, null, null, null, null, null);
         }
     }
 

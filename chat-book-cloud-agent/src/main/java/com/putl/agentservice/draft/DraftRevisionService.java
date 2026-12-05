@@ -3,6 +3,7 @@ package com.putl.agentservice.draft;
 import com.putl.agentservice.model.dto.AdoptDraftVersionRequest;
 import com.putl.agentservice.model.dto.ExtractSummaryRequest;
 import com.putl.agentservice.model.dto.OptimizeDraftRequest;
+import com.putl.agentservice.model.dto.PreciseDraftEdit;
 import com.putl.agentservice.model.dto.ProposeDraftFactsRequest;
 import com.putl.agentservice.model.dto.RepairDraftRequest;
 import com.putl.agentservice.model.dto.ReviewDraftRequest;
@@ -24,6 +25,8 @@ public interface DraftRevisionService {
      * @throws IllegalStateException 模型、校验或候选持久化失败
      */
     DraftOptimizeResponse optimizeDraft(OptimizeDraftRequest request);
+
+    DraftOptimizeResponse preciseEdit(Integer sessionId, Integer draftId, Integer baseVersionNo, PreciseDraftEdit edit);
 
     /** 对作者指定的当前草稿快照进行只读证据审查。 */
     DraftReviewReport reviewDraft(ReviewDraftRequest request);

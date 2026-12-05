@@ -6,6 +6,7 @@ import com.putl.agentservice.draft.ProjectCandidateConfirmation;
 import com.putl.agentservice.enums.DraftEditMode;
 import com.putl.agentservice.model.dto.AdoptDraftVersionRequest;
 import com.putl.agentservice.model.dto.OptimizeDraftRequest;
+import com.putl.agentservice.model.dto.PreciseDraftEdit;
 import com.putl.agentservice.model.dto.ProposeDraftFactsRequest;
 import com.putl.agentservice.model.dto.ProposeDraftFactsRequest.Fact;
 import com.putl.agentservice.model.dto.RepairDraftRequest;
@@ -40,6 +41,7 @@ public class DraftTools {
     public static final String READ_DRAFT = "read_article_draft";
     public static final String REVIEW_DRAFT = "review_draft";
     public static final String REVISE_DRAFT = "revise_draft";
+    public static final String PRECISE_EDIT_DRAFT = "precise_edit_draft";
     public static final String PROJECT_REVISION = "revise_with_project_files";
     public static final String ANNOTATE_FACTS = "annotate_draft_facts";
     public static final String REPAIR_FINDING = "repair_draft_finding";
@@ -68,7 +70,10 @@ public class DraftTools {
                 register(DRAFT, READ_DRAFT, "查看当前草稿", "读取当前会话关联稿件的正文及保存版本。", Resources::canReadDraft),
                 register(DRAFT, REVIEW_DRAFT, "审稿", "审查当前稿件的事实依据。可提供 evidence 摘录"
                         + "（sourceId、version、locator、excerpt）。archiveForBook 用于归档书稿审查。", Resources::canEditDraft),
-                register(DRAFT, REVISE_DRAFT, "修改草稿", "按 instruction 更新当前稿件并保留历史版本。editMode 可选 POLISH 或 REWRITE。",
+                register(DRAFT, REVISE_DRAFT, "修改草稿", "按 instruction 修改整篇当前稿件并保留历史版本。editMode 可选 POLISH 或 REWRITE。",
+                        Resources::canEditDraft),
+                register(DRAFT, PRECISE_EDIT_DRAFT, "精确修改", "只替换草稿中一处可唯一定位的原文。先读取当前草稿，"
+                        + "在 originalText 填入逐字匹配的原文，在 replacement 填入该处修改后的完整文本。其余正文保持原样。",
                         Resources::canEditDraft),
                 register(DRAFT, PROJECT_REVISION, "使用项目资料改稿", "按 instruction 和作者本次选定的项目资料更新当前稿件。",
                         Resources::canEditDraft),
@@ -97,8 +102,13 @@ public class DraftTools {
                 sessionId, draft.getDraftId(), draft.getCurrentVersionNo(),
                 call.evidence() == null ? List.of() : call.evidence(), Boolean.TRUE.equals(call.archiveForBook())) : null;
         WritingPlan plan = PROJECT_REVISION.equals(call.name()) ? planTools.planForWriting(sessionId, userId) : null;
+        PreciseDraftEdit preciseEdit = null;
+        if (PRECISE_EDIT_DRAFT.equals(call.name())) {
+            preciseEdit = new PreciseDraftEdit(call.originalText(), call.replacement());
+            preciseEdit.applyTo(draft.getContent());
+        }
         return new Arguments(notebook.planVersion(), draft.getDraftId(), draft.getCurrentVersionNo(), plan,
-                instruction, mode, null, facts, repair, review, null, ArticleTarget.from(draft));
+                instruction, mode, null, facts, repair, review, null, ArticleTarget.from(draft), preciseEdit);
     }
 
     Result execute(String tool, Integer sessionId, DraftDetailDTO draft, Arguments args, List<ProjectFile> files) {
@@ -106,6 +116,7 @@ public class DraftTools {
             case READ_DRAFT -> new Result(draft, null);
             case REVIEW_DRAFT -> new Result(drafts.reviewDraft(args.review()), null);
             case REVISE_DRAFT -> new Result(revise(sessionId, args), null);
+            case PRECISE_EDIT_DRAFT -> new Result(preciseEdit(sessionId, args), null);
             case PROJECT_REVISION -> new Result(project(sessionId, args, files), null);
             case ANNOTATE_FACTS -> new Result(drafts.proposeFacts(
                     new ProposeDraftFactsRequest(sessionId, args.draftId(), args.draftVersion(), args.facts())), null);
@@ -141,6 +152,12 @@ public class DraftTools {
         request.setEditMode(args.editMode());
         request.setInstruction(args.instruction());
         var response = drafts.optimizeDraft(request);
+        adoptVersion(sessionId, args, response.getCandidateVersionNo());
+        return response;
+    }
+
+    private Object preciseEdit(Integer sessionId, Arguments args) {
+        var response = drafts.preciseEdit(sessionId, args.draftId(), args.draftVersion(), args.preciseEdit());
         adoptVersion(sessionId, args, response.getCandidateVersionNo());
         return response;
     }

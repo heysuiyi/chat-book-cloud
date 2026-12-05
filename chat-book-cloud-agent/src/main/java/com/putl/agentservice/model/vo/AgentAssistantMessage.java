@@ -32,9 +32,10 @@ public class AgentAssistantMessage {
 
     public record DraftToolCall(String name, String instruction, String editMode, Integer candidateVersionNo,
                                 List<Fact> facts, String reviewResultId, Integer findingIndex, String replacement,
-                                List<Evidence> evidence, Boolean archiveForBook, String markdown, Integer basePlanVersion) {
+                                List<Evidence> evidence, Boolean archiveForBook, String markdown, Integer basePlanVersion,
+                                String originalText) {
         public DraftToolCall(String name, String instruction) {
-            this(name, instruction, null, null, null, null, null, null, null, null, null, null);
+            this(name, instruction, null, null, null, null, null, null, null, null, null, null, null);
         }
     }
 }

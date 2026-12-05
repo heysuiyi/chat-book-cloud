@@ -1,5 +1,7 @@
 package com.putl.agentservice.model.vo;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
+import com.putl.agentservice.model.vo.AgentAssistantMessage.DraftToolCall;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -21,4 +23,10 @@ public class EditorAssistResponse {
 
     @Schema(description = "可直接应用到正文的 Markdown 内容")
     private String result;
+
+    @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
+    private DraftToolCall toolCall;
+
+    @Schema(description = "服务端已执行的工具")
+    private String tool;
 }

@@ -4,10 +4,12 @@ import com.putl.agentservice.client.engine.ModelTaskContext;
 import com.putl.agentservice.client.engine.ModelTaskExecutor;
 import com.putl.agentservice.client.task.EditorAssistTask;
 import com.putl.agentservice.model.dto.EditorAssistRequest;
+import com.putl.agentservice.model.dto.PreciseDraftEdit;
 import com.putl.agentservice.model.vo.AiInvocationResult;
 import com.putl.agentservice.model.vo.EditorAssistResponse;
 import com.putl.agentservice.notebook.NotebookSummaryStore;
 import com.putl.agentservice.notebook.PlanDocumentService;
+import com.putl.agentservice.tool.DraftTools;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
@@ -16,6 +18,8 @@ import java.util.Locale;
 @Service
 public class DefaultEditorAssistService implements EditorAssistService {
 
+    private static final String REPLACE_DRAFT = "REPLACE_DRAFT";
+    private static final String REPLACE_SELECTION = "REPLACE_SELECTION";
     private static final int MAX_TITLE_LENGTH = 200;
     private static final int MAX_SUMMARY_LENGTH = 1200;
     private static final int MAX_CONTENT_LENGTH = 16000;
@@ -46,13 +50,15 @@ public class DefaultEditorAssistService implements EditorAssistService {
         String mode = normalizeMode(safeRequest.getMode());
         String target = normalizeApplyTarget(safeRequest.getApplyTarget());
         boolean chatOnly = "CHAT".equals(mode) || "CHAT_ONLY".equals(target);
+        boolean replaceDraft = !chatOnly && REPLACE_DRAFT.equals(target);
         String instruction = resolveUserInstruction(safeRequest);
         var context = ModelTaskContext.builder()
                 .instruction(buildInstruction(safeRequest, instruction, chatOnly ? "CHAT" : mode,
                         chatOnly ? "CHAT_ONLY" : target))
                 .currentTitle(clip(safeRequest.getTitle(), MAX_TITLE_LENGTH))
                 .currentSummary(clip(safeRequest.getSummary(), MAX_SUMMARY_LENGTH))
-                .currentContent(clip(safeRequest.getContent(), MAX_CONTENT_LENGTH))
+                .currentContent(replaceDraft ? defaultText(safeRequest.getContent())
+                        : clip(safeRequest.getContent(), MAX_CONTENT_LENGTH))
                 .messages(conversations.recent(sessionId))
                 .notebookSummary(notebooks.getNotebook(sessionId))
                 .writingPlan(PlanDocumentService.forWriting(documents.current(sessionId, userId).markdown()));
@@ -68,11 +74,27 @@ public class DefaultEditorAssistService implements EditorAssistService {
         var raw = invocation.getData();
         String result = chatOnly ? "" : defaultText(raw.getResult()).trim();
         String reply = defaultText(raw.getReply()).trim();
+        String tool = null;
+        if (!chatOnly && REPLACE_SELECTION.equals(target)) {
+            var call = raw.getToolCall();
+            result = "";
+            if (call != null && DraftTools.PRECISE_EDIT_DRAFT.equals(call.name())) {
+                try {
+                    result = new PreciseDraftEdit(call.originalText(), call.replacement())
+                            .replaceSelection(safeRequest.getSelectedText());
+                    tool = DraftTools.PRECISE_EDIT_DRAFT;
+                } catch (IllegalArgumentException mismatch) {
+                    reply = mismatch.getMessage() + "，请重新生成。";
+                }
+            } else {
+                reply = "这次没有收到精确修改工具的返回，请重新生成。";
+            }
+        }
         if (!StringUtils.hasText(reply)) {
             reply = StringUtils.hasText(result) ? "已生成候选修改，可以在编辑器中查看。"
                     : "这次没有生成有效回复，请换一种说法再试试。";
         }
-        var response = EditorAssistResponse.builder().sessionId(sessionId).reply(reply).result(result)
+        var response = EditorAssistResponse.builder().sessionId(sessionId).reply(reply).result(result).tool(tool)
                 .build();
         conversations.saveTurn(sessionId, instruction, response, invocation);
         return response;
@@ -89,9 +111,13 @@ public class DefaultEditorAssistService implements EditorAssistService {
         builder.append("用户要求:\n")
                 .append(instruction)
                 .append('\n');
-        builder.append("\n当前选中文本:\n")
-                .append(resolveSelectedText(request.getSelectedText()))
-                .append('\n');
+        if (REPLACE_DRAFT.equals(target)) {
+            builder.append("\n当前正文以 HTML 提供。按照要求修改整篇草稿，result 必须是从开头到结尾的完整正文。\n");
+        } else {
+            builder.append("\n当前选中文本:\n")
+                    .append(resolveSelectedText(request.getSelectedText(), target))
+                    .append('\n');
+        }
         return builder.toString();
     }
 
@@ -106,8 +132,9 @@ public class DefaultEditorAssistService implements EditorAssistService {
         return "请根据当前上下文完成一次可直接应用到正文的局部改写。";
     }
 
-    private String resolveSelectedText(String value) {
-        String selected = clip(value, MAX_SELECTED_TEXT_LENGTH);
+    private String resolveSelectedText(String value, String target) {
+        String selected = REPLACE_SELECTION.equals(target)
+                ? defaultText(value) : clip(value, MAX_SELECTED_TEXT_LENGTH);
         return StringUtils.hasText(selected) ? selected : "(当前没有选中文本)";
     }
 
@@ -123,7 +150,7 @@ public class DefaultEditorAssistService implements EditorAssistService {
         String normalized = defaultText(value).trim().toUpperCase(Locale.ROOT);
         return switch (normalized) {
             case "CHAT_ONLY" -> "CHAT_ONLY";
-            case "REPLACE_SELECTION", "APPEND_TO_END" -> normalized;
+            case REPLACE_DRAFT, REPLACE_SELECTION, "APPEND_TO_END" -> normalized;
             default -> "INSERT_AT_CURSOR";
         };
     }

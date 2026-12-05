@@ -1,5 +1,6 @@
 <template>
-    <section class="tool-approval" aria-labelledby="tool-approval-title">
+    <section v-if="!checking && !dismissed" v-show="!store.generatingDraft"
+        class="tool-approval" aria-labelledby="tool-approval-title">
         <h2 id="tool-approval-title">{{ confirmDeletion ? '再次确认删除草稿' : proposal.title }}</h2>
         <p v-if="confirmDeletion">删除后，这篇文章将从草稿箱移除。</p>
         <p v-if="proposal.article?.title">{{ proposal.article.title }}</p>
@@ -14,6 +15,13 @@
         <p v-if="proposal.editMode">{{ proposal.editMode === 'POLISH' ? '润色' : '改写并校验' }}</p>
         <p v-if="requiresFiles">使用所选资料生成并保存候选版本。</p>
         <p v-if="proposal.repair">将「{{ proposal.repair.target.claim }}」替换为「{{ proposal.repair.replacement }}」</p>
+        <template v-if="proposal.preciseEdit">
+            <p>原文</p>
+            <pre class="plan-preview">{{ proposal.preciseEdit.originalText }}</pre>
+            <p>修改后</p>
+            <pre v-if="proposal.preciseEdit.replacement" class="plan-preview">{{ proposal.preciseEdit.replacement }}</pre>
+            <p v-else>删除这段原文</p>
+        </template>
         <p v-if="proposal.review?.archiveForBook">审稿结果将归档到书稿。</p>
         <details v-if="proposal.review?.evidence?.length">
             <summary>查看本次审稿引用的资料</summary>
@@ -40,13 +48,13 @@
         <label v-if="requiresFiles">
             本次允许读取的项目资料
             <input type="file" multiple accept=".md,.txt,.vue,.js,.ts,.json,.csv,.html,.css"
-                :disabled="busy || checking" @change="files = Array.from($event.target.files)" />
+                :disabled="busy" @change="files = Array.from($event.target.files)" />
         </label>
         <p v-if="busy" role="status">正在处理工具请求…</p>
         <p v-if="error" role="alert">{{ error }}</p>
         <div class="approval-actions">
-            <UiButton :disabled="busy || checking" @click="decide(false)">继续讨论</UiButton>
-            <UiButton type="primary" :disabled="busy || checking || (requiresFiles && !files.length)" @click="decide(true)">
+            <UiButton :disabled="busy" @click="decide(false)">继续讨论</UiButton>
+            <UiButton type="primary" :disabled="busy || (requiresFiles && !files.length)" @click="decide(true)">
                 {{ confirmDeletion ? '确认删除' : proposal.tool === 'start_article_draft' ? '确认生成' : '允许本次操作' }}
             </UiButton>
         </div>
@@ -54,20 +62,21 @@
 </template>
 
 <script setup>
-import { computed, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import UiButton from '@/components/ui/UiButton.vue';
 import { useAgentStudioStore } from '@/store/agentStudio.js';
 import { isAgentToolAvailable } from '@/views/creator/_domain/agent.js';
 
 const props = defineProps({ proposal: { type: Object, required: true } });
-const emit = defineEmits(['decided']);
 const store = useAgentStudioStore();
 const busy = ref(false);
 defineExpose({ busy });
 const checking = ref(true);
+const dismissed = ref(false);
 const error = ref('');
 const confirmDeletion = ref(false);
 const files = ref([]);
+let unmounted = false;
 const requiresFiles = computed(() => props.proposal.tool === 'revise_with_project_files');
 const additionalDetails = computed(() => [
     { label: '素材', items: props.proposal.plan?.materials },
@@ -78,13 +87,15 @@ const additionalDetails = computed(() => [
 onMounted(async () => {
     const { sessionId, approvalId } = props.proposal;
     try {
-        if (!await isAgentToolAvailable({ sessionId, approvalId })) emit('decided', approvalId);
+        dismissed.value = !await isAgentToolAvailable({ sessionId, approvalId });
     } catch (failure) {
         error.value = failure?.message || '无法查询本次授权状态';
     } finally {
         checking.value = false;
     }
 });
+
+onBeforeUnmount(() => { unmounted = true; });
 
 async function decide(approved) {
     if (busy.value || checking.value || (approved && requiresFiles.value && !files.value.length)) return;
@@ -96,13 +107,12 @@ async function decide(approved) {
             path: file.webkitRelativePath || file.name,
             text: await file.text()
         }))) : undefined;
-        const result = confirmDeletion.value
-            ? await store.decideWorkspaceTool(proposal, approved, sources, true)
-            : await store.decideWorkspaceTool(proposal, approved, sources);
+        if (unmounted) return;
+        const result = await store.decideWorkspaceTool(proposal, approved, sources, confirmDeletion.value);
         if (result?.requiresSecondConfirmation) {
             confirmDeletion.value = true;
         } else if (result && (!approved || proposal.tool !== 'start_article_draft')) {
-            emit('decided', proposal.approvalId);
+            dismissed.value = true;
         }
     } catch (failure) {
         error.value = failure?.message || '无法处理本次工具授权，请重试';

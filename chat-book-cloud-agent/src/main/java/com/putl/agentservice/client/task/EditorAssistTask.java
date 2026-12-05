@@ -56,7 +56,7 @@ public class EditorAssistTask extends AbstractModelTask<EditorAssistResponse> {
                 + text(context.getCurrentTitle())
                 + "\n\n当前摘要:\n"
                 + text(context.getCurrentSummary())
-                + "\n\n当前正文纯文本:\n"
+                + "\n\n当前正文:\n"
                 + text(context.getCurrentContent())
                 + "\n\n请基于以上上下文输出固定 JSON。";
     }

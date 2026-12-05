@@ -1,6 +1,6 @@
 import { useAgentModelsStore } from '@/store/agentModels.js';
 import { defineStore } from 'pinia';
-import { computed, ref } from 'vue';
+import { computed, reactive, ref } from 'vue';
 import { notify } from '@/utils/feedback.js';
 
 import { API_CONFIG } from '@/config/index.js';
@@ -150,6 +150,18 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
     // Context
     const session = ref(null);
     const sessionId = ref(null);
+    let sessionRequest = 0;
+    const messageDrafts = reactive(new Map());
+    const activeMessageDraft = computed(() => messageDrafts.get(sessionId.value));
+    const messageDraft = computed({
+        get: () => activeMessageDraft.value?.text ?? '',
+        set(text) {
+            const draft = activeMessageDraft.value;
+            if (draft) draft.text = text;
+            else if (text) messageDrafts.set(sessionId.value, { text, sending: false });
+        }
+    });
+    const sendingMessageDraft = computed(() => activeMessageDraft.value?.sending ?? false);
     const sessionTitle = ref(DEFAULT_SESSION_TITLE);
     const sessionHeading = computed(() => {
         const title = sessionTitle.value.trim();
@@ -653,6 +665,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         socketService = new SocketService(resolveAgentSocketUrl(), getAccessToken());
 
         socketService.on(AGENT_RUNTIME_EVENT.MESSAGE_STARTED, (payload = {}) => {
+            if (payload.sessionId != null && payload.sessionId !== sessionId.value) return;
             console.log('[Agent Studio] Message started:', payload);
             chatRun.value = startMessageRun(chatRun.value, {
                 runId: chatRun.value.runId ?? getStreamingAssistantMessageId(),
@@ -663,6 +676,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         });
 
         socketService.on(AGENT_RUNTIME_EVENT.MESSAGE_DELTA, (payload = {}) => {
+            if (payload.sessionId != null && payload.sessionId !== sessionId.value) return;
             const streamingAssistantMessageId = getStreamingAssistantMessageId();
             if (!streamingAssistantMessageId || typeof payload.delta !== 'string') return;
             const messageIndex = findMessageIndex(streamingAssistantMessageId);
@@ -701,6 +715,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         });
 
         socketService.on(AGENT_RUNTIME_EVENT.MESSAGE_FAILED, (payload = {}) => {
+            if (payload.sessionId != null && payload.sessionId !== sessionId.value) return;
             console.error('[Agent Studio] Message failed:', payload.message);
             interruptingChat.value = false;
             discardStreamingMessage(payload.message || '发送失败,请稍后重试');
@@ -708,6 +723,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         });
 
         socketService.on(AGENT_RUNTIME_EVENT.MESSAGE_STOPPED, (payload = {}) => {
+            if (payload.sessionId != null && payload.sessionId !== sessionId.value) return;
             console.log('[Agent Studio] Message stopped:', payload.statusText);
             interruptingChat.value = false;
             stopStreamingMessage(payload.statusText || '已停止回复，你可以修改后重新发送');
@@ -866,6 +882,9 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
     };
 
     const disconnectWebSocket = () => {
+        sessionRequest += 1;
+        loadingSession.value = false;
+        messageDrafts.delete(null);
         closingSocket = true;
         socketReadyPromise = null;
         clearStreamingState({ resetRuntime: true });
@@ -895,6 +914,8 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
 
     // Actions
     const resetStudioState = () => {
+        sessionRequest += 1;
+        loadingSession.value = false;
         session.value = null;
         sessionId.value = null;
         sessionTitle.value = DEFAULT_SESSION_TITLE;
@@ -982,6 +1003,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         deletingSessionId.value = targetSessionId;
         try {
             await deleteAgentSession(targetSessionId);
+            messageDrafts.delete(targetSessionId);
             sessionHistory.value = sessionHistory.value.filter((item) => item.id !== targetSessionId);
             if (Number(router.currentRoute.value.params.sessionId) === targetSessionId) {
                 await router.replace({ name: 'AgentStudio' });
@@ -995,10 +1017,14 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
 
     const openSessionHistory = async (target) => {
         const targetSessionId = Number(target?.id ?? target);
-        if (!targetSessionId || targetSessionId === sessionId.value || targetSessionId === deletingSessionId.value) {
+        if (!targetSessionId || targetSessionId === deletingSessionId.value) {
             return;
         }
-        if (chatting.value || generatingDraft.value) {
+        if (targetSessionId === sessionId.value) {
+            if (!loadingSession.value && !session.value) await hydrateSession(targetSessionId);
+            return;
+        }
+        if (creatingSession.value || chatting.value || generatingDraft.value) {
             notify.warning('当前流程尚未完成，请稍后再切换会话');
             return;
         }
@@ -1014,11 +1040,16 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             return;
         }
 
+        if (id !== sessionId.value) {
+            resetStudioState();
+            sessionId.value = id;
+        }
+        const request = ++sessionRequest;
         loadingSession.value = true;
         try {
             const detail = await getAgentSessionDetail(id);
+            if (request !== sessionRequest) return;
             session.value = detail.session || null;
-            sessionId.value = detail.session?.id ?? id;
             sessionTitle.value = detail.session?.title || DEFAULT_SESSION_TITLE;
             messages.value = Array.isArray(detail.messages)
                 ? detail.messages.map(normalizeMessage)
@@ -1036,16 +1067,19 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
                 assistantAction: detail.notebook?.nextSuggestedAction
             }, detail.notebook ?? null);
         } catch (error) {
+            if (request !== sessionRequest) return;
             console.error('Failed to hydrate agent session:', error);
             notify.error('恢复会话失败，请稍后重试');
         } finally {
-            loadingSession.value = false;
+            if (request === sessionRequest) loadingSession.value = false;
         }
     };
 
     const ensureSession = async (seedMessage = '') => {
         if (sessionId.value) return sessionId.value;
+        if (creatingSession.value) return null;
 
+        const request = sessionRequest;
         creatingSession.value = true;
         try {
             const seedTitle = Array.from(seedMessage.trim().replace(/\s+/g, ' ')).slice(0, 20).join('');
@@ -1054,7 +1088,13 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
                 sceneType: AGENT_SCENE_TYPE.DISCUSS,
                 title
             });
+            if (request !== sessionRequest) return null;
             const now = new Date().toISOString();
+            const newMessageDraft = messageDrafts.get(null);
+            if (newMessageDraft) {
+                messageDrafts.set(response.sessionId, newMessageDraft);
+                messageDrafts.delete(null);
+            }
             sessionId.value = response.sessionId;
             session.value = {
                 id: response.sessionId,
@@ -1099,29 +1139,31 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
     };
 
     const openFreshSession = async () => {
-        if (chatting.value || generatingDraft.value) {
+        if (creatingSession.value || chatting.value || generatingDraft.value) {
             notify.warning('当前生成流程尚未完成，请稍后再新建会话');
             return;
         }
-        resetStudioState();
-        sessionTitle.value = DEFAULT_SESSION_TITLE;
+        messageDrafts.delete(null);
         await router.push({ name: 'AgentStudio' });
     };
 
     const sendMessage = async (content, toolResultApprovalId) => {
-        if ((!content && !toolResultApprovalId) || (deletingSessionId.value && deletingSessionId.value === sessionId.value)) return false;
+        if (loadingSession.value || (!content && !toolResultApprovalId)
+            || (deletingSessionId.value && deletingSessionId.value === sessionId.value)) return false;
         if (!toolResultApprovalId && hasPendingInteractiveForm.value) {
             notify.warning('请先完成当前问题卡片');
             return false;
         }
 
         console.log('[Agent Studio] Sending message:', { sessionId: sessionId.value, contentLength: content.length });
+        const request = sessionRequest;
         let userMessageId;
         let assistantMessageId;
         try {
             const currentSessionId = await ensureSession(content);
+            if (!currentSessionId || request !== sessionRequest) return false;
             const service = await ensureSocketReady();
-            if (currentSessionId !== sessionId.value || deletingSessionId.value === currentSessionId) return false;
+            if (request !== sessionRequest || currentSessionId !== sessionId.value || deletingSessionId.value === currentSessionId) return false;
 
             if (!toolResultApprovalId) {
                 userMessageId = `user-${Date.now()}`;
@@ -1159,6 +1201,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
 
             return true;
         } catch (error) {
+            if (request !== sessionRequest) return false;
             console.error('[Agent Studio] Failed to send agent message:', error);
             if (assistantMessageId) discardStreamingMessage();
             if (userMessageId) {
@@ -1167,6 +1210,20 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             }
             notify.error('发送失败，请稍后重试');
             return false;
+        }
+    };
+
+    const submitMessageDraft = async () => {
+        const draft = activeMessageDraft.value;
+        const content = draft?.text;
+        if (!content?.trim() || draft.sending || chatting.value || interruptingChat.value) return;
+
+        draft.sending = true;
+        try {
+            const sent = await sendMessage(content);
+            if (sent && draft.text === content) draft.text = '';
+        } finally {
+            draft.sending = false;
         }
     };
 
@@ -1200,6 +1257,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         const { sessionId: targetSessionId } = request;
         if (generatingDraft.value || targetSessionId !== sessionId.value
             || deletingSessionId.value === targetSessionId) return false;
+        const sessionAtStart = sessionRequest;
         draftRun.value = startArtifactRun(draftRun.value, {
             runId: targetSessionId,
             sessionId: targetSessionId,
@@ -1209,13 +1267,13 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         activeDraftApproval = request.approvalId ? { sessionId: targetSessionId, approvalId: request.approvalId } : null;
         try {
             const socket = await ensureSocketReady();
-            if (sessionId.value !== targetSessionId || deletingSessionId.value === targetSessionId) return false;
+            if (sessionAtStart !== sessionRequest || deletingSessionId.value === targetSessionId) return false;
             if (!socket.send(AGENT_RUNTIME_COMMAND.ARTIFACT_GENERATE, request)) {
                 throw new Error('生成通道未连接，请重试');
             }
             return true;
         } catch (error) {
-            if (sessionId.value === targetSessionId) {
+            if (sessionAtStart === sessionRequest) {
                 draftRun.value = failArtifactRun(draftRun.value, error.message || '首稿生成启动失败');
                 resetDraftStreamingState({ resetRuntime: false });
             }
@@ -1225,10 +1283,12 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
 
     const decideWorkspaceTool = async (proposal, approved, files, finalConfirmation = false) => {
         const currentSessionId = sessionId.value;
-        if (proposal.sessionId !== currentSessionId || deletingSessionId.value === currentSessionId) return false;
+        if (!currentSessionId || proposal.sessionId !== currentSessionId || loadingSession.value
+            || deletingSessionId.value === currentSessionId) return false;
+        const request = sessionRequest;
         const result = await decideAgentTool({ sessionId: currentSessionId, approvalId: proposal.approvalId, approved, finalConfirmation,
             ...(files?.length ? { files } : {}) });
-        if (sessionId.value !== currentSessionId || deletingSessionId.value === currentSessionId) return false;
+        if (request !== sessionRequest || deletingSessionId.value === currentSessionId) return false;
         if (!approved) return true;
         if (result?.requiresSecondConfirmation) return result;
         if (proposal.tool !== 'start_article_draft') {
@@ -1237,8 +1297,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
                 openPlanDocument.value = { ...result.modelResult, sessionId: currentSessionId };
             }
             await sendMessage('', proposal.approvalId);
-            if (result?.editorDraft?.articleId && sessionId.value === currentSessionId) {
-
+            if (result?.editorDraft?.articleId && request === sessionRequest) {
                 await router.push({ name: 'Edit', params: { id: result.editorDraft.articleId }, query: { sessionId: currentSessionId } });
             }
             return true;
@@ -1596,6 +1655,8 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         adoptingCandidate,
         session,
         sessionId,
+        messageDraft,
+        sendingMessageDraft,
         sessionTitle,
         sessionHeading,
         messages,
@@ -1661,9 +1722,9 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         removeSession,
         openSessionHistory,
         hydrateSession,
-        ensureSession,
         openFreshSession,
         sendMessage,
+        submitMessageDraft,
         interruptChat,
         submitInteractiveForm,
         decideWorkspaceTool,

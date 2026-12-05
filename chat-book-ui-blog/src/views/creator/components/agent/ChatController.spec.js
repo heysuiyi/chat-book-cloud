@@ -1,11 +1,15 @@
 // @vitest-environment jsdom
 
-import { flushPromises, mount } from '@vue/test-utils';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { reactive } from 'vue';
 
 import ChatController from './ChatController.vue';
+import { isAgentToolAvailable } from '@/views/creator/_domain/agent.js';
 import { resolveCompletedStreamingMessage } from '@/views/creator/_domain/agent-message.js';
+
+enableAutoUnmount(afterEach);
+afterEach(() => vi.unstubAllGlobals());
 
 const mockStore = reactive({
     sessionHeading: '',
@@ -27,7 +31,8 @@ const mockStore = reactive({
     chatPreviewSettled: false,
     latestUserEditableMessage: '',
     visibleMessages: [],
-    sendMessage: vi.fn(),
+    messageDraft: '',
+    submitMessageDraft: vi.fn(),
     interruptChat: vi.fn(),
     submitInteractiveForm: vi.fn(),
     decideWorkspaceTool: vi.fn(),
@@ -96,7 +101,9 @@ describe('ChatController', () => {
         mockStore.chatPreviewSettled = false;
         mockStore.latestUserEditableMessage = '';
         mockStore.visibleMessages = [];
+        mockStore.messageDraft = '';
         vi.clearAllMocks();
+        mockStore.submitMessageDraft.mockImplementation(() => { mockStore.messageDraft = ''; });
     });
 
     it('shows the current session title without the old scene badge', () => {
@@ -140,7 +147,7 @@ describe('ChatController', () => {
         await approve.trigger('click');
         await flushPromises();
 
-        expect(mockStore.decideWorkspaceTool).toHaveBeenCalledWith(proposal, true, undefined);
+        expect(mockStore.decideWorkspaceTool).toHaveBeenCalledWith(proposal, true, undefined, false);
         expect(wrapper.find('.open-draft').exists()).toBe(false);
     });
 
@@ -159,8 +166,7 @@ describe('ChatController', () => {
         expect(mockStore.decideWorkspaceTool).not.toHaveBeenCalled();
         const button = wrapper.get('.tool-approval').findAll('button').find(item => item.text() === '允许本次操作');
         await button.trigger('click');
-        expect(mockStore.decideWorkspaceTool).toHaveBeenCalledWith(proposal, true, undefined);
-        wrapper.unmount();
+        expect(mockStore.decideWorkspaceTool).toHaveBeenCalledWith(proposal, true, undefined, false);
         mockStore.sessionId = 12;
         expect(mount(ChatController).find('.tool-approval').exists()).toBe(false);
     });
@@ -174,7 +180,6 @@ describe('ChatController', () => {
         })];
         const decision = Promise.withResolvers();
         mockStore.decideWorkspaceTool.mockReturnValueOnce(decision.promise);
-        mockStore.sendMessage.mockResolvedValueOnce(true);
         const wrapper = mount(ChatController);
         await flushPromises();
 
@@ -196,8 +201,7 @@ describe('ChatController', () => {
         expect(textarea.element.disabled).toBe(false);
         await textarea.setValue('继续讨论这篇草稿');
         await textarea.trigger('keydown', { key: 'Enter' });
-        expect(mockStore.sendMessage).toHaveBeenCalledWith('继续讨论这篇草稿');
-        wrapper.unmount();
+        expect(mockStore.submitMessageDraft).toHaveBeenCalledOnce();
     });
 
     it('waits for a second explicit confirmation before completing deletion', async () => {
@@ -214,12 +218,40 @@ describe('ChatController', () => {
         await flushPromises();
 
         expect(wrapper.get('.tool-approval h2').text()).toBe('再次确认删除草稿');
-        expect(mockStore.decideWorkspaceTool.mock.calls).toEqual([[proposal, true, undefined]]);
+        expect(mockStore.decideWorkspaceTool.mock.calls).toEqual([[proposal, true, undefined, false]]);
         await wrapper.get('.tool-approval button[type="button"]:last-child').trigger('click');
         await flushPromises();
 
         expect(mockStore.decideWorkspaceTool.mock.calls[1]).toEqual([proposal, true, undefined, true]);
         expect(wrapper.find('.tool-approval').exists()).toBe(false);
+    });
+
+    it('shows only the active session approval and ignores earlier availability checks', async () => {
+        const firstCheck = Promise.withResolvers();
+        isAgentToolAvailable.mockReturnValueOnce(firstCheck.promise);
+        const firstProposal = { tool: 'read_article_draft', approvalId: 'read', sessionId: 11, title: '读取第一篇草稿' };
+        const secondProposal = { ...firstProposal, sessionId: 12, title: '读取第二篇草稿' };
+        mockStore.sessionId = 11;
+        mockStore.visibleMessages = [{ id: 19, role: 'assistant', messageType: 'tool_approval', payload: firstProposal }];
+        const wrapper = mount(ChatController);
+        expect(wrapper.find('.tool-approval').exists()).toBe(false);
+
+        mockStore.sessionId = 12;
+        mockStore.loadingSession = true;
+        await flushPromises();
+        expect(wrapper.find('.tool-approval').exists()).toBe(false);
+
+        mockStore.visibleMessages = [{ id: 20, role: 'assistant', messageType: 'tool_approval', payload: secondProposal }];
+        mockStore.loadingSession = false;
+        await flushPromises();
+        firstCheck.resolve(false);
+        await flushPromises();
+
+        expect(wrapper.get('.tool-approval h2').text()).toBe('读取第二篇草稿');
+        expect(isAgentToolAvailable.mock.calls).toEqual([
+            [{ sessionId: 11, approvalId: 'read' }],
+            [{ sessionId: 12, approvalId: 'read' }]
+        ]);
     });
 
     it('shows a direct reply without the previous writing context', () => {
@@ -235,7 +267,6 @@ describe('ChatController', () => {
         expect(wrapper.text()).toContain('好啊，聊两句。');
         expect(wrapper.find('.chat-context').exists()).toBe(false);
         expect(wrapper.findAll('button').some(item => item.text() === '选择项目资料')).toBe(false);
-        wrapper.unmount();
     });
 
     it('renders streaming assistant messages with streaming renderer only', () => {
@@ -309,59 +340,54 @@ describe('ChatController', () => {
             callbacks.forEach(callback => callback());
         };
         const wrapper = mount(ChatController);
-        try {
-            const body = wrapper.get('.chat-body');
-            let scrollHeight = 500;
-            let scrollTop = 0;
-            Object.defineProperties(body.element, {
-                clientHeight: { value: 200 },
-                scrollHeight: { get: () => scrollHeight },
-                scrollTop: {
-                    get: () => scrollTop,
-                    set: (value) => { scrollTop = Math.min(value, scrollHeight - 200); }
-                }
-            });
-            await wrapper.vm.$nextTick();
-            runFrame();
-            expect(scrollTop).toBe(300);
+        const body = wrapper.get('.chat-body');
+        let scrollHeight = 500;
+        let scrollTop = 0;
+        Object.defineProperties(body.element, {
+            clientHeight: { value: 200 },
+            scrollHeight: { get: () => scrollHeight },
+            scrollTop: {
+                get: () => scrollTop,
+                set: (value) => { scrollTop = Math.min(value, scrollHeight - 200); }
+            }
+        });
+        await wrapper.vm.$nextTick();
+        runFrame();
+        expect(scrollTop).toBe(300);
 
-            scrollHeight = 800;
-            onResize();
-            // The automatic scroll event can arrive after another chunk expands the reply.
-            await body.trigger('scroll');
-            expect(wrapper.find('.jump-to-latest').exists()).toBe(false);
-            runFrame();
-            expect(scrollTop).toBe(600);
+        scrollHeight = 800;
+        onResize();
+        // The automatic scroll event can arrive after another chunk expands the reply.
+        await body.trigger('scroll');
+        expect(wrapper.find('.jump-to-latest').exists()).toBe(false);
+        runFrame();
+        expect(scrollTop).toBe(600);
 
-            scrollHeight = 900;
-            onResize();
-            body.element.scrollTop = 450;
-            await body.trigger('scroll');
-            expect(wrapper.get('.jump-to-latest').text()).toBe('回到最新');
-            scrollHeight = 1000;
-            onResize();
-            runFrame();
-            expect(scrollTop).toBe(450);
+        scrollHeight = 900;
+        onResize();
+        body.element.scrollTop = 450;
+        await body.trigger('scroll');
+        expect(wrapper.get('.jump-to-latest').text()).toBe('回到最新');
+        scrollHeight = 1000;
+        onResize();
+        runFrame();
+        expect(scrollTop).toBe(450);
 
-            await wrapper.get('.jump-to-latest').trigger('click');
-            expect(scrollTop).toBe(800);
-            expect(wrapper.find('.jump-to-latest').exists()).toBe(false);
-            scrollHeight = 1200;
-            onResize();
-            await body.trigger('scroll');
-            runFrame();
-            expect(scrollTop).toBe(1000);
+        await wrapper.get('.jump-to-latest').trigger('click');
+        expect(scrollTop).toBe(800);
+        expect(wrapper.find('.jump-to-latest').exists()).toBe(false);
+        scrollHeight = 1200;
+        onResize();
+        await body.trigger('scroll');
+        runFrame();
+        expect(scrollTop).toBe(1000);
 
-            body.element.scrollTop = 900;
-            await body.trigger('scroll');
-            expect(wrapper.find('.jump-to-latest').exists()).toBe(true);
-            body.element.scrollTop = 1000;
-            await body.trigger('scroll');
-            expect(wrapper.find('.jump-to-latest').exists()).toBe(false);
-        } finally {
-            wrapper.unmount();
-            vi.unstubAllGlobals();
-        }
+        body.element.scrollTop = 900;
+        await body.trigger('scroll');
+        expect(wrapper.find('.jump-to-latest').exists()).toBe(true);
+        body.element.scrollTop = 1000;
+        await body.trigger('scroll');
+        expect(wrapper.find('.jump-to-latest').exists()).toBe(false);
     });
 
     it('keeps the fixed footer notice while the final reply is syncing', () => {
@@ -425,33 +451,29 @@ describe('ChatController', () => {
     it('opens the writing menu from the keyboard and preserves draft text when applying a starter', async () => {
         mockStore.hasMessages = false;
         const wrapper = mount(ChatController, { attachTo: document.body });
-        try {
-            const input = wrapper.get('textarea');
-            const trigger = wrapper.get('.writing-starters-trigger');
-            await trigger.trigger('keydown', { key: 'ArrowDown' });
+        const input = wrapper.get('textarea');
+        const trigger = wrapper.get('.writing-starters-trigger');
+        await trigger.trigger('keydown', { key: 'ArrowDown' });
 
-            const [ideas, angle] = document.querySelectorAll('.writing-starter');
-            expect(trigger.attributes('aria-expanded')).toBe('true');
-            await vi.waitFor(() => expect(document.activeElement).toBe(ideas));
-            angle.click();
-            await wrapper.vm.$nextTick();
+        const [ideas, angle] = document.querySelectorAll('.writing-starter');
+        expect(trigger.attributes('aria-expanded')).toBe('true');
+        await vi.waitFor(() => expect(document.activeElement).toBe(ideas));
+        angle.click();
+        await wrapper.vm.$nextTick();
 
-            const { value, selectionStart, selectionEnd } = input.element;
-            expect(value).toContain('切入点');
-            expect(value.slice(selectionStart, selectionEnd)).toBe('写作主题');
-            expect(document.activeElement).toBe(input.element);
+        const { value, selectionStart, selectionEnd } = input.element;
+        expect(value).toContain('切入点');
+        expect(value.slice(selectionStart, selectionEnd)).toBe('写作主题');
+        expect(document.activeElement).toBe(input.element);
 
-            await input.setValue('我想写城市骑行。');
-            await trigger.trigger('click');
-            document.querySelectorAll('.writing-starter')[2].click();
-            await wrapper.vm.$nextTick();
+        await input.setValue('我想写城市骑行。');
+        await trigger.trigger('click');
+        document.querySelectorAll('.writing-starter')[2].click();
+        await wrapper.vm.$nextTick();
 
-            expect(input.element.value).toMatch(/^我想写城市骑行。\n\n和我聊聊文章可以怎么展开/);
-            expect(mockStore.sendMessage).not.toHaveBeenCalled();
-            expect(trigger.attributes('aria-expanded')).toBe('false');
-        } finally {
-            wrapper.unmount();
-        }
+        expect(input.element.value).toMatch(/^我想写城市骑行。\n\n和我聊聊文章可以怎么展开/);
+        expect(mockStore.submitMessageDraft).not.toHaveBeenCalled();
+        expect(trigger.attributes('aria-expanded')).toBe('false');
     });
 
     it('inserts a line break at the selection with Ctrl+Enter and sends with Enter', async () => {
@@ -465,11 +487,15 @@ describe('ChatController', () => {
 
         expect(input.element.value).toBe('第一行\n第二行');
         expect(input.element.selectionStart).toBe(4);
-        expect(mockStore.sendMessage).not.toHaveBeenCalled();
+        expect(mockStore.submitMessageDraft).not.toHaveBeenCalled();
 
+        mockStore.submitMessageDraft.mockImplementationOnce(() => {
+            expect(mockStore.messageDraft).toBe('第一行\n第二行');
+            mockStore.messageDraft = '';
+        });
         await input.trigger('keydown', { key: 'Enter' });
 
-        expect(mockStore.sendMessage).toHaveBeenCalledExactlyOnceWith('第一行\n第二行');
+        expect(mockStore.submitMessageDraft).toHaveBeenCalledOnce();
         expect(input.element.value).toBe('');
     });
 
@@ -482,7 +508,7 @@ describe('ChatController', () => {
         input.element.dispatchEvent(event);
 
         expect(event.defaultPrevented).toBe(false);
-        expect(mockStore.sendMessage).not.toHaveBeenCalled();
+        expect(mockStore.submitMessageDraft).not.toHaveBeenCalled();
         expect(input.element.value).toBe('中文');
     });
 

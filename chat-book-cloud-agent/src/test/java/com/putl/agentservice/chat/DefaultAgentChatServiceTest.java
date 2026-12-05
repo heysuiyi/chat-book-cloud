@@ -461,7 +461,7 @@ class DefaultAgentChatServiceTest {
         var call = new AgentAssistantMessage.DraftToolCall(DraftTools.PROJECT_REVISION, request.getContent());
         when(tools.propose(call, "u-1", 101)).thenReturn(new ToolExecutor.DraftProposal(
                 "project-approval", call.name(), "使用项目资料改稿", 101, null, 4, request.getContent(),
-                null, 2, null, null, null, null, null, null));
+                null, 2, null, null, null, null, null, null, null));
 
         service.chatByWebSocket("u-1", request);
 

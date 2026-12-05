@@ -16,7 +16,7 @@ public class EditorAssistRequest {
     @Schema(description = "任务模式，CONTINUE / EDIT")
     private String mode;
 
-    @Schema(description = "应用目标，INSERT_AT_CURSOR / REPLACE_SELECTION / APPEND_TO_END")
+    @Schema(description = "应用目标，REPLACE_DRAFT / REPLACE_SELECTION / CHAT_ONLY / INSERT_AT_CURSOR / APPEND_TO_END")
     private String applyTarget;
 
     @Schema(description = "用户指令")
@@ -28,7 +28,7 @@ public class EditorAssistRequest {
     @Schema(description = "当前摘要")
     private String summary;
 
-    @Schema(description = "当前正文纯文本")
+    @Schema(description = "当前正文。REPLACE_DRAFT 接收完整 HTML，其余目标接收纯文本")
     private String content;
 
     @Schema(description = "当前选中文本")

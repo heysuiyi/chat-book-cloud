@@ -34,8 +34,6 @@ const planDocument = computed(() => store.openPlanDocument?.sessionId === store.
 const planHtml = computed(() => buildRichTextHtml(planDocument.value?.markdown || '', 'markdown'));
 const modelPreferences = useAgentModelsStore();
 
-// --- Hydrate Logic ---
-// Watch Route for session ID changes
 watch(
     () => route.params.sessionId,
     async (nextSessionId, previousSessionId) => {

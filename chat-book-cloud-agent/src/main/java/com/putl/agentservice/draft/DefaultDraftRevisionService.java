@@ -7,6 +7,7 @@ import com.putl.agentservice.mapper.entity.AgentSessionDO;
 import com.putl.agentservice.model.dto.AdoptDraftVersionRequest;
 import com.putl.agentservice.model.dto.ExtractSummaryRequest;
 import com.putl.agentservice.model.dto.OptimizeDraftRequest;
+import com.putl.agentservice.model.dto.PreciseDraftEdit;
 import com.putl.agentservice.model.dto.ProposeDraftFactsRequest;
 import com.putl.agentservice.model.dto.RepairDraftRequest;
 import com.putl.agentservice.model.dto.ReviewDraftRequest;
@@ -82,6 +83,24 @@ public class DefaultDraftRevisionService implements DraftRevisionService {
                 .editMode(request.getEditMode())
                 .title(candidate.getTitle())
                 .summary(versionRequest.getSummary())
+                .content(candidate.getContent())
+                .build();
+    }
+
+    @Override
+    public DraftOptimizeResponse preciseEdit(Integer sessionId, Integer draftId, Integer baseVersionNo, PreciseDraftEdit edit) {
+        DraftDetailDTO draft = requireBaseDraft(sessionId, draftId, baseVersionNo);
+        var candidate = new ArticleDraftResult();
+        candidate.setTitle(draft.getTitle());
+        candidate.setSummary(draft.getSummary());
+        candidate.setContent(edit.applyTo(draft.getContent()));
+        var saved = saveCandidate(candidateRequest(draft, candidate, "精确修改"));
+        return DraftOptimizeResponse.builder()
+                .draftId(saved.getDraftId())
+                .baseVersionNo(baseVersionNo)
+                .candidateVersionNo(saved.getVersionNo())
+                .title(candidate.getTitle())
+                .summary(candidate.getSummary())
                 .content(candidate.getContent())
                 .build();
     }
