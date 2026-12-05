@@ -50,6 +50,12 @@
 
 若取证报告为证据不足、重复请求或预算耗尽，回执只交付取证状态和已有的观察。回执的 `timings` 记录实际执行的取证、生成、审稿耗时，单位为毫秒。现有正式保存和采用入口按草稿版本执行。
 
+#### 作者确认与版本保存
+
+已有草稿可调用 `POST /api/agent/draft/project/candidate/prepare`，提交 `sessionId`、`draftId`、`baseVersionNo` 和之前预览接口的请求体 `project`。准备前后都检查作者、会话和采用版本，成功候选返回有效期 30 分钟的 `confirmationId`。预览与审稿报告由作者审阅，证据不足以形成候选时没有确认 ID。
+
+作者确认后调用 `POST /api/agent/draft/project/candidate/confirm`，只传 `sessionId` 和 `confirmationId`。请求正文以服务端暂存为准。确认在 Article 的版本事务中写入待采用版本，重复确认返回同一版号。首次保存遇到过期基准时需重新准备。正式采用继续走草稿版本采用入口。已部署的 Article 库先执行 `migrate-project-candidate-confirmation.sql`。
+
 ## 首版验收
 
 1. 同一组带版本的素材分别产出文章候选与演示大纲，复用同一套 Loop、工具反馈和运行状态。

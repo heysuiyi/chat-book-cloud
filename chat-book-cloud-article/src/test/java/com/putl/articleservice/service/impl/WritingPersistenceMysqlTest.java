@@ -134,6 +134,47 @@ class WritingPersistenceMysqlTest {
     }
 
     @Test
+    void confirmedProjectCandidateIsSavedOnceAndCannotOverwriteAnotherBaseVersion() throws Exception {
+        var datasource = datasource();
+        var sql = new JdbcTemplate(datasource);
+        try (var context = serviceContext(datasource)) {
+            var drafts = context.getBean(DraftService.class);
+            int draftId = createChapter(drafts, "原稿", "原文");
+            var request = new CreateDraftVersionRequest();
+            request.setDraftId(draftId);
+            request.setBaseVersionNo(1);
+            request.setUserId(701);
+            request.setConfirmationId(UUID.randomUUID().toString());
+            request.setSourceType("PROJECT");
+            request.setTitle("候选");
+            request.setContent("候选正文");
+
+            var pool = Executors.newFixedThreadPool(2);
+            int version;
+            try {
+                var first = pool.submit(() -> drafts.createDraftVersion(request));
+                var second = pool.submit(() -> drafts.createDraftVersion(request));
+                version = first.get(5, TimeUnit.SECONDS).getVersionNo();
+                assertEquals(version, second.get(5, TimeUnit.SECONDS).getVersionNo());
+            } finally {
+                pool.shutdownNow();
+            }
+            assertEquals(2, candidateCount(sql, draftId));
+            assertEquals(1, drafts.getDraftDetail(draftId).getCurrentVersionNo());
+            adopt(drafts, draftId, 1, version);
+            assertEquals(version, drafts.createDraftVersion(request).getVersionNo());
+            request.setUserId(702);
+            assertThrows(IllegalArgumentException.class, () -> drafts.createDraftVersion(request));
+            request.setUserId(701);
+            request.setContent("其他正文");
+            assertThrows(IllegalArgumentException.class, () -> drafts.createDraftVersion(request));
+            request.setConfirmationId(UUID.randomUUID().toString());
+            assertThrows(IllegalArgumentException.class, () -> drafts.createDraftVersion(request));
+            assertEquals(2, candidateCount(sql, draftId));
+        }
+    }
+
+    @Test
     void freezesThreeChaptersAndReplaysTheEditionAfterAnAdoption() throws Exception {
         var datasource = datasource();
         var migration = new ResourceDatabasePopulator(new ClassPathResource("db/migrate-book-edition.sql"));
@@ -454,7 +495,8 @@ class WritingPersistenceMysqlTest {
     }
 
     private AnnotationConfigApplicationContext serviceContext(DriverManagerDataSource datasource) throws Exception {
-        new ResourceDatabasePopulator(new ClassPathResource("db/migrate-draft-review.sql")).execute(datasource);
+        new ResourceDatabasePopulator(new ClassPathResource("db/migrate-draft-review.sql"),
+                new ClassPathResource("db/migrate-project-candidate-confirmation.sql")).execute(datasource);
         var factory = new MybatisSqlSessionFactoryBean();
         factory.setDataSource(datasource);
         factory.setConfiguration(new MybatisConfiguration());

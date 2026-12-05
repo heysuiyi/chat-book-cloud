@@ -179,6 +179,7 @@ create table article_draft_version
     draft_id    int                                    not null comment '草稿ID',
     version_no  int                                    not null comment '版本号',
     base_version_no int                                 null comment '产生该候选内容时所使用的草稿版本',
+    confirmation_id char(36) character set ascii collate ascii_bin null comment '作者确认 ID',
     source_type varchar(16)                            not null comment 'CREATE/OPTIMIZE/USER_EDIT/MCP_CREATE',
     instruction text                                   null comment '生成或优化指令',
     title       varchar(255) default ''                not null comment '标题',
@@ -187,6 +188,7 @@ create table article_draft_version
     adopted     tinyint      default 0                 not null comment '是否采用',
     create_time datetime     default CURRENT_TIMESTAMP not null comment '创建时间',
     unique key uk_article_draft_version (draft_id, version_no),
+    unique key uk_draft_version_confirmation (draft_id, confirmation_id),
     key idx_article_draft_version_draft_id (draft_id)
 )
     comment '文章草稿版本表' row_format = DYNAMIC;

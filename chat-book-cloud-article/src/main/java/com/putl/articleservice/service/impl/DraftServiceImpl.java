@@ -113,6 +113,18 @@ public class DraftServiceImpl implements DraftService {
     @Transactional
     public CreateDraftResponse createDraftVersion(CreateDraftVersionRequest request) {
         ArticleDraftDO draft = lockDraft(request.getDraftId());
+        if (request.getConfirmationId() != null) {
+            if (!StringUtils.hasText(request.getConfirmationId()) || !Objects.equals(request.getUserId(), draft.getUserId())) {
+                throw new IllegalArgumentException("草稿不可访问或确认 ID 无效");
+            }
+            var saved = articleDraftVersionMapper.selectOne(Wrappers.<ArticleDraftVersionDO>lambdaQuery()
+                    .eq(ArticleDraftVersionDO::getDraftId, draft.getId())
+                    .eq(ArticleDraftVersionDO::getConfirmationId, request.getConfirmationId()).last("FOR UPDATE"));
+            // 重放已确认的写入，即使随后采用了其他版本，也返回当时的候选版号。
+            if (saved != null) {
+                return confirmedVersion(saved, request);
+            }
+        }
         requireBaseVersion(draft, request.getBaseVersionNo());
         return insertCandidate(draft, request);
     }
@@ -163,7 +175,8 @@ public class DraftServiceImpl implements DraftService {
         requireBaseVersion(draft, run.getBaseVersionNo());
         CreateDraftVersionRequest candidate = request.candidate();
         if (candidate != null) {
-            if (!Objects.equals(candidate.getDraftId(), run.getDraftId())
+            if (candidate.getConfirmationId() != null
+                    || !Objects.equals(candidate.getDraftId(), run.getDraftId())
                     || !Objects.equals(candidate.getBaseVersionNo(), run.getBaseVersionNo())) {
                 throw new IllegalArgumentException("候选的草稿基准必须与修复运行一致");
             }
@@ -182,6 +195,19 @@ public class DraftServiceImpl implements DraftService {
                 .eq(ArticleDraftRepairRunDO::getOperationId, operationId).last("FOR UPDATE"));
     }
 
+    private CreateDraftResponse confirmedVersion(ArticleDraftVersionDO saved, CreateDraftVersionRequest request) {
+        if (!Objects.equals(saved.getBaseVersionNo(), request.getBaseVersionNo())
+                || !Objects.equals(saved.getTitle(), request.getTitle())
+                || !Objects.equals(saved.getSummary(), request.getSummary())
+                || !Objects.equals(saved.getContent(), request.getContent())
+                || !Objects.equals(saved.getInstruction(), request.getInstruction())
+                || !Objects.equals(saved.getSourceType(), request.getSourceType())) {
+            throw new IllegalArgumentException("确认 ID 已绑定其他候选");
+        }
+        return CreateDraftResponse.builder().draftId(saved.getDraftId())
+                .versionNo(saved.getVersionNo()).reused(true).build();
+    }
+
     private DraftRepairRunResult repairResult(ArticleDraftRepairRunDO run) {
         return new DraftRepairRunResult(run.getResultJson(), run.getCandidateVersionNo());
     }
@@ -198,6 +224,7 @@ public class DraftServiceImpl implements DraftService {
                 .draftId(request.getDraftId())
                 .versionNo(nextVersionNo)
                 .baseVersionNo(request.getBaseVersionNo())
+                .confirmationId(request.getConfirmationId())
                 .sourceType(request.getSourceType())
                 .instruction(request.getInstruction())
                 .title(request.getTitle())

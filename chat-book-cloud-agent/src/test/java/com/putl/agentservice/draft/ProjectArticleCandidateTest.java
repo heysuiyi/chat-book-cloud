@@ -98,7 +98,7 @@ class ProjectArticleCandidateTest {
                         "来源约束代理，不能推广到所有客户端。", List.of(new Quote(source.sourceId(), quote))))));
             });
 
-            MockMvcBuilders.standaloneSetup(new ProjectArticleCandidateController(service)).build()
+            MockMvcBuilders.standaloneSetup(new ProjectArticleCandidateController(service, mock(ProjectCandidateConfirmation.class))).build()
                     .perform(post("/agent/draft/project/candidate").contentType(MediaType.APPLICATION_JSON)
                             .content(mapper.writeValueAsString(request)))
                     .andExpect(status().isOk())
@@ -120,7 +120,7 @@ class ProjectArticleCandidateTest {
         var request = new ProjectArticleCandidate.Request("demo", List.of(),
                 new WritingPlan("写一篇说明", null, null, null, null, null));
 
-        MockMvcBuilders.standaloneSetup(new ProjectArticleCandidateController(service)).build()
+        MockMvcBuilders.standaloneSetup(new ProjectArticleCandidateController(service, mock(ProjectCandidateConfirmation.class))).build()
                 .perform(post("/agent/draft/project/candidate").contentType(MediaType.APPLICATION_JSON)
                         .content(JsonUtil.toJsonString(request)))
                 .andExpect(status().isOk())
