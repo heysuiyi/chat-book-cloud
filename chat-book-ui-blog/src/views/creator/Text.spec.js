@@ -234,6 +234,17 @@ describe('Text.vue Three-Column Layout', () => {
             { sessionId: 12, planVersion: 5, generationMode: 'SECTIONAL' });
     });
 
+    it('passes the confirmed tool approval to the editor socket', async () => {
+        wrapper.unmount();
+        const intent = { sessionId: 12, planVersion: 5, approvalId: 'confirmed-tool' };
+        mockLoadAgentGenerationIntent.mockReturnValue(intent);
+
+        wrapper = mount(Text);
+        await flushPromises();
+
+        expect(mockSocketSend).toHaveBeenCalledWith(AGENT_RUNTIME_COMMAND.ARTIFACT_GENERATE, intent);
+    });
+
     it('sends backend stop request when stopping agent generation', async () => {
         wrapper.unmount();
         mockLoadAgentGenerationIntent.mockReturnValue({ sessionId: 12 });

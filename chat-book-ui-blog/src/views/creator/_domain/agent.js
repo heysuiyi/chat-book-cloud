@@ -113,6 +113,14 @@ export function confirmProjectCandidate(params) {
     return request.post('/agent/draft/project/candidate/confirm', params);
 }
 
+export function decideAgentTool(params) {
+    return request.post('/agent/tools/decision', params);
+}
+
+export function isAgentToolAvailable(params) {
+    return request.get('/agent/tools/available', { params });
+}
+
 /** 明确提交显示给用户的候选版本与其基准。 */
 export function adoptAgentDraftVersion(params) {
     return request.post('/agent/draft/version/adopt', params);
@@ -172,6 +180,7 @@ export function saveAgentGenerationIntent(intent) {
     const payload = {
         sessionId: Number(intent.sessionId),
         planVersion: Number(intent.planVersion),
+        ...(intent.approvalId ? { approvalId: intent.approvalId } : {}),
         ...(intent.generationMode === SECTIONAL_FIRST_DRAFT_MODE ? { generationMode: intent.generationMode } : {}),
         source: intent.source || 'agent-studio',
         createdAt: intent.createdAt || new Date().toISOString()

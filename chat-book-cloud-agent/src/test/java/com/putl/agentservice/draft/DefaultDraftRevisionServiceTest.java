@@ -223,7 +223,7 @@ class DefaultDraftRevisionServiceTest {
     void reviewEndpointReturnsMissingEvidenceWithoutWritingAVersion() throws Exception {
         reviewReturns(new ClaimAssessment("原稿正文", SupportStatus.MISSING, "缺少相关来源。", List.of()));
 
-        MockMvcBuilders.standaloneSetup(new DraftWorkflowController(mock(FirstDraftService.class), service)).build()
+        MockMvcBuilders.standaloneSetup(new DraftWorkflowController(mock(FirstDraftService.class), service, mock(com.putl.agentservice.tool.ToolExecutor.class))).build()
                 .perform(post("/agent/draft/review").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"sessionId\":11,\"draftId\":24,\"baseVersionNo\":4}"))
                 .andExpect(status().isOk())
@@ -302,7 +302,7 @@ class DefaultDraftRevisionServiceTest {
             return new AiInvocationResult<>(new Assessment(List.of(supportedReplacement())), 0, 0, 0, "test");
         });
 
-        MockMvcBuilders.standaloneSetup(new DraftWorkflowController(mock(FirstDraftService.class), service)).build()
+        MockMvcBuilders.standaloneSetup(new DraftWorkflowController(mock(FirstDraftService.class), service, mock(com.putl.agentservice.tool.ToolExecutor.class))).build()
                 .perform(post("/agent/draft/review/repair").contentType(MediaType.APPLICATION_JSON)
                         .content(JsonUtil.toJsonString(request)))
                 .andExpect(status().isOk())
@@ -500,7 +500,7 @@ class DefaultDraftRevisionServiceTest {
                 report.rejected().stream().map(item -> item.reason()).toList());
         assertEquals(1, report.proposals().size());
 
-        var mvc = MockMvcBuilders.standaloneSetup(new DraftWorkflowController(mock(FirstDraftService.class), service)).build();
+        var mvc = MockMvcBuilders.standaloneSetup(new DraftWorkflowController(mock(FirstDraftService.class), service, mock(com.putl.agentservice.tool.ToolExecutor.class))).build();
         mvc.perform(post("/agent/draft/facts/propose").contentType(MediaType.APPLICATION_JSON)
                         .content(JsonUtil.toJsonString(request)))
                 .andExpect(status().isOk())

@@ -1,6 +1,8 @@
 package com.putl.agentservice.chat;
 
 import com.putl.agentservice.notebook.WritingPlanService;
+import com.putl.agentservice.tool.ToolExecutor;
+import com.putl.agentservice.tool.ToolRegistry;
 import com.putl.agentservice.client.ModelTaskGateway;
 import com.putl.agentservice.client.engine.response.ModelResponseParser;
 import com.putl.agentservice.runtime.WritingAgentRuntime;
@@ -99,6 +101,9 @@ class DefaultAgentChatServiceTest {
     @Mock
     private MessagePublisher messagePublisher;
 
+    @Mock
+    private ToolExecutor tools;
+
     private DefaultAgentChatService service;
 
     @BeforeEach
@@ -115,6 +120,7 @@ class DefaultAgentChatServiceTest {
                 agentChatProperties,
                 new ChatStreamRegistry(),
                 messagePublisher,
+                tools,
                 directExecutor);
 
         when(agentConversationWindowService.getRecentMessages(anyInt())).thenReturn(new ArrayList<AgentMessageDO>());
@@ -290,6 +296,30 @@ class DefaultAgentChatServiceTest {
         ArgumentCaptor<Object> events = ArgumentCaptor.forClass(Object.class);
         verify(messagePublisher, times(2)).sendToUser(anyString(), events.capture());
         assertTrue(String.valueOf(events.getValue()).contains(AgentStreamEventConstants.MESSAGE_STOPPED));
+    }
+
+    @Test
+    void deliversOnlyTheServerBoundToolApprovalInTheCompletedMessage() {
+        String tool = ToolRegistry.START_ARTICLE_DRAFT;
+        var plan = new WritingPlan("城市骑行", "", List.of("路线选择"), null, null, null);
+        when(modelTaskGateway.chat(any(ModelTaskContext.class), any(), any(StreamingControl.class)))
+                .thenReturn(new AiInvocationResult<>(AgentAssistantMessage.builder()
+                        .messageType(AgentMessageTypeConstants.TOOL_APPROVAL).content("可以开始创作。")
+                        .toolCall(new AgentAssistantMessage.DraftToolCall(tool, plan)).build(), 1, 1, 1, "test"));
+        when(tools.proposeDraft(tool, "u-1", 101, 0, plan))
+                .thenReturn(new ToolExecutor.DraftProposal("server-approval", tool, "打开编辑器并生成首稿", 101, plan));
+        var request = new AgentChatRequest();
+        request.setSessionId(101);
+        request.setContent("请根据上面的讨论写一篇文章");
+
+        service.chatByWebSocket("u-1", request);
+
+        ArgumentCaptor<Object> events = ArgumentCaptor.forClass(Object.class);
+        verify(messagePublisher, times(2)).sendToUser(anyString(), events.capture());
+        String completed = String.valueOf(events.getValue());
+        assertTrue(completed.contains("\"tool_approval\""));
+        assertTrue(completed.contains("\"approvalId\":\"server-approval\""));
+        verify(notebookSummaryStore, never()).saveNotebook(anyInt(), any());
     }
 
     @Test

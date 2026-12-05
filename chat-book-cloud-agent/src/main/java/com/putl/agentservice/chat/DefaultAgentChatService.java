@@ -1,5 +1,7 @@
 package com.putl.agentservice.chat;
 
+import com.putl.agentservice.tool.ToolExecutor;
+
 import com.putl.agentservice.notebook.WritingPlanService;
 import com.putl.agentservice.client.engine.response.ChatResponseEnvelope;
 import com.putl.agentservice.client.engine.stream.StreamingCancelledException;
@@ -68,6 +70,7 @@ public class DefaultAgentChatService implements AgentChatService {
     private final Executor agentChatStreamExecutor;
     private final MessagePublisher messagePublisher;
     private final ChatStreamRegistry activeChatStreamingRegistry;
+    private final ToolExecutor tools;
 
     public DefaultAgentChatService(AgentMessageMapper agentMessageMapper,
                                         WritingPlanService writingPlans,
@@ -78,6 +81,7 @@ public class DefaultAgentChatService implements AgentChatService {
                                         AgentChatProperties agentChatProperties,
                                         ChatStreamRegistry activeChatStreamingRegistry,
                                         MessagePublisher messagePublisher,
+                                        ToolExecutor tools,
                                         @Qualifier("agentChatStreamExecutor") Executor agentChatStreamExecutor) {
         this.agentMessageMapper = agentMessageMapper;
         this.writingPlans = writingPlans;
@@ -88,6 +92,7 @@ public class DefaultAgentChatService implements AgentChatService {
         this.agentChatProperties = agentChatProperties;
         this.activeChatStreamingRegistry = activeChatStreamingRegistry;
         this.messagePublisher = messagePublisher;
+        this.tools = tools;
         this.agentChatStreamExecutor = agentChatStreamExecutor;
     }
 
@@ -207,6 +212,20 @@ public class DefaultAgentChatService implements AgentChatService {
             reply = AgentAssistantMessage.builder().messageType(AgentMessageTypeConstants.TEXT).content(content).build();
         }
         Map<String, Object> actionPayload = null;
+        ToolExecutor.DraftProposal toolProposal = null;
+        if (reply != null && AgentMessageTypeConstants.TOOL_APPROVAL.equals(reply.getMessageType())) {
+            streamingControl.throwIfCancelled();
+            var call = reply.getToolCall();
+            try {
+                if (call == null || request.getInteractionResponse() != null) {
+                    throw new IllegalArgumentException("无法准备首稿，请补充创作要求后重试");
+                }
+                toolProposal = tools.proposeDraft(call.name(), userId, session.getId(), writingNotebook.planVersion(), call.plan());
+            } catch (IllegalArgumentException ex) {
+                reply = AgentAssistantMessage.builder().messageType(AgentMessageTypeConstants.TEXT)
+                        .content(ex.getMessage()).build();
+            }
+        }
         if (isProjectProposal(reply)) {
             DraftDetailDTO draftDetail = null;
             if (writingNotebook.mode() == NotebookMode.WRITING && request.getInteractionResponse() == null) {
@@ -242,6 +261,7 @@ public class DefaultAgentChatService implements AgentChatService {
         // 仅模型显式请求或实际接受的结构化动作推进相应业务。
         boolean directReply = !updateNotebook && !outlineSaved && AgentMessageTypeConstants.TEXT.equals(assistant.getMessageType());
         Object assistantPayload = directReply ? Map.of("directReply", true)
+                : toolProposal != null ? toolProposal
                 : actionPayload == null ? assistant.getPayload() : actionPayload;
         AgentMessageDO assistantMessage = saveMessage(
                 request.getSessionId(),
@@ -640,7 +660,8 @@ public class DefaultAgentChatService implements AgentChatService {
         if (!StringUtils.hasText(messageType)) {
             messageType = AgentMessageTypeConstants.TEXT;
         }
-        if (isProjectProposal(message) || AgentMessageTypeConstants.FIRST_DRAFT_PROPOSAL.equals(messageType)) {
+        if (isProjectProposal(message) || AgentMessageTypeConstants.FIRST_DRAFT_PROPOSAL.equals(messageType)
+                || AgentMessageTypeConstants.TOOL_APPROVAL.equals(messageType)) {
             return AgentAssistantMessage.builder().messageType(messageType)
                     .content(defaultText(message.getContent()).trim()).build();
         }

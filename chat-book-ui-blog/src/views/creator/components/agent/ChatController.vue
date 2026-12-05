@@ -1,20 +1,7 @@
 <template>
     <div class="chat-controller" :style="{ '--chat-scrollbar-inset': `${scrollbarInset}px` }">
-        <div v-if="store.sessionHeading || showDraftAction" class="chat-toolbar">
-            <h1 v-if="store.sessionHeading" class="chat-title" :title="store.sessionHeading">{{ store.sessionHeading }}</h1>
-            <div v-if="showDraftAction" class="draft-actions">
-                <UiButton
-                    v-if="store.writingNotebook?.plan?.outline?.length"
-                    :disabled="draftActionLocked || store.generatingDraft"
-                    @click="store.createDraftFromSession(SECTIONAL_FIRST_DRAFT_MODE)"
-                >
-                    按节生成首稿
-                </UiButton>
-                <UiButton class="primary-action-btn" type="primary" :loading="store.generatingDraft"
-                    :disabled="draftActionLocked" @click="store.createDraftFromSession()">
-                    按计划生成首稿
-                </UiButton>
-            </div>
+        <div v-if="store.sessionHeading" class="chat-toolbar">
+            <h1 class="chat-title" :title="store.sessionHeading">{{ store.sessionHeading }}</h1>
         </div>
 
         <div class="chat-main" :class="{ 'is-empty': showWelcome }">
@@ -80,7 +67,9 @@
                         type="button" class="jump-to-latest" @click="jumpToLatest">
                         <UiIcon aria-hidden="true"><ArrowDown /></UiIcon> 回到最新
                     </button>
-                    <WritingPlanPanel :key="store.sessionId" v-model:generating="generatingPlan" :action-target="planActionTarget" />
+                    <WritingPlanPanel :key="store.sessionId" />
+                    <ToolApprovalPanel v-if="draftToolProposal" :key="draftToolProposal.approvalId"
+                        :proposal="draftToolProposal" @deciding="decidingTool = $event" @decided="dismissedTools.add($event)" />
                     <MessageComposer
                         v-model="inputValue"
                         :max-length="messageMaxLength"
@@ -95,8 +84,6 @@
                         <template #leading>
                             <p v-if="store.chatPreviewSettled" class="composer-status" role="status">正在同步回复</p>
                             <p v-else-if="store.chatting" class="composer-status" role="status">回复中</p>
-                            <div v-show="!store.chatting && !store.chatPreviewSettled" v-if="!showWelcome"
-                                ref="planActionTarget" class="composer-plan-slot"></div>
                             <FirstDraftConfirmation v-if="firstDraftProposal"
                                 :key="firstDraftProposal.id" :proposal="firstDraftProposal.payload"
                                 :disabled="inputDisabled || sending || store.chatting" />
@@ -165,31 +152,31 @@ import { buildRichTextHtml } from '@/components/common/rich-text/content-pipelin
 import RichTextViewer from '@/components/common/rich-text/RichTextViewer.vue';
 import MessageComposer from '@/components/common/MessageComposer.vue';
 import ModelPicker from '@/views/creator/components/agent/ModelPicker.vue';
-import WritingPlanPanel from '@/views/creator/components/agent/WritingPlanPanel.vue';
 import InteractiveFormCard from '@/views/creator/components/agent/InteractiveFormCard.vue';
+import WritingPlanPanel from '@/views/creator/components/agent/WritingPlanPanel.vue';
 import FirstDraftConfirmation from '@/views/creator/components/agent/FirstDraftConfirmation.vue';
 import ProjectCandidateDialog from '@/views/creator/components/agent/ProjectCandidateDialog.vue';
+import ToolApprovalPanel from '@/views/creator/components/agent/ToolApprovalPanel.vue';
 import StreamingMessageRenderer from '@/views/creator/components/agent/StreamingMessageRenderer.vue';
 import Check from '@lucide/vue/dist/esm/icons/check.mjs';
 import Copy from '@lucide/vue/dist/esm/icons/copy.mjs';
 import { notify } from '@/utils/feedback.js';
 import { AGENT_MESSAGE_TYPE } from '@/views/creator/_domain/agent-interaction.js';
-import { SECTIONAL_FIRST_DRAFT_MODE } from '@/views/creator/_domain/agent.js';
 import { ArrowDown, Compass, List, Plus, Square, WandSparkles } from '@/components/ui/icons.js';
 
 const store = useAgentStudioStore();
 const inputValue = ref('');
-const generatingPlan = ref(false);
-watch(() => store.sessionId, () => { generatingPlan.value = false; });
 const chatBodyRef = ref(null);
 const composerColumn = ref(null);
-const planActionTarget = ref(null);
 const messageList = ref(null);
 const sending = ref(false);
+const decidingTool = ref(null);
+const dismissedTools = ref(new Set());
 const copiedMessageId = ref(null);
 const shouldAutoFollow = ref(true);
 const scrollbarInset = ref(0);
 let scheduledScrollFrame = null;
+let lastScrollTop = 0;
 const AUTO_SCROLL_THRESHOLD_PX = 40;
 const messageMaxLength = 1200;
 const writingStarters = [
@@ -202,13 +189,19 @@ const latestDirectReply = computed(() => {
     const latest = store.visibleMessages?.at(-1);
     return latest?.role === 'assistant' && latest.payload?.directReply === true;
 });
-const showDraftAction = computed(() => store.canGenerateFirstDraft || store.generatingDraft);
 const deletingActiveSession = computed(() => Boolean(store.deletingSessionId && store.deletingSessionId === store.sessionId));
-const draftActionLocked = computed(() => store.chatting || store.loadingSession || deletingActiveSession.value
-    || !store.canGenerateFirstDraft);
 const inputDisabled = computed(() => (
-    store.loadingSession || store.creatingSession || store.generatingDraft || generatingPlan.value || store.hasPendingInteractiveForm || deletingActiveSession.value
+    store.loadingSession || store.creatingSession || store.generatingDraft || store.hasPendingInteractiveForm
+    || Boolean(decidingTool.value) || deletingActiveSession.value
 ));
+const draftToolProposal = computed(() => {
+    const latest = store.visibleMessages?.at(-1);
+    if (latest?.role !== 'assistant' || latest.streaming || latest.messageType !== AGENT_MESSAGE_TYPE.TOOL_APPROVAL) return null;
+    const proposal = latest.payload;
+    if (proposal?.tool !== 'start_article_draft' || proposal.sessionId !== store.sessionId
+        || !proposal.approvalId || !proposal.plan?.goal || dismissedTools.value.has(proposal.approvalId)) return null;
+    return proposal;
+});
 const projectProposal = computed(() => {
     if (inputValue.value.trim()) return null;
     const latest = store.visibleMessages?.at(-1);
@@ -298,13 +291,24 @@ const cancelScheduledAutoScroll = () => {
 const handleChatScroll = () => {
     const body = chatBodyRef.value;
     if (!body) return;
-    shouldAutoFollow.value = body.scrollHeight - body.scrollTop - body.clientHeight <= AUTO_SCROLL_THRESHOLD_PX;
-    if (!shouldAutoFollow.value) cancelScheduledAutoScroll();
+    const { scrollTop, scrollHeight, clientHeight } = body;
+    const movedUp = scrollTop < lastScrollTop;
+    lastScrollTop = scrollTop;
+
+    if (scrollHeight - scrollTop - clientHeight <= AUTO_SCROLL_THRESHOLD_PX) {
+        shouldAutoFollow.value = true;
+    } else if (movedUp) {
+        shouldAutoFollow.value = false;
+        cancelScheduledAutoScroll();
+    }
 };
 
 const scrollToBottom = () => {
     const body = chatBodyRef.value;
-    if (body) body.scrollTop = body.scrollHeight;
+    if (!body) return;
+    body.scrollTop = body.scrollHeight;
+    // 流式内容可能在这次自动滚动的事件送达前继续增高。
+    lastScrollTop = body.scrollTop;
 };
 
 const jumpToLatest = () => {
@@ -322,6 +326,7 @@ const scheduleAutoScroll = () => {
 };
 
 watch(() => store.sessionId, () => {
+    decidingTool.value = null;
     shouldAutoFollow.value = true;
     copiedMessageId.value = null;
     scheduleAutoScroll();
@@ -392,16 +397,6 @@ onBeforeUnmount(cancelScheduledAutoScroll);
     white-space: nowrap;
 }
 
-.primary-action-btn {
-    flex: none;
-    margin: 0;
-    margin-inline-start: auto;
-    border-radius: 8px;
-}
-
-.draft-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; justify-content: flex-end; margin-inline-start: auto; }
-
-.primary-action-btn,
 .send-btn {
     --control-bg: var(--color-primary);
     --control-border: var(--color-primary);
@@ -409,12 +404,6 @@ onBeforeUnmount(cancelScheduledAutoScroll);
     --control-hover-border: var(--color-primary-hover);
     --control-active-bg: var(--color-primary-active);
     --control-active-border: var(--color-primary-active);
-}
-
-.primary-action-btn:disabled {
-    --control-disabled-bg: var(--bg-color-base);
-    --control-disabled-border: var(--border-color-base);
-    --control-disabled-color: var(--text-color-secondary);
 }
 
 .chat-main {
@@ -435,6 +424,7 @@ onBeforeUnmount(cancelScheduledAutoScroll);
     flex: 1;
     min-height: 0;
     overflow-y: auto;
+    overflow-anchor: none;
     overscroll-behavior-y: contain;
     scrollbar-gutter: stable both-edges;
     padding: 28px var(--chat-gutter) 12px;
@@ -693,7 +683,6 @@ onBeforeUnmount(cancelScheduledAutoScroll);
 }
 
 .composer-column { position: relative; }
-.composer-plan-slot:empty { display: none; }
 
 .jump-to-latest, .reply-copy {
     display: inline-flex;

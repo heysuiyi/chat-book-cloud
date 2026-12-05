@@ -12,8 +12,10 @@ import {
     AGENT_SCENE_TYPE,
     adoptAgentDraftVersion,
     buildStreamingDraftPreview,
+    clearAgentGenerationIntent,
     confirmProjectCandidate as confirmProjectCandidateRequest,
     createAgentSession,
+    decideAgentTool,
     deleteAgentSession,
     getAgentSessionDetail,
     getAgentSessionPage,
@@ -159,8 +161,6 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
     const messages = ref([]);
     const notebook = ref(null);
     const writingNotebook = ref(null);
-    const canGenerateFirstDraft = computed(() => writingNotebook.value?.mode === 'WRITING'
-        && Boolean(writingNotebook.value.planVersion) && !draft.value?.draftId);
     const currentScene = ref(AGENT_SCENE_TYPE.DISCUSS);
     const nextScene = ref(AGENT_SCENE_TYPE.DISCUSS);
     const draftReadiness = ref(AGENT_DRAFT_READINESS.NOT_READY);
@@ -1197,6 +1197,9 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         }
     };
 
+    const canGenerateFirstDraft = computed(() => writingNotebook.value?.mode === 'WRITING'
+        && Boolean(writingNotebook.value.planVersion) && !draft.value?.draftId);
+
     const createDraftFromSession = async (generationMode) => {
         if (generatingDraft.value) return;
         if (!sessionId.value) {
@@ -1233,6 +1236,28 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             resetDraftStreamingState({ resetRuntime: false });
             notify.error('打开编辑器失败，请稍后重试');
         }
+    };
+
+    const decideDraftTool = async (proposal, approved) => {
+        const currentSessionId = sessionId.value;
+        if (proposal.sessionId !== currentSessionId || deletingSessionId.value === currentSessionId) return false;
+        const handoff = await decideAgentTool({ sessionId: currentSessionId, approvalId: proposal.approvalId, approved });
+        if (sessionId.value !== currentSessionId || deletingSessionId.value === currentSessionId) return false;
+        if (!approved) return true;
+        if (handoff?.sessionId !== currentSessionId || handoff.approvalId !== proposal.approvalId
+            || !saveAgentGenerationIntent(handoff)) {
+            throw new Error('未能准备本次首稿生成');
+        }
+
+        try {
+            if (await router.push({ name: 'Write' })) {
+                throw new Error('打开编辑器失败，请重试');
+            }
+        } catch (error) {
+            clearAgentGenerationIntent();
+            throw error;
+        }
+        return true;
     };
 
     const optimizeCurrentDraft = async (instruction, editMode = 'POLISH') => {
@@ -1582,7 +1607,6 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         messages,
         notebook,
         writingNotebook,
-        canGenerateFirstDraft,
         applyWritingNotebook,
         refreshWritingNotebook,
         currentScene,
@@ -1649,6 +1673,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         interruptChat,
         submitInteractiveForm,
         createDraftFromSession,
+        decideDraftTool,
         optimizeCurrentDraft,
         prepareProjectCandidate,
         confirmProjectCandidate,

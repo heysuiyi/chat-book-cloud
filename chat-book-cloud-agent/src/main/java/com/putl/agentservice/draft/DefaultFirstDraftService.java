@@ -73,10 +73,19 @@ public class DefaultFirstDraftService implements FirstDraftService {
 
     @Override
     public void generateDraftByWebSocket(String userId, GenerateDraftRequest request) {
-        DraftGenerationRegistry.DraftGenerationHandle handle = activeDraftGenerationRegistry.register(
-                userId,
-                request == null ? null : request.getSessionId());
-        agentChatStreamExecutor.execute(() -> doGenerateDraftByWebSocket(handle, request));
+        Integer sessionId = request == null ? null : request.getSessionId();
+        DraftGenerationRegistry.DraftGenerationHandle handle = request != null && request.getApprovalId() != null
+                ? activeDraftGenerationRegistry.registerIfIdle(userId, sessionId)
+                : activeDraftGenerationRegistry.register(userId, sessionId);
+        if (handle == null) {
+            return;
+        }
+        try {
+            agentChatStreamExecutor.execute(() -> doGenerateDraftByWebSocket(handle, request));
+        } catch (RuntimeException ex) {
+            activeDraftGenerationRegistry.complete(handle);
+            throw ex;
+        }
     }
 
     @Override

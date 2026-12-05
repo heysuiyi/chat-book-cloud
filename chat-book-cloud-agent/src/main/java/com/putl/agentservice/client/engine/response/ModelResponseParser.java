@@ -60,6 +60,11 @@ public class ModelResponseParser {
                     .build();
         }
         String fallback = StringUtils.hasText(previewText) ? previewText : rawText;
+        if (allowConversationActions && parsed.getToolCall() != null
+                && AgentMessageTypeConstants.TOOL_APPROVAL.equalsIgnoreCase(defaultText(parsed.getMessageType()).trim())) {
+            return AgentAssistantMessage.builder().messageType(AgentMessageTypeConstants.TOOL_APPROVAL)
+                    .content(resolveTextContent(parsed.getContent(), previewText)).toolCall(parsed.getToolCall()).build();
+        }
         if (allowConversationActions && AgentMessageTypeConstants.PROJECT_CANDIDATE.equalsIgnoreCase(
                 defaultText(parsed.getMessageType()).trim()) && StringUtils.hasText(parsed.getContent())) {
             // 草稿版本和原始要求由聊天服务绑定。模型只决定是否提出动作。

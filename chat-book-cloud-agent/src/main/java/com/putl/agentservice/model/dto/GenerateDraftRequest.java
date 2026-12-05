@@ -17,6 +17,9 @@ public class GenerateDraftRequest {
     @Schema(description = "首稿生成方式，省略时一次生成")
     private GenerationMode generationMode;
 
+    @Schema(description = "外部首稿生成请求的工具授权 ID")
+    private String approvalId;
+
     public enum GenerationMode {
         SINGLE, SECTIONAL
     }

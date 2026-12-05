@@ -24,6 +24,11 @@ public class DraftGenerationRegistry {
         return handle;
     }
 
+    public DraftGenerationHandle registerIfIdle(String userId, Integer sessionId) {
+        DraftGenerationHandle handle = new DraftGenerationHandle(userId, sessionId, key(userId, sessionId));
+        return activeTasks.putIfAbsent(handle.getKey(), handle) == null ? handle : null;
+    }
+
     public DraftGenerationHandle cancel(String userId, Integer sessionId, String reason) {
         DraftGenerationHandle handle = activeTasks.remove(key(userId, sessionId));
         if (handle == null) {

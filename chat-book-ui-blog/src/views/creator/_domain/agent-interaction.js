@@ -2,7 +2,8 @@ export const AGENT_MESSAGE_TYPE = Object.freeze({
     TEXT: 'text',
     INTERACTIVE_FORM: 'interactive_form',
     PROJECT_CANDIDATE: 'project_candidate',
-    FIRST_DRAFT_PROPOSAL: 'first_draft_proposal'
+    FIRST_DRAFT_PROPOSAL: 'first_draft_proposal',
+    TOOL_APPROVAL: 'tool_approval'
 });
 
 const QUESTION_TYPE = Object.freeze({
@@ -18,6 +19,9 @@ export function normalizeAgentMessageType(type) {
     }
     if (normalized === AGENT_MESSAGE_TYPE.PROJECT_CANDIDATE || normalized === AGENT_MESSAGE_TYPE.FIRST_DRAFT_PROPOSAL) {
         return normalized;
+    }
+    if (normalized === AGENT_MESSAGE_TYPE.TOOL_APPROVAL) {
+        return AGENT_MESSAGE_TYPE.TOOL_APPROVAL;
     }
     return AGENT_MESSAGE_TYPE.TEXT;
 }

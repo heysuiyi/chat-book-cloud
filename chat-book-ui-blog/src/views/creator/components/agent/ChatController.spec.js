@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { mount } from '@vue/test-utils';
+import { flushPromises, mount } from '@vue/test-utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import ChatController from './ChatController.vue';
@@ -29,8 +29,8 @@ const mockStore = vi.hoisted(() => ({
     visibleMessages: [],
     sendMessage: vi.fn(),
     interruptChat: vi.fn(),
-    createDraftFromSession: vi.fn(),
     submitInteractiveForm: vi.fn(),
+    decideDraftTool: vi.fn(),
     cancelProjectCandidate: vi.fn()
 }));
 
@@ -40,6 +40,11 @@ vi.mock('./ModelPicker.vue', () => ({
 
 vi.mock('@/store/agentStudio.js', () => ({
     useAgentStudioStore: () => mockStore
+}));
+
+vi.mock('@/views/creator/_domain/agent.js', async (importOriginal) => ({
+    ...await importOriginal(),
+    isAgentToolAvailable: vi.fn().mockResolvedValue(true)
 }));
 
 vi.mock('@/components/common/rich-text/content-pipeline.js', () => ({
@@ -102,28 +107,41 @@ describe('ChatController', () => {
         expect(wrapper.get('.chat-toolbar').text()).not.toContain('讨论共创');
     });
 
-    it('offers first-draft generation for an untitled session only after plan confirmation', () => {
-        mockStore.hasMessages = false;
-        const empty = mount(ChatController);
-        expect(empty.find('.chat-toolbar').exists()).toBe(false);
-
-        mockStore.hasMessages = true;
-        expect(mount(ChatController).find('.primary-action-btn').exists()).toBe(false);
-
+    it.each(['CHAT', 'WRITING'])('shows the saved plan without standalone generation shortcuts in %s mode', (mode) => {
         mockStore.canGenerateFirstDraft = true;
-        const untitled = mount(ChatController);
-        expect(untitled.find('.chat-toolbar h1').exists()).toBe(false);
-        expect(untitled.get('.primary-action-btn').text()).toBe('按计划生成首稿');
+        mockStore.sessionId = 11;
+        mockStore.writingNotebook = { mode, planVersion: 3, plan: { outline: ['首节', '次节'] } };
+        const wrapper = mount(ChatController);
+        expect(wrapper.find('.chat-toolbar').exists()).toBe(false);
+        expect(wrapper.get('.writing-plan summary').text()).toContain('写作计划');
+        expect(wrapper.text()).not.toMatch(/生成大纲|更新大纲|按节生成首稿|按计划生成首稿/);
+        expect(wrapper.get('.message-composer textarea').element.disabled).toBe(false);
     });
 
-    it('starts sectional generation only when the confirmed plan has an outline', async () => {
-        mockStore.canGenerateFirstDraft = true;
-        mockStore.writingNotebook = { mode: 'WRITING', planVersion: 3, plan: { outline: ['首节', '次节'] } };
+    it('asks for tool approval above the composer and forwards the confirmed action', async () => {
+        mockStore.sessionId = 11;
+        mockStore.decideDraftTool.mockResolvedValue(true);
+        const proposal = {
+            tool: 'start_article_draft', approvalId: 'approved-draft', sessionId: 11,
+            title: '打开编辑器并生成首稿', plan: { goal: '城市骑行记录', outline: ['路线选择'] }
+        };
+        mockStore.visibleMessages = [resolveCompletedStreamingMessage({}, {
+            finalMessage: { id: 13, role: 'ASSISTANT', messageType: 'tool_approval',
+                content: '可以开始创作。', payload: JSON.stringify(proposal) }
+        })];
         const wrapper = mount(ChatController);
-        const sectional = wrapper.findAll('button').find(button => button.text() === '按节生成首稿');
-        await sectional.trigger('click');
-        await wrapper.get('.primary-action-btn').trigger('click');
-        expect(mockStore.createDraftFromSession.mock.calls).toEqual([['SECTIONAL'], []]);
+        await flushPromises();
+
+        const panel = wrapper.get('.chat-footer .tool-approval');
+        expect(panel.text()).toContain('路线选择');
+        expect(wrapper.find('.chat-body .tool-approval').exists()).toBe(false);
+        expect(mockStore.decideDraftTool).not.toHaveBeenCalled();
+        const approve = panel.findAll('button').find(button => button.text() === proposal.title);
+        await approve.trigger('click');
+        await flushPromises();
+
+        expect(mockStore.decideDraftTool).toHaveBeenCalledWith(proposal, true);
+        expect(wrapper.find('.tool-approval').exists()).toBe(false);
     });
 
     it('offers project evidence next to the composer when a draft and instruction are present', async () => {
@@ -254,6 +272,81 @@ describe('ChatController', () => {
         expect(wrapper.find('.streaming-renderer').text()).toContain('已经完成的回复');
         expect(wrapper.find('.streaming-renderer').attributes('data-streaming')).toBe('false');
         expect(wrapper.find('.rich-text-viewer').exists()).toBe(false);
+    });
+
+    it('follows fast replies until the reader scrolls up and resumes at the latest message', async () => {
+        let onResize;
+        vi.stubGlobal('ResizeObserver', class {
+            constructor(callback) { onResize = callback; }
+            observe() {}
+            disconnect() {}
+        });
+        const frames = new Map();
+        let frameId = 0;
+        vi.stubGlobal('requestAnimationFrame', (callback) => {
+            frames.set(++frameId, callback);
+            return frameId;
+        });
+        vi.stubGlobal('cancelAnimationFrame', (id) => frames.delete(id));
+        const runFrame = () => {
+            const callbacks = [...frames.values()];
+            frames.clear();
+            callbacks.forEach(callback => callback());
+        };
+        const wrapper = mount(ChatController);
+        try {
+            const body = wrapper.get('.chat-body');
+            let scrollHeight = 500;
+            let scrollTop = 0;
+            Object.defineProperties(body.element, {
+                clientHeight: { value: 200 },
+                scrollHeight: { get: () => scrollHeight },
+                scrollTop: {
+                    get: () => scrollTop,
+                    set: (value) => { scrollTop = Math.min(value, scrollHeight - 200); }
+                }
+            });
+            await wrapper.vm.$nextTick();
+            runFrame();
+            expect(scrollTop).toBe(300);
+
+            scrollHeight = 800;
+            onResize();
+            // The automatic scroll event can arrive after another chunk expands the reply.
+            await body.trigger('scroll');
+            expect(wrapper.find('.jump-to-latest').exists()).toBe(false);
+            runFrame();
+            expect(scrollTop).toBe(600);
+
+            scrollHeight = 900;
+            onResize();
+            body.element.scrollTop = 450;
+            await body.trigger('scroll');
+            expect(wrapper.get('.jump-to-latest').text()).toBe('回到最新');
+            scrollHeight = 1000;
+            onResize();
+            runFrame();
+            expect(scrollTop).toBe(450);
+
+            await wrapper.get('.jump-to-latest').trigger('click');
+            expect(scrollTop).toBe(800);
+            expect(wrapper.find('.jump-to-latest').exists()).toBe(false);
+            scrollHeight = 1200;
+            onResize();
+            await body.trigger('scroll');
+            runFrame();
+            expect(scrollTop).toBe(1000);
+
+            body.element.scrollTop = 900;
+            await body.trigger('scroll');
+            expect(wrapper.find('.jump-to-latest').exists()).toBe(true);
+            body.element.scrollTop = 1000;
+            await body.trigger('scroll');
+            expect(wrapper.find('.jump-to-latest').exists()).toBe(false);
+        } finally {
+            wrapper.unmount();
+            vi.unstubAllGlobals();
+        }
     });
 
     it('keeps the fixed footer notice while the final reply is syncing', () => {

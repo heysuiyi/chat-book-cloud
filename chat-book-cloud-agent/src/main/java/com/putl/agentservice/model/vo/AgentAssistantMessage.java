@@ -13,7 +13,7 @@ import lombok.NoArgsConstructor;
 @Schema(description = "Agent 结构化回复")
 public class AgentAssistantMessage {
 
-    @Schema(description = "消息类型，text / interactive_form")
+    @Schema(description = "消息类型，text / interactive_form / project_candidate / tool_approval")
     private String messageType;
 
     @Schema(description = "文本内容")
@@ -27,4 +27,9 @@ public class AgentAssistantMessage {
 
     /** 模型明确请求记录本轮形成的创作决定，缺省为 false。 */
     private boolean updateNotebook;
+
+    private DraftToolCall toolCall;
+
+    public record DraftToolCall(String name, WritingPlan plan) {
+    }
 }
