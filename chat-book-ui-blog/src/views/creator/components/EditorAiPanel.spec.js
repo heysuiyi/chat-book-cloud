@@ -36,7 +36,7 @@ it('defaults to whole-draft revision and applies only against the unchanged draf
         expect(wrapper.text()).toContain('文章写给后端新人。');
         expect(wrapper.findComponent(MessageComposer).exists()).toBe(true);
         expect(wrapper.find('.editor-ai-panel__selection-preview').exists()).toBe(false);
-        expect(wrapper.text()).toContain('修改整篇草稿');
+        expect(wrapper.get('.editor-ai-panel__scope').text()).toBe('整篇草稿');
         await send(wrapper, '请润色这篇草稿。');
 
         expect(assistEditorContent).toHaveBeenLastCalledWith(expect.objectContaining({
@@ -70,7 +70,7 @@ it('automatically uses the selection and applies only a precise-edit tool result
         chain: () => ({ focus: () => ({ insertContentAt, deleteRange }) })
     };
     assistEditorContent
-        .mockResolvedValueOnce({ reply: '直接生成的内容。', result: '不能应用。' })
+        .mockResolvedValueOnce({ reply: '这两段在解释不同情况。', result: '' })
         .mockResolvedValueOnce({ reply: '这是改写结果。', result: '改写后的正文。', tool: 'precise_edit_draft' })
         .mockResolvedValueOnce({ reply: '准备删除这段。', result: '', tool: 'precise_edit_draft' });
     const wrapper = mount(EditorAiPanel, { props: { editor } });
@@ -78,13 +78,15 @@ it('automatically uses the selection and applies only a precise-edit tool result
         const preview = wrapper.get('.editor-ai-panel__selection-preview');
         expect(preview.get('p').element.textContent).toBe(selectedText);
         expect(preview.element.nextElementSibling).toBe(wrapper.get('.message-composer').element);
-        await send(wrapper, '把这两段合并。');
+        expect(wrapper.get('.editor-ai-panel__scope').text()).toBe('当前选区');
+        await send(wrapper, '这两段是什么意思？');
         expect(assistEditorContent).toHaveBeenLastCalledWith(expect.objectContaining({
             mode: 'EDIT', applyTarget: 'REPLACE_SELECTION', selectedText
         }));
         const applyButtons = () => wrapper.findAll('button').filter(button => button.text() === '应用到选区');
+        expect(wrapper.text()).toContain('这两段在解释不同情况。');
         expect(applyButtons()).toHaveLength(0);
-        await send(wrapper, '请再改一次。');
+        await send(wrapper, '把这两段合并。');
         await applyButtons()[0].trigger('click');
         expect(insertContentAt).toHaveBeenCalledWith({ from: 3, to: 19 }, expect.stringContaining('改写后的正文。'));
         await send(wrapper, '删除这段。');
@@ -95,7 +97,7 @@ it('automatically uses the selection and applies only a precise-edit tool result
         editorListeners.get('selectionUpdate')();
         await wrapper.vm.$nextTick();
         expect(wrapper.find('.editor-ai-panel__selection-preview').exists()).toBe(false);
-        expect(wrapper.text()).toContain('修改整篇草稿');
+        expect(wrapper.get('.editor-ai-panel__scope').text()).toBe('整篇草稿');
     } finally {
         wrapper.unmount();
     }

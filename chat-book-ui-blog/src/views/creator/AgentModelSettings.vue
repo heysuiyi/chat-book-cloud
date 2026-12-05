@@ -22,7 +22,8 @@
                 </div>
             </li>
         </ul>
-        <form v-if="provider" @submit.prevent="save">
+        <p v-if="store.managedDirectory">模型由管理员发布。手工模型 ID 需由管理员登记。</p>
+        <form v-else-if="provider" @submit.prevent="save">
             <label>手动添加模型 ID <input v-model="manual" type="text" autocomplete="off" maxlength="128" required></label>
             <UiButton size="small" native-type="submit" type="primary">添加</UiButton>
         </form>
@@ -43,12 +44,15 @@ const provider = computed(() => store.providers.find(item => item.id === provide
 const models = computed(() => providerId.value ? store.modelsFor(providerId.value) : []);
 const source = computed(() => store.catalogs[providerId.value]?.source);
 const sourceLabel = computed(() => ({
-    dynamic: '来自厂商目录', preset: '预置模型目录', fallback: '厂商目录暂不可用，当前显示预置模型'
+    dynamic: '来自厂商目录', preset: '预置模型目录', fallback: '厂商目录暂不可用，当前显示预置模型',
+    managed: '管理员已发布的模型'
 })[source.value]);
 
 onMounted(async () => {
-    await store.ensureProviders();
-    providerId.value = store.selection?.providerId || store.defaultProviderId || '';
+    const providers = await store.ensureProviders(true);
+    const savedProvider = store.selection?.providerId;
+    providerId.value = providers.some(item => item.id === savedProvider)
+        ? savedProvider : store.defaultProviderId || providers[0]?.id || '';
 });
 
 watch(providerId, id => {

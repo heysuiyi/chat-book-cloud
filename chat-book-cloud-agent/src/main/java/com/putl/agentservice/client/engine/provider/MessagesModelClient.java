@@ -32,7 +32,7 @@ abstract class MessagesModelClient implements AutoCloseable {
     private final ModelVendor vendor;
     private final AnthropicClient anthropicClient;
     private final MessagesRequestFactory requestFactory;
-    private ManagedClient managedClient;
+    private final java.util.Map<Long, ManagedClient> managedClients = new java.util.HashMap<>();
 
     /**
      * 构造使用指定厂商客户端的 Messages 执行器
@@ -61,6 +61,15 @@ abstract class MessagesModelClient implements AutoCloseable {
         MessageCreateParams params = new MessagesRequestFactory(snapshot).toParams(request);
         try (ClientLease lease = borrow(snapshot)) {
             return execute(lease.entry.client, params);
+        }
+    }
+
+    public void verify(ModelRequest request, AgentModelProperties.Provider snapshot) {
+        var client = newClient(snapshot);
+        try {
+            execute(client, new MessagesRequestFactory(snapshot).toParams(request));
+        } finally {
+            client.close();
         }
     }
 
@@ -97,17 +106,23 @@ abstract class MessagesModelClient implements AutoCloseable {
 
     /** Reuse matching SDK clients and let in-flight calls finish before releasing replaced clients. */
     private synchronized ClientLease borrow(AgentModelProperties.Provider settings) {
-        var previous = managedClient;
+        Long channelId = settings.getChannelId();
+        var previous = managedClients.get(channelId);
+        var current = previous;
         if (previous == null || !previous.matches(settings)) {
             Integer timeout = settings.getTimeoutMs();
-            var client = AnthropicOkHttpClient.builder().baseUrl(settings.getBaseUrl())
-                    .apiKey(settings.getApiKey()).timeout(Duration.ofMillis(Math.max(1000, timeout == null ? 300000 : timeout)))
-                    .build();
-            managedClient = new ManagedClient(client, settings.getBaseUrl(), settings.getApiKey(), timeout);
+            current = new ManagedClient(newClient(settings), settings.getBaseUrl(), settings.getApiKey(), timeout);
+            managedClients.put(channelId, current);
             retire(previous);
         }
-        managedClient.users++;
-        return new ClientLease(managedClient);
+        current.users++;
+        return new ClientLease(current);
+    }
+
+    private AnthropicClient newClient(AgentModelProperties.Provider settings) {
+        Integer timeout = settings.getTimeoutMs();
+        return AnthropicOkHttpClient.builder().baseUrl(settings.getBaseUrl()).apiKey(settings.getApiKey())
+                .timeout(Duration.ofMillis(Math.max(1000, timeout == null ? 300000 : timeout))).build();
     }
 
     private void retire(ManagedClient client) {
@@ -118,8 +133,8 @@ abstract class MessagesModelClient implements AutoCloseable {
 
     @Override
     public synchronized void close() {
-        retire(managedClient);
-        managedClient = null;
+        managedClients.values().forEach(this::retire);
+        managedClients.clear();
     }
 
     private final class ClientLease implements AutoCloseable {

@@ -51,6 +51,11 @@ public interface ModelProvider {
      */
     AiInvocationResult<String> execute(ModelRequest request, AgentModelProperties.Provider snapshot);
 
+    /** Verifies a channel without replacing the client's live connection settings. */
+    default void verify(ModelRequest request, AgentModelProperties.Provider snapshot) {
+        execute(request, snapshot);
+    }
+
     /** 使用同一次请求快照发起流式调用，取消及正文回调遵循通用流式契约。 */
     AiInvocationResult<String> executeStream(ModelRequest request, Consumer<String> consumer,
                                              StreamingControl control, AgentModelProperties.Provider snapshot);

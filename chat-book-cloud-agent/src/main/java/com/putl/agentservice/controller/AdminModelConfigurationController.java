@@ -3,6 +3,7 @@ package com.putl.agentservice.controller;
 import com.putl.agentservice.configuration.ManagedModelConfiguration;
 import com.putl.agentservice.client.engine.catalog.ModelCatalogService;
 import com.putl.agentservice.config.ModelVendor;
+import com.putl.agentservice.configuration.channel.ManagedModelDirectory;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import org.springframework.web.bind.annotation.PostMapping;
 import com.putl.agentservice.configuration.ManagedModelConfiguration.AdminView;
@@ -19,6 +20,8 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.Arrays;
+import java.util.Optional;
+import org.springframework.beans.factory.annotation.Autowired;
 import fun.amireux.chat.book.framework.common.pojo.CommonResult;
 import fun.amireux.chat.book.framework.mvc.security.annotation.RequireAdmin;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -36,11 +39,19 @@ public class AdminModelConfigurationController {
     private final ManagedModelConfiguration configuration;
     private final JwtUtil jwt;
     private final ModelCatalogService catalog;
+    private final Optional<ManagedModelDirectory> directory;
 
     public AdminModelConfigurationController(ManagedModelConfiguration configuration, JwtUtil jwt, ModelCatalogService catalog) {
+        this(configuration, jwt, catalog, Optional.empty());
+    }
+
+    @Autowired
+    public AdminModelConfigurationController(ManagedModelConfiguration configuration, JwtUtil jwt, ModelCatalogService catalog,
+                                             Optional<ManagedModelDirectory> directory) {
         this.configuration = configuration;
         this.jwt = jwt;
         this.catalog = catalog;
+        this.directory = directory;
     }
 
     @GetMapping
@@ -53,6 +64,7 @@ public class AdminModelConfigurationController {
     public CommonResult<ProviderView> updateProvider(@PathVariable String id, @RequestBody ProviderUpdate request,
                                                      HttpServletRequest caller) {
         String actor = requireAdminAccessToken(caller);
+        requireLegacyWrites();
         if (request == null) throw new IllegalArgumentException("厂商配置不能为空");
         ModelVendor vendor = ModelVendor.resolve(id);
         if (vendor.dynamicCatalog() && !request.clearApiKey()
@@ -90,11 +102,23 @@ public class AdminModelConfigurationController {
 
     @PutMapping("/default")
     public CommonResult<AdminView> updateDefault(@RequestBody DefaultUpdate request, HttpServletRequest caller) {
-        return CommonResult.success(configuration.saveDefault(request, requireAdminAccessToken(caller)));
+        String actor = requireAdminAccessToken(caller);
+        requireLegacyWrites();
+        return CommonResult.success(configuration.saveDefault(request, actor));
+    }
+
+    private String requireAdminAccessToken(HttpServletRequest request) {
+        return requireAdminAccessToken(request, jwt);
+    }
+
+    private void requireLegacyWrites() {
+        if (directory.filter(ManagedModelDirectory::legacyWritesDisabled).isPresent()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "旧配置已导入，请使用渠道管理修改配置");
+        }
     }
 
     /** Sensitive configuration requests require a current administrator access JWT at the service boundary. */
-    private String requireAdminAccessToken(HttpServletRequest request) {
+    static String requireAdminAccessToken(HttpServletRequest request, JwtUtil jwt) {
         String authorization = request.getHeader("Authorization");
         if (authorization == null || !authorization.startsWith("Bearer ") || authorization.length() <= 7) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "需要管理员访问令牌");

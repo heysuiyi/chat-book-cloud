@@ -4,7 +4,6 @@ import com.putl.agentservice.client.engine.ModelTaskContext;
 import com.putl.agentservice.client.engine.ModelTaskExecutor;
 import com.putl.agentservice.client.task.EditorAssistTask;
 import com.putl.agentservice.model.dto.EditorAssistRequest;
-import com.putl.agentservice.model.dto.PreciseDraftEdit;
 import com.putl.agentservice.model.vo.AiInvocationResult;
 import com.putl.agentservice.model.vo.EditorAssistResponse;
 import com.putl.agentservice.notebook.NotebookSummaryStore;
@@ -67,7 +66,7 @@ public class DefaultEditorAssistService implements EditorAssistService {
         if (invocation == null || invocation.getData() == null) {
             return EditorAssistResponse.builder()
                     .sessionId(sessionId)
-                    .reply("这次没有拿到可应用的编辑结果，请换一种说法再试一次。")
+                    .reply("这次没有收到有效回复，请换一种说法再试一次。")
                     .result("")
                     .build();
         }
@@ -76,18 +75,14 @@ public class DefaultEditorAssistService implements EditorAssistService {
         String reply = defaultText(raw.getReply()).trim();
         String tool = null;
         if (!chatOnly && REPLACE_SELECTION.equals(target)) {
-            var call = raw.getToolCall();
             result = "";
-            if (call != null && DraftTools.PRECISE_EDIT_DRAFT.equals(call.name())) {
+            if (raw.getToolCall() != null) {
                 try {
-                    result = new PreciseDraftEdit(call.originalText(), call.replacement())
-                            .replaceSelection(safeRequest.getSelectedText());
+                    result = DraftTools.previewPreciseEdit(raw.getToolCall(), safeRequest.getSelectedText());
                     tool = DraftTools.PRECISE_EDIT_DRAFT;
-                } catch (IllegalArgumentException mismatch) {
-                    reply = mismatch.getMessage() + "，请重新生成。";
+                } catch (IllegalArgumentException invalidCall) {
+                    reply = invalidCall.getMessage() + "，请重新生成。";
                 }
-            } else {
-                reply = "这次没有收到精确修改工具的返回，请重新生成。";
             }
         }
         if (!StringUtils.hasText(reply)) {
@@ -112,7 +107,7 @@ public class DefaultEditorAssistService implements EditorAssistService {
                 .append(instruction)
                 .append('\n');
         if (REPLACE_DRAFT.equals(target)) {
-            builder.append("\n当前正文以 HTML 提供。按照要求修改整篇草稿，result 必须是从开头到结尾的完整正文。\n");
+            builder.append("\n当前正文以 HTML 提供。用户要求修改时，result 必须是从开头到结尾的完整正文。\n");
         } else {
             builder.append("\n当前选中文本:\n")
                     .append(resolveSelectedText(request.getSelectedText(), target))

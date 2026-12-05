@@ -1,0 +1,73 @@
+.directory-panel {
+  display: grid;
+  gap: 1rem;
+}
+
+.directory-panel :is(.directory-header, .directory-navigation, .directory-actions, nav) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.directory-panel :is(.directory-header, .directory-navigation) {
+  justify-content: space-between;
+}
+
+.directory-panel .directory-section {
+  display: grid;
+  gap: 1rem;
+  border-top: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+  padding-top: 1rem;
+}
+
+.directory-panel .directory-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: 0.75rem;
+  align-items: end;
+}
+
+.directory-panel label {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.directory-panel label:has(input[type="checkbox"]) {
+  display: flex;
+  align-items: center;
+}
+
+.directory-panel :is(button, select, input:not([type="checkbox"])) {
+  border: 1px solid color-mix(in srgb, currentColor 30%, transparent);
+  border-radius: 0.45rem;
+  padding: 0.4rem 0.65rem;
+}
+
+.directory-panel button[aria-pressed="true"] {
+  font-weight: 650;
+  background: color-mix(in srgb, currentColor 9%, transparent);
+}
+
+.directory-panel button:disabled {
+  opacity: 0.55;
+}
+
+.directory-panel .directory-list {
+  display: grid;
+  gap: 0.4rem;
+  max-height: 18rem;
+  overflow: auto;
+}
+
+.directory-panel .directory-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.3rem 0;
+}
+
+.directory-panel .directory-error {
+  color: #b42318;
+}

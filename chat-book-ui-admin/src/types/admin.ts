@@ -107,6 +107,11 @@ export type ReviewArticle = {
   collectCount: number;
 };
 
+export type ReviewArticleContent = {
+  content: string | null;
+  contentFormat: string | null;
+};
+
 export type AdminOperationLog = {
   id: number;
   operatorId?: number | null;

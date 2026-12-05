@@ -2,8 +2,11 @@ package com.putl.agentservice.tool;
 
 import com.putl.agentservice.draft.DraftRevisionService;
 import com.putl.agentservice.draft.ProjectCandidateConfirmation;
+import com.putl.agentservice.model.dto.AdoptDraftVersionRequest;
+import com.putl.agentservice.model.dto.PreciseDraftEdit;
 import com.putl.agentservice.mapper.entity.AgentSessionDO;
 import com.putl.agentservice.model.vo.AgentAssistantMessage.DraftToolCall;
+import com.putl.agentservice.model.vo.DraftOptimizeResponse;
 import com.putl.agentservice.model.vo.WritingNotebook;
 import com.putl.agentservice.enums.NotebookMode;
 import com.putl.agentservice.notebook.PlanDocumentService;
@@ -49,6 +52,30 @@ class WorkspaceToolActionsTest {
         assertEquals(4, args.draftVersion());
         assertThrows(IllegalArgumentException.class, () -> actions.execute(DraftTools.REVIEW_DRAFT, "8", 12, args, null));
         verifyNoInteractions(drafts);
+    }
+
+    @Test
+    void preciseEditFreezesTheReplacementAndAdoptsTheCandidateAgainstTheApprovedVersion() {
+        var session = ownedSession();
+        when(plans.snapshot(session)).thenReturn(new WritingNotebook(NotebookMode.WRITING, 1, null));
+        when(articles.getDraftDetail(24)).thenReturn(CommonResult.success(draft(4)));
+        var call = JsonUtil.parseObject("""
+                {"name":"precise_edit_draft","originalText":"正文","replacement":"新正文"}
+                """, DraftToolCall.class);
+        var edit = new PreciseDraftEdit("正文", "新正文");
+        var response = DraftOptimizeResponse.builder().draftId(24).baseVersionNo(4).candidateVersionNo(5).build();
+        when(drafts.preciseEdit(12, 24, 4, edit)).thenReturn(response);
+
+        var args = actions.bind("8", 12, call);
+        assertEquals(edit, args.preciseEdit());
+        verifyNoInteractions(drafts);
+        assertEquals(response, actions.execute(call.name(), "8", 12, args, null).modelResult());
+        var adopt = new AdoptDraftVersionRequest();
+        adopt.setSessionId(12);
+        adopt.setDraftId(24);
+        adopt.setBaseVersionNo(4);
+        adopt.setVersionNo(5);
+        verify(drafts).adoptVersion(adopt);
     }
 
     @Test

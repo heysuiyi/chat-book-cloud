@@ -3,6 +3,7 @@ package com.putl.articleservice.service.impl;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.putl.articleservice.controller.vo.ArticleCommandResult;
+import com.putl.articleservice.controller.vo.ArticleReviewContentVO;
 import com.putl.articleservice.controller.vo.ArticleReviewResultVO;
 import com.putl.articleservice.controller.vo.ArticleVO;
 import com.putl.articleservice.api.dto.WorkspaceArticleCommand;
@@ -158,8 +159,7 @@ public class ArticleServiceImpl extends BaseAbstractArticle implements ArticleSe
         }
         articleVO.setCreationStatements(parseCreationStatements(articleDO.getCreationStatement()));
 
-        ArticleInfoDO articleInfoDO = articleInfoMapper.selectOne(Wrappers.<ArticleInfoDO>lambdaQuery()
-                .eq(ArticleInfoDO::getArticleId, articleId));
+        ArticleInfoDO articleInfoDO = findArticleInfo(articleId);
         if (articleInfoDO != null) {
             articleVO.setContent(articleInfoDO.getContent());
             articleVO.setContentFormat(articleInfoDO.getContentFormat());
@@ -186,6 +186,21 @@ public class ArticleServiceImpl extends BaseAbstractArticle implements ArticleSe
     @Transactional(readOnly = true)
     public ArticleVO getArticleDetail(Integer articleId) {
         return getArticleInfo(articleId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public ArticleReviewContentVO getReviewContent(Integer articleId) {
+        requirePendingReviewArticle(articleId, "文章当前不在待审核状态，请刷新审核队列");
+        ArticleInfoDO info = findArticleInfo(articleId);
+        return info == null
+                ? new ArticleReviewContentVO(null, null)
+                : new ArticleReviewContentVO(info.getContent(), info.getContentFormat());
+    }
+
+    private ArticleInfoDO findArticleInfo(Integer articleId) {
+        return articleInfoMapper.selectOne(Wrappers.<ArticleInfoDO>lambdaQuery()
+                .eq(ArticleInfoDO::getArticleId, articleId));
     }
 
     @Override
@@ -570,15 +585,19 @@ public class ArticleServiceImpl extends BaseAbstractArticle implements ArticleSe
         return Integer.valueOf(userId);
     }
 
-    private ArticleReviewResultVO reviewArticleInternal(Integer articleId, ArticleReviewAction action, String reason, String batchId) {
+    private ArticleDO requirePendingReviewArticle(Integer articleId, String statusError) {
         ArticleDO articleDO = articleMapper.selectById(articleId);
         if (articleDO == null || articleDO.getStatus() == ArticleStatus.DELETED) {
             throw new ArticleNotFoundException(articleId);
         }
         if (articleDO.getStatus() != ArticleStatus.PENDING_REVIEW) {
-            throw new BusinessException(409, "文章当前不在待审核状态，无法重复审核");
+            throw new BusinessException(409, statusError);
         }
+        return articleDO;
+    }
 
+    private ArticleReviewResultVO reviewArticleInternal(Integer articleId, ArticleReviewAction action, String reason, String batchId) {
+        ArticleDO articleDO = requirePendingReviewArticle(articleId, "文章当前不在待审核状态，无法重复审核");
         String normalizedReason = normalizeReviewReason(action, reason);
         Integer reviewerId = currentUserId();
         String reviewerName = UserContext.getUsername() != null && !UserContext.getUsername().isBlank()

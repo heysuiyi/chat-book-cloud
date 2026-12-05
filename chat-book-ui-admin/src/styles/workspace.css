@@ -460,7 +460,7 @@
   display: grid;
   align-items: start;
   gap: 16px;
-  grid-template-columns: minmax(250px, 0.85fr) minmax(0, 1.6fr);
+  grid-template-columns: minmax(230px, 28%) minmax(0, 1fr);
 }
 
 .review-queue-top,
@@ -507,8 +507,6 @@
 }
 
 .review-preview {
-  position: sticky;
-  top: 14px;
   overflow-wrap: anywhere;
 }
 
@@ -519,10 +517,6 @@
   gap: 10px;
 }
 
-.review-preview-heading h2 {
-  font-size: clamp(1.3rem, 2.5vw, 1.9rem);
-}
-
 .review-preview-body,
 .review-context,
 .review-decision {
@@ -530,11 +524,56 @@
   border-top: 1px solid var(--cb-border-subtle);
 }
 
-.review-preview-body p,
+.review-preview-body > p,
 .comment-text {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   line-height: 1.75;
+}
+
+.review-article-content {
+  min-width: 0;
+  overflow-x: auto;
+  line-height: 1.75;
+}
+
+.review-article-content > * + * {
+  margin-block-start: 0.9em;
+}
+
+.review-article-content :is(h1, h2, h3, h4, h5, h6) {
+  font-weight: 650;
+  line-height: 1.35;
+}
+
+.review-article-content h1 { font-size: 1.5rem; }
+.review-article-content h2 { font-size: 1.3rem; }
+.review-article-content h3 { font-size: 1.15rem; }
+
+.review-article-content :is(ul, ol) { padding-inline-start: 1.5em; }
+.review-article-content ul { list-style: disc; }
+.review-article-content ol { list-style: decimal; }
+.review-article-content a { text-decoration: underline; }
+
+.review-article-content blockquote {
+  border-inline-start: 3px solid var(--cb-border-subtle);
+  padding-inline-start: 1em;
+  color: var(--cb-text-secondary);
+}
+
+.review-article-content pre {
+  overflow-x: auto;
+  padding: 12px;
+  border: 1px solid var(--cb-border-subtle);
+  border-radius: var(--cb-radius-base);
+}
+
+.review-article-content :is(img, audio, video) { max-width: 100%; }
+
+.review-article-content :is(th, td) {
+  border: 1px solid var(--cb-border-subtle);
+  padding: 6px 10px;
+  text-align: start;
 }
 
 .review-context > div {
@@ -855,7 +894,6 @@
 
 @media (width <= 830px) {
   .review-workspace { grid-template-columns: minmax(0, 1fr); }
-  .review-preview { position: static; }
 }
 
 @media (width <= 680px) {

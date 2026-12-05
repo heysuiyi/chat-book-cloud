@@ -1,5 +1,6 @@
 package com.putl.agentservice.draft;
 
+import com.putl.agentservice.model.dto.PreciseDraftEdit;
 import com.putl.agentservice.api.http.DraftWorkflowController;
 import com.putl.agentservice.chat.ChatSceneRouter;
 import com.putl.agentservice.notebook.WritingPlanService;
@@ -108,6 +109,25 @@ class DefaultDraftRevisionServiceTest {
         when(plans.snapshot(session)).thenReturn(new WritingNotebook(NotebookMode.WRITING, 1, null));
         when(articles.getDraftDetail(24)).thenReturn(CommonResult.success(DraftDetailDTO.builder()
                 .draftId(24).userId(7).currentVersionNo(4).title("原标题").content("原稿正文").build()));
+    }
+
+    @Test
+    void preciseEditPreservesAllContentOutsideItsUniqueTarget() {
+        loadReviewDraft(PREFIX + ORIGINAL_CLAIM + SUFFIX);
+        when(articles.createDraftVersion(any())).thenReturn(CommonResult.success(
+                CreateDraftResponse.builder().draftId(24).versionNo(6).build()));
+        var edit = new PreciseDraftEdit(ORIGINAL_CLAIM, REPLACEMENT);
+
+        var result = service.preciseEdit(11, 24, 4, edit);
+
+        var written = ArgumentCaptor.forClass(CreateDraftVersionRequest.class);
+        verify(articles).createDraftVersion(written.capture());
+        assertEquals(4, written.getValue().getBaseVersionNo());
+        assertEquals(PREFIX + REPLACEMENT + SUFFIX, written.getValue().getContent());
+        assertEquals(6, result.getCandidateVersionNo());
+        assertThrows(IllegalArgumentException.class, () -> edit.applyTo(ORIGINAL_CLAIM + ORIGINAL_CLAIM));
+        assertThrows(IllegalArgumentException.class, () -> service.preciseEdit(11, 24, 3, edit));
+        verifyNoInteractions(tasks, loop);
     }
 
     @Test

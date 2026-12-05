@@ -13,6 +13,8 @@
   "dependencies": {
     "@tailwindcss/postcss": "^4.2.2",
     "autoprefixer": "^10.4.27",
+    "dompurify": "^3.5.1",
+    "markdown-it": "^15.0.3",
     "pinia": "^3.0.3",
     "postcss": "^8.5.8",
     "tailwindcss": "^4.2.2",
@@ -20,8 +22,9 @@
     "vue-router": "^4.5.1"
   },
   "devDependencies": {
-    "@vitejs/plugin-vue": "^5.2.4",
+    "@types/markdown-it": "^14.2.0",
     "@types/node": "^24.0.0",
+    "@vitejs/plugin-vue": "^5.2.4",
     "prettier": "^3.8.1",
     "prettier-plugin-tailwindcss": "^0.7.2",
     "stylelint": "^17.5.0",

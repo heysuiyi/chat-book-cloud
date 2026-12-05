@@ -7,12 +7,14 @@ import com.putl.agentservice.client.engine.request.ModelRequest;
 import com.putl.agentservice.client.engine.stream.StreamingControl;
 import com.putl.agentservice.config.AgentModelProperties;
 import com.putl.agentservice.configuration.ManagedModelConfiguration;
+import com.putl.agentservice.configuration.channel.ManagedModelDirectory;
 import org.springframework.beans.factory.annotation.Autowired;
 import com.putl.agentservice.model.vo.AiInvocationResult;
 import com.putl.agentservice.model.dto.AgentModelSelection;
 import org.springframework.util.StringUtils;
 import org.springframework.stereotype.Component;
 
+import java.util.Optional;
 import java.util.function.Consumer;
 
 /**
@@ -26,19 +28,27 @@ public class DefaultModelTaskExecutor implements ModelTaskExecutor {
     private final AgentModelProperties properties;
     private final ModelCatalogService catalog;
     private final ManagedModelConfiguration managed;
+    private final Optional<ManagedModelDirectory> directory;
 
     public DefaultModelTaskExecutor(ModelProviderRegistry providerRegistry, AgentModelProperties properties,
                                            ModelCatalogService catalog) {
         this(providerRegistry, properties, catalog, null);
     }
 
-    @Autowired
     public DefaultModelTaskExecutor(ModelProviderRegistry providerRegistry, AgentModelProperties properties,
                                     ModelCatalogService catalog, ManagedModelConfiguration managed) {
+        this(providerRegistry, properties, catalog, managed, Optional.empty());
+    }
+
+    @Autowired
+    public DefaultModelTaskExecutor(ModelProviderRegistry providerRegistry, AgentModelProperties properties,
+                                    ModelCatalogService catalog, ManagedModelConfiguration managed,
+                                    Optional<ManagedModelDirectory> directory) {
         this.managed = managed;
         this.providerRegistry = providerRegistry;
         this.properties = properties;
         this.catalog = catalog;
+        this.directory = directory;
     }
 
     @Override
@@ -57,6 +67,18 @@ public class DefaultModelTaskExecutor implements ModelTaskExecutor {
             request = request.withSystemPrompt(taskPrompt + "\n\n" + context.getRuntimeInstructions());
         }
         AgentModelSelection selection = context.getModelSelection();
+        var selected = directory.flatMap(value -> value.resolve(selection, task.taskCode()));
+        if (selected.isPresent()) {
+            var route = selected.get();
+            ModelProvider provider = providerRegistry.resolve(route.adapterCode());
+            var routed = selection == null
+                    ? request.withModel(route.upstreamModelId(), request.getEffort(), request.getThinkingMode(), request.getMaxOutputTokens())
+                    : applySelectedModel(request, selection, route.metadata(), route.upstreamModelId());
+            control.throwIfCancelled();
+            var raw = chunkConsumer == null ? provider.execute(routed, route.settings())
+                    : provider.executeStream(routed, chunkConsumer, control, route.settings());
+            return parse(task, control, raw);
+        }
         String providerId = selection != null && StringUtils.hasText(selection.providerId())
                 ? selection.providerId() : managed == null ? properties.defaultProviderId() : managed.defaultProvider();
         ModelProvider provider = providerRegistry.resolve(providerId);
@@ -84,6 +106,10 @@ public class DefaultModelTaskExecutor implements ModelTaskExecutor {
             raw = chunkConsumer == null ? provider.execute(request, snapshot.settings())
                     : provider.executeStream(request, chunkConsumer, control, snapshot.settings());
         }
+        return parse(task, control, raw);
+    }
+
+    private <T> AiInvocationResult<T> parse(ModelTask<T> task, StreamingControl control, AiInvocationResult<String> raw) {
         control.throwIfCancelled();
         return new AiInvocationResult<>(
                 task.parseResponse(raw.getData()),
@@ -99,12 +125,17 @@ public class DefaultModelTaskExecutor implements ModelTaskExecutor {
         String id = StringUtils.hasText(selection.modelId()) ? selection.modelId().strip()
                 : (snapshot == null ? properties.settings(provider) : snapshot.settings()).getModel().getChat();
         ModelCatalogService.Model model = catalog.model(provider, id, snapshot == null ? 0 : snapshot.version());
+        return applySelectedModel(request, selection, model, model.id());
+    }
+
+    private ModelRequest applySelectedModel(ModelRequest request, AgentModelSelection selection,
+                                            ModelCatalogService.Model model, String upstreamId) {
         String effort = StringUtils.hasText(selection.effort()) ? selection.effort() : null;
         if (effort != null && !model.efforts().contains(effort)) {
             throw new IllegalArgumentException("该模型不支持所选思考强度");
         }
         Integer limit = request.getMaxOutputTokens();
         if (model.maxOutputTokens() != null && limit != null) limit = Math.min(limit, model.maxOutputTokens());
-        return request.withModel(model.id(), effort, model.thinkingMode(), limit);
+        return request.withModel(upstreamId, effort, model.thinkingMode(), limit);
     }
 }

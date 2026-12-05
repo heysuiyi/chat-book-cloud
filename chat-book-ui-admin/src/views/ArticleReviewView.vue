@@ -2,7 +2,7 @@
   <section class="page-shell">
     <div class="workspace-intro">
       <h1>审核文章</h1>
-      <p>从队列选择文章，查看投稿信息后通过或退回。</p>
+      <p>从队列选择文章，阅读正文后通过或退回。</p>
     </div>
 
     <p v-if="message" class="form-message success" role="status">{{ message }}</p>
@@ -78,14 +78,13 @@
         />
       </section>
 
-      <section v-if="focusedArticle" ref="preview" class="panel review-preview" tabindex="-1" aria-labelledby="review-title">
+      <section v-if="focusedArticle" ref="preview" class="panel review-preview" tabindex="-1" :aria-label="focusedArticle.title">
         <div class="review-preview-heading">
           <div class="chip-row">
             <span class="pill pill-warn">待审核</span>
             <span class="meta-line">文章 #{{ focusedArticle.id }}</span>
             <button class="inline-link review-back-link" type="button" @click="queueHeading?.focus()">回到待审队列</button>
           </div>
-          <h2 id="review-title">{{ focusedArticle.title }}</h2>
           <p class="meta-line">{{ focusedArticle.userName }} · {{ focusedArticle.createdAt }}</p>
           <div class="chip-row">
             <span class="chip">{{ articleCategoryMap[focusedArticle.category] || "未分类" }}</span>
@@ -97,6 +96,17 @@
           <h3>投稿摘要</h3>
           <p>{{ focusedArticle.summary || "作者未填写摘要。" }}</p>
         </div>
+
+        <section class="review-preview-body" aria-labelledby="review-content-heading" :aria-busy="contentLoading">
+          <h3 id="review-content-heading">文章正文</h3>
+          <p v-if="contentLoading" class="meta-line" role="status">正在读取正文…</p>
+          <div v-else-if="contentError" class="form-message error" role="alert">
+            {{ contentError }}
+            <button class="inline-link" type="button" @click="contentRetry++">重新读取正文</button>
+          </div>
+          <div v-else-if="contentHtml" class="review-article-content" v-html="contentHtml"></div>
+          <p v-else class="meta-line">这篇文章没有正文。</p>
+        </section>
 
         <dl class="review-context">
           <div v-if="focusedArticle.authorTags?.length">
@@ -171,6 +181,8 @@
 </template>
 
 <script setup lang="ts">
+import DOMPurify from "dompurify";
+import MarkdownIt from "markdown-it";
 import { computed, nextTick, ref, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import PaginationControls from "@/components/shared/PaginationControls.vue";
@@ -181,6 +193,7 @@ import {
   approveReviewArticle,
   batchReviewArticles,
   BrowserApiError,
+  getReviewArticleContent,
   getReviewArticlesPage,
   rejectReviewArticle,
 } from "@/services/admin-api";
@@ -217,7 +230,12 @@ const queueHeading = ref<HTMLElement>();
 const reasonField = ref<HTMLTextAreaElement>();
 const loading = ref(false);
 const loadFailed = ref(false);
+const contentHtml = ref("");
+const contentLoading = ref(false);
+const contentError = ref("");
+const contentRetry = ref(0);
 const busy = computed(() => submitting.value || loading.value || loadFailed.value);
+const markdown = new MarkdownIt({ html: true, linkify: true });
 let requestId = 0;
 
 const focusedArticle = computed(() => {
@@ -403,5 +421,37 @@ watch(
   },
   { immediate: true }
 );
+watch([focusedArticle, contentRetry], async ([article], _previous, onCleanup) => {
+  contentHtml.value = "";
+  contentError.value = "";
+  contentLoading.value = !!article;
+  if (!article) return;
+
+  const request = new AbortController();
+  onCleanup(() => request.abort());
+  try {
+    const { content, contentFormat } = await getReviewArticleContent(article.id, request.signal);
+    if (request.signal.aborted || !content?.trim()) return;
+
+    const html = contentFormat === "MARKDOWN" ? markdown.render(content) : content;
+    contentHtml.value = DOMPurify.sanitize(html, {
+      ALLOWED_TAGS: [
+        "a", "audio", "blockquote", "br", "caption", "code", "del", "div", "em", "figcaption", "figure",
+        "h1", "h2", "h3", "h4", "h5", "h6", "hr", "img", "li", "mark", "ol", "p", "pre", "s",
+        "source", "span", "strong", "sub", "sup", "table", "tbody", "td", "tfoot", "th", "thead", "tr",
+        "u", "ul", "video",
+      ],
+      ALLOWED_ATTR: ["alt", "colspan", "controls", "href", "rowspan", "src", "start", "title", "type"],
+      ALLOW_ARIA_ATTR: false,
+      ALLOW_DATA_ATTR: false,
+    }).trim();
+  } catch (error) {
+    if (!request.signal.aborted) {
+      contentError.value = error instanceof BrowserApiError ? error.message : "正文读取失败，请重试。";
+    }
+  } finally {
+    if (!request.signal.aborted) contentLoading.value = false;
+  }
+});
 watch(rejectDialog, (dialog) => { if (dialog) reasonField.value?.focus(); }, { flush: "post" });
 </script>

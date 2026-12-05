@@ -18,6 +18,7 @@ export const useAgentModelsStore = defineStore('agentModels', () => {
     const saved = readPreference();
     const providers = ref([]);
     const defaultProviderId = ref(null);
+    const managedDirectory = ref(false);
     const catalogs = ref({});
     const catalogError = ref('');
     const manualModels = ref(saved.manualModels && typeof saved.manualModels === 'object' ? saved.manualModels : {});
@@ -36,13 +37,14 @@ export const useAgentModelsStore = defineStore('agentModels', () => {
         }
     }
 
-    function ensureProviders() {
-        if (providers.value.length) return Promise.resolve(providers.value);
+    function ensureProviders(refresh = false) {
         if (providerRequest) return providerRequest;
+        if (!refresh && providers.value.length) return Promise.resolve(providers.value);
         loadingProviders.value = true;
         providerRequest = getAgentModelProviders().then(data => {
             providers.value = data.providers;
             defaultProviderId.value = data.defaultProviderId;
+            managedDirectory.value = data.managed === true;
             catalogError.value = '';
             return providers.value;
         }).catch(error => {
@@ -75,8 +77,8 @@ export const useAgentModelsStore = defineStore('agentModels', () => {
     }
 
     async function loadSelectableCatalogs() {
-        const available = await ensureProviders();
-        await Promise.all(available.map(item => loadCatalog(item.id)));
+        const available = await ensureProviders(true);
+        await Promise.all(available.map(item => loadCatalog(item.id, managedDirectory.value)));
     }
 
     function modelsFor(providerId) {
@@ -84,6 +86,7 @@ export const useAgentModelsStore = defineStore('agentModels', () => {
         const models = new Map();
         if (provider?.defaultModel) models.set(provider.defaultModel.id, provider.defaultModel);
         for (const model of (catalogs.value[providerId]?.models || [])) models.set(model.id, model);
+        if (managedDirectory.value) return [...models.values()];
         for (const id of (manualModels.value[providerId] || [])) {
             if (!models.has(id)) models.set(id, { id, label: id, efforts: [], manual: true });
         }
@@ -93,8 +96,8 @@ export const useAgentModelsStore = defineStore('agentModels', () => {
     const activeProvider = computed(() => providers.value.find(item => item.id === (selection.value?.providerId || defaultProviderId.value)));
     const activeModel = computed(() => {
         const provider = activeProvider.value;
-        if (!provider) return null;
-        if (!selection.value?.modelId) return modelsFor(provider.id).find(model => model.id === provider.defaultModel.id);
+        if (!provider) return selection.value ? { id: selection.value.modelId, label: selection.value.modelId, efforts: [] } : null;
+        if (!selection.value?.modelId) return modelsFor(provider.id).find(model => model.id === provider.defaultModel?.id);
         return modelsFor(provider.id).find(model => model.id === selection.value.modelId)
             || { id: selection.value.modelId, label: selection.value.modelId, efforts: [] };
     });
@@ -103,7 +106,10 @@ export const useAgentModelsStore = defineStore('agentModels', () => {
 
     /** 聊天请求只传厂商、模型和有效思考档位。全默认时让服务端按任务解析。 */
     const requestSelection = computed(() => {
-        if (!activeProvider.value || !activeModel.value || (!selection.value && !activeEffort.value)) return undefined;
+        if (selection.value) {
+            return { providerId: selection.value.providerId, modelId: selection.value.modelId, effort: activeEffort.value || null };
+        }
+        if (!activeProvider.value || !activeModel.value || !activeEffort.value) return undefined;
         return {
             providerId: activeProvider.value.id,
             modelId: activeModel.value.id,
@@ -124,7 +130,7 @@ export const useAgentModelsStore = defineStore('agentModels', () => {
 
     function addManualModel(providerId, value) {
         const id = value.trim();
-        if (!VALID_ID.test(id)) return false;
+        if (managedDirectory.value || !VALID_ID.test(id)) return false;
         manualModels.value[providerId] = [...new Set([...(manualModels.value[providerId] || []), id])];
         persist();
         return true;
@@ -136,7 +142,7 @@ export const useAgentModelsStore = defineStore('agentModels', () => {
         persist();
     }
 
-    return { providers, defaultProviderId, catalogs, catalogError, manualModels, selection, activeProvider, activeModel,
+    return { providers, defaultProviderId, managedDirectory, catalogs, catalogError, manualModels, selection, activeProvider, activeModel,
         activeEffort, supportedEfforts, requestSelection, loadingProviders, loadingCatalogs, ensureProviders, loadCatalog,
         loadSelectableCatalogs, modelsFor, select, selectEffort, addManualModel, removeManualModel };
 });

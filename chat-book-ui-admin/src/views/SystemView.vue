@@ -4,7 +4,7 @@
       <h1>系统接入</h1>
     </div>
 
-    <ModelConfigPanel />
+    <ModelDirectoryPanel />
 
     <section class="panel">
       <div class="panel-header">
@@ -23,6 +23,6 @@
 </template>
 
 <script setup lang="ts">
-import ModelConfigPanel from "@/views/ModelConfigPanel.vue";
+import ModelDirectoryPanel from "@/views/model-directory/ModelDirectoryPanel.vue";
 import { dashboardServices } from "@/data/admin-config";
 </script>

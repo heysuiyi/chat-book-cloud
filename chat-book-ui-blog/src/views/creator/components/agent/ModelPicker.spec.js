@@ -98,4 +98,14 @@ describe('Agent model and thinking control', () => {
             id: 'custom-writing', label: 'custom-writing', efforts: [], manual: true
         });
     });
+
+    it('does not replace a selected model with the default after its vendor is taken offline', async () => {
+        const store = useAgentModelsStore(createPinia());
+        store.select('openai', 'custom-writing');
+        api.providers.mockResolvedValue({ defaultProviderId: 'deepseek', managed: true, providers: [] });
+        await store.ensureProviders(true);
+
+        expect(store.requestSelection).toEqual({ providerId: 'openai', modelId: 'custom-writing', effort: null });
+        expect(store.addManualModel('deepseek', 'unpublished-model')).toBe(false);
+    });
 });

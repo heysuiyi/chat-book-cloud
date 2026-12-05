@@ -25,6 +25,7 @@ import type {
   PaginatedResult,
   ReviewAction,
   ReviewArticle,
+  ReviewArticleContent,
 } from "@/types/admin";
 
 type BackendUserPage<T> = {
@@ -348,6 +349,13 @@ function mapInteractionReviewStats(stats: BackendInteractionReviewStats): Intera
 
 export type ModelTaskDefaults = { chat: string; notebook: string; generate: string; optimize: string };
 
+export function requestModelDirectory<T>(path = "", method = "GET", payload?: object) {
+  return requestBrowser<T>(`/agent/admin/model-config/directory${path}`, {
+    method,
+    body: payload === undefined ? undefined : JSON.stringify(payload),
+  });
+}
+
 export type ManagedModelProvider = {
   id: string; label: string; version: number; enabled: boolean; dynamicCatalog?: boolean; configured: boolean;
   models: ModelTaskDefaults; manualModels: string[]; updatedBy?: string; updatedAt?: string;
@@ -586,6 +594,13 @@ export function deleteSystemTag(systemTagId: number) {
     { method: "DELETE" },
     { redirectOnUnauthorized: true }
   );
+}
+
+export function getReviewArticleContent(articleId: number, signal: AbortSignal) {
+  return requestBrowser<ReviewArticleContent>(`/article/admin/review/${articleId}/content`, {
+    signal,
+    cache: "no-store",
+  });
 }
 
 export function approveReviewArticle(articleId: number) {

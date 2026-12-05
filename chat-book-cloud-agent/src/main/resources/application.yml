@@ -51,6 +51,8 @@ websocket:
   path: /agent/ws
 
 agent:
+  model-management:
+    enabled: ${AGENT_MODEL_MANAGEMENT_ENABLED:false}
   chat:
     recent-window-size: ${AGENT_CHAT_RECENT_WINDOW_SIZE:12}
     recent-window-ttl-minutes: ${AGENT_CHAT_RECENT_WINDOW_TTL_MINUTES:30}

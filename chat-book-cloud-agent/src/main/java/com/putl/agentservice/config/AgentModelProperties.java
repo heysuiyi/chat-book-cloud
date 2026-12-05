@@ -56,6 +56,7 @@ public class AgentModelProperties {
 
     @Data
     public static class Provider {
+        private Long channelId;
         @ToString.Exclude
         private String apiKey;
         private String baseUrl;

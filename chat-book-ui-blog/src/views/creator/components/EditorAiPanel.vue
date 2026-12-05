@@ -16,8 +16,8 @@
                 <p v-else-if="historyError" class="editor-ai-panel__status" role="status">{{ historyError }}</p>
                 <div v-if="!loadingHistory && messages.length === 0" class="editor-ai-panel__empty">
                     <span class="editor-ai-panel__mark editor-ai-panel__mark--large"><WandSparkles aria-hidden="true" /></span>
-                    <h3>需要我帮你改哪里？</h3>
-                    <p>选中正文可修改指定内容，也可以直接提出整篇修改要求。</p>
+                    <h3>想讨论这篇草稿的什么？</h3>
+                    <p>选中正文后，可以请 AI 解读或修改那一段。</p>
                     <div class="editor-ai-panel__suggestions">
                         <button
                             class="editor-ai-panel__suggestion"
@@ -74,7 +74,7 @@
                 <section
                     v-if="selectionState.hasSelection"
                     class="editor-ai-panel__selection-preview"
-                    aria-label="待替换的正文"
+                    aria-label="当前选中的正文"
                 >
                     <div class="editor-ai-panel__selection-heading">
                         <FileText aria-hidden="true" />
@@ -86,16 +86,16 @@
                 <MessageComposer
                     ref="composerRef"
                     v-model="inputValue"
-                    label="草稿修改要求"
+                    label="给 AI 编辑助手的消息"
                     :max-length="1000"
-                    :placeholder="selectionState.hasSelection ? '描述你希望如何修改选中的内容…' : '描述你希望如何修改整篇草稿…'"
+                    :placeholder="selectionState.hasSelection ? '询问或修改选中的内容…' : '询问或修改整篇草稿…'"
                     :disabled="requesting || loadingHistory || disabled || !hasEditor"
                     :sending="requesting"
                     @send="handleSendMessage"
                 >
                     <template #leading>
                         <span class="editor-ai-panel__scope">
-                            {{ disabled ? '正在生成首稿' : selectionState.hasSelection ? '精确修改' : '修改整篇草稿' }}
+                            {{ disabled ? '正在生成首稿' : selectionState.hasSelection ? '当前选区' : '整篇草稿' }}
                         </span>
                     </template>
                 </MessageComposer>
@@ -358,7 +358,7 @@ const handleSendMessage = async () => {
     const sessionId = conversationSessionId.value ?? props.sessionId;
     requesting.value = true;
     messages.value.push(createMessage('user', instruction, {
-        targetLabel: replacesSelection ? '精确修改' : '修改整篇草稿'
+        targetLabel: replacesSelection ? '当前选区' : '整篇草稿'
     }));
     await scrollMessagesToBottom();
     if (revision !== conversationRevision) return;
@@ -385,7 +385,7 @@ const handleSendMessage = async () => {
             : Boolean(response?.result?.trim());
         const resultMarkdown = canApply ? response.result : '';
         const replyText = String(response?.reply || '').trim()
-            || (canApply ? '已生成候选修改，可预览后应用。' : '这次没有生成可应用的修改。');
+            || (canApply ? '已生成候选修改，可预览后应用。' : '这次没有收到有效回复。');
 
         messages.value.push(createMessage(
             'assistant',

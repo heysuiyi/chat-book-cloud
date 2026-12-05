@@ -1,0 +1,112 @@
+package com.putl.agentservice.configuration.channel;
+
+import com.putl.agentservice.api.http.ModelCatalogController;
+import com.putl.agentservice.client.engine.DefaultModelTaskExecutor;
+import com.putl.agentservice.client.engine.ModelTask;
+import com.putl.agentservice.client.engine.ModelTaskContext;
+import com.putl.agentservice.client.engine.catalog.ModelCatalogService;
+import com.putl.agentservice.client.engine.provider.ModelProvider;
+import com.putl.agentservice.client.engine.provider.ModelProviderRegistry;
+import com.putl.agentservice.client.engine.request.ModelRequest;
+import com.putl.agentservice.config.AgentModelProperties;
+import com.putl.agentservice.model.dto.AgentModelSelection;
+import com.putl.agentservice.model.vo.AiInvocationResult;
+import org.junit.jupiter.api.Test;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
+
+import static com.putl.agentservice.configuration.channel.ModelDirectory.*;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.*;
+
+class ManagedModelDirectoryTest {
+    private static final AgentModelSelection FIXED = new AgentModelSelection("codex", "writer", "low");
+    private final ModelDirectoryRepository repository = mock(ModelDirectoryRepository.class);
+    private final ChannelCredentials credentials = mock(ChannelCredentials.class);
+    private final ModelCatalogService legacyCatalog = mock(ModelCatalogService.class);
+    private final AgentModelProperties.Provider settings = new AgentModelProperties.Provider();
+    private final AtomicReference<ModelDirectory> published = new AtomicReference<>();
+
+    ManagedModelDirectoryTest() {
+        when(repository.state()).thenAnswer(invocation -> published.get().state());
+        when(repository.load()).thenAnswer(invocation -> published.get());
+        when(credentials.settings(any(), eq("openai"), eq(null))).thenReturn(settings);
+    }
+
+    @Test
+    void usesTheSamePublishedDirectoryForWebAndExecutionAndRejectsAfterAnotherNodeUpdates() {
+        published.set(directory(1L, true, true, 1L));
+        var webNode = new ManagedModelDirectory(repository, credentials);
+        var workerNode = new ManagedModelDirectory(repository, credentials);
+        var web = new ModelCatalogController(legacyCatalog, Optional.of(webNode));
+        assertEquals("writer", web.models("openai").getData().models().get(0).id());
+        assertEquals("openai", web.providers().getData().defaultProviderId());
+
+        var provider = mock(ModelProvider.class);
+        when(provider.id()).thenReturn("openai");
+        when(provider.execute(any(), eq(settings))).thenReturn(new AiInvocationResult<>("ok", 1, 1, 1, "writer-v2"));
+        var executor = new DefaultModelTaskExecutor(new ModelProviderRegistry(List.of(provider)),
+                new AgentModelProperties(), legacyCatalog, null, Optional.of(workerNode));
+        var context = ModelTaskContext.builder().modelSelection(FIXED).build();
+
+        assertEquals("ok", executor.execute(task(), context).getData());
+        verify(provider).execute(argThat(request -> request.getModel().equals("writer-v2")
+                && request.getEffort().equals("low") && request.getMaxOutputTokens() == 512), eq(settings));
+
+        published.set(directory(2L, true, false, 1L));
+        assertThrows(IllegalStateException.class, () -> executor.execute(task(), context));
+        assertThrows(ResponseStatusException.class, () -> web.models("openai"));
+        verify(provider, times(1)).execute(any(), eq(settings));
+        verifyNoInteractions(legacyCatalog);
+    }
+
+    @Test
+    void rejectsVerificationFromAReplacedCredential() {
+        published.set(directory(2L, true, true, 2L));
+        var directory = new ManagedModelDirectory(repository, credentials);
+        assertThrows(IllegalStateException.class, () -> directory.resolve(FIXED, "discussion_chat"));
+        verifyNoInteractions(credentials);
+    }
+
+    @Test
+    void stagingLeavesExistingWebAndModelRoutingInLegacyMode() {
+        published.set(directory(1L, false, true, 1L));
+        var directory = new ManagedModelDirectory(repository, credentials);
+        var web = new ModelCatalogController(legacyCatalog, Optional.of(directory));
+        var legacy = new ModelCatalogService.Catalog("preset", List.of());
+        when(legacyCatalog.list("openai")).thenReturn(legacy);
+
+        assertEquals(legacy, web.models("openai").getData());
+        assertTrue(directory.resolve(FIXED, "discussion_chat").isEmpty());
+        verifyNoInteractions(credentials);
+    }
+
+    private ModelDirectory directory(long revision, boolean managed, boolean enabled, long connectionVersion) {
+        return new ModelDirectory(new State(revision, managed, "openai"),
+                List.of(new Provider("openai", "openai", "OpenAI", true)),
+                List.of(new Channel(1, "openai", "primary", "Primary", "provider-default",
+                        enabled, connectionVersion, true, null)),
+                List.of(new Model(2, "openai", "writer", "Writer", 1L, true)),
+                List.of(new Binding(1, 2, "writer-v2", true,
+                        new ModelCatalogService.Model("writer-v2", "Writer", List.of("low"), null, 512),
+                        "CATALOG", 1L, Instant.now())),
+                List.of(new TaskDefault("openai", "chat", 2)));
+    }
+
+    private ModelTask<String> task() {
+        return new ModelTask<>() {
+            @Override public String taskCode() { return "discussion_chat"; }
+            @Override public ModelRequest createRequest(ModelTaskContext context) {
+                return ModelRequest.builder().addUserMessage("hello").maxOutputTokens(1024).build();
+            }
+            @Override public String parseResponse(String rawText) { return rawText; }
+        };
+    }
+}

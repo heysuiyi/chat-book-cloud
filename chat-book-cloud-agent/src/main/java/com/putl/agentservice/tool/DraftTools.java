@@ -72,7 +72,8 @@ public class DraftTools {
                         + "（sourceId、version、locator、excerpt）。archiveForBook 用于归档书稿审查。", Resources::canEditDraft),
                 register(DRAFT, REVISE_DRAFT, "修改草稿", "按 instruction 修改整篇当前稿件并保留历史版本。editMode 可选 POLISH 或 REWRITE。",
                         Resources::canEditDraft),
-                register(DRAFT, PRECISE_EDIT_DRAFT, "精确修改", "只替换草稿中一处可唯一定位的原文。先读取当前草稿，"
+                register(DRAFT, PRECISE_EDIT_DRAFT, "精确修改", "仅当用户明确要求修改草稿中指定的句段时使用。选区或引用只提供上下文，"
+                        + "解读、总结、评价或征求建议时直接回答。修改只替换一处可唯一定位的原文。先读取当前草稿，"
                         + "在 originalText 填入逐字匹配的原文，在 replacement 填入该处修改后的完整文本。其余正文保持原样。",
                         Resources::canEditDraft),
                 register(DRAFT, PROJECT_REVISION, "使用项目资料改稿", "按 instruction 和作者本次选定的项目资料更新当前稿件。",
@@ -83,6 +84,13 @@ public class DraftTools {
                         Resources::canEditDraft),
                 register(DRAFT, DELETE_DRAFT, "删除草稿", "经作者两次确认后，删除当前未发布草稿。",
                         resources -> resources.hasArticle() && resources.draftState() == DraftState.DRAFT));
+    }
+
+    public static String previewPreciseEdit(DraftToolCall call, String selectedText) {
+        if (call == null || !PRECISE_EDIT_DRAFT.equals(call.name())) {
+            throw new IllegalArgumentException("这次没有收到精确修改工具的返回");
+        }
+        return new PreciseDraftEdit(call.originalText(), call.replacement()).replaceSelection(selectedText);
     }
 
     Arguments bind(String userId, Integer sessionId, DraftToolCall call, DraftDetailDTO draft, WritingNotebook notebook) {

@@ -1,6 +1,7 @@
 package com.putl.articleservice.service;
 
 import com.putl.articleservice.controller.vo.ArticleCommandResult;
+import com.putl.articleservice.controller.vo.ArticleReviewContentVO;
 import com.putl.articleservice.controller.vo.ArticleReviewResultVO;
 import com.putl.articleservice.controller.vo.ArticleVO;
 import com.putl.articleservice.enums.ArticleReviewAction;
@@ -28,6 +29,8 @@ public interface ArticleService {
     ArticleVO getArticleInfo(Integer articleId);
 
     ArticleVO getArticleDetail(Integer articleId);
+
+    ArticleReviewContentVO getReviewContent(Integer articleId);
 
     ArticleCommandResult saveDraft(ArticleVO articleVO);
 

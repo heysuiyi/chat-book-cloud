@@ -184,15 +184,23 @@ public class ModelCatalogService {
         try {
             return new Catalog("dynamic", discover(vendor.id(), settings));
         } catch (CatalogHttpException ex) {
-            String message = ex.status == 401 || ex.status == 403
-                    ? "厂商拒绝访问模型目录，请检查 API Key 和权限"
-                    : "厂商模型目录请求失败（HTTP " + ex.status + "）";
-            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, message);
+            if (ex.status == 401 || ex.status == 403) throw new CatalogAccessDenied();
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "厂商模型目录请求失败（HTTP " + ex.status + "）");
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "厂商模型目录查询已中断");
         } catch (IOException | RuntimeException ex) {
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "无法获取厂商模型目录，请稍后重试");
+        }
+    }
+
+    public Model describeModel(String provider, String modelId) {
+        return fallbackModel(ModelVendor.resolve(provider).id(), modelId);
+    }
+
+    public static class CatalogAccessDenied extends ResponseStatusException {
+        public CatalogAccessDenied() {
+            super(HttpStatus.BAD_GATEWAY, "厂商拒绝访问模型目录，请检查 API Key 和权限");
         }
     }
 
@@ -308,7 +316,11 @@ public class ModelCatalogService {
      * @param defaultProviderId 当前部署使用的默认厂商，不可用时为 null
      * @param providers 可使用的厂商元数据
      */
-    public record Providers(String defaultProviderId, List<Provider> providers) {}
+    public record Providers(String defaultProviderId, List<Provider> providers, boolean managed) {
+        public Providers(String defaultProviderId, List<Provider> providers) {
+            this(defaultProviderId, providers, false);
+        }
+    }
 
     /**
      * 厂商目录状态。

@@ -5,17 +5,38 @@
 [![Spring Cloud Alibaba](https://img.shields.io/badge/Spring%20Cloud%20Alibaba-2023.0.1.0-orange)](https://github.com/alibaba/spring-cloud-alibaba)
 [![Vue](https://img.shields.io/badge/Vue-3.5-brightgreen)](https://vuejs.org/)
 
-Chat Book Cloud 是一个面向技术内容社区、知识库管理与 AI 辅助创作场景的微服务平台。它把博客前台、创作中心、Agent 共创工作台和后台治理端放在同一套系统里，形成从内容消费到内容生产再到内容治理的完整闭环。
+Chat Book Cloud 是一个面向技术内容社区的微服务平台，包含博客、创作工作台和运营后台。作者可以在 Agent 对话中梳理选题和提纲，生成首稿后进入编辑器继续修改，最后提交发布。
 
-快速导航：项目亮点 / 技术架构 / 界面速览 / Agent 亮点 / 核心功能 / 快速开始 / API 文档 / 构建测试
+[界面速览](#界面速览) · [Agent 创作流程](#agent-创作流程) · [技术架构](#技术架构) · [安装与配置](#安装与配置) · [快速开始](#快速开始) · [API 文档](#api-文档)
 
-## 项目亮点
+## 界面速览
 
-- 一体化内容平台：同一套系统同时覆盖阅读、创作、互动、社交、私聊和后台治理
-- Agent 深度嵌入写作流程：从选题澄清、草稿生成、版本优化到编辑器改写，形成连续共创体验
-- 微服务边界清晰：Gateway、User、Article、Interaction、Chat、Agent 各司其职
-- 双前端协同：博客前台服务读者与作者，管理端服务运营与审核
-- 工程化基础完整：Docker Compose、CI/CD、Nacos、Redis、RabbitMQ、MinIO、Knife4j 已基本成型
+以下截图来自本地运行的新版前端，会话、稿件和模型配置均来自模拟接口。
+
+### Agent 创作会话
+
+左侧可以新建和搜索会话。在对话中讨论选题、梳理提纲，并从输入栏选择模型。
+
+![Agent 创作会话与文章提纲](doc/images/agent-studio.png)
+
+### 编辑器内的 AI 助手
+
+选中文章段落后发起编辑请求，预览候选内容并决定是否应用到选区。
+
+![文章编辑器、当前选区与 AI 候选修改](doc/images/agent-editor.png)
+
+### 管理后台的模型渠道
+
+在「系统接入 → Agent 模型管理」中查看厂商、渠道和模型。渠道页集中展示连接配置、上游目录和模型绑定。
+
+![管理后台中的 Agent 渠道与模型绑定](doc/images/agent-model-channels.png)
+
+## Agent 创作流程
+
+1. **讨论和计划**。在「创作会话」通过流式对话说明主题、读者和目标。Agent 可以按需读取当前稿件，通过工具保存或更新 Markdown 写作计划。会话列表支持搜索，未发送的输入随会话在本地保留。
+2. **生成首稿**。在对话中请求写正文。需要作者确认时，工作台展示待执行的工具操作。确认后，Agent 按对应的计划版本创建文章草稿，并衔接到编辑器。
+3. **编辑和预览**。编辑器的 AI 助手支持针对整篇草稿或当前选区提问和改写。结果先以候选内容呈现，作者可以应用到选区或替换整篇正文。已有稿件可继续走候选版本、事实补充和审稿流程。
+4. **选择模型**。作者可以从输入栏选择厂商、模型及该模型支持的思考档位。管理员可以按聊天、笔记与计划、首稿生成、改写与审稿设置默认模型。渠道目录支持凭证、上游模型发现、模型绑定、调用测试和上下架。部署步骤见 [渠道与模型管理](#渠道与模型管理)。
 
 ## 技术架构
 
@@ -59,60 +80,8 @@ chat-book-ui-blog (Vue 3)         chat-book-ui-admin (Vue 3 + TS)
 
 | 应用 | 技术 |
 | --- | --- |
-| 博客前台 | Vue 3、Vite 5、Element Plus、Pinia、Vue Router、Axios、Tiptap、Vitest |
+| 博客前台 | Vue 3、Vite 5、Pinia、Vue Router、Axios、Tiptap、Vitest |
 | 管理端 | Vue 3、Vite 6、TypeScript、Pinia、Vue Router、Tailwind CSS 4 |
-
-## 界面速览
-
-README 只保留几张最能代表产品形态的界面，其余截图仍可在 `doc/images/` 中查看。
-
-| Agent 共创工作台 | 创作中心编辑器 | 后台内容治理 |
-| --- | --- | --- |
-| ![Agent 共创工作台](doc/images/博客-AI生文.png) | ![创作中心编辑器](doc/images/博客-文章创作.png) | ![后台内容治理](doc/images/后台-内容管理.png) |
-
-## Agent 亮点能力
-
-### 1. 面向写作场景的 Agent 设计
-
-这里的 Agent 不是普通问答框，而是围绕“内容澄清 -> 共创生成 -> 草稿优化 -> 编辑器接力”组织起来的写作型运行时。仓库里已经落地了独立的 `chat-book-cloud-agent` 服务、Prompt 资源目录、会话持久化、流式回复契约，以及与创作中心衔接的前端工作台。
-
-- 独立 Agent 服务边界：会话管理、对话编排、草稿生成、草稿优化、摘要提取与编辑器辅助都收口在 `chat-book-cloud-agent`
-- 流式运行时设计：`/agent/session/chat/stream` 已支持 SSE 流式返回，前端 `AgentStudio` 按会话维度消费增量内容
-- 共享流式协议演进：仓库内已有 [Agent 运行时重构说明](doc/agent-run-refactor-v1.md)，对聊天流、草稿流和最终产物做了统一约束
-- Prompt 与场景分层：聊天、生成、优化、摘要、编辑辅助、Notebook 摘要等能力使用独立模板，而不是混在单一 Prompt 中
-- 可继续演进为场景化 Runtime：`doc/article-agent-runtime-plan.md` 已规划 `DISCOVER / OUTLINE / DRAFT / EDIT / INLINE_COMPLETE` 等场景能力
-
-### 2. Agent 文章共创
-
-当前系统中的 Agent 共创更像“协作推进”，而不是“一次性吐出全文”。
-
-- 在 `Agent Studio` 中先创建会话，围绕选题、目标读者、观点重点做多轮澄清
-- Agent 在对话过程中沉淀上下文，再触发草稿生成与版本化优化
-- 生成后的草稿可以被采用、继续优化，再导入创作中心进行人工编辑
-- 前端已经具备会话侧边栏、聊天控制器、状态徽标、历史会话分页与详情回填能力
-- 后端已经具备会话创建、历史分页、详情获取、草稿生成、草稿优化、版本采用等完整 API 链路
-
-这使 Agent 更接近“共创搭子”：
-
-- 先帮助作者把问题问清楚
-- 再帮助作者把结构和表达铺出来
-- 最后把结果交给创作中心继续精修与发布
-
-### 3. Agent 智能体修改文章
-
-除了独立的 Agent Studio，系统还在编辑器内嵌入了 AI 编辑助手，用于对现有正文做更细粒度的智能修改。
-
-- 基于当前标题、摘要、全文与选区构造上下文
-- 支持“仅聊天 / 替换选区 / 插入光标 / 追加末尾”四种编辑方式
-- 作者可以直接描述“润色、扩写、压缩、改口吻、补过渡、补论据”等意图
-- AI 先给出候选修改，再由作者决定是否应用到正文
-- 对选区变更、应用失败、撤销场景做了基本保护，避免误覆盖正文
-
-这种设计的价值比较直接：
-
-- 把 AI 能力前移到真实编辑动作，而不是停留在“生成后复制粘贴”
-- 保留作者对正文的最终控制权，避免黑盒式直接覆盖
-- 让 AI 更像一个可讨论、可采纳、可回退的协作编辑伙伴
 
 ## 核心功能
 
@@ -134,15 +103,7 @@ README 只保留几张最能代表产品形态的界面，其余截图仍可在 
 - 标签映射分页、单条更新、批量回刷文章系统标签
 - 封面与文件上传、头像上传
 
-### 3. AI Agent 写作工作台
-
-- 会话创建、历史会话分页、会话详情查询
-- 普通聊天回复与 SSE 流式聊天回复
-- 从会话生成草稿、草稿优化与版本采用
-- 摘要提取与编辑器内续写 / 改写辅助
-- 独立 Agent 数据库与 Prompt 资源目录
-
-### 4. 后台运营治理
+### 3. 后台运营治理
 
 - 管理员账号登录与 JWT/Refresh Token 会话续期
 - 仪表盘统计：用户数、文章数、待审核数、评论治理指标
@@ -180,6 +141,7 @@ chat-book-cloud/
 ├── chat-book-cloud-agent                # AI Agent 服务，默认 8087
 ├── chat-book-ui-blog                    # 博客前台，Vite 开发端口 5173
 ├── chat-book-ui-admin                   # 管理端，Vite 开发端口 3001
+├── chat-book-mcp-server                 # Chat Book MCP 服务
 ├── doc/                                 # 设计说明与界面截图
 ├── docker-compose.yml
 ├── docker-compose.dev.yml
@@ -213,7 +175,7 @@ chat-book-cloud/
 
 - JDK 17+
 - Maven 3.8+
-- Node.js 18+（CI / Deploy 使用 Node.js 24）
+- Node.js 24（与 CI 一致）
 - MySQL 8
 - Redis 7
 - Nacos 2.x
@@ -229,8 +191,10 @@ chat-book-cloud/
 | `OAUTH2_PUBLIC_BASE_URL` | 对外访问 OAuth 网关的地址，如 `https://putl.online` | 自定义部署域名时配置 |
 | `OAUTH2_SUCCESS_REDIRECT_URL` | OAuth2 成功后跳转地址 | 推荐配置 |
 | `QQ_SMTP` | 邮箱验证码的 SMTP 授权码 | 发送验证码时必需 |
-| `ANTHROPIC_API_KEY` | Agent 模型调用 | Agent 使用时必需 |
-| `ANTHROPIC_BASE_URL` | Agent 模型网关地址 | 可选，默认已提供 |
+| `ANTHROPIC_API_KEY` / `DEEPSEEK_API_KEY` / `OPENAI_API_KEY` / `MINIMAX_API_KEY` | 从环境变量配置相应模型厂商的凭证 | 通过环境变量接入时配置所选厂商 |
+| `AGENT_MODEL_MANAGEMENT_ENABLED` | 开放 Agent 渠道与模型管理入口 | 启用新版目录管理时设为 `true` |
+| `SYSTEM_CONFIG_ACTIVE_KEY_ID` / `SYSTEM_CONFIG_KEY_DIRECTORY` | Agent 配置加密使用的密钥 ID 和目录 | 保存后台模型凭证时配置 |
+| `CHAT_BOOK_JWT_SECRET` | 网关和后端服务共享的 JWT 签名密钥 | 部署时配置，至少 32 字节 |
 | `MYSQL_HOST` / `MYSQL_PORT` | 各服务数据库连接 | 本地或 Docker 运行时需要 |
 | `REDIS_HOST` / `REDIS_PORT` | Redis 连接 | 相关服务需要 |
 | `RABBITMQ_HOST` / `RABBITMQ_PORT` | RabbitMQ 连接 | Article / User / Interaction 需要 |
@@ -243,11 +207,11 @@ chat-book-cloud/
 cp .env.example .env
 ```
 
-`.env.example` 当前包含 OAuth2 相关变量；如果使用 Docker Compose 运行完整系统，建议在 `.env` 中额外补齐 Agent 与对象存储相关变量。
+`.env.example` 提供 OAuth2、模型接入与部署安全相关变量的模板。使用 Docker Compose 时，按部署环境填写签名密钥，并配置所需的模型凭证和对象存储连接。完整 Compose 编排还要求设置 `CHAT_BOOK_MCP_TOKEN` 和 `CHAT_BOOK_MCP_SERVER_AUTH_TOKEN`。
 
 ### 数据库初始化
 
-推荐先创建以下数据库：
+在 MySQL 中创建业务库，再将各服务的 `src/main/resources/db/create.sql` 导入对应数据库。
 
 ```sql
 CREATE DATABASE IF NOT EXISTS chat_book_user;
@@ -299,7 +263,7 @@ mvn spring-boot:run
 
 ```bash
 cd chat-book-ui-blog
-npm install
+npm ci
 npm run dev
 ```
 
@@ -307,9 +271,11 @@ npm run dev
 
 ```bash
 cd chat-book-ui-admin
-npm install
+npm ci
 npm run dev
 ```
+
+如前端需要连接本地网关，可在博客前台的 `.env.development.local` 设置 `VITE_APP_BASE_URL=http://localhost:8080`，在管理端的同名文件设置 `VITE_API_BASE_URL=http://localhost:8080`，然后重启 Vite。
 
 访问地址：
 
@@ -356,7 +322,7 @@ curl -X POST "http://localhost:8080/api/article/latest" \
 curl -X POST "http://localhost:8080/api/agent/session/create" \
   -H "Authorization: Bearer <token>" \
   -H "Content-Type: application/json" \
-  -d "{\"title\":\"Spring Cloud 实战写作\",\"scene\":\"article\"}"
+  -d "{\"title\":\"Spring Cloud 实战写作\",\"sceneType\":\"DISCUSS\"}"
 ```
 
 ### 4. Agent 流式聊天
@@ -365,7 +331,7 @@ curl -X POST "http://localhost:8080/api/agent/session/create" \
 curl -N -X POST "http://localhost:8080/api/agent/session/chat/stream" \
   -H "Authorization: Bearer <token>" \
   -H "Content-Type: application/json" \
-  -d "{\"sessionId\":1,\"message\":\"帮我整理一篇关于 Spring Cloud Gateway 的文章大纲\"}"
+  -d "{\"sessionId\":1,\"content\":\"帮我整理一篇关于 Spring Cloud Gateway 的文章大纲\"}"
 ```
 
 ### 5. 管理员审核文章
@@ -457,11 +423,16 @@ curl -X POST "http://localhost:8080/api/article/admin/review/approve" \
 - `POST /agent/session/chat/stream`
 - `GET /agent/session/detail`
 - `GET /agent/session/page`
-- `POST /agent/draft/generate`
+- `GET /agent/models/providers`
+- `GET /agent/models?providerId=<id>`
+- `GET /agent/tools/available`
+- `POST /agent/tools/decision`
 - `POST /agent/draft/optimize`
 - `POST /agent/draft/summary`
 - `POST /agent/draft/version/adopt`
+- `GET /agent/editor/conversation`
 - `POST /agent/editor/assist`
+- `GET /agent/admin/model-config/directory`（管理员）
 
 ## 构建、测试与质量保障
 
@@ -490,7 +461,7 @@ npm run build
 
 ### CI / CD
 
-仓库当前包含两条 GitHub Actions 工作流：
+主要 GitHub Actions 工作流包括：
 
 - `ci.yml`
   - PR 到 `master` 时执行
@@ -518,19 +489,32 @@ npm run build
 
 ### Agent 服务说明
 
-管理员可在后台「系统接入 → Agent 模型配置」设置默认厂商和 API Key。支持查询的厂商使用当前 API Key 实时读取模型列表，任务模型从返回结果中选择。未开放查询接口的厂商填写其提供的模型 ID。
-已有库先执行 [Agent 配置迁移](chat-book-cloud-agent/src/main/resources/db/migrate-system-config.sql)。
+未启用渠道目录时，管理员仍可通过「系统接入 → Agent 模型配置」管理旧配置。支持目录查询的厂商可用服务端凭证读取模型列表，其他厂商可填写上游模型 ID。已有库先执行 [Agent 配置迁移](chat-book-cloud-agent/src/main/resources/db/migrate-system-config.sql)。
 升级创作工作台时，在 Article 库执行一次 [文章身份迁移](chat-book-cloud-article/src/main/resources/db/migrate-workspace-article-identity.sql)，在 Agent 库执行 [Markdown 计划文档迁移](chat-book-cloud-agent/src/main/resources/db/migrate-agent-plan-document.sql)，再部署新版本服务。
 各后端服务使用同一份部署专用 `CHAT_BOOK_JWT_SECRET`，至少 32 字节。切换签名密钥后，原登录令牌需要重新签发。
 
-配置值使用 AES-256-GCM 加密后持久化到 MySQL。为 Agent 配置 `SYSTEM_CONFIG_ACTIVE_KEY_ID`
+模型凭证使用 AES-256-GCM 加密后持久化到 MySQL。为 Agent 配置 `SYSTEM_CONFIG_ACTIVE_KEY_ID`
 和 `SYSTEM_CONFIG_KEY_DIRECTORY`。目录内的 `<key-id>.key` 文件保存 32 字节随机密钥的 Base64 表示。
 Compose 从 `deploy/secrets/system-config` 只读挂载，密钥文件由部署侧提供。
 轮换时先部署新密钥文件，再切换 active ID，然后在后台重新保存默认项和各厂商配置。
 密钥 ID 对应的文件内容保持固定，旧密钥保留到相关记录和备份不再需要解密。
 
-Redis 缓存加密的默认厂商配置和公开的模型目录，厂商调用前从 MySQL 读取启停状态和当前凭证。
+旧配置路径使用 Redis 缓存加密的默认厂商配置和公开模型目录，调用前从 MySQL 读取启停状态和当前凭证。
 仅当配置表尚无该厂商记录时使用部署环境中的厂商配置。通过后台清除密钥后，环境里的旧凭证也不会被启用。
+
+#### 渠道与模型管理
+
+已有环境可分两步切换，先导入并核对配置，再启用渠道目录供创作端使用。
+
+1. 已有库先准备 [系统配置表](chat-book-cloud-agent/src/main/resources/db/migrate-system-config.sql)，再执行 [厂商、渠道与模型建表](chat-book-cloud-agent/src/main/resources/db/migrate-agent-model-management.sql)。新库的 Agent 初始化脚本已包含这些表。建表只创建结构和预置厂商。
+2. 在全部 Agent 实例配置 `AGENT_MODEL_MANAGEMENT_ENABLED=true`，并保留有效的系统配置加密密钥。此设置开放管理入口，创作请求继续读取旧配置。
+3. 在「系统接入 → Agent 模型管理」点「导入旧配置」。导入在应用内重新加密凭证，为每家厂商建立一条 `legacy-default` 渠道。重复导入不会覆盖已导入的配置。导入后旧管理接口停止接受写入，创作请求继续使用旧配置直至启用渠道目录。
+4. 在启用中的旧渠道获取上游目录，核对四个任务默认项。需要保留全部原有动态目录选项时，点「迁入旧目录的可选模型」。手工模型逐个做调用测试。浏览器私有的手工模型需在后台登记并发布。已发布的同名模型继续匹配原有选择。
+5. 核对后台可用模型与默认项后，点「启用渠道目录」。已有 Web 接口和模型选择格式保持兼容，不需要修改客户端配置。
+
+新渠道从停用状态开始。在「渠道」配置加密凭证并确认上游目录，在「模型」登记对外模型 ID，在渠道中保存模型绑定。模型目录验证或调用测试通过后，启用渠道、选择首选渠道并上架模型。地址引用默认为 `provider-default`，也可以在服务端配置 `agent.model-management.endpoints.<引用名>`。各实例应使用相同的地址引用。替换在用地址或凭证时，先验证新渠道并切换首选渠道，或停用旧渠道后修改。
+
+Agent 通过 MySQL 版本对账刷新目录，每次模型调用前也会核对版本。下架后不再准入新的调用，已准入的调用可以结束。回滚前先把启用后发生的停用、默认项和凭证变更核对到旧配置，再统一切回旧部署设置。新目录中的多渠道需要为每家厂商指定一条旧配置可表达的渠道。
 
 
 - Agent 服务使用独立数据库 `chat_book_agent`
@@ -543,16 +527,17 @@ Redis 缓存加密的默认厂商配置和公开的模型目录，厂商调用�
 - MCP 服务目录为 `chat-book-mcp-server`
 - 本地 stdio 模式默认读取 `CHAT_BOOK_API_BASE_URL` 与 `CHAT_BOOK_MCP_TOKEN`
 - Docker Compose 使用 HTTP 模式启动，Caddy 将 `https://putl.online/mcp` 转发到 `mcp-server:3001`
-- Dev 部署需要配置 `CHAT_BOOK_MCP_TOKEN` 和 `CHAT_BOOK_MCP_SERVER_AUTH_TOKEN`
+- Compose 部署需要配置 `CHAT_BOOK_MCP_TOKEN` 和 `CHAT_BOOK_MCP_SERVER_AUTH_TOKEN`
 
 ### 管理端说明
 
-- 管理端当前为 Vue 3 单页应用，不再是 Next.js
+- 管理端使用 Vue 3 和 TypeScript
 - 默认读取 `VITE_API_BASE_URL`，未配置时走相对路径 `/api`
 - 本地开发端口固定为 `3001`
 
 ## 参考文档
 
 - [Agent 运行时重构说明](doc/agent-run-refactor-v1.md)
-- [Article Agent Runtime 规划](doc/article-agent-runtime-plan.md)
-- [Java 并发评审记录](doc/java-concurrency-review.md)
+- [创作 Harness 对话与动作设计](doc/creation-harness-conversation-design.md)
+- [创作 Harness 实现与设计](doc/creation-harness-v1.md)
+- [写作 Harness 调研与迭代记录](doc/writing-harness.md)

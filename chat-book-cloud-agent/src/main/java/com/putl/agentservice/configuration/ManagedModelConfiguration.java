@@ -5,6 +5,8 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.putl.agentservice.config.AgentModelProperties;
 import com.putl.agentservice.config.ModelVendor;
+import com.putl.agentservice.configuration.channel.LegacyConfigurationWrites;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -18,6 +20,7 @@ import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.regex.Pattern;
 
 /** 管理员配置和模型运行时共用的读取边界。厂商凭证每次从 MySQL 当前版本读取。 */
@@ -35,14 +38,23 @@ public class ManagedModelConfiguration {
     private final ConfigEncryption crypto;
     private final ModelConfigurationCache cache;
     private final ObjectMapper json;
+    private final Optional<LegacyConfigurationWrites> legacyWrites;
 
     public ManagedModelConfiguration(AgentModelProperties deployment, SystemConfigRepository repository,
                                      ConfigEncryption crypto, ModelConfigurationCache cache, ObjectMapper json) {
+        this(deployment, repository, crypto, cache, json, Optional.empty());
+    }
+
+    @Autowired
+    public ManagedModelConfiguration(AgentModelProperties deployment, SystemConfigRepository repository,
+                                     ConfigEncryption crypto, ModelConfigurationCache cache, ObjectMapper json,
+                                     Optional<LegacyConfigurationWrites> legacyWrites) {
         this.deployment = deployment;
         this.repository = repository;
         this.crypto = crypto;
         this.cache = cache;
         this.json = json;
+        this.legacyWrites = legacyWrites;
     }
 
     /** 运行时默认厂商允许短时缓存。厂商启停和密钥始终由 provider() 单独校验。 */
@@ -99,6 +111,7 @@ public class ManagedModelConfiguration {
      */
     @Transactional
     public ProviderView saveProvider(String id, ProviderUpdate request, String actor) {
+        legacyWrites.ifPresent(LegacyConfigurationWrites::requireWritable);
         ModelVendor vendor = ModelVendor.resolve(id);
         ProviderSnapshot current = provider(vendor.id());
         if (request == null || request.enabled() == null || request.clearApiKey() && request.apiKey() != null) {
@@ -145,6 +158,7 @@ public class ManagedModelConfiguration {
     /** 以乐观版本切换默认厂商，缓存只在数据库事务提交后发布。 */
     @Transactional
     public AdminView saveDefault(DefaultUpdate request, String actor) {
+        legacyWrites.ifPresent(LegacyConfigurationWrites::requireWritable);
         if (request == null) throw new IllegalArgumentException("默认厂商配置不能为空");
         String id = ModelVendor.resolve(request.providerId()).id();
         var current = repository.find(GLOBAL, DEFAULT);

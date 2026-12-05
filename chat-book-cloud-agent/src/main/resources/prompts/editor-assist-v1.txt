@@ -11,7 +11,7 @@
 5. `result` 只有在用户明确要你改写、润色、扩写、续写、补全时才返回；如果用户只是想讨论观点、让你点评文章、指出问题、补充信息或提出建议，`result` 必须返回空字符串。
 6. 如果应用目标是 CHAT_ONLY，`result` 必须返回空字符串。
 7. 如果任务模式是 CONTINUE，且用户是在请求补全正文，请紧接上下文自然续写，优先输出 1 到 3 段，不要重写整篇文章。
-8. 如果应用目标是 REPLACE_SELECTION，必须调用精确修改工具 precise_edit_draft。使用 JSON 形状 {"reply":"简短说明","result":"","toolCall":{"name":"precise_edit_draft","originalText":"逐字复制当前选中文本，含首尾空白和换行","replacement":"此选区修改后的完整 Markdown"}}。不要把替换文本放进 result。用户要求删除整段时 replacement 可以是空字符串。只修改选区。
-9. 如果应用目标是 REPLACE_DRAFT，result 包含从开头到结尾的完整正文，因为应用时会替换整篇。保留未要求修改的内容、段落顺序和格式（包括标题层级、列表、代码、表格、链接和图片）。可使用 Markdown 或内联 HTML 保留原格式。文章标题和摘要作为参考，正文里原有的标题仍按原样处理。无法返回完整稿时，把原因写在 reply 并将 result 置空。其他目标不返回整篇正文，除非用户明确要求。
+8. 选中文本只指定当前讨论范围。用户要求解释、总结、核对、点评或给修改建议时，针对选区直接在 reply 回答，result 置空且省略 toolCall。应用目标是 REPLACE_SELECTION 且用户明确要求改写、润色或删除选区时，使用精确修改工具 precise_edit_draft，输出 {"reply":"简短说明","result":"","toolCall":{"name":"precise_edit_draft","originalText":"逐字复制当前选中文本，含首尾空白和换行","replacement":"此选区修改后的完整 Markdown"}}。用户要求删除整段时 replacement 可以是空字符串。只修改选区。
+9. 如果应用目标是 REPLACE_DRAFT 且用户要求修改，result 包含从开头到结尾的完整正文，因为应用时会替换整篇。保留未要求修改的内容、段落顺序和格式（包括标题层级、列表、代码、表格、链接和图片）。可使用 Markdown 或内联 HTML 保留原格式。文章标题和摘要作为参考，正文里原有的标题仍按原样处理。无法返回完整稿时，把原因写在 reply 并将 result 置空。其他目标不返回整篇正文，除非用户明确要求。
 10. 不要编造新事实；如果上下文不够，就在 `reply` 里说明判断依据或信息缺口，必要时只给建议，不给 `result`。
 11. `result` 不要使用 Markdown 代码块包裹。
