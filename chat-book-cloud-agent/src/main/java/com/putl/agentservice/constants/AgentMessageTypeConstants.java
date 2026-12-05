@@ -19,4 +19,6 @@ public final class AgentMessageTypeConstants {
     public static final String PROJECT_CANDIDATE = "project_candidate";
 
     public static final String TOOL_APPROVAL = "tool_approval";
+
+    public static final String TOOL_CALL = "tool_call";
 }

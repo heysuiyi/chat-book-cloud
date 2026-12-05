@@ -61,8 +61,6 @@ public class ModelTaskContext {
 
     private final boolean canProposeOutline;
 
-    private final boolean canProposeFirstDraft;
-
     /** 缺省表示本轮尚未读取。不可用的读取也会产生观察。 */
     private final DraftReadObservation draftReadObservation;
 

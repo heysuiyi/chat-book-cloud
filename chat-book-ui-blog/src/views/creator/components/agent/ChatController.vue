@@ -1,7 +1,10 @@
 <template>
     <div class="chat-controller" :style="{ '--chat-scrollbar-inset': `${scrollbarInset}px` }">
-        <div v-if="store.sessionHeading" class="chat-toolbar">
-            <h1 class="chat-title" :title="store.sessionHeading">{{ store.sessionHeading }}</h1>
+        <div v-if="store.sessionHeading || store.draft?.content" class="chat-toolbar">
+            <h1 v-if="store.sessionHeading" class="chat-title" :title="store.sessionHeading">{{ store.sessionHeading }}</h1>
+            <UiButton v-if="store.draft?.content" size="small" class="open-draft" @click="store.importDraftToEditor">
+                在编辑器中打开草稿
+            </UiButton>
         </div>
 
         <div class="chat-main" :class="{ 'is-empty': showWelcome }">
@@ -68,7 +71,7 @@
                         <UiIcon aria-hidden="true"><ArrowDown /></UiIcon> 回到最新
                     </button>
                     <WritingPlanPanel :key="store.sessionId" />
-                    <ToolApprovalPanel v-if="draftToolProposal" :key="draftToolProposal.approvalId"
+                    <ToolApprovalPanel v-show="!store.generatingDraft" v-if="draftToolProposal" :key="draftToolProposal.approvalId"
                         :proposal="draftToolProposal" @deciding="decidingTool = $event" @decided="dismissedTools.add($event)" />
                     <MessageComposer
                         v-model="inputValue"
@@ -84,6 +87,9 @@
                         <template #leading>
                             <p v-if="store.chatPreviewSettled" class="composer-status" role="status">正在同步回复</p>
                             <p v-else-if="store.chatting" class="composer-status" role="status">回复中</p>
+                            <p v-else-if="store.generatingDraft" class="composer-status" role="status">
+                                {{ store.draftStreamingStatusText || '正在生成文章草稿' }}
+                            </p>
                             <FirstDraftConfirmation v-if="firstDraftProposal"
                                 :key="firstDraftProposal.id" :proposal="firstDraftProposal.payload"
                                 :disabled="inputDisabled || sending || store.chatting" />
@@ -195,6 +201,7 @@ const inputDisabled = computed(() => (
     || Boolean(decidingTool.value) || deletingActiveSession.value
 ));
 const draftToolProposal = computed(() => {
+    if (store.draft?.draftId) return null;
     const latest = store.visibleMessages?.at(-1);
     if (latest?.role !== 'assistant' || latest.streaming || latest.messageType !== AGENT_MESSAGE_TYPE.TOOL_APPROVAL) return null;
     const proposal = latest.payload;
@@ -396,6 +403,8 @@ onBeforeUnmount(cancelScheduledAutoScroll);
     text-overflow: ellipsis;
     white-space: nowrap;
 }
+
+.open-draft { margin-inline-start: auto; }
 
 .send-btn {
     --control-bg: var(--color-primary);

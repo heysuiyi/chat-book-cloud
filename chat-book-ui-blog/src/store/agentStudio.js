@@ -28,7 +28,6 @@ import {
     proposeAgentDraftFacts,
     repairAgentDraft,
     reviewAgentDraft,
-    saveAgentGenerationIntent,
     saveAgentDraftImport
 } from '@/views/creator/_domain/agent.js';
 import {
@@ -723,6 +722,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         });
 
         socketService.on(AGENT_RUNTIME_EVENT.ARTIFACT_STARTED, (payload = {}) => {
+            if (payload.sessionId !== sessionId.value) return;
             console.log('[Agent Studio] Artifact generation started:', payload);
             draftRun.value = startArtifactRun(draftRun.value, {
                 runId: payload.sessionId ?? sessionId.value,
@@ -733,6 +733,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         });
 
         socketService.on(AGENT_RUNTIME_EVENT.ARTIFACT_STATUS, (payload = {}) => {
+            if (payload.sessionId !== sessionId.value) return;
             console.log('[Agent Studio] Artifact status update:', payload.statusText);
             draftRun.value = updateArtifactStatus(
                 generatingDraft.value
@@ -747,7 +748,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         });
 
         socketService.on(AGENT_RUNTIME_EVENT.ARTIFACT_DELTA, (payload = {}) => {
-            if (typeof payload.chunk !== 'string' || !payload.chunk) {
+            if (payload.sessionId !== sessionId.value || typeof payload.chunk !== 'string' || !payload.chunk) {
                 return;
             }
             console.log('[Agent Studio] Artifact delta received:', { 
@@ -763,6 +764,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         });
 
         socketService.on(AGENT_RUNTIME_EVENT.ARTIFACT_COMPLETED, (payload = {}) => {
+            if (payload.sessionId !== sessionId.value) return;
             console.log('[Agent Studio] Artifact generation completed:', { draftId: payload.finalArtifact?.draftId, versionNo: payload.finalArtifact?.versionNo });
             draft.value = normalizeAgentDraft(payload.finalArtifact || {});
             resetDraftRevision();
@@ -792,7 +794,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
                 id: `system-${Date.now()}`,
                 role: 'SYSTEM',
                 messageType: AGENT_MESSAGE_TYPE.TEXT,
-                content: '✅ 首稿生成完毕。你可以继续在对话框中圈出需要修改的段落或者补充新要求。'
+                content: '文章草稿已生成。'
             }));
         
             syncActiveSessionHistory({
@@ -803,10 +805,10 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
                 removeWhenFiltered: true
             });
         
-            notify.success('首稿已生成,可以继续优化或导入编辑器');
         });
 
         socketService.on(AGENT_RUNTIME_EVENT.ARTIFACT_FAILED, (payload = {}) => {
+            if (payload.sessionId !== sessionId.value) return;
             console.error('[Agent Studio] Artifact generation failed:', payload.message);
             draftRun.value = failArtifactRun(draftRun.value, payload.message || '生成草稿失败,请稍后重试');
             resetDraftStreamingState({ resetRuntime: false });
@@ -1200,6 +1202,32 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
     const canGenerateFirstDraft = computed(() => writingNotebook.value?.mode === 'WRITING'
         && Boolean(writingNotebook.value.planVersion) && !draft.value?.draftId);
 
+    const startDraftGeneration = async (request) => {
+        const { sessionId: targetSessionId } = request;
+        if (generatingDraft.value || targetSessionId !== sessionId.value
+            || deletingSessionId.value === targetSessionId) return false;
+        draftRun.value = startArtifactRun(draftRun.value, {
+            runId: targetSessionId,
+            sessionId: targetSessionId,
+            source: 'agent-studio',
+            statusText: '正在准备成文'
+        });
+        try {
+            const socket = await ensureSocketReady();
+            if (sessionId.value !== targetSessionId || deletingSessionId.value === targetSessionId) return false;
+            if (!socket.send(AGENT_RUNTIME_COMMAND.ARTIFACT_GENERATE, request)) {
+                throw new Error('生成通道未连接，请重试');
+            }
+            return true;
+        } catch (error) {
+            if (sessionId.value === targetSessionId) {
+                draftRun.value = failArtifactRun(draftRun.value, error.message || '首稿生成启动失败');
+                resetDraftStreamingState({ resetRuntime: false });
+            }
+            throw error;
+        }
+    };
+
     const createDraftFromSession = async (generationMode) => {
         if (generatingDraft.value) return;
         if (!sessionId.value) {
@@ -1216,48 +1244,25 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             return;
         }
 
-        draftRun.value = startArtifactRun(draftRun.value, {
-            runId: sessionId.value,
+        return startDraftGeneration({
             sessionId: sessionId.value,
-            source: 'agent-studio',
-            statusText: '正在跳转编辑器'
+            planVersion: writingNotebook.value.planVersion,
+            ...(generationMode ? { generationMode } : {})
         });
-        try {
-            saveAgentGenerationIntent({
-                sessionId: sessionId.value,
-                planVersion: writingNotebook.value.planVersion,
-                generationMode,
-                source: 'agent-studio'
-            });
-            await router.push('/text');
-        } catch (error) {
-            console.error('Failed to open editor for agent draft generation:', error);
-            draftRun.value = failArtifactRun(draftRun.value, '打开编辑器失败，请稍后重试');
-            resetDraftStreamingState({ resetRuntime: false });
-            notify.error('打开编辑器失败，请稍后重试');
-        }
     };
 
     const decideDraftTool = async (proposal, approved) => {
         const currentSessionId = sessionId.value;
         if (proposal.sessionId !== currentSessionId || deletingSessionId.value === currentSessionId) return false;
-        const handoff = await decideAgentTool({ sessionId: currentSessionId, approvalId: proposal.approvalId, approved });
+        const run = await decideAgentTool({ sessionId: currentSessionId, approvalId: proposal.approvalId, approved });
         if (sessionId.value !== currentSessionId || deletingSessionId.value === currentSessionId) return false;
         if (!approved) return true;
-        if (handoff?.sessionId !== currentSessionId || handoff.approvalId !== proposal.approvalId
-            || !saveAgentGenerationIntent(handoff)) {
+        if (run?.sessionId !== currentSessionId || run.approvalId !== proposal.approvalId || !run.planVersion) {
             throw new Error('未能准备本次首稿生成');
         }
 
-        try {
-            if (await router.push({ name: 'Write' })) {
-                throw new Error('打开编辑器失败，请重试');
-            }
-        } catch (error) {
-            clearAgentGenerationIntent();
-            throw error;
-        }
-        return true;
+        applyWritingNotebook({ mode: 'WRITING', planVersion: run.planVersion, plan: proposal.plan });
+        return startDraftGeneration(run);
     };
 
     const optimizeCurrentDraft = async (instruction, editMode = 'POLISH') => {
@@ -1523,6 +1528,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             notify.warning('请先生成一个草稿版本');
             return;
         }
+        clearAgentGenerationIntent();
         saveAgentDraftImport(finalDraft);
         await router.push('/text');
     };

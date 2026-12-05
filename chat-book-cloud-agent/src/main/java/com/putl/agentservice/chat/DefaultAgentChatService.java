@@ -213,14 +213,17 @@ public class DefaultAgentChatService implements AgentChatService {
         }
         Map<String, Object> actionPayload = null;
         ToolExecutor.DraftProposal toolProposal = null;
-        if (reply != null && AgentMessageTypeConstants.TOOL_APPROVAL.equals(reply.getMessageType())) {
+        if (reply != null && AgentMessageTypeConstants.TOOL_CALL.equals(reply.getMessageType())) {
             streamingControl.throwIfCancelled();
             var call = reply.getToolCall();
             try {
                 if (call == null || request.getInteractionResponse() != null) {
                     throw new IllegalArgumentException("无法准备首稿，请补充创作要求后重试");
                 }
-                toolProposal = tools.proposeDraft(call.name(), userId, session.getId(), writingNotebook.planVersion(), call.plan());
+                var plan = call.plan() == null ? writingNotebook.plan() : call.plan();
+                toolProposal = tools.proposeDraft(call.name(), userId, session.getId(), writingNotebook.planVersion(), plan);
+                reply = AgentAssistantMessage.builder().messageType(AgentMessageTypeConstants.TOOL_APPROVAL)
+                        .content(reply.getContent()).build();
             } catch (IllegalArgumentException ex) {
                 reply = AgentAssistantMessage.builder().messageType(AgentMessageTypeConstants.TEXT)
                         .content(ex.getMessage()).build();

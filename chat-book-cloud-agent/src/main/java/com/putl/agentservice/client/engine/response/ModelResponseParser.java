@@ -61,8 +61,8 @@ public class ModelResponseParser {
         }
         String fallback = StringUtils.hasText(previewText) ? previewText : rawText;
         if (allowConversationActions && parsed.getToolCall() != null
-                && AgentMessageTypeConstants.TOOL_APPROVAL.equalsIgnoreCase(defaultText(parsed.getMessageType()).trim())) {
-            return AgentAssistantMessage.builder().messageType(AgentMessageTypeConstants.TOOL_APPROVAL)
+                && AgentMessageTypeConstants.TOOL_CALL.equalsIgnoreCase(defaultText(parsed.getMessageType()).trim())) {
+            return AgentAssistantMessage.builder().messageType(AgentMessageTypeConstants.TOOL_CALL)
                     .content(resolveTextContent(parsed.getContent(), previewText)).toolCall(parsed.getToolCall()).build();
         }
         if (allowConversationActions && AgentMessageTypeConstants.PROJECT_CANDIDATE.equalsIgnoreCase(

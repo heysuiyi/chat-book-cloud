@@ -31,6 +31,7 @@ const mockStore = vi.hoisted(() => ({
     interruptChat: vi.fn(),
     submitInteractiveForm: vi.fn(),
     decideDraftTool: vi.fn(),
+    importDraftToEditor: vi.fn(),
     cancelProjectCandidate: vi.fn()
 }));
 
@@ -136,12 +137,23 @@ describe('ChatController', () => {
         expect(panel.text()).toContain('路线选择');
         expect(wrapper.find('.chat-body .tool-approval').exists()).toBe(false);
         expect(mockStore.decideDraftTool).not.toHaveBeenCalled();
-        const approve = panel.findAll('button').find(button => button.text() === proposal.title);
+        const approve = panel.findAll('button').find(button => button.text() === '确认生成');
         await approve.trigger('click');
         await flushPromises();
 
         expect(mockStore.decideDraftTool).toHaveBeenCalledWith(proposal, true);
-        expect(wrapper.find('.tool-approval').exists()).toBe(false);
+        expect(mockStore.importDraftToEditor).not.toHaveBeenCalled();
+        expect(wrapper.find('.open-draft').exists()).toBe(false);
+    });
+
+    it('opens the editor as a separate action for the generated draft', async () => {
+        mockStore.draft = { draftId: 24, versionNo: 1, content: '生成的正文' };
+        const wrapper = mount(ChatController);
+
+        await wrapper.get('.open-draft').trigger('click');
+
+        expect(mockStore.importDraftToEditor).toHaveBeenCalledOnce();
+        expect(mockStore.decideDraftTool).not.toHaveBeenCalled();
     });
 
     it('offers project evidence next to the composer when a draft and instruction are present', async () => {

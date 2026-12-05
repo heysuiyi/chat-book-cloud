@@ -158,7 +158,7 @@ class DefaultAgentChatServiceTest {
         when(writingPlans.snapshot(any(AgentSessionDO.class))).thenReturn(new WritingNotebook(NotebookMode.CHAT, 4, plan));
         when(modelTaskGateway.chat(any(ModelTaskContext.class), any(), any(StreamingControl.class))).thenAnswer(call -> {
             ModelTaskContext context = call.getArgument(0);
-            assertTrue(context.isCanProposeFirstDraft());
+            assertEquals(plan, context.getWritingPlan());
             String raw = "<agent_final>{\"messageType\":\"first_draft_proposal\","
                     + "\"planVersion\":99,\"sessionId\":99}</agent_final>";
             return new AiInvocationResult<>(new ModelResponseParser().parseConversation(raw), 1, 1, 1, "test");
@@ -186,7 +186,7 @@ class DefaultAgentChatServiceTest {
     void returnsTextWhenAFirstDraftProposalHasNoUsableOutline() {
         when(modelTaskGateway.chat(any(ModelTaskContext.class), any(), any(StreamingControl.class))).thenAnswer(call -> {
             ModelTaskContext context = call.getArgument(0);
-            assertFalse(context.isCanProposeFirstDraft());
+            assertNull(context.getWritingPlan());
             return new AiInvocationResult<>(AgentAssistantMessage.builder()
                     .messageType(AgentMessageTypeConstants.FIRST_DRAFT_PROPOSAL).build(), 1, 1, 1, "test");
         });
@@ -302,12 +302,16 @@ class DefaultAgentChatServiceTest {
     void deliversOnlyTheServerBoundToolApprovalInTheCompletedMessage() {
         String tool = ToolRegistry.START_ARTICLE_DRAFT;
         var plan = new WritingPlan("城市骑行", "", List.of("路线选择"), null, null, null);
+        when(writingPlans.snapshot(any(AgentSessionDO.class))).thenReturn(new WritingNotebook(NotebookMode.CHAT, 4, plan));
+        String reply = """
+                <agent_preview>可以开始创作。</agent_preview>
+                <agent_final>{"messageType":"tool_call","content":"可以开始创作。",
+                "toolCall":{"name":"start_article_draft"}}</agent_final>
+                """;
         when(modelTaskGateway.chat(any(ModelTaskContext.class), any(), any(StreamingControl.class)))
-                .thenReturn(new AiInvocationResult<>(AgentAssistantMessage.builder()
-                        .messageType(AgentMessageTypeConstants.TOOL_APPROVAL).content("可以开始创作。")
-                        .toolCall(new AgentAssistantMessage.DraftToolCall(tool, plan)).build(), 1, 1, 1, "test"));
-        when(tools.proposeDraft(tool, "u-1", 101, 0, plan))
-                .thenReturn(new ToolExecutor.DraftProposal("server-approval", tool, "打开编辑器并生成首稿", 101, plan));
+                .thenReturn(new AiInvocationResult<>(new ModelResponseParser().parseConversation(reply), 1, 1, 1, "test"));
+        when(tools.proposeDraft(tool, "u-1", 101, 4, plan))
+                .thenReturn(new ToolExecutor.DraftProposal("server-approval", tool, "生成文章草稿", 101, plan));
         var request = new AgentChatRequest();
         request.setSessionId(101);
         request.setContent("请根据上面的讨论写一篇文章");

@@ -32,7 +32,7 @@ public class ToolExecutor {
         return new DraftProposal(id, definition.name(), definition.title(), sessionId, plan);
     }
 
-    public DraftHandoff decideDraft(String userId, Integer sessionId, String id, boolean approved) {
+    public AuthorizedDraftRun decideDraft(String userId, Integer sessionId, String id, boolean approved) {
         plans.requireOwnedSession(sessionId, userId);
         var approval = approvals.decide(userId, sessionId, id, approved);
         if (!approved) {
@@ -40,7 +40,7 @@ public class ToolExecutor {
         }
         requireDraftTool(approval.tool());
         int version = plans.freezeApprovedDraftPlan(userId, sessionId, approval.baseVersion(), draftPlan(approval));
-        return new DraftHandoff(sessionId, version, id);
+        return new AuthorizedDraftRun(sessionId, version, id);
     }
 
     public boolean isApprovalAvailable(String userId, Integer sessionId, String id) {
@@ -74,6 +74,6 @@ public class ToolExecutor {
     public record DraftProposal(String approvalId, String tool, String title, Integer sessionId, WritingPlan plan) {
     }
 
-    public record DraftHandoff(Integer sessionId, int planVersion, String approvalId) {
+    public record AuthorizedDraftRun(Integer sessionId, int planVersion, String approvalId) {
     }
 }

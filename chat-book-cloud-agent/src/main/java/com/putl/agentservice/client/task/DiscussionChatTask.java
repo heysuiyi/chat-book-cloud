@@ -8,10 +8,13 @@ import com.putl.agentservice.client.engine.ModelTaskContext;
 import com.putl.agentservice.config.AgentModelProperties;
 import com.putl.agentservice.constants.PromptTemplates;
 import com.putl.agentservice.model.vo.AgentAssistantMessage;
+import com.putl.agentservice.tool.ToolRegistry;
 import org.springframework.stereotype.Component;
 
 @Component
 public class DiscussionChatTask extends AbstractModelTask<AgentAssistantMessage> {
+
+    private final ToolRegistry tools;
 
     /**
      * 构造文章对话任务
@@ -21,13 +24,16 @@ public class DiscussionChatTask extends AbstractModelTask<AgentAssistantMessage>
      * @param promptTemplateService 提示词模板服务
      * @param agentMessageAssembler 消息转换器
      * @param aiResponseParser      AI 响应解析器
+     * @param tools                 工具目录
      */
     public DiscussionChatTask(AgentModelProperties properties,
                            ModelRequestFactory requestFactory,
                            com.putl.agentservice.client.engine.request.PromptTemplateService promptTemplateService,
                            AgentMessageAssembler agentMessageAssembler,
-                           ModelResponseParser aiResponseParser) {
+                           ModelResponseParser aiResponseParser,
+                           ToolRegistry tools) {
         super(properties, requestFactory, promptTemplateService, agentMessageAssembler, aiResponseParser);
+        this.tools = tools;
     }
 
     /**
@@ -57,18 +63,17 @@ public class DiscussionChatTask extends AbstractModelTask<AgentAssistantMessage>
                 chatModel(),
                 chatMaxTokens(),
                 0.2,
-                loadTemplate(PromptTemplates.DISCUSSION_CHAT));
+                loadTemplate(PromptTemplates.DISCUSSION_CHAT) + "\n\n可用工具能力：\n" + prettyJson(tools.definitions()));
         builder.addUserMessage("当前记事本数据:\n" + prettyJson(normalizeNotebook(context.getNotebookSummary())));
         if (context.getDraftReadObservation() != null) {
             builder.addUserMessage("当前稿件读取结果，仅供本轮参考：\n" + prettyJson(context.getDraftReadObservation()));
         } else if (context.isLinkedDraft()) {
             builder.addUserMessage("当前会话已关联稿件。需要依据稿件回答时可请求读取。");
+        } else {
+            builder.addUserMessage("当前会话尚未关联工作区稿件。");
         }
         if (context.isCanProposeOutline()) {
             builder.addUserMessage("当前会话可为新文章保存或更新待确认大纲。");
-        }
-        if (context.isCanProposeFirstDraft()) {
-            builder.addUserMessage("当前会话已有可供作者确认的文章大纲，可以提出首稿。");
         }
         if (context.getWritingPlan() != null) {
             builder.addUserMessage("当前写作计划数据:\n" + prettyJson(context.getWritingPlan()));

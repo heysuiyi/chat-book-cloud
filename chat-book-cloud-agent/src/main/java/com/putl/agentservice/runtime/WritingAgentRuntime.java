@@ -75,8 +75,7 @@ public class WritingAgentRuntime {
                 .writingPlan(writingNotebook.plan())
                 .modelSelection(modelSelection)
                 .linkedDraft(linkedDraft)
-                .canProposeOutline(writingNotebook.mode() == NotebookMode.CHAT && session.getTargetDraftId() == null)
-                .canProposeFirstDraft(session.getTargetDraftId() == null && writingNotebook.hasDraftableOutline());
+                .canProposeOutline(writingNotebook.mode() == NotebookMode.CHAT && session.getTargetDraftId() == null);
         var firstReply = modelTasks.chat(context.build(), startPreview.get(), control);
         if (!requestsDraftRead(firstReply.getData())) {
             return new ChatTurn(scene, firstReply, false, null);

@@ -26,7 +26,7 @@ public class ToolApprovalController {
     }
 
     @PostMapping("/decision")
-    public CommonResult<ToolExecutor.DraftHandoff> decide(@RequestBody Decision request) {
+    public CommonResult<ToolExecutor.AuthorizedDraftRun> decide(@RequestBody Decision request) {
         return CommonResult.success(tools.decideDraft(
                 UserContext.getUserId(), request.sessionId(), request.approvalId(), request.approved()));
     }

@@ -16,7 +16,7 @@
         <p v-if="error" role="alert">{{ error }}</p>
         <div class="approval-actions">
             <UiButton :disabled="busy || checking" @click="decide(false)">继续讨论</UiButton>
-            <UiButton type="primary" :disabled="busy || checking" @click="decide(true)">{{ proposal.title }}</UiButton>
+            <UiButton type="primary" :disabled="busy || checking" @click="decide(true)">确认生成</UiButton>
         </div>
     </section>
 </template>
@@ -57,7 +57,7 @@ async function decide(approved) {
     error.value = '';
     emit('deciding', proposal.approvalId);
     try {
-        if (await store.decideDraftTool(proposal, approved)) {
+        if (await store.decideDraftTool(proposal, approved) && !approved) {
             emit('decided', proposal.approvalId);
         }
     } catch (failure) {
