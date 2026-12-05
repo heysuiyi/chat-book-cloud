@@ -100,7 +100,7 @@ public class ToolExecutor {
         }
         if (!approved) return null;
         return approvals.executeOnce(userId, sessionId, id, approval -> workspace.execute(approval.tool(), userId, sessionId,
-                JsonUtil.getObjectMapper().convertValue(approval.arguments(), WorkspaceToolActions.Arguments.class), files));
+                JsonUtil.getObjectMapper().convertValue(approval.arguments(), WorkspaceToolActions.Arguments.class), files, id));
     }
 
     public ToolResult resultForModel(String userId, Integer sessionId, String id, LongConsumer elapsedNanos) {

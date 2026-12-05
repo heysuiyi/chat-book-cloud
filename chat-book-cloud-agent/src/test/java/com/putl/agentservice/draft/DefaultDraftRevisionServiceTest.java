@@ -118,15 +118,21 @@ class DefaultDraftRevisionServiceTest {
                 CreateDraftResponse.builder().draftId(24).versionNo(6).build()));
         var edit = new PreciseDraftEdit(ORIGINAL_CLAIM, REPLACEMENT);
 
-        var result = service.preciseEdit(11, 24, 4, edit);
+        var approvalId = "0970b8ab-95b8-47a1-88d8-f18fb2314ccd";
+        var result = service.preciseEdit(11, 24, 4, edit, approvalId);
+        var replay = service.preciseEdit(11, 24, 4, edit, approvalId.substring(1));
 
         var written = ArgumentCaptor.forClass(CreateDraftVersionRequest.class);
-        verify(articles).createDraftVersion(written.capture());
+        verify(articles, times(2)).createDraftVersion(written.capture());
+        assertEquals(written.getAllValues().get(0), written.getAllValues().get(1));
+        assertEquals(approvalId, written.getValue().getConfirmationId());
+        assertEquals(7, written.getValue().getUserId());
         assertEquals(4, written.getValue().getBaseVersionNo());
         assertEquals(PREFIX + REPLACEMENT + SUFFIX, written.getValue().getContent());
         assertEquals(6, result.getCandidateVersionNo());
+        assertEquals(6, replay.getCandidateVersionNo());
         assertThrows(IllegalArgumentException.class, () -> edit.applyTo(ORIGINAL_CLAIM + ORIGINAL_CLAIM));
-        assertThrows(IllegalArgumentException.class, () -> service.preciseEdit(11, 24, 3, edit));
+        assertThrows(IllegalArgumentException.class, () -> service.preciseEdit(11, 24, 3, edit, approvalId));
         verifyNoInteractions(tasks, loop);
     }
 

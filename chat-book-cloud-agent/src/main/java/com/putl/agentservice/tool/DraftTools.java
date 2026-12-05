@@ -119,12 +119,13 @@ public class DraftTools {
                 instruction, mode, null, facts, repair, review, null, ArticleTarget.from(draft), preciseEdit);
     }
 
-    Result execute(String tool, Integer sessionId, DraftDetailDTO draft, Arguments args, List<ProjectFile> files) {
+    Result execute(String tool, Integer sessionId, DraftDetailDTO draft, Arguments args, List<ProjectFile> files,
+                   String approvalId) {
         return switch (tool) {
             case READ_DRAFT -> new Result(draft, null);
             case REVIEW_DRAFT -> new Result(drafts.reviewDraft(args.review()), null);
             case REVISE_DRAFT -> new Result(revise(sessionId, args), null);
-            case PRECISE_EDIT_DRAFT -> new Result(preciseEdit(sessionId, args), null);
+            case PRECISE_EDIT_DRAFT -> new Result(preciseEdit(sessionId, args, approvalId), null);
             case PROJECT_REVISION -> new Result(project(sessionId, args, files), null);
             case ANNOTATE_FACTS -> new Result(drafts.proposeFacts(
                     new ProposeDraftFactsRequest(sessionId, args.draftId(), args.draftVersion(), args.facts())), null);
@@ -164,8 +165,8 @@ public class DraftTools {
         return response;
     }
 
-    private Object preciseEdit(Integer sessionId, Arguments args) {
-        var response = drafts.preciseEdit(sessionId, args.draftId(), args.draftVersion(), args.preciseEdit());
+    private Object preciseEdit(Integer sessionId, Arguments args, String approvalId) {
+        var response = drafts.preciseEdit(sessionId, args.draftId(), args.draftVersion(), args.preciseEdit(), approvalId);
         adoptVersion(sessionId, args, response.getCandidateVersionNo());
         return response;
     }

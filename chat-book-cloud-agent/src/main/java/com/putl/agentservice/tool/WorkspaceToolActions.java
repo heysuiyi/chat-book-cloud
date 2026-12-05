@@ -64,7 +64,8 @@ public class WorkspaceToolActions {
         return Arguments.forDraft(notebook.planVersion(), draft);
     }
 
-    public Result execute(String tool, String userId, Integer sessionId, Arguments args, List<ProjectFile> files) {
+    public Result execute(String tool, String userId, Integer sessionId, Arguments args, List<ProjectFile> files,
+                          String approvalId) {
         var resource = registry.resourceOf(tool);
         if (resource == Resource.PLAN_DOCUMENT) {
             return planTools.execute(tool, userId, sessionId, args);
@@ -81,7 +82,7 @@ public class WorkspaceToolActions {
         }
 
         return switch (resource) {
-            case DRAFT -> draftTools.execute(tool, sessionId, draft, args, files);
+            case DRAFT -> draftTools.execute(tool, sessionId, draft, args, files, approvalId);
             case EDITOR -> editorTools.open(draft);
             case ARTICLE -> articleTools.execute(tool, draft);
             case PLAN_DOCUMENT -> throw new IllegalStateException("计划文档应由计划工具执行");

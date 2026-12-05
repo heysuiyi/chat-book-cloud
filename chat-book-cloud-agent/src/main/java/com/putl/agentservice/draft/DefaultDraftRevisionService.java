@@ -88,13 +88,21 @@ public class DefaultDraftRevisionService implements DraftRevisionService {
     }
 
     @Override
-    public DraftOptimizeResponse preciseEdit(Integer sessionId, Integer draftId, Integer baseVersionNo, PreciseDraftEdit edit) {
+    public DraftOptimizeResponse preciseEdit(Integer sessionId, Integer draftId, Integer baseVersionNo, PreciseDraftEdit edit,
+                                           String approvalId) {
+        if (!StringUtils.hasText(approvalId)) {
+            throw new IllegalArgumentException("精确改稿缺少工具审批 ID");
+        }
         DraftDetailDTO draft = requireBaseDraft(sessionId, draftId, baseVersionNo);
         var candidate = new ArticleDraftResult();
         candidate.setTitle(draft.getTitle());
         candidate.setSummary(draft.getSummary());
         candidate.setContent(edit.applyTo(draft.getContent()));
-        var saved = saveCandidate(candidateRequest(draft, candidate, "精确修改"));
+        var versionRequest = candidateRequest(draft, candidate, "精确修改");
+        // 与 Redis 审批键使用同一个 UUID 表示，候选保存后可按审批重放原版号。
+        versionRequest.setConfirmationId(UUID.fromString(approvalId).toString());
+        versionRequest.setUserId(draft.getUserId());
+        var saved = saveCandidate(versionRequest);
         return DraftOptimizeResponse.builder()
                 .draftId(saved.getDraftId())
                 .baseVersionNo(baseVersionNo)
