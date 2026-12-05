@@ -1,6 +1,7 @@
 package com.putl.agentservice.client.engine.dispatch;
 
 import com.putl.agentservice.config.ModelDispatchProperties;
+import com.putl.agentservice.client.engine.stream.StreamingCancelledException;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -37,21 +38,23 @@ public class RedisProviderPermits implements ProviderPermits {
         settings.validate();
         this.redis = redis;
         this.settings = settings;
-        this.prefix = "chatbook:agent-dispatch:{" + settings.getRedisScope() + "}:";
+        this.prefix = RedisDispatchKeys.prefix(settings.getRedisScope());
         this.renewal = Executors.newScheduledThreadPool(2, work -> new Thread(work, "agent-permit-maintenance"));
         renewal.scheduleWithFixedDelay(this::renewLeases, settings.getRenewalMs(), settings.getRenewalMs(), TimeUnit.MILLISECONDS);
         renewal.scheduleWithFixedDelay(this::cancelExpired, settings.getRenewalMs(), settings.getRenewalMs(), TimeUnit.MILLISECONDS);
     }
 
     @Override
-    public Optional<Lease> tryAcquire(List<String> providers, Runnable onLost) {
+    public Optional<Lease> tryAcquire(List<String> providers, String cancellationKey, Runnable onLost) {
         if (providers.isEmpty()) return Optional.empty();
         String token = UUID.randomUUID().toString();
         List<String> keys = new ArrayList<>();
         keys.add(prefix + "limits");
+        keys.add(cancellationKey == null ? prefix + "no-cancellation" : cancellationKey);
         List<String> args = new ArrayList<>();
         args.add(token);
         args.add(Long.toString(settings.getLeaseMs()));
+        args.add(cancellationKey == null ? "0" : "1");
         for (String provider : providers) {
             keys.add(prefix + "permits:" + provider);
             args.add(Integer.toString(settings.limitFor(provider)));
@@ -63,6 +66,7 @@ public class RedisProviderPermits implements ProviderPermits {
         } catch (DataAccessException ex) {
             throw new ModelDispatchException(MODEL_EXECUTOR_UNAVAILABLE);
         }
+        if (Long.valueOf(-2).equals(result)) throw new StreamingCancelledException();
         if (result == null || result < 0 || result > providers.size()) {
             log.warn("Redis model permit admission failed. scope={}, providers={}, result={}",
                     settings.getRedisScope(), providers, result);
@@ -70,7 +74,7 @@ public class RedisProviderPermits implements ProviderPermits {
         }
         if (result == 0) return Optional.empty();
         int index = result.intValue();
-        var lease = new RedisLease(providers.get(index - 1), keys.get(index), token, validUntil, onLost);
+        var lease = new RedisLease(providers.get(index - 1), keys.get(index + 1), token, validUntil, onLost);
         leases.put(token, lease);
         return Optional.of(lease);
     }

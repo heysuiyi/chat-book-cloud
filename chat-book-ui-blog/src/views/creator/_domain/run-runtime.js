@@ -19,12 +19,14 @@ export const AGENT_RUNTIME_EVENT = Object.freeze({
     MESSAGE_COMPLETED: 'message.completed',
     MESSAGE_FAILED: 'message.failed',
     MESSAGE_STOPPED: 'message.stopped',
+    MESSAGE_STOP_FAILED: 'message.stop_failed',
     ARTIFACT_STARTED: 'artifact.started',
     ARTIFACT_DELTA: 'artifact.delta',
     ARTIFACT_STATUS: 'artifact.status',
     ARTIFACT_COMPLETED: 'artifact.completed',
     ARTIFACT_FAILED: 'artifact.failed',
-    ARTIFACT_STOPPED: 'artifact.stopped'
+    ARTIFACT_STOPPED: 'artifact.stopped',
+    ARTIFACT_STOP_FAILED: 'artifact.stop_failed'
 });
 
 function toPreviewParts(previewText = '') {

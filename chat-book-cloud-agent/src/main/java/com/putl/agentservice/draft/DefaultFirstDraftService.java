@@ -2,6 +2,7 @@ package com.putl.agentservice.draft;
 
 import com.putl.agentservice.client.engine.dispatch.ModelDispatchException;
 import com.putl.agentservice.client.engine.dispatch.ModelDispatchPayloads;
+import com.putl.agentservice.client.engine.stream.DistributedRunCancellation;
 import java.util.concurrent.RejectedExecutionException;
 
 import com.putl.agentservice.notebook.WritingPlanService;
@@ -57,6 +58,7 @@ public class DefaultFirstDraftService implements FirstDraftService {
     private final DraftGenerationRegistry activeDraftGenerationRegistry;
     private final SectionalFirstDraft sectionalFirstDraft;
     private final Executor agentChatStreamExecutor;
+    private final DistributedRunCancellation cancellations;
 
     public DefaultFirstDraftService(WritingPlanService writingPlans,
                                       WritingAgentRuntime runtime,
@@ -66,7 +68,8 @@ public class DefaultFirstDraftService implements FirstDraftService {
                                       DraftGenerationRegistry activeDraftGenerationRegistry,
                                       SectionalFirstDraft sectionalFirstDraft,
                                       ToolExecutor tools,
-                                      @Qualifier("agentChatStreamExecutor") Executor agentChatStreamExecutor) {
+                                      @Qualifier("agentChatStreamExecutor") Executor agentChatStreamExecutor,
+                                      DistributedRunCancellation cancellations) {
         this.writingPlans = writingPlans;
         this.tools = tools;
         this.runtime = runtime;
@@ -76,6 +79,7 @@ public class DefaultFirstDraftService implements FirstDraftService {
         this.activeDraftGenerationRegistry = activeDraftGenerationRegistry;
         this.sectionalFirstDraft = sectionalFirstDraft;
         this.agentChatStreamExecutor = agentChatStreamExecutor;
+        this.cancellations = cancellations;
     }
 
     @Override
@@ -124,23 +128,31 @@ public class DefaultFirstDraftService implements FirstDraftService {
     @Override
     public void cancelDraftGenerationByWebSocket(String userId, GenerateDraftRequest request) {
         Integer sessionId = request == null ? null : request.getSessionId();
+        String requestId = request == null ? null : request.getRequestId();
+        boolean delivered = true;
+        try {
+            cancellations.stop(DistributedRunCancellation.Kind.DRAFT, userId, sessionId, requestId);
+        } catch (ModelDispatchException ex) {
+            delivered = false;
+        }
         DraftGenerationRegistry.DraftGenerationHandle handle = activeDraftGenerationRegistry.cancel(
                 userId,
                 sessionId,
-                request == null ? null : request.getRequestId(),
+                requestId,
                 "User requested stop");
         log.info("Agent draft generation stop requested. sessionId={}, userId={}, activeTaskFound={}",
                 sessionId, userId, handle != null);
-        send(userId, AgentStreamEventConstants.ARTIFACT_STOPPED, ModelDispatchPayloads.correlate(
-                payload(sessionId, "statusText", "已停止生成，你可以直接接管正文"),
-                request == null ? null : request.getRequestId()));
+        if (delivered || handle != null) sendStopped(userId, sessionId, requestId);
+        else send(userId, AgentStreamEventConstants.ARTIFACT_STOP_FAILED, ModelDispatchPayloads.correlate(
+                payload(sessionId, "message", "暂时无法确认停止生成，请重试"), requestId));
     }
 
     private void doGenerateDraftByWebSocket(DraftGenerationRegistry.DraftGenerationHandle handle,
                                             GenerateDraftRequest request) {
         Integer sessionId = request == null ? null : request.getSessionId();
         Thread executionThread = Thread.currentThread();
-        try (var registration = handle.subscribeCancellation(executionThread::interrupt)) {
+        try (var registration = handle.subscribeCancellation(executionThread::interrupt);
+             var watch = cancellations.watch(DistributedRunCancellation.Kind.DRAFT, handle)) {
             handle.throwIfCancelled();
             log.info("Starting agent draft generation. sessionId={}, userId={}", sessionId, handle.getUserId());
             sendIfActive(handle, AgentStreamEventConstants.ARTIFACT_STARTED, payload(sessionId, "statusText", "正在准备写作素材..."));
@@ -179,6 +191,9 @@ public class DefaultFirstDraftService implements FirstDraftService {
         } catch (StreamingCancelledException ex) {
             log.info("Agent draft generation cancelled. sessionId={}, userId={}, reason={}",
                     sessionId, handle.getUserId(), defaultText(handle.getCancelReason(), "cancelled"));
+            if (handle.getRequestId() != null && activeDraftGenerationRegistry.isCurrent(handle)) {
+                sendStopped(handle.getUserId(), sessionId, handle.getRequestId());
+            }
         } catch (Exception ex) {
             if (handle.isCancelled()) {
                 log.info("Agent draft generation finished after cancellation. sessionId={}, userId={}, reason={}",
@@ -359,6 +374,11 @@ public class DefaultFirstDraftService implements FirstDraftService {
             return;
         }
         messagePublisher.sendToUser(userId, WebSocketResult.of(type, payload));
+    }
+
+    private void sendStopped(String userId, Integer sessionId, String requestId) {
+        send(userId, AgentStreamEventConstants.ARTIFACT_STOPPED, ModelDispatchPayloads.correlate(
+                payload(sessionId, "statusText", "已停止生成，你可以直接接管正文"), requestId));
     }
 
     private void sendIfActive(DraftGenerationRegistry.DraftGenerationHandle handle,

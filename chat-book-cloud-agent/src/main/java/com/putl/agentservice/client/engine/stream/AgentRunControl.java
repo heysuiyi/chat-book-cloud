@@ -12,6 +12,7 @@ public class AgentRunControl implements StreamingControl {
     private final String requestId;
     private final List<Runnable> callbacks = new ArrayList<>();
     private volatile String cancelReason;
+    private volatile String remoteCancellationKey;
     private volatile Consumer<ModelDispatchStatus> observer = ignored -> {};
 
     public AgentRunControl(String userId, Integer sessionId, String requestId) {
@@ -41,6 +42,15 @@ public class AgentRunControl implements StreamingControl {
     @Override
     public String dispatchOwner() {
         return userId;
+    }
+
+    void watchRemoteCancellation(String key) {
+        remoteCancellationKey = key;
+    }
+
+    @Override
+    public String remoteCancellationKey() {
+        return remoteCancellationKey;
     }
 
     public boolean cancel(String reason) {

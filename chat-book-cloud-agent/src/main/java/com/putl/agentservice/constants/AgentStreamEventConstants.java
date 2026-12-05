@@ -13,6 +13,7 @@ public final class AgentStreamEventConstants {
     public static final String MESSAGE_COMPLETED = "message.completed";
     public static final String MESSAGE_FAILED = "message.failed";
     public static final String MESSAGE_STOPPED = "message.stopped";
+    public static final String MESSAGE_STOP_FAILED = "message.stop_failed";
 
     public static final String ARTIFACT_GENERATE = "artifact.generate";
     public static final String ARTIFACT_STARTED = "artifact.started";
@@ -21,5 +22,6 @@ public final class AgentStreamEventConstants {
     public static final String ARTIFACT_COMPLETED = "artifact.completed";
     public static final String ARTIFACT_FAILED = "artifact.failed";
     public static final String ARTIFACT_STOPPED = "artifact.stopped";
+    public static final String ARTIFACT_STOP_FAILED = "artifact.stop_failed";
     public static final String ARTIFACT_STOP = "artifact.stop";
 }

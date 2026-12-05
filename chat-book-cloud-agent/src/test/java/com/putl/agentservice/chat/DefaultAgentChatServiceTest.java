@@ -120,7 +120,7 @@ class DefaultAgentChatServiceTest {
                 new ChatStreamRegistry(),
                 messagePublisher,
                 tools,
-                directExecutor);
+                directExecutor, org.mockito.Mockito.mock(com.putl.agentservice.client.engine.stream.DistributedRunCancellation.class));
 
         when(agentConversationWindowService.getRecentMessages(anyInt())).thenReturn(new ArrayList<AgentMessageDO>());
         when(agentConversationWindowService.appendMessage(anyInt(), anyList(), any(AgentMessageDO.class))).thenAnswer(invocation -> {

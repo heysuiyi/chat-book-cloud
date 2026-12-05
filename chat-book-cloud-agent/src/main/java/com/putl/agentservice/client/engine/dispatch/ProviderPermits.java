@@ -5,7 +5,11 @@ import java.util.Optional;
 
 /** Selects and acquires one provider's capacity in the same operation. */
 public interface ProviderPermits {
-    Optional<Lease> tryAcquire(List<String> providers, Runnable onLost);
+    Optional<Lease> tryAcquire(List<String> providers, String cancellationKey, Runnable onLost);
+
+    default Optional<Lease> tryAcquire(List<String> providers, Runnable onLost) {
+        return tryAcquire(providers, null, onLost);
+    }
 
     interface Lease extends AutoCloseable {
         String providerId();

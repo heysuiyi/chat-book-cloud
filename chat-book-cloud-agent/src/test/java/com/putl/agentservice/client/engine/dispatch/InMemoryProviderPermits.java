@@ -18,7 +18,7 @@ public class InMemoryProviderPermits implements ProviderPermits {
     }
 
     @Override
-    public synchronized Optional<Lease> tryAcquire(List<String> providers, Runnable onLost) {
+    public synchronized Optional<Lease> tryAcquire(List<String> providers, String cancellationKey, Runnable onLost) {
         return providers.stream().filter(provider -> remaining(provider) > 0)
                 .max(Comparator.comparingInt(this::remaining)).map(this::grant);
     }

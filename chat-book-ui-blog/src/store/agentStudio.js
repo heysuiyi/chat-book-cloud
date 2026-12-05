@@ -751,6 +751,12 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             stopStreamingMessage(payload.statusText || '已停止回复，你可以修改后重新发送');
         });
 
+        socketService.on(AGENT_RUNTIME_EVENT.MESSAGE_STOP_FAILED, (payload = {}) => {
+            if (!chatEventMatches(payload) || !chatting.value) return;
+            interruptingChat.value = false;
+            notify.error(payload.message || '暂时无法确认停止回复，请重试');
+        });
+
         socketService.on(AGENT_RUNTIME_EVENT.ARTIFACT_STARTED, (payload = {}) => {
             if (!draftEventMatches(payload) || interruptingDraft.value) return;
             console.log('[Agent Studio] Artifact generation started:', payload);
@@ -858,6 +864,12 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             interruptingDraft.value = false;
             draftRun.value = stopArtifactRun(draftRun.value, payload.statusText || '已停止生成');
             resetDraftStreamingState({ resetRuntime: false });
+        });
+
+        socketService.on(AGENT_RUNTIME_EVENT.ARTIFACT_STOP_FAILED, (payload = {}) => {
+            if (!draftEventMatches(payload) || !generatingDraft.value) return;
+            interruptingDraft.value = false;
+            notify.error(payload.message || '暂时无法确认停止生成，请重试');
         });
 
         socketService.onClose(() => {

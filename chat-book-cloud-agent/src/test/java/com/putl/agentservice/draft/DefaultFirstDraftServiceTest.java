@@ -144,7 +144,8 @@ class DefaultFirstDraftServiceTest {
                         checkpointRows.putIfAbsent(key, draft);
                     }
                 }, new SectionContentReview(sectionEngine, evidenceTask)),
-                tools, directExecutor);
+                tools, directExecutor,
+                org.mockito.Mockito.mock(com.putl.agentservice.client.engine.stream.DistributedRunCancellation.class));
 
         org.mockito.Mockito.lenient().when(sectionEngine.execute(eq(evidenceTask), any(ModelTaskContext.class), isNull(), any()))
                 .thenReturn(new AiInvocationResult<>(new Assessment(List.of(), true, "覆盖节目标"), 1, 1, 1, "test"));

@@ -60,7 +60,8 @@ public class ModelCallScheduler implements AutoCloseable {
     public <T> T execute(List<Candidate<T>> candidates, boolean automatic, String owner, StreamingControl control, long deadline) {
         if (candidates.isEmpty()) throw new ModelDispatchException(MODEL_ROUTE_UNAVAILABLE);
         if (!automatic && candidates.size() != 1) throw new IllegalArgumentException("固定模型只能有一个候选");
-        var call = new WaitingCall<>(List.copyOf(candidates), automatic ? null : candidates.get(0).providerId(), owner, deadline);
+        var call = new WaitingCall<>(List.copyOf(candidates), automatic ? null : candidates.get(0).providerId(),
+                owner, deadline, control.remoteCancellationKey());
         try (var registration = control.subscribeCancellation(() -> cancel(call))) {
             Admission<T> granted = awaitAdmission(call, control);
             return executeGranted(call, granted, control);
@@ -122,6 +123,9 @@ public class ModelCallScheduler implements AutoCloseable {
             } else {
                 try {
                     if (tryGrant(call, fullProviders)) pending.remove();
+                } catch (StreamingCancelledException ex) {
+                    pending.remove();
+                    call.admission.completeExceptionally(ex);
                 } catch (ModelDispatchException ex) {
                     failQueue(ex);
                     return;
@@ -137,11 +141,12 @@ public class ModelCallScheduler implements AutoCloseable {
     }
 
     private <T> boolean tryGrant(WaitingCall<T> call, Set<String> fullProviders) {
+        call.cancellation.throwIfCancelled();
         if (admitted.size() >= limits.getWorkers()) return false;
         var providers = call.candidates.stream().map(Candidate::providerId).distinct()
                 .filter(provider -> !fullProviders.contains(provider)).toList();
         if (providers.isEmpty()) return false;
-        var lease = permits.tryAcquire(providers, call::losePermit);
+        var lease = permits.tryAcquire(providers, call.cancellationKey, call::losePermit);
         if (lease.isEmpty()) {
             fullProviders.addAll(providers);
             return false;
@@ -262,13 +267,16 @@ public class ModelCallScheduler implements AutoCloseable {
         private final InvocationCancellation cancellation = new InvocationCancellation();
         private final CompletableFuture<Admission<T>> admission = new CompletableFuture<>();
         private final long deadlineNanos;
+        private final String cancellationKey;
         private volatile boolean permitLost;
 
-        private WaitingCall(List<Candidate<T>> candidates, String fixedProvider, String owner, long deadlineNanos) {
+        private WaitingCall(List<Candidate<T>> candidates, String fixedProvider, String owner,
+                            long deadlineNanos, String cancellationKey) {
             this.candidates = candidates;
             this.fixedProvider = fixedProvider;
             this.owner = owner;
             this.deadlineNanos = deadlineNanos;
+            this.cancellationKey = cancellationKey;
         }
 
         private void losePermit() {

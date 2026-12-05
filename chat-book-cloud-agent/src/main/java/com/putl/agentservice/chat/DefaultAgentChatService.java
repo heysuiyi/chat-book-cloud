@@ -3,6 +3,7 @@ package com.putl.agentservice.chat;
 import com.putl.agentservice.client.engine.dispatch.ModelDispatchException;
 import com.putl.agentservice.client.engine.dispatch.ModelDispatchPayloads;
 import com.putl.agentservice.client.engine.stream.AgentRunControl;
+import com.putl.agentservice.client.engine.stream.DistributedRunCancellation;
 import java.util.concurrent.RejectedExecutionException;
 
 import com.putl.agentservice.tool.ToolExecutor;
@@ -76,6 +77,7 @@ public class DefaultAgentChatService implements AgentChatService {
     private final MessagePublisher messagePublisher;
     private final ChatStreamRegistry activeChatStreamingRegistry;
     private final ToolExecutor tools;
+    private final DistributedRunCancellation cancellations;
 
     public DefaultAgentChatService(AgentMessageMapper agentMessageMapper,
                                         WritingPlanService writingPlans,
@@ -87,7 +89,8 @@ public class DefaultAgentChatService implements AgentChatService {
                                         ChatStreamRegistry activeChatStreamingRegistry,
                                         MessagePublisher messagePublisher,
                                         ToolExecutor tools,
-                                        @Qualifier("agentChatStreamExecutor") Executor agentChatStreamExecutor) {
+                                        @Qualifier("agentChatStreamExecutor") Executor agentChatStreamExecutor,
+                                        DistributedRunCancellation cancellations) {
         this.agentMessageMapper = agentMessageMapper;
         this.writingPlans = writingPlans;
         this.runtime = runtime;
@@ -99,6 +102,7 @@ public class DefaultAgentChatService implements AgentChatService {
         this.messagePublisher = messagePublisher;
         this.tools = tools;
         this.agentChatStreamExecutor = agentChatStreamExecutor;
+        this.cancellations = cancellations;
     }
 
     @Override
@@ -160,17 +164,24 @@ public class DefaultAgentChatService implements AgentChatService {
     @Override
     public void cancelChatByWebSocket(String userId, AgentChatRequest request) {
         Integer sessionId = request == null ? null : request.getSessionId();
+        String requestId = request == null ? null : request.getRequestId();
+        boolean delivered = true;
+        try {
+            cancellations.stop(DistributedRunCancellation.Kind.CHAT, userId, sessionId, requestId);
+        } catch (ModelDispatchException ex) {
+            delivered = false;
+        }
         ChatStreamRegistry.ChatStreamingHandle handle = activeChatStreamingRegistry.cancel(
                 userId,
                 sessionId,
-                request == null ? null : request.getRequestId(),
+                requestId,
                 "User requested stop");
         log.info("Agent chat stop requested. sessionId={}, userId={}, activeTaskFound={}",
                 sessionId, userId, handle != null);
-        if (request != null && request.getRequestId() != null) {
-            sendChatEvent(userId, AgentStreamEventConstants.MESSAGE_STOPPED,
-                    payload(sessionId, "statusText", "已停止回复，你可以修改后重新发送"), request.getRequestId());
-        }
+        if (requestId == null) return;
+        if (delivered || handle != null) sendStopped(userId, sessionId, requestId);
+        else sendChatEvent(userId, AgentStreamEventConstants.MESSAGE_STOP_FAILED,
+                payload(sessionId, "message", "暂时无法确认停止回复，请重试"), requestId);
     }
 
     private ChatExecutionResult executeChat(String userId, AgentChatRequest request,
@@ -298,7 +309,7 @@ public class DefaultAgentChatService implements AgentChatService {
     }
 
     private void doChatStream(String userId, AgentChatRequest request, SseEmitter emitter, AgentRunControl control) {
-        try {
+        try (var watch = cancellations.watch(DistributedRunCancellation.Kind.CHAT, control)) {
             control.throwIfCancelled();
             sendEvent(emitter, AgentStreamEventConstants.MESSAGE_STARTED,
                     ModelDispatchPayloads.correlate(startPayload(control.getSessionId()), control.getRequestId()));
@@ -323,7 +334,7 @@ public class DefaultAgentChatService implements AgentChatService {
     private void doChatWebSocket(ChatStreamRegistry.ChatStreamingHandle handle, AgentChatRequest request) {
         Integer sessionId = handle.getSessionId();
         String userId = handle.getUserId();
-        try {
+        try (var watch = cancellations.watch(DistributedRunCancellation.Kind.CHAT, handle)) {
             handle.throwIfCancelled();
             sendActive(handle, AgentStreamEventConstants.MESSAGE_STARTED, startPayload(sessionId));
             StreamingChatPreviewState previewState = new StreamingChatPreviewState();
@@ -334,9 +345,8 @@ public class DefaultAgentChatService implements AgentChatService {
         } catch (StreamingCancelledException ex) {
             log.info("Agent chat cancelled. sessionId={}, userId={}, reason={}",
                     sessionId, userId, defaultText(handle.getCancelReason(), "cancelled"));
-            if (handle.getRequestId() == null) {
-                sendChatEvent(userId, AgentStreamEventConstants.MESSAGE_STOPPED,
-                        payload(sessionId, "statusText", "已停止回复，你可以修改后重新发送"), null);
+            if (handle.getRequestId() == null || activeChatStreamingRegistry.isCurrent(handle)) {
+                sendStopped(userId, sessionId, handle.getRequestId());
             }
         } catch (Exception ex) {
             sendActive(handle, AgentStreamEventConstants.MESSAGE_FAILED, errorPayload(request, ex));
@@ -516,6 +526,11 @@ public class DefaultAgentChatService implements AgentChatService {
 
     private void sendChatEvent(String userId, String event, Map<String, Object> payload, String requestId) {
         messagePublisher.sendToUser(userId, WebSocketResult.of(event, ModelDispatchPayloads.correlate(payload, requestId)));
+    }
+
+    private void sendStopped(String userId, Integer sessionId, String requestId) {
+        sendChatEvent(userId, AgentStreamEventConstants.MESSAGE_STOPPED,
+                payload(sessionId, "statusText", "已停止回复，你可以修改后重新发送"), requestId);
     }
 
     private Map<String, Object> donePayload(AgentChatRequest request, ChatExecutionResult result) {

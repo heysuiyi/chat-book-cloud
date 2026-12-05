@@ -36,6 +36,10 @@ public interface StreamingControl {
         return null;
     }
 
+    default String remoteCancellationKey() {
+        return null;
+    }
+
     interface CancellationRegistration extends AutoCloseable {
         @Override
         void close();

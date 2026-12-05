@@ -526,6 +526,8 @@ Agent 通过 MySQL 版本对账刷新目录，每次模型调用前也会核对�
 
 许可默认每 5 秒续租，租期 30 秒。续租失败时 Agent 尝试中止上游流，并停止分发新的调用，直到 Redis 可用。实例崩溃后的回收取决于租约，到期回收只恢复 Agent 侧许可。Redis 主节点丢失许可数据或上游没有及时中止时，许可数与厂商侧在途连接可能短暂不一致。
 
+WebSocket 停止指令带请求 ID。任一 Agent 接收停止指令后写入 Redis，原实例据此取消队列或中止在途流。Redis 在发放许可时也检查停止标记，防止原实例还没收到停止消息时派发已取消的排队请求。旧客户端省略请求 ID 时仍支持同一实例内停止。
+
 
 - Agent 服务使用独立数据库 `chat_book_agent`
 - Prompt 模板位于 `chat-book-cloud-agent/src/main/resources/prompts/`
