@@ -1,0 +1,25 @@
+# 前端维护指南
+
+## 应用入口与布局
+
+| 应用 | 样式入口与主题 | 工作台布局 |
+| --- | --- | --- |
+| 用户端 | [全局样式](../chat-book-ui-blog/src/styles/index.css)、[基础样式](../chat-book-ui-blog/src/styles/base.css)、[变量](../chat-book-ui-blog/src/styles/variables.css)、[站点主题](../chat-book-ui-blog/src/styles/themes/site) | [BlogLayout](../chat-book-ui-blog/src/layouts/BlogLayout.vue)、[WorkspaceNavigation](../chat-book-ui-blog/src/layouts/WorkspaceNavigation.vue) |
+| 管理后台 | [全局样式](../chat-book-ui-admin/src/styles/index.css)、[主题变量和预设](../chat-book-ui-admin/src/theme/styles/index.css)、[工作台样式](../chat-book-ui-admin/src/styles/workspace.css) | [AdminLayout](../chat-book-ui-admin/src/layouts/AdminLayout.vue)、[AdminSidebar](../chat-book-ui-admin/src/layouts/AdminSidebar.vue)、[导航配置](../chat-book-ui-admin/src/data/admin-config.ts) |
+
+应用框架放在 `src/layouts`。布局管理页头、导航和路由内容的边界，页面管理各自的业务内容。管理端导航分组和路径在导航配置维护，侧栏负责移动菜单的开关和焦点。
+
+每个路由界面保留一个主要内容区域。工作台的主要内容由布局提供，独立登录页自行提供。工作台首个键盘焦点是「跳到主要内容」，激活后直接聚焦内容区域，保留当前路由的筛选参数和锚点。后台窄屏菜单打开时，可以用 Escape 收起并返回菜单按钮。
+
+## 样式与组件
+
+页面优先使用各端主题已有的语义变量，例如主色、文字、背景、边框和圆角。用户端文章正文另有[阅读主题](../chat-book-ui-blog/src/styles/content-theme.css)。修改全局样式时，同时检查站点主题和文章主题下的可读性。
+
+用户端的[基础组件](../chat-book-ui-blog/src/components/ui)提供按钮、输入、弹层等原语。管理端的[共享组件](../chat-book-ui-admin/src/components/shared)提供分页、确认框和请求状态。复用时统一语义和交互，保留页面自身的文案、业务状态和事件处理。只有单一页面引用的业务组件与页面放在一起。
+
+## 验证与历史清理
+
+- 用户端在 `chat-book-ui-blog` 运行 `npm run build` 和 `npm exec -- vitest run`。
+- 管理后台在 `chat-book-ui-admin` 运行 `npm run build`，该命令包含 TypeScript 类型检查。
+- 检查布局时，从页面起点按 Tab，再按 Enter，确认焦点到达正文。后台窄屏再检查菜单展开、Escape 关闭和切换路由后的收起状态。
+- 第一轮移除了已无引用的后台示例数据、用户端旧路径迁移脚本和 Vite 模板图标。删除类似文件前，核对导出名称、路由、构建入口、部署配置和动态引用。

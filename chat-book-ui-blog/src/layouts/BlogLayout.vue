@@ -1,12 +1,13 @@
 <template>
     <div class="app-layout">
+        <a class="workspace-skip" href="#workspace-main" @click.prevent="mainContent?.focus()">跳到主要内容</a>
         <WorkspaceNavigation ref="navigation" />
         <div class="workspace-content">
-            <div class="workspace-view">
+            <main id="workspace-main" ref="mainContent" class="workspace-view" tabindex="-1">
                 <RouterView v-slot="{ Component }">
                     <component :is="Component" class="route-view" />
                 </RouterView>
-            </div>
+            </main>
             <SiteFooter v-if="route.meta.showFooter !== false" class="layout-footer" />
         </div>
     </div>
@@ -20,6 +21,7 @@ import WorkspaceNavigation from './WorkspaceNavigation.vue';
 
 const route = useRoute();
 const navigation = ref(null);
+const mainContent = ref(null);
 provide('workspaceMobilePanel', {
     open: () => navigation.value?.openMobilePanel(),
     close: () => navigation.value?.closeMobilePanel()

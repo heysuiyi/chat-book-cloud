@@ -1,5 +1,5 @@
 <template>
-    <div class="c-auth-page">
+    <main class="c-auth-page">
         <div class="c-auth-page__background">
             <div class="c-auth-page__shape c-auth-page__shape--violet"></div>
             <div class="c-auth-page__shape c-auth-page__shape--cyan"></div>
@@ -179,7 +179,7 @@
                 </div>
             </div>
         </div>
-    </div>
+    </main>
 </template>
 
 <script setup>

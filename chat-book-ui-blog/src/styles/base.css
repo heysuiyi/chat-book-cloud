@@ -18,6 +18,24 @@ a, button, .clickable {
     transition: var(--transition-fast);
 }
 
+.workspace-skip {
+    position: fixed;
+    z-index: var(--z-index-popover);
+    inset: var(--space-2) auto auto var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    transform: translateY(-150%);
+    border-radius: var(--border-radius-base);
+    color: var(--on-accent-color);
+    background: var(--color-primary);
+    text-decoration: none;
+}
+
+.workspace-skip:focus {
+    transform: none;
+    outline: var(--focus-ring-width) solid var(--color-primary);
+    outline-offset: 3px;
+}
+
 /* Glassmorphism utility */
 .glass-effect {
     background: var(--bg-color-glass);

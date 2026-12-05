@@ -13,9 +13,9 @@
                     @handleFollow="handleFollow" @handleAiChat="handleAiChat"
                     @openDefaultPanel="openDefaultPanel" />
 
-                <main ref="contentRef" class="article-content">
+                <div ref="contentRef" class="article-content">
                     <RichTextViewer :html="articleHtml" variant="article" :theme="articleTheme" as="article" />
-                </main>
+                </div>
 
                 <footer v-if="article.title" class="article-end">
                     <ArticleTagCard v-if="article.authorTags?.length" :article-id="articleId"
