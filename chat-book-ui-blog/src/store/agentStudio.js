@@ -51,6 +51,7 @@ import {
     AGENT_RUN_KIND,
     AGENT_RUN_STATUS,
     AGENT_RUNTIME_EVENT,
+    applyModelDispatch,
     appendArtifactDelta,
     appendMessagePreviewDelta,
     completeArtifactRun,
@@ -58,6 +59,8 @@ import {
     createRunRuntime,
     failArtifactRun,
     failMessageRun,
+    isActiveRun,
+    matchesRunRequest,
     resetRunRuntime,
     startArtifactRun,
     startMessageRun,
@@ -70,6 +73,10 @@ import router from '@/router/index.js';
 const DEFAULT_SESSION_TITLE = '新的 AI 创作会话';
 const DEFAULT_HISTORY_PAGE_SIZE = 12;
 const CHAT_PREVIEW_SETTLE_DELAY_MS = 360;
+
+function createRequestId() {
+    return globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
 
 const SCENE_LABELS = Object.freeze({
     [AGENT_SCENE_TYPE.DISCUSS]: '讨论共创',
@@ -317,13 +324,17 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
     const pendingDraftVersion = computed(() => candidateDraft.value?.versionNo ?? null);
     const hasSessionHistory = computed(() => sessionHistory.value.length > 0);
     const hasMoreSessionHistory = computed(() => sessionHistory.value.length < sessionHistoryTotal.value);
-    const chatting = computed(() => chatRun.value.status === AGENT_RUN_STATUS.RUNNING);
-    const generatingDraft = computed(() => draftRun.value.status === AGENT_RUN_STATUS.RUNNING);
+    const chatting = computed(() => isActiveRun(chatRun.value));
+    const generatingDraft = computed(() => isActiveRun(draftRun.value));
+    const interruptingDraft = ref(false);
+    const chatStreamingStatusText = computed(() => chatRun.value.statusText || '');
     const draftStreamingStatusText = computed(() => draftRun.value.statusText || '');
 
     const sessionStatusLabel = computed(() => {
         if (loadingSession.value) return '正在恢复';
         if (interruptingChat.value) return '正在停止回复';
+        if (chatRun.value.status === AGENT_RUN_STATUS.QUEUED) return chatStreamingStatusText.value;
+        if (draftRun.value.status === AGENT_RUN_STATUS.QUEUED) return draftStreamingStatusText.value;
         if (chatting.value && chatPreviewSettled.value) return '正在同步结果';
         if (chatting.value) return `${currentSceneLabel.value}中`;
         if (chatRun.value.status === AGENT_RUN_STATUS.STOPPED) return '已停止回复';
@@ -663,9 +674,15 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
 
         closingSocket = false;
         socketService = new SocketService(resolveAgentSocketUrl(), getAccessToken());
+        const chatEventMatches = (payload) => (payload.sessionId == null || payload.sessionId === sessionId.value)
+            && matchesRunRequest(chatRun.value, payload);
+        const draftEventMatches = (payload) => payload.sessionId === sessionId.value
+            && matchesRunRequest(draftRun.value, payload);
+        const providerLabel = (payload) => modelPreferences.providers.find(provider => provider.id === payload.providerId)?.label
+            || payload.providerId;
 
         socketService.on(AGENT_RUNTIME_EVENT.MESSAGE_STARTED, (payload = {}) => {
-            if (payload.sessionId != null && payload.sessionId !== sessionId.value) return;
+            if (!chatEventMatches(payload)) return;
             console.log('[Agent Studio] Message started:', payload);
             chatRun.value = startMessageRun(chatRun.value, {
                 runId: chatRun.value.runId ?? getStreamingAssistantMessageId(),
@@ -675,8 +692,13 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             });
         });
 
+        socketService.on(AGENT_RUNTIME_EVENT.MESSAGE_STATUS, (payload = {}) => {
+            if (!chatEventMatches(payload) || interruptingChat.value) return;
+            chatRun.value = applyModelDispatch(chatRun.value, payload, providerLabel(payload));
+        });
+
         socketService.on(AGENT_RUNTIME_EVENT.MESSAGE_DELTA, (payload = {}) => {
-            if (payload.sessionId != null && payload.sessionId !== sessionId.value) return;
+            if (!chatEventMatches(payload)) return;
             const streamingAssistantMessageId = getStreamingAssistantMessageId();
             if (!streamingAssistantMessageId || typeof payload.delta !== 'string') return;
             const messageIndex = findMessageIndex(streamingAssistantMessageId);
@@ -686,7 +708,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         });
 
         socketService.on(AGENT_RUNTIME_EVENT.MESSAGE_COMPLETED, (payload = {}) => {
-            if (payload.sessionId != null && payload.sessionId !== sessionId.value) return;
+            if (!chatEventMatches(payload)) return;
             console.log('[Agent Studio] Message completed:', {
                 newTime: new Date().toISOString(),
                 currentScene: payload.currentScene,
@@ -715,7 +737,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         });
 
         socketService.on(AGENT_RUNTIME_EVENT.MESSAGE_FAILED, (payload = {}) => {
-            if (payload.sessionId != null && payload.sessionId !== sessionId.value) return;
+            if (!chatEventMatches(payload)) return;
             console.error('[Agent Studio] Message failed:', payload.message);
             interruptingChat.value = false;
             discardStreamingMessage(payload.message || '发送失败,请稍后重试');
@@ -723,17 +745,17 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         });
 
         socketService.on(AGENT_RUNTIME_EVENT.MESSAGE_STOPPED, (payload = {}) => {
-            if (payload.sessionId != null && payload.sessionId !== sessionId.value) return;
+            if (!chatEventMatches(payload) || !chatting.value) return;
             console.log('[Agent Studio] Message stopped:', payload.statusText);
             interruptingChat.value = false;
             stopStreamingMessage(payload.statusText || '已停止回复，你可以修改后重新发送');
         });
 
         socketService.on(AGENT_RUNTIME_EVENT.ARTIFACT_STARTED, (payload = {}) => {
-            if (payload.sessionId !== sessionId.value) return;
+            if (!draftEventMatches(payload) || interruptingDraft.value) return;
             console.log('[Agent Studio] Artifact generation started:', payload);
             draftRun.value = startArtifactRun(draftRun.value, {
-                runId: payload.sessionId ?? sessionId.value,
+                runId: draftRun.value.runId ?? payload.sessionId ?? sessionId.value,
                 sessionId: payload.sessionId ?? sessionId.value,
                 source: 'agent-studio',
                 statusText: payload.statusText || '正在整理会话上下文...'
@@ -741,7 +763,11 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         });
 
         socketService.on(AGENT_RUNTIME_EVENT.ARTIFACT_STATUS, (payload = {}) => {
-            if (payload.sessionId !== sessionId.value) return;
+            if (!draftEventMatches(payload) || interruptingDraft.value) return;
+            if (payload.phase) {
+                draftRun.value = applyModelDispatch(draftRun.value, payload, providerLabel(payload));
+                return;
+            }
             console.log('[Agent Studio] Artifact status update:', payload.statusText);
             draftRun.value = updateArtifactStatus(
                 generatingDraft.value
@@ -756,7 +782,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         });
 
         socketService.on(AGENT_RUNTIME_EVENT.ARTIFACT_DELTA, (payload = {}) => {
-            if (payload.sessionId !== sessionId.value || typeof payload.chunk !== 'string' || !payload.chunk) {
+            if (!draftEventMatches(payload) || typeof payload.chunk !== 'string' || !payload.chunk) {
                 return;
             }
             console.log('[Agent Studio] Artifact delta received:', { 
@@ -772,7 +798,8 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         });
 
         socketService.on(AGENT_RUNTIME_EVENT.ARTIFACT_COMPLETED, (payload = {}) => {
-            if (payload.sessionId !== sessionId.value) return;
+            if (!draftEventMatches(payload)) return;
+            interruptingDraft.value = false;
             console.log('[Agent Studio] Artifact generation completed:', { draftId: payload.finalArtifact?.draftId, versionNo: payload.finalArtifact?.versionNo });
             draft.value = normalizeAgentDraft(payload.finalArtifact || {});
             resetDraftRevision();
@@ -818,16 +845,25 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         });
 
         socketService.on(AGENT_RUNTIME_EVENT.ARTIFACT_FAILED, (payload = {}) => {
-            if (payload.sessionId !== sessionId.value) return;
+            if (!draftEventMatches(payload)) return;
+            interruptingDraft.value = false;
             console.error('[Agent Studio] Artifact generation failed:', payload.message);
             draftRun.value = failArtifactRun(draftRun.value, payload.message || '生成草稿失败,请稍后重试');
             resetDraftStreamingState({ resetRuntime: false });
             notify.error(payload.message || '生成草稿失败,请稍后重试');
         });
 
+        socketService.on(AGENT_RUNTIME_EVENT.ARTIFACT_STOPPED, (payload = {}) => {
+            if (!draftEventMatches(payload) || !generatingDraft.value) return;
+            interruptingDraft.value = false;
+            draftRun.value = stopArtifactRun(draftRun.value, payload.statusText || '已停止生成');
+            resetDraftStreamingState({ resetRuntime: false });
+        });
+
         socketService.onClose(() => {
             console.log('[Agent Studio] WebSocket connection closed');
             interruptingChat.value = false;
+            interruptingDraft.value = false;
             if (closingSocket) return;
             if (chatting.value) {
                 discardStreamingMessage();
@@ -1174,7 +1210,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
                     content
                 }));
             }
-            assistantMessageId = `assistant-${Date.now()}`;
+            assistantMessageId = `assistant-${createRequestId()}`;
             beginStreamingAssistantMessage(assistantMessageId, currentSessionId);
             messages.value.push(normalizeMessage({
                 id: assistantMessageId,
@@ -1186,6 +1222,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
 
             const sent = service.send(AGENT_RUNTIME_COMMAND.MESSAGE_CREATE, {
                 sessionId: currentSessionId,
+                requestId: assistantMessageId,
                 modelSelection: modelPreferences.requestSelection,
                 ...(toolResultApprovalId ? { toolResultApprovalId } : { content })
             });
@@ -1239,7 +1276,8 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         try {
             const service = await ensureSocketReady();
             const sent = service.send(AGENT_RUNTIME_COMMAND.MESSAGE_STOP, {
-                sessionId: sessionId.value
+                sessionId: sessionId.value,
+                requestId: chatRun.value.runId
             });
             if (!sent) {
                 throw new Error('Agent WebSocket 未连接');
@@ -1258,8 +1296,10 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         if (generatingDraft.value || targetSessionId !== sessionId.value
             || deletingSessionId.value === targetSessionId) return false;
         const sessionAtStart = sessionRequest;
+        const requestId = createRequestId();
+        const modelSelection = modelPreferences.requestSelection;
         draftRun.value = startArtifactRun(draftRun.value, {
-            runId: targetSessionId,
+            runId: requestId,
             sessionId: targetSessionId,
             source: 'agent-studio',
             statusText: '正在准备成文'
@@ -1267,8 +1307,9 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         activeDraftApproval = request.approvalId ? { sessionId: targetSessionId, approvalId: request.approvalId } : null;
         try {
             const socket = await ensureSocketReady();
-            if (sessionAtStart !== sessionRequest || deletingSessionId.value === targetSessionId) return false;
-            if (!socket.send(AGENT_RUNTIME_COMMAND.ARTIFACT_GENERATE, request)) {
+            if (sessionAtStart !== sessionRequest || deletingSessionId.value === targetSessionId
+                || draftRun.value.runId !== requestId || interruptingDraft.value || !generatingDraft.value) return false;
+            if (!socket.send(AGENT_RUNTIME_COMMAND.ARTIFACT_GENERATE, { ...request, requestId, modelSelection })) {
                 throw new Error('生成通道未连接，请重试');
             }
             return true;
@@ -1278,6 +1319,23 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
                 resetDraftStreamingState({ resetRuntime: false });
             }
             throw error;
+        }
+    };
+
+    const interruptDraft = async () => {
+        if (!generatingDraft.value || interruptingDraft.value) return false;
+        const requestId = draftRun.value.runId;
+        const targetSessionId = sessionId.value;
+        interruptingDraft.value = true;
+        try {
+            const socket = await ensureSocketReady();
+            if (draftRun.value.runId !== requestId || sessionId.value !== targetSessionId) return false;
+            if (socket.send(AGENT_RUNTIME_COMMAND.ARTIFACT_STOP, { sessionId: targetSessionId, requestId })) return true;
+            throw new Error('生成通道未连接');
+        } catch (error) {
+            interruptingDraft.value = false;
+            notify.error(error.message || '停止生成失败，请稍后重试');
+            return false;
         }
     };
 
@@ -1614,7 +1672,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
                 removeWhenFiltered: true
             });
     
-            const assistantMessageId = `assistant-${Date.now()}`;
+            const assistantMessageId = `assistant-${createRequestId()}`;
             beginStreamingAssistantMessage(assistantMessageId, sessionId.value);
             messages.value.push(normalizeMessage({
                 id: assistantMessageId,
@@ -1626,6 +1684,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
     
             const sent = service.send(AGENT_RUNTIME_COMMAND.MESSAGE_CREATE, {
                 sessionId: sessionId.value,
+                requestId: assistantMessageId,
                 modelSelection: modelPreferences.requestSelection,
                 interactionResponse
             });
@@ -1650,6 +1709,9 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         creatingSession,
         chatting,
         interruptingChat,
+        interruptDraft,
+        interruptingDraft,
+        chatStreamingStatusText,
         generatingDraft,
         optimizingDraft,
         adoptingCandidate,

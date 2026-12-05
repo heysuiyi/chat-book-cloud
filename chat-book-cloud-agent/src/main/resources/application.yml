@@ -53,14 +53,22 @@ websocket:
 agent:
   model-management:
     enabled: ${AGENT_MODEL_MANAGEMENT_ENABLED:false}
+  model-dispatch:
+    workers: ${AGENT_MODEL_WORKERS:16}
+    provider-concurrency: ${AGENT_MODEL_PROVIDER_CONCURRENCY:4}
+    queue-capacity: ${AGENT_MODEL_QUEUE_CAPACITY:48}
+    provider-queue-capacity: ${AGENT_MODEL_PROVIDER_QUEUE_CAPACITY:16}
+    auto-queue-capacity: ${AGENT_MODEL_AUTO_QUEUE_CAPACITY:16}
+    user-queue-capacity: ${AGENT_MODEL_USER_QUEUE_CAPACITY:4}
+    wait-timeout-ms: ${AGENT_MODEL_QUEUE_WAIT_MS:10000}
   chat:
     recent-window-size: ${AGENT_CHAT_RECENT_WINDOW_SIZE:12}
     recent-window-ttl-minutes: ${AGENT_CHAT_RECENT_WINDOW_TTL_MINUTES:30}
     notebook-ttl-minutes: ${AGENT_CHAT_NOTEBOOK_TTL_MINUTES:120}
     stream-timeout-ms: ${AGENT_CHAT_STREAM_TIMEOUT_MS:60000}
-    stream-executor-core-pool-size: ${AGENT_CHAT_STREAM_EXECUTOR_CORE_POOL_SIZE:4}
-    stream-executor-max-pool-size: ${AGENT_CHAT_STREAM_EXECUTOR_MAX_POOL_SIZE:16}
-    stream-executor-queue-capacity: ${AGENT_CHAT_STREAM_EXECUTOR_QUEUE_CAPACITY:200}
+    stream-executor-core-pool-size: ${AGENT_CHAT_STREAM_EXECUTOR_CORE_POOL_SIZE:64}
+    stream-executor-max-pool-size: ${AGENT_CHAT_STREAM_EXECUTOR_MAX_POOL_SIZE:64}
+    stream-executor-queue-capacity: ${AGENT_CHAT_STREAM_EXECUTOR_QUEUE_CAPACITY:0}
   ai:
     provider: ${AGENT_AI_PROVIDER:minimax}
     minimax:

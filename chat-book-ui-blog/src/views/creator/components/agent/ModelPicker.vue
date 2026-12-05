@@ -48,8 +48,11 @@
                     </label>
 
                     <div class="model-list" aria-label="可选模型">
-                        <button v-if="showDefault" type="button" class="model-item" :aria-pressed="!store.selection" @click="choose()">
-                            <span>服务端默认</span><Check v-if="!store.selection" :size="15" aria-hidden="true" />
+                        <button v-if="showAuto" type="button" class="model-item" :aria-pressed="store.auto" @click="chooseAuto">
+                            <span>自动选择</span><Check v-if="store.auto" :size="15" aria-hidden="true" />
+                        </button>
+                        <button v-if="showDefault" type="button" class="model-item" :aria-pressed="!store.selection && !store.auto" @click="choose()">
+                            <span>服务端默认</span><Check v-if="!store.selection && !store.auto" :size="15" aria-hidden="true" />
                         </button>
                         <div v-for="{ provider, models } in groups" :key="provider.id" class="model-group">
                             <p class="provider-label">{{ provider.label }}<span v-if="!provider.configured"> · 未配置密钥</span></p>
@@ -61,7 +64,7 @@
                             <p v-if="store.loadingCatalogs[provider.id]" class="model-status" role="status">正在读取模型目录…</p>
                         </div>
                         <p v-if="store.loadingProviders" class="model-status" role="status">正在读取模型厂商…</p>
-                        <p v-else-if="!loadingCatalogs && !showDefault && !groups.length" class="model-status" role="status">没有匹配的模型</p>
+                        <p v-else-if="!loadingCatalogs && !showDefault && !showAuto && !groups.length" class="model-status" role="status">没有匹配的模型</p>
                     </div>
                     <p v-if="store.catalogError" class="model-status" role="status">{{ store.catalogError }}</p>
                 </template>
@@ -90,17 +93,19 @@ const modelHeading = ref(null);
 const search = ref(null);
 const popover = ref(null);
 const position = ref({});
-const modelName = computed(() => displayModelName(store.activeModel));
+const modelName = computed(() => store.auto ? '自动选择' : displayModelName(store.activeModel));
 const effortOptions = computed(() => ['', ...store.supportedEfforts]);
 const effortIndex = computed(() => effortOptions.value.indexOf(store.activeEffort));
 const effortProgress = computed(() => effortIndex.value / (store.supportedEfforts.length || 1));
 const effortStatus = computed(() => {
     if (store.catalogError) return store.catalogError;
     if (store.loadingProviders || loadingCatalogs.value) return '正在读取模型设置…';
+    if (store.auto) return store.managedDirectory ? '根据任务和厂商可用名额选择模型' : '自动选择暂不可用';
     return store.activeModel ? '使用厂商默认思考设置' : '请选择模型';
 });
 const searchTerm = computed(() => query.value.trim().toLowerCase());
 const showDefault = computed(() => '默认 服务端 default'.includes(searchTerm.value));
+const showAuto = computed(() => store.managedDirectory && '自动选择 auto'.includes(searchTerm.value));
 const loadingCatalogs = computed(() => Object.keys(store.loadingCatalogs).length > 0);
 const groups = computed(() => store.providers.map(provider => {
     const matchesProvider = `${provider.label} ${provider.id}`.toLowerCase().includes(searchTerm.value);
@@ -191,7 +196,12 @@ function handleEscape(event) {
 }
 
 function choose(providerId, modelId) {
-    if (providerId ? !isSelected(providerId, modelId) : store.selection) store.select(providerId, modelId);
+    if (providerId ? !isSelected(providerId, modelId) : store.selection || store.auto) store.select(providerId, modelId);
+    backToEffort();
+}
+
+function chooseAuto() {
+    store.selectAuto();
     backToEffort();
 }
 

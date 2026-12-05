@@ -94,4 +94,9 @@ public class DefaultModelTaskGateway implements ModelTaskGateway {
         return executionEngine.execute(notebookSummaryTask, context);
     }
 
+    @Override
+    public AiInvocationResult<NotebookSummary> summarizeNotebook(ModelTaskContext context, StreamingControl control) {
+        return executionEngine.execute(notebookSummaryTask, context, null, control);
+    }
+
 }

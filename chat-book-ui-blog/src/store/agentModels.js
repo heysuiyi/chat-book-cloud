@@ -23,6 +23,7 @@ export const useAgentModelsStore = defineStore('agentModels', () => {
     const catalogError = ref('');
     const manualModels = ref(saved.manualModels && typeof saved.manualModels === 'object' ? saved.manualModels : {});
     const selection = ref(saved.selection || null);
+    const auto = ref(saved.mode === 'AUTO');
     const effort = ref(typeof saved.effort === 'string' ? saved.effort : '');
     const loadingProviders = ref(false);
     const loadingCatalogs = ref({});
@@ -31,7 +32,10 @@ export const useAgentModelsStore = defineStore('agentModels', () => {
 
     function persist() {
         try {
-            localStorage.setItem(KEY, JSON.stringify({ manualModels: manualModels.value, selection: selection.value, effort: effort.value }));
+            localStorage.setItem(KEY, JSON.stringify({
+                manualModels: manualModels.value, selection: selection.value, effort: effort.value,
+                ...(auto.value ? { mode: 'AUTO' } : {})
+            }));
         } catch {
             // Preferences remain available in the current session.
         }
@@ -101,11 +105,12 @@ export const useAgentModelsStore = defineStore('agentModels', () => {
         return modelsFor(provider.id).find(model => model.id === selection.value.modelId)
             || { id: selection.value.modelId, label: selection.value.modelId, efforts: [] };
     });
-    const supportedEfforts = computed(() => activeModel.value?.efforts || []);
+    const supportedEfforts = computed(() => auto.value ? [] : activeModel.value?.efforts || []);
     const activeEffort = computed(() => supportedEfforts.value.includes(effort.value) ? effort.value : '');
 
     /** 聊天请求只传厂商、模型和有效思考档位。全默认时让服务端按任务解析。 */
     const requestSelection = computed(() => {
+        if (auto.value) return { mode: 'AUTO' };
         if (selection.value) {
             return { providerId: selection.value.providerId, modelId: selection.value.modelId, effort: activeEffort.value || null };
         }
@@ -118,7 +123,16 @@ export const useAgentModelsStore = defineStore('agentModels', () => {
     });
 
     function select(providerId, modelId) {
+        auto.value = false;
         selection.value = providerId && modelId ? { providerId, modelId } : null;
+        effort.value = '';
+        persist();
+    }
+
+    function selectAuto() {
+        if (!managedDirectory.value) return;
+        auto.value = true;
+        selection.value = null;
         effort.value = '';
         persist();
     }
@@ -142,7 +156,7 @@ export const useAgentModelsStore = defineStore('agentModels', () => {
         persist();
     }
 
-    return { providers, defaultProviderId, managedDirectory, catalogs, catalogError, manualModels, selection, activeProvider, activeModel,
+    return { providers, defaultProviderId, managedDirectory, catalogs, catalogError, manualModels, selection, auto, activeProvider, activeModel,
         activeEffort, supportedEfforts, requestSelection, loadingProviders, loadingCatalogs, ensureProviders, loadCatalog,
-        loadSelectableCatalogs, modelsFor, select, selectEffort, addManualModel, removeManualModel };
+        loadSelectableCatalogs, modelsFor, select, selectAuto, selectEffort, addManualModel, removeManualModel };
 });

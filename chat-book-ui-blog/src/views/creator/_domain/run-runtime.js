@@ -5,6 +5,7 @@ export const AGENT_RUN_KIND = Object.freeze({
 
 export const AGENT_RUN_STATUS = Object.freeze({
     IDLE: 'idle',
+    QUEUED: 'queued',
     RUNNING: 'running',
     COMPLETED: 'completed',
     FAILED: 'failed',
@@ -13,6 +14,7 @@ export const AGENT_RUN_STATUS = Object.freeze({
 
 export const AGENT_RUNTIME_EVENT = Object.freeze({
     MESSAGE_STARTED: 'message.started',
+    MESSAGE_STATUS: 'message.status',
     MESSAGE_DELTA: 'message.delta',
     MESSAGE_COMPLETED: 'message.completed',
     MESSAGE_FAILED: 'message.failed',
@@ -70,6 +72,26 @@ export function createRunRuntime(overrides = {}) {
 export function resetRunRuntime(current = {}) {
     return createRunRuntime({
         runKind: current?.runKind ?? null
+    });
+}
+
+export function isActiveRun(run) {
+    return run.status === AGENT_RUN_STATUS.QUEUED || run.status === AGENT_RUN_STATUS.RUNNING;
+}
+
+export function matchesRunRequest(run, event) {
+    return event.requestId == null || event.requestId === run.runId;
+}
+
+export function applyModelDispatch(run, event, providerLabel) {
+    if (!isActiveRun(run) || !matchesRunRequest(run, event)) return run;
+    const queued = event.phase === 'QUEUED';
+    return createRunRuntime({
+        ...run,
+        status: queued ? AGENT_RUN_STATUS.QUEUED : AGENT_RUN_STATUS.RUNNING,
+        statusText: queued && providerLabel ? `正在等待 ${providerLabel} 的可用名额…`
+            : event.modelId ? `正在调用 ${event.modelId}…` : event.statusText || run.statusText,
+        meta: { ...run.meta, providerId: event.providerId, modelId: event.modelId }
     });
 }
 

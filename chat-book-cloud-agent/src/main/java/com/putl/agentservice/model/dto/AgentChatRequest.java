@@ -10,6 +10,8 @@ public class AgentChatRequest {
     @Schema(description = "会话 ID")
     private Integer sessionId;
 
+    private String requestId;
+
     @Schema(description = "消息内容")
     private String content;
 

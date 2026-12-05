@@ -1,8 +1,10 @@
 package com.putl.agentservice.configuration.channel;
 
 import com.putl.agentservice.client.engine.catalog.ModelCatalogService;
+import com.putl.agentservice.client.engine.dispatch.ModelCallScheduler;
 import com.putl.agentservice.client.engine.provider.ModelProviderRegistry;
 import com.putl.agentservice.client.engine.request.ModelRequest;
+import com.putl.agentservice.client.engine.stream.StreamingControl;
 import com.putl.agentservice.config.ModelVendor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -28,14 +30,17 @@ public class ChannelVerification {
     private final ModelCatalogService catalog;
     private final ModelProviderRegistry providers;
     private final ChannelVerificationResults results;
+    private final ModelCallScheduler scheduler;
 
     ChannelVerification(ModelDirectoryRepository repository, ChannelCredentials credentials,
-                        ModelCatalogService catalog, ModelProviderRegistry providers, ChannelVerificationResults results) {
+                        ModelCatalogService catalog, ModelProviderRegistry providers, ChannelVerificationResults results,
+                        ModelCallScheduler scheduler) {
         this.repository = repository;
         this.credentials = credentials;
         this.catalog = catalog;
         this.providers = providers;
         this.results = results;
+        this.scheduler = scheduler;
     }
 
     public Discovery discover(long id, String actor) {
@@ -58,18 +63,31 @@ public class ChannelVerification {
         var channel = channel(directory, channelId);
         var provider = provider(directory, channel.providerId());
         var binding = binding(directory, channelId, modelId);
-        var settings = credentials.settings(channel, provider.adapterCode(), null);
-        settings.setTimeoutMs(Math.min(settings.getTimeoutMs() == null ? 15000 : settings.getTimeoutMs(), 15000));
         var metadata = repository.discovery(channelId).filter(value -> value.connectionVersion() == channel.connectionVersion())
                 .flatMap(value -> value.models().stream().filter(model -> model.id().equals(binding.upstreamModelId())).findFirst())
                 .orElseGet(() -> catalog.describeModel(provider.adapterCode(), binding.upstreamModelId()));
         var request = ModelRequest.builder().model(binding.upstreamModelId()).addUserMessage("Reply OK.")
                 .maxOutputTokens(64).build();
-        try {
-            providers.resolve(provider.adapterCode()).verify(request, settings);
-        } catch (RuntimeException ex) {
-            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "模型调用验证失败，请检查凭证、渠道和模型 ID");
-        }
+        var candidate = new ModelCallScheduler.Candidate<Void>(provider.id(), binding.upstreamModelId(), control -> {
+            var current = repository.load();
+            var currentChannel = channel(current, channelId);
+            var currentBinding = binding(current, channelId, modelId);
+            if (currentChannel.connectionVersion() != channel.connectionVersion()
+                    || !currentBinding.upstreamModelId().equals(binding.upstreamModelId())) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "渠道或模型已变更，请重新测试");
+            }
+            var settings = credentials.settings(currentChannel, provider.adapterCode(), null);
+            settings.setTimeoutMs(Math.min(settings.getTimeoutMs() == null ? 15000 : settings.getTimeoutMs(), 15000));
+            try {
+                control.throwIfCancelled();
+                providers.resolve(provider.adapterCode()).verify(request, settings);
+                return null;
+            } catch (RuntimeException ex) {
+                control.throwIfCancelled();
+                throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "模型调用验证失败，请检查凭证、渠道和模型 ID");
+            }
+        });
+        scheduler.execute(List.of(candidate), false, actor, StreamingControl.noop());
         results.tested(channel, binding, metadata, actor);
     }
 

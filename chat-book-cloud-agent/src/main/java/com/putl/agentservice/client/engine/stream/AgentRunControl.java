@@ -1,0 +1,92 @@
+package com.putl.agentservice.client.engine.stream;
+
+import com.putl.agentservice.client.engine.dispatch.ModelDispatchStatus;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Consumer;
+
+public class AgentRunControl implements StreamingControl {
+    private final String userId;
+    private final Integer sessionId;
+    private final String requestId;
+    private final List<Runnable> callbacks = new ArrayList<>();
+    private volatile String cancelReason;
+    private volatile Consumer<ModelDispatchStatus> observer = ignored -> {};
+
+    public AgentRunControl(String userId, Integer sessionId, String requestId) {
+        this.userId = userId;
+        this.sessionId = sessionId;
+        this.requestId = requestId;
+    }
+
+    public String getUserId() { return userId; }
+    public Integer getSessionId() { return sessionId; }
+    public String getRequestId() { return requestId; }
+    public String getCancelReason() { return cancelReason; }
+
+    public boolean matches(String requestedId) {
+        return requestedId == null || requestedId.equals(requestId);
+    }
+
+    public void observeDispatch(Consumer<ModelDispatchStatus> observer) {
+        this.observer = observer;
+    }
+
+    @Override
+    public void onModelDispatch(ModelDispatchStatus status) {
+        if (!isCancelled()) observer.accept(status);
+    }
+
+    @Override
+    public String dispatchOwner() {
+        return userId;
+    }
+
+    public boolean cancel(String reason) {
+        List<Runnable> pending;
+        synchronized (this) {
+            if (isCancelled()) return false;
+            cancelReason = reason == null ? "cancelled" : reason;
+            pending = List.copyOf(callbacks);
+            callbacks.clear();
+        }
+        pending.forEach(this::runQuietly);
+        return true;
+    }
+
+    @Override
+    public boolean isCancelled() {
+        return cancelReason != null;
+    }
+
+    @Override
+    public void onCancel(Runnable action) {
+        subscribeCancellation(action);
+    }
+
+    @Override
+    public CancellationRegistration subscribeCancellation(Runnable action) {
+        if (action == null) return () -> {};
+        synchronized (this) {
+            if (!isCancelled()) {
+                callbacks.add(action);
+                return () -> unsubscribe(action);
+            }
+        }
+        runQuietly(action);
+        return () -> {};
+    }
+
+    private synchronized void unsubscribe(Runnable action) {
+        callbacks.remove(action);
+    }
+
+    private void runQuietly(Runnable action) {
+        try {
+            action.run();
+        } catch (RuntimeException ignored) {
+            // Cancellation must reach the other registered resources.
+        }
+    }
+}

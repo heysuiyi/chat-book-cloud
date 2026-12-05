@@ -1,5 +1,8 @@
 package com.putl.agentservice.client.engine;
 
+import com.putl.agentservice.client.engine.dispatch.ModelTarget;
+import java.util.concurrent.atomic.AtomicReference;
+
 import com.putl.agentservice.mapper.entity.AgentMessageDO;
 import com.putl.agentservice.model.vo.NotebookSummary;
 import com.putl.agentservice.model.vo.WritingPlan;
@@ -92,4 +95,6 @@ public class ModelTaskContext {
 
     /** 本次聊天运行的厂商、模型和思考档位覆盖项，其他任务默认使用服务器配置。 */
     private final AgentModelSelection modelSelection;
+
+    private final AtomicReference<ModelTarget> routeAffinity;
 }

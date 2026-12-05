@@ -81,7 +81,9 @@
                     >
                         <template #leading>
                             <p v-if="store.chatPreviewSettled" class="composer-status" role="status">正在同步回复</p>
-                            <p v-else-if="store.chatting" class="composer-status" role="status">回复中</p>
+                            <p v-else-if="store.chatting" class="composer-status" role="status">
+                                {{ store.chatStreamingStatusText || '回复中' }}
+                            </p>
                             <p v-else-if="store.generatingDraft" class="composer-status" role="status">
                                 {{ store.draftStreamingStatusText || '正在生成文章草稿' }}
                             </p>
@@ -115,16 +117,16 @@
                             </UiDropdown>
                         </template>
                         <template #trailing><ModelPicker /></template>
-                        <template v-if="store.chatting" #send-button>
+                        <template v-if="store.chatting || store.generatingDraft" #send-button>
                             <UiButton
                                 class="composer-action interrupt-btn"
                                 round
-                                aria-label="打断回复"
-                                title="打断回复"
-                                :loading="store.interruptingChat"
+                                :aria-label="store.chatting ? '打断回复' : '停止生成'"
+                                :title="store.chatting ? '打断回复' : '停止生成'"
+                                :loading="store.interruptingChat || store.interruptingDraft"
                                 @click="handleInterrupt"
                             >
-                                <UiIcon v-if="!store.interruptingChat" aria-hidden="true"><Square /></UiIcon>
+                                <UiIcon v-if="!store.interruptingChat && !store.interruptingDraft" aria-hidden="true"><Square /></UiIcon>
                             </UiButton>
                         </template>
                     </MessageComposer>
@@ -233,7 +235,8 @@ const handleInterrupt = async () => {
     if (!store.messageDraft.trim() && store.latestUserEditableMessage) {
         store.messageDraft = store.latestUserEditableMessage;
     }
-    await store.interruptChat();
+    if (store.chatting) await store.interruptChat();
+    else await store.interruptDraft();
 };
 
 const renderHtml = (content) => buildRichTextHtml(content || '', 'markdown');

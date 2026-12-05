@@ -15,9 +15,9 @@ public class AgentChatProperties {
 
     private Long streamTimeoutMs = 60000L;
 
-    private Integer streamExecutorCorePoolSize = 4;
+    private Integer streamExecutorCorePoolSize = 64;
 
-    private Integer streamExecutorMaxPoolSize = 16;
+    private Integer streamExecutorMaxPoolSize = 64;
 
-    private Integer streamExecutorQueueCapacity = 200;
+    private Integer streamExecutorQueueCapacity = 0;
 }

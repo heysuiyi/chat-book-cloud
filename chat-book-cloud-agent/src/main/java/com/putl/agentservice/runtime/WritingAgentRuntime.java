@@ -75,6 +75,7 @@ public class WritingAgentRuntime {
                 .notebookSummary(notebook)
                 .writingPlan(writingNotebook.plan())
                 .modelSelection(modelSelection)
+                .routeAffinity(new java.util.concurrent.atomic.AtomicReference<>())
                 .linkedDraft(linkedDraft)
                 .toolResources(toolResources);
         var firstReply = modelTasks.chat(context.build(), startPreview.get(), control);
@@ -118,8 +119,14 @@ public class WritingAgentRuntime {
     public AiInvocationResult<ArticleDraftResult> generateDraft(WritingPlan plan,
                                                                 Consumer<String> chunkConsumer,
                                                                 StreamingControl control) {
+        return generateDraft(plan, null, chunkConsumer, control);
+    }
+
+    public AiInvocationResult<ArticleDraftResult> generateDraft(WritingPlan plan, AgentModelSelection modelSelection,
+                                                                Consumer<String> chunkConsumer, StreamingControl control) {
         return modelTasks.generateDraft(ModelTaskContext.builder()
                 .writingPlan(plan)
+                .modelSelection(modelSelection)
                 .runtimeInstructions("当前为写作状态，本轮任务为首稿生成。参考本次计划或写作素材完成文章，保留其目标、"
                         + "目标读者、结构和风格。待确认问题不得写成确定的事实。使用任务指定的 JSON 格式。")
                 .build(), chunkConsumer, control);
@@ -180,17 +187,24 @@ public class WritingAgentRuntime {
      */
     public NotebookSummary summarize(List<AgentMessageDO> messages, NotebookSummary summary,
                                      WritingNotebook notebook, AgentModelSelection modelSelection) {
+        return summarize(messages, summary, notebook, modelSelection, StreamingControl.noop());
+    }
+
+    public NotebookSummary summarize(List<AgentMessageDO> messages, NotebookSummary summary, WritingNotebook notebook,
+                                     AgentModelSelection modelSelection, StreamingControl control) {
         String instructions = notebook.mode() == NotebookMode.CHAT
                 ? "本轮任务是记录写作讨论。outline 仅记录用户提出或明确认可的结构；"
                     + "尚未讨论结构时保持为空。summary 记录已达成的共识和下一项待讨论的内容。"
                 : "本轮任务是跟踪草稿编辑。更新 editingTargets 和 summary，记录最新修改要求与完成进度。";
-        return modelTasks.summarizeNotebook(ModelTaskContext.builder()
+        var context = ModelTaskContext.builder()
                 .messages(messages)
                 .notebookSummary(summary)
                 .writingPlan(notebook.plan())
                 .modelSelection(modelSelection)
                 .runtimeInstructions(instructions)
-                .build()).getData();
+                .build();
+        return (control == StreamingControl.noop() ? modelTasks.summarizeNotebook(context)
+                : modelTasks.summarizeNotebook(context, control)).getData();
     }
 
 

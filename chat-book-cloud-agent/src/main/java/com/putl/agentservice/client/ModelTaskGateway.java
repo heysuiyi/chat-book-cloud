@@ -44,6 +44,10 @@ public interface ModelTaskGateway {
      */
     AiInvocationResult<NotebookSummary> summarizeNotebook(ModelTaskContext context);
 
+    default AiInvocationResult<NotebookSummary> summarizeNotebook(ModelTaskContext context, StreamingControl control) {
+        return summarizeNotebook(context);
+    }
+
     /**
      * 按当前草稿快照和 Runtime 指令进行一次润色。
      * @param context 包含当前草稿内容、用户指令和写作任务提示

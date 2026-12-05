@@ -1,5 +1,7 @@
 package com.putl.agentservice.client.engine.stream;
 
+import com.putl.agentservice.client.engine.dispatch.ModelDispatchStatus;
+
 /**
  * 流式控制接口
  * <p>用于管理AI流式响应的生命周期，支持取消操作和状态检查</p>
@@ -22,6 +24,22 @@ public interface StreamingControl {
      * @param action 当流式响应被取消时执行的操作
      */
     void onCancel(Runnable action);
+
+    default CancellationRegistration subscribeCancellation(Runnable action) {
+        onCancel(action);
+        return () -> {};
+    }
+
+    default void onModelDispatch(ModelDispatchStatus status) {}
+
+    default String dispatchOwner() {
+        return null;
+    }
+
+    interface CancellationRegistration extends AutoCloseable {
+        @Override
+        void close();
+    }
 
     /**
      * 如果流式响应已取消，则抛出异常

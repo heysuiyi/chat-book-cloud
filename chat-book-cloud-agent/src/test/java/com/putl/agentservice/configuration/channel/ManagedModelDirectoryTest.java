@@ -5,10 +5,14 @@ import com.putl.agentservice.client.engine.DefaultModelTaskExecutor;
 import com.putl.agentservice.client.engine.ModelTask;
 import com.putl.agentservice.client.engine.ModelTaskContext;
 import com.putl.agentservice.client.engine.catalog.ModelCatalogService;
+import com.putl.agentservice.client.engine.dispatch.ModelCallScheduler;
+import com.putl.agentservice.client.engine.dispatch.ModelDispatchException;
+import com.putl.agentservice.client.engine.dispatch.ModelTarget;
 import com.putl.agentservice.client.engine.provider.ModelProvider;
 import com.putl.agentservice.client.engine.provider.ModelProviderRegistry;
 import com.putl.agentservice.client.engine.request.ModelRequest;
 import com.putl.agentservice.config.AgentModelProperties;
+import com.putl.agentservice.config.ModelDispatchProperties;
 import com.putl.agentservice.model.dto.AgentModelSelection;
 import com.putl.agentservice.model.vo.AiInvocationResult;
 import org.junit.jupiter.api.Test;
@@ -86,6 +90,30 @@ class ManagedModelDirectoryTest {
         assertEquals(legacy, web.models("openai").getData());
         assertTrue(directory.resolve(FIXED, "discussion_chat").isEmpty());
         verifyNoInteractions(credentials);
+    }
+
+    @Test
+    void autoReplansAnUnavailableTargetBeforeSendingAnyRequestToIt() {
+        var directory = mock(ManagedModelDirectory.class);
+        var auto = new AgentModelSelection(null, null, null, AgentModelSelection.Mode.AUTO);
+        var removed = new ModelTarget("openai", "writer");
+        var available = new ModelTarget("deepseek", "writer");
+        when(directory.targets(auto, "discussion_chat")).thenReturn(Optional.of(List.of(removed, available)));
+        when(directory.resolveTarget(removed))
+                .thenThrow(new ModelDispatchException(ModelDispatchException.Code.MODEL_ROUTE_UNAVAILABLE));
+        var metadata = new ModelCatalogService.Model("writer", "Writer", List.of(), null, null);
+        when(directory.resolveTarget(available))
+                .thenReturn(new ManagedModelDirectory.ResolvedModel("deepseek", "writer-alias", metadata, settings));
+        var provider = mock(ModelProvider.class);
+        when(provider.id()).thenReturn("deepseek");
+        when(provider.execute(any(), eq(settings))).thenReturn(new AiInvocationResult<>("ok", 1, 1, 1, "writer-alias"));
+
+        try (var scheduler = new ModelCallScheduler(new ModelDispatchProperties())) {
+            var executor = new DefaultModelTaskExecutor(new ModelProviderRegistry(List.of(provider)),
+                    new AgentModelProperties(), legacyCatalog, null, Optional.of(directory), scheduler);
+            assertEquals("ok", executor.execute(task(), ModelTaskContext.builder().modelSelection(auto).build()).getData());
+            verify(provider).execute(argThat(request -> request.getModel().equals("writer-alias")), eq(settings));
+        }
     }
 
     private ModelDirectory directory(long revision, boolean managed, boolean enabled, long connectionVersion) {

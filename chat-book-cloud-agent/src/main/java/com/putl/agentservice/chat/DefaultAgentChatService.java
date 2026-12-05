@@ -1,5 +1,10 @@
 package com.putl.agentservice.chat;
 
+import com.putl.agentservice.client.engine.dispatch.ModelDispatchException;
+import com.putl.agentservice.client.engine.dispatch.ModelDispatchPayloads;
+import com.putl.agentservice.client.engine.stream.AgentRunControl;
+import java.util.concurrent.RejectedExecutionException;
+
 import com.putl.agentservice.tool.ToolExecutor;
 import com.putl.agentservice.tool.DraftTools;
 import com.putl.agentservice.tool.ToolRegistry;
@@ -116,13 +121,40 @@ public class DefaultAgentChatService implements AgentChatService {
     public SseEmitter chatStream(AgentChatRequest request) {
         SseEmitter emitter = new SseEmitter(Math.max(1000L, agentChatProperties.getStreamTimeoutMs()));
         String userId = UserContext.getUserId();
-        agentChatStreamExecutor.execute(() -> doChatStream(userId, request, emitter));
+        var control = new AgentRunControl(userId, request == null ? null : request.getSessionId(),
+                request == null ? null : request.getRequestId());
+        emitter.onCompletion(() -> control.cancel("SSE closed"));
+        emitter.onTimeout(() -> control.cancel("SSE timed out"));
+        emitter.onError(error -> control.cancel("SSE failed"));
+        control.observeDispatch(status -> sendEvent(emitter, AgentStreamEventConstants.MESSAGE_STATUS,
+                ModelDispatchPayloads.correlate(ModelDispatchPayloads.status(control.getSessionId(), status), control.getRequestId())));
+        try {
+            agentChatStreamExecutor.execute(() -> doChatStream(userId, request, emitter, control));
+        } catch (RejectedExecutionException ex) {
+            throw new ModelDispatchException(ModelDispatchException.Code.MODEL_QUEUE_FULL);
+        }
         return emitter;
     }
 
     @Override
     public void chatByWebSocket(String userId, AgentChatRequest request) {
-        agentChatStreamExecutor.execute(() -> doChatWebSocket(userId, request));
+        Integer sessionId = request == null ? null : request.getSessionId();
+        var handle = activeChatStreamingRegistry.register(userId, sessionId, request == null ? null : request.getRequestId());
+        handle.observeDispatch(status -> sendActive(handle, AgentStreamEventConstants.MESSAGE_STATUS,
+                ModelDispatchPayloads.status(sessionId, status)));
+        try {
+            agentChatStreamExecutor.execute(() -> doChatWebSocket(handle, request));
+        } catch (RejectedExecutionException ex) {
+            try {
+                sendActive(handle, AgentStreamEventConstants.MESSAGE_FAILED,
+                        errorPayload(request, new ModelDispatchException(ModelDispatchException.Code.MODEL_QUEUE_FULL)));
+            } finally {
+                activeChatStreamingRegistry.complete(handle);
+            }
+        } catch (RuntimeException ex) {
+            activeChatStreamingRegistry.complete(handle);
+            throw ex;
+        }
     }
 
     @Override
@@ -131,9 +163,14 @@ public class DefaultAgentChatService implements AgentChatService {
         ChatStreamRegistry.ChatStreamingHandle handle = activeChatStreamingRegistry.cancel(
                 userId,
                 sessionId,
+                request == null ? null : request.getRequestId(),
                 "User requested stop");
         log.info("Agent chat stop requested. sessionId={}, userId={}, activeTaskFound={}",
                 sessionId, userId, handle != null);
+        if (request != null && request.getRequestId() != null) {
+            sendChatEvent(userId, AgentStreamEventConstants.MESSAGE_STOPPED,
+                    payload(sessionId, "statusText", "已停止回复，你可以修改后重新发送"), request.getRequestId());
+        }
     }
 
     private ChatExecutionResult executeChat(String userId, AgentChatRequest request,
@@ -141,6 +178,7 @@ public class DefaultAgentChatService implements AgentChatService {
                                             StreamingControl streamingControl,
                                             StreamingChatPreviewState previewState) {
         var measurements = new ChatMeasurements();
+        streamingControl.throwIfCancelled();
         AgentSessionDO session = writingPlans.requireOwnedSession(request == null ? null : request.getSessionId(), userId);
         boolean continuingTool = StringUtils.hasText(request.getToolResultApprovalId());
         PreparedUserMessage preparedUserMessage = continuingTool
@@ -149,6 +187,7 @@ public class DefaultAgentChatService implements AgentChatService {
         WritingNotebook writingNotebook = writingPlans.snapshot(session);
         NotebookSummary currentNotebook = notebookSummaryStore.getNotebook(session.getId());
         List<AgentMessageDO> recentMessages = agentConversationWindowService.getRecentMessages(request.getSessionId());
+        streamingControl.throwIfCancelled();
         AgentMessageDO userMessage = saveMessage(
                 request.getSessionId(),
                 continuingTool ? AgentMessageRole.SYSTEM : AgentMessageRole.USER,
@@ -207,6 +246,7 @@ public class DefaultAgentChatService implements AgentChatService {
         boolean directReply = !updateNotebook && AgentMessageTypeConstants.TEXT.equals(assistant.getMessageType());
         Object assistantPayload = directReply ? Map.of("directReply", true)
                 : toolProposal != null ? toolProposal : assistant.getPayload();
+        streamingControl.throwIfCancelled();
         AgentMessageDO assistantMessage = saveMessage(
                 request.getSessionId(),
                 AgentMessageRole.ASSISTANT,
@@ -224,7 +264,7 @@ public class DefaultAgentChatService implements AgentChatService {
                     : session.getTargetDraftId() != null && session.getTargetDraftId() > 0;
             measurements.notebookSummaryCalls++;
             NotebookSummary refreshed = refreshNotebook(session, writingNotebook, completedMessages,
-                    currentNotebook, routedScene, hasDraft, request.getModelSelection());
+                    currentNotebook, routedScene, hasDraft, request.getModelSelection(), streamingControl);
             finalizedScene = runtime.completeTurn(routedScene, refreshed, hasDraft);
         }
         StreamingChatSummary streamSummary = buildStreamSummary(previewState, resolution);
@@ -257,13 +297,16 @@ public class DefaultAgentChatService implements AgentChatService {
         return message;
     }
 
-    private void doChatStream(String userId, AgentChatRequest request, SseEmitter emitter) {
+    private void doChatStream(String userId, AgentChatRequest request, SseEmitter emitter, AgentRunControl control) {
         try {
-            sendEvent(emitter, AgentStreamEventConstants.MESSAGE_STARTED, startPayload(request == null ? null : request.getSessionId()));
+            control.throwIfCancelled();
+            sendEvent(emitter, AgentStreamEventConstants.MESSAGE_STARTED,
+                    ModelDispatchPayloads.correlate(startPayload(control.getSessionId()), control.getRequestId()));
             StreamingChatPreviewState previewState = new StreamingChatPreviewState();
             ChatExecutionResult result = executeChat(userId, request, preview ->
-                    sendEvent(emitter, AgentStreamEventConstants.MESSAGE_DELTA, payload(request == null ? null : request.getSessionId(), "delta", preview)),
-                    StreamingControl.noop(),
+                    sendEvent(emitter, AgentStreamEventConstants.MESSAGE_DELTA, ModelDispatchPayloads.correlate(
+                            payload(control.getSessionId(), "delta", preview), control.getRequestId())),
+                    control,
                     previewState);
             sendEvent(emitter, AgentStreamEventConstants.MESSAGE_COMPLETED, donePayload(request, result));
             emitter.complete();
@@ -277,23 +320,26 @@ public class DefaultAgentChatService implements AgentChatService {
         }
     }
 
-    private void doChatWebSocket(String userId, AgentChatRequest request) {
-        Integer sessionId = request == null ? null : request.getSessionId();
-        ChatStreamRegistry.ChatStreamingHandle handle = activeChatStreamingRegistry.register(userId, sessionId);
+    private void doChatWebSocket(ChatStreamRegistry.ChatStreamingHandle handle, AgentChatRequest request) {
+        Integer sessionId = handle.getSessionId();
+        String userId = handle.getUserId();
         try {
-            sendStart(userId, sessionId);
+            handle.throwIfCancelled();
+            sendActive(handle, AgentStreamEventConstants.MESSAGE_STARTED, startPayload(sessionId));
             StreamingChatPreviewState previewState = new StreamingChatPreviewState();
             ChatExecutionResult result = executeChat(userId, request, preview ->
-                    sendDelta(userId, sessionId, preview), handle, previewState);
-            messagePublisher.sendToUser(userId, WebSocketResult.of(AgentStreamEventConstants.MESSAGE_COMPLETED, donePayload(request, result)));
+                    sendActive(handle, AgentStreamEventConstants.MESSAGE_DELTA, payload(sessionId, "delta", preview)),
+                    handle, previewState);
+            sendActive(handle, AgentStreamEventConstants.MESSAGE_COMPLETED, donePayload(request, result));
         } catch (StreamingCancelledException ex) {
             log.info("Agent chat cancelled. sessionId={}, userId={}, reason={}",
                     sessionId, userId, defaultText(handle.getCancelReason(), "cancelled"));
-            messagePublisher.sendToUser(userId, WebSocketResult.of(
-                    AgentStreamEventConstants.MESSAGE_STOPPED,
-                    payload(sessionId, "statusText", "已停止回复，你可以修改后重新发送")));
+            if (handle.getRequestId() == null) {
+                sendChatEvent(userId, AgentStreamEventConstants.MESSAGE_STOPPED,
+                        payload(sessionId, "statusText", "已停止回复，你可以修改后重新发送"), null);
+            }
         } catch (Exception ex) {
-            messagePublisher.sendToUser(userId, WebSocketResult.of(AgentStreamEventConstants.MESSAGE_FAILED, errorPayload(request, ex)));
+            sendActive(handle, AgentStreamEventConstants.MESSAGE_FAILED, errorPayload(request, ex));
         } finally {
             activeChatStreamingRegistry.complete(handle);
         }
@@ -462,19 +508,14 @@ public class DefaultAgentChatService implements AgentChatService {
         return trimmed;
     }
 
-    private void sendStart(String userId, Integer sessionId) {
-        messagePublisher.sendToUser(userId, WebSocketResult.of(
-                AgentStreamEventConstants.MESSAGE_STARTED,
-                startPayload(sessionId)));
+    private void sendActive(ChatStreamRegistry.ChatStreamingHandle handle, String event, Map<String, Object> payload) {
+        if (!handle.isCancelled() && activeChatStreamingRegistry.isCurrent(handle)) {
+            sendChatEvent(handle.getUserId(), event, payload, handle.getRequestId());
+        }
     }
 
-    private void sendDelta(String userId, Integer sessionId, String content) {
-        if (content == null || content.isEmpty()) {
-            return;
-        }
-        messagePublisher.sendToUser(userId, WebSocketResult.of(
-                AgentStreamEventConstants.MESSAGE_DELTA,
-                payload(sessionId, "delta", content)));
+    private void sendChatEvent(String userId, String event, Map<String, Object> payload, String requestId) {
+        messagePublisher.sendToUser(userId, WebSocketResult.of(event, ModelDispatchPayloads.correlate(payload, requestId)));
     }
 
     private Map<String, Object> donePayload(AgentChatRequest request, ChatExecutionResult result) {
@@ -493,7 +534,7 @@ public class DefaultAgentChatService implements AgentChatService {
         payload.put("directReply", result.directReply());
         payload.put("usage", usagePayload(result.aiReply()));
         payload.put("telemetry", telemetryPayload(result.streamSummary(), result.measurements()));
-        return payload;
+        return ModelDispatchPayloads.correlate(payload, request.getRequestId());
     }
 
     private boolean requiresCompletionMessagePayload(AgentMessageDO assistantMessage) {
@@ -508,7 +549,8 @@ public class DefaultAgentChatService implements AgentChatService {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("sessionId", request == null ? null : request.getSessionId());
         payload.put("message", defaultText(ex.getMessage()));
-        return payload;
+        ModelDispatchPayloads.describeFailure(payload, ex);
+        return ModelDispatchPayloads.correlate(payload, request == null ? null : request.getRequestId());
     }
 
     private void sendEvent(SseEmitter emitter, String eventName, Object payload) {
@@ -573,16 +615,20 @@ public class DefaultAgentChatService implements AgentChatService {
 
     private NotebookSummary refreshNotebook(AgentSessionDO session, WritingNotebook writingNotebook,
                                             List<AgentMessageDO> messages, NotebookSummary previous,
-                                            SceneDecision scene, boolean hasDraft, AgentModelSelection modelSelection) {
+                                            SceneDecision scene, boolean hasDraft, AgentModelSelection modelSelection,
+                                            StreamingControl control) {
         NotebookSummary summary = previous;
         try {
-            NotebookSummary candidate = runtime.summarize(messages, previous, writingNotebook, modelSelection);
+            NotebookSummary candidate = runtime.summarize(messages, previous, writingNotebook, modelSelection, control);
             if (candidate != null) {
                 summary = candidate;
             }
+        } catch (StreamingCancelledException ex) {
+            throw ex;
         } catch (Exception ex) {
             log.warn("Failed to refresh notebook after chat. sessionId={}", session.getId(), ex);
         }
+        control.throwIfCancelled();
         NotebookSummary stabilized = runtime.updateNotebook(summary, scene, hasDraft);
         notebookSummaryStore.saveNotebook(session.getId(), stabilized);
         return stabilized;

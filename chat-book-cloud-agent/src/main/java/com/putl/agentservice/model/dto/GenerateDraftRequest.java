@@ -10,6 +10,9 @@ public class GenerateDraftRequest {
     @Schema(description = "会话 ID")
     private Integer sessionId;
 
+    private String requestId;
+    private AgentModelSelection modelSelection;
+
     /** 旧版生成入口使用的计划版本，工具生成使用 approvalId。 */
     @Schema(description = "旧版入口的计划书版本")
     private Integer planVersion;

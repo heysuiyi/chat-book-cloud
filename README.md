@@ -516,6 +516,14 @@ Compose 从 `deploy/secrets/system-config` 只读挂载，密钥文件由部署�
 
 Agent 通过 MySQL 版本对账刷新目录，每次模型调用前也会核对版本。下架后不再准入新的调用，已准入的调用可以结束。回滚前先把启用后发生的停用、默认项和凭证变更核对到旧配置，再统一切回旧部署设置。新目录中的多渠道需要为每家厂商指定一条旧配置可表达的渠道。
 
+#### 模型执行与排队
+
+每个 Agent 实例默认同时执行 16 次模型调用，每家厂商最多 4 次。同一厂商的多个渠道共用名额。单实例最多保留 48 个排队项，指定厂商队列上限 16、自动选择队列上限 16、单用户等待上限 4，单次模型调用最长等待 10 秒。排队期间不占模型执行线程。流式调用在上游退出后归还名额。
+
+启用渠道目录后，创作端模型选择器提供「自动选择」。候选来自管理员为各厂商配置的对应任务默认模型。调度优先使用当前占用比例较低的厂商，同等条件优先服务端默认厂商。用户也可以指定模型并在对应厂商等待，省略选择仍走服务端默认配置。聊天和首稿排队时可以停止。同步 HTTP 容量不足或排队超时返回 429。
+
+使用 `AGENT_MODEL_WORKERS`、`AGENT_MODEL_PROVIDER_CONCURRENCY`、`AGENT_MODEL_QUEUE_CAPACITY`、`AGENT_MODEL_PROVIDER_QUEUE_CAPACITY`、`AGENT_MODEL_AUTO_QUEUE_CAPACITY`、`AGENT_MODEL_USER_QUEUE_CAPACITY` 和 `AGENT_MODEL_QUEUE_WAIT_MS` 调整默认值。单家厂商可通过服务端 `agent.model-dispatch.provider-limits.<厂商 ID>` 覆盖并发。多个 Agent 实例的名额分别计算。共用厂商账户时，应按账户预算给各实例配置限额。
+
 
 - Agent 服务使用独立数据库 `chat_book_agent`
 - Prompt 模板位于 `chat-book-cloud-agent/src/main/resources/prompts/`

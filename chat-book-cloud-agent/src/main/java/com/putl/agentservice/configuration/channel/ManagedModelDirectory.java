@@ -1,6 +1,8 @@
 package com.putl.agentservice.configuration.channel;
 
 import com.putl.agentservice.client.engine.catalog.ModelCatalogService;
+import com.putl.agentservice.client.engine.dispatch.ModelDispatchException;
+import com.putl.agentservice.client.engine.dispatch.ModelTarget;
 import com.putl.agentservice.config.AgentModelProperties;
 import com.putl.agentservice.config.ModelVendor;
 import com.putl.agentservice.model.dto.AgentModelSelection;
@@ -18,6 +20,8 @@ import org.springframework.util.StringUtils;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
+import java.util.Comparator;
+import java.util.List;
 import java.util.Optional;
 
 @Service
@@ -89,10 +93,36 @@ public class ManagedModelDirectory {
 
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public Optional<ResolvedModel> resolve(AgentModelSelection selection, String taskCode) {
+        return resolveRoute(directory -> select(directory, selection, taskCode));
+    }
+
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public Optional<List<ModelTarget>> targets(AgentModelSelection selection, String taskCode) {
+        var directory = current();
+        if (!directory.state().managed()) return Optional.empty();
+        if (selection == null || !selection.automatic()) {
+            return Optional.of(List.of(target(select(directory, selection, taskCode))));
+        }
+        Instant now = Instant.now();
+        return Optional.of(directory.providers().stream()
+                .sorted(Comparator.comparing(provider -> !provider.id().equals(directory.state().defaultProviderId())))
+                .flatMap(provider -> directory.defaultModel(provider.id(), taskDefault(taskCode))
+                        .flatMap(model -> directory.route(model, now)).stream())
+                .map(ManagedModelDirectory::target).toList());
+    }
+
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public ResolvedModel resolveTarget(ModelTarget target) {
+        return resolveRoute(directory -> directory.model(target.providerId(), target.modelId())
+                .flatMap(model -> directory.route(model, Instant.now())).orElseThrow(ManagedModelDirectory::unavailable))
+                .orElseThrow(ManagedModelDirectory::unavailable);
+    }
+
+    private Optional<ResolvedModel> resolveRoute(java.util.function.Function<ModelDirectory, ModelDirectory.Route> select) {
         for (int attempt = 0; attempt < 3; attempt++) {
             var directory = current();
             if (!directory.state().managed()) return Optional.empty();
-            var route = select(directory, selection, taskCode);
+            var route = select.apply(directory);
             var settings = credentials.settings(route.channel(), route.provider().adapterCode(), null);
             if (repository.state().revision() == directory.state().revision()) {
                 return Optional.of(new ResolvedModel(route.provider().adapterCode(), route.binding().upstreamModelId(),
@@ -102,14 +132,21 @@ public class ManagedModelDirectory {
         throw new IllegalStateException("模型配置正在更新，请稍后重试");
     }
 
+    private static ModelTarget target(ModelDirectory.Route route) {
+        return new ModelTarget(route.provider().id(), route.model().modelKey());
+    }
+
+    private static ModelDispatchException unavailable() {
+        return new ModelDispatchException(ModelDispatchException.Code.MODEL_ROUTE_UNAVAILABLE);
+    }
+
     private ModelDirectory.Route select(ModelDirectory directory, AgentModelSelection selection, String taskCode) {
         String provider = selection != null && StringUtils.hasText(selection.providerId())
                 ? ModelVendor.resolve(selection.providerId()).id() : directory.state().defaultProviderId();
         boolean explicit = selection != null && StringUtils.hasText(selection.modelId());
         var model = explicit ? directory.model(provider, selection.modelId().strip())
                 : directory.defaultModel(provider, selection == null ? taskDefault(taskCode) : "chat");
-        return model.flatMap(value -> directory.route(value, Instant.now())).orElseThrow(() ->
-                new IllegalStateException(explicit ? "所选模型未发布或渠道不可用" : "任务默认模型或渠道不可用"));
+        return model.flatMap(value -> directory.route(value, Instant.now())).orElseThrow(ManagedModelDirectory::unavailable);
     }
 
     private static String taskDefault(String taskCode) {

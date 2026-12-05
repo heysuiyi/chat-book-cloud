@@ -108,4 +108,15 @@ describe('Agent model and thinking control', () => {
         expect(store.requestSelection).toEqual({ providerId: 'openai', modelId: 'custom-writing', effort: null });
         expect(store.addManualModel('deepseek', 'unpublished-model')).toBe(false);
     });
+
+    it('sends explicit Auto only when chosen from a managed model directory', async () => {
+        const store = useAgentModelsStore(createPinia());
+        api.providers.mockResolvedValue({ defaultProviderId: 'deepseek', managed: true, providers: [] });
+        await store.ensureProviders(true);
+        expect(store.requestSelection).toBeUndefined();
+        store.selectAuto();
+        expect(store.requestSelection).toEqual({ mode: 'AUTO' });
+        store.select('deepseek', 'deepseek-chat');
+        expect(store.requestSelection).toEqual({ providerId: 'deepseek', modelId: 'deepseek-chat', effort: null });
+    });
 });

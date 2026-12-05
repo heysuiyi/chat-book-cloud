@@ -591,7 +591,7 @@ class DefaultAgentChatServiceTest {
         service.chatByWebSocket("u-1", request);
 
         verify(messagePublisher, times(5)).sendToUser(anyString(), payloadCaptor.capture());
-        verify(modelTaskGateway).summarizeNotebook(any());
+        verify(modelTaskGateway).summarizeNotebook(any(), any(StreamingControl.class));
         assertTelemetry(payloadCaptor.getValue(), 1, 1, 0);
         List<String> payloads = payloadCaptor.getAllValues().stream().map(String::valueOf).toList();
 

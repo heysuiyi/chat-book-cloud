@@ -7,13 +7,14 @@ import request from '@/utils/http.js';
 import { useAgentStudioStore } from './agentStudio.js';
 
 const send = vi.hoisted(() => vi.fn());
+const socketEvents = vi.hoisted(() => new Map());
 vi.mock('@/router/index.js', () => ({ default: { push: vi.fn(), replace: vi.fn() } }));
 vi.mock('@/utils/http.js', () => ({ default: { get: vi.fn(), post: vi.fn() } }));
 vi.mock('@/utils/feedback.js', () => ({ notify: { error: vi.fn(), warning: vi.fn() } }));
 vi.mock('@/utils/websocket.js', () => ({
     formatWsUrl: () => 'ws://localhost',
     default: class {
-        on() {}
+        on(event, callback) { socketEvents.set(event, callback); }
         onOpen() {}
         onClose() {}
         onError() {}
@@ -28,6 +29,7 @@ describe('Agent Studio conversation state', () => {
 
     beforeEach(() => {
         vi.resetAllMocks();
+        socketEvents.clear();
         request.get.mockImplementation((_url, { params: { sessionId } }) => Promise.resolve({
             session: { id: sessionId, title: `会话 ${sessionId}` }
         }));
@@ -81,6 +83,43 @@ describe('Agent Studio conversation state', () => {
         expect(store.messageDraft).toBe('当前对话');
         await store.hydrateSession(11);
         expect(store.messageDraft).toBe('等待发送');
+    });
+
+    it('keeps queued chat cancellable and ignores results for an older request', async () => {
+        await store.hydrateSession(11);
+        send.mockReturnValue(true);
+        await store.sendMessage('排队测试');
+        const [, created] = send.mock.lastCall;
+        const request = { sessionId: 11, requestId: created.requestId };
+
+        socketEvents.get('message.status')({ ...request, phase: 'QUEUED', providerId: 'openai' });
+        expect(store.chatting).toBe(true);
+        expect(store.chatStreamingStatusText).toContain('openai');
+        socketEvents.get('message.failed')({ ...request, requestId: 'older', message: '旧请求失败' });
+        expect(store.chatting).toBe(true);
+
+        await store.interruptChat();
+        expect(send).toHaveBeenLastCalledWith('message.stop', request);
+        socketEvents.get('message.stopped')(request);
+        expect(store.chatting).toBe(false);
+    });
+
+    it('can stop queued first-draft generation from the same request', async () => {
+        await store.hydrateSession(11);
+        send.mockReturnValue(true);
+        request.post.mockResolvedValueOnce({ sessionId: 11, approvalId: 'write' });
+        await store.decideWorkspaceTool({ sessionId: 11, approvalId: 'write', tool: 'start_article_draft' }, true);
+        const [type, created] = send.mock.lastCall;
+        expect(type).toBe('artifact.generate');
+        const requestId = { sessionId: 11, requestId: created.requestId };
+
+        socketEvents.get('artifact.status')({ ...requestId, phase: 'QUEUED', statusText: '正在等待可用模型…' });
+        expect(store.generatingDraft).toBe(true);
+        expect(store.draftStreamingStatusText).toBe('正在等待可用模型…');
+        await store.interruptDraft();
+        expect(send).toHaveBeenLastCalledWith('artifact.stop', requestId);
+        socketEvents.get('artifact.stopped')(requestId);
+        expect(store.generatingDraft).toBe(false);
     });
 
     it('ignores a late session response and a tool decision from the previous conversation', async () => {

@@ -1,5 +1,7 @@
 package com.putl.agentservice.draft;
 
+import com.putl.agentservice.model.dto.AgentModelSelection;
+
 import com.putl.agentservice.client.engine.ModelTaskContext;
 import com.putl.agentservice.client.engine.ModelTaskExecutor;
 import com.putl.agentservice.client.engine.stream.StreamingControl;
@@ -49,6 +51,12 @@ public class SectionalFirstDraft {
 
     AiInvocationResult<ArticleDraftResult> generate(int sessionId, int planVersion, WritingPlan plan, StreamingControl control,
                                                    Consumer<SectionProgress> onSection, Consumer<String> chunks) {
+        return generate(sessionId, planVersion, plan, null, control, onSection, chunks);
+    }
+
+    AiInvocationResult<ArticleDraftResult> generate(int sessionId, int planVersion, WritingPlan plan,
+                                                   AgentModelSelection selection, StreamingControl control,
+                                                   Consumer<SectionProgress> onSection, Consumer<String> chunks) {
         if (plan.outline().isEmpty()) {
             throw new IllegalArgumentException("按节生成需要已确认的提纲条目");
         }
@@ -76,7 +84,7 @@ public class SectionalFirstDraft {
                     .findFirst().orElse(null);
             if (onSection != null) onSection.accept(new SectionProgress(section, draft != null || promotion != null));
             if (draft == null) {
-                var candidate = promotion != null ? promotion : generateSection(plan, section, sources, control, usage);
+                var candidate = promotion != null ? promotion : generateSection(plan, section, sources, selection, control, usage);
                 control.throwIfCancelled();
                 checkpoints.saveIfAbsent(key, candidate);
                 draft = checkpoints.find(key);
@@ -116,13 +124,16 @@ public class SectionalFirstDraft {
                 usage.stream().map(AiInvocationResult::getModel).filter(StringUtils::hasText).distinct().collect(Collectors.joining(", ")));
     }
 
-    private ArticleDraftResult generateSection(WritingPlan plan, FirstDraftSection section, Map<String, Evidence> sources, StreamingControl control,
+    private ArticleDraftResult generateSection(WritingPlan plan, FirstDraftSection section, Map<String, Evidence> sources,
+                                                AgentModelSelection selection, StreamingControl control,
                                                 List<AiInvocationResult<?>> usage) {
         Repair repair = null;
+        var affinity = new java.util.concurrent.atomic.AtomicReference<com.putl.agentservice.client.engine.dispatch.ModelTarget>();
         for (int attempt = 0; ; attempt++) {
             control.throwIfCancelled();
             var result = engine.execute(draftTask, ModelTaskContext.builder().writingPlan(plan)
-                    .firstDraftSection(section).firstDraftSectionRepair(repair).build(), null, control);
+                    .firstDraftSection(section).firstDraftSectionRepair(repair).modelSelection(selection)
+                    .routeAffinity(affinity).build(), null, control);
             control.throwIfCancelled();
             if (result != null) usage.add(result);
             var draft = result == null ? null : result.getData();

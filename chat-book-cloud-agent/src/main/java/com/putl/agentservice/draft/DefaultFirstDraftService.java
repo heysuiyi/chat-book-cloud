@@ -1,5 +1,9 @@
 package com.putl.agentservice.draft;
 
+import com.putl.agentservice.client.engine.dispatch.ModelDispatchException;
+import com.putl.agentservice.client.engine.dispatch.ModelDispatchPayloads;
+import java.util.concurrent.RejectedExecutionException;
+
 import com.putl.agentservice.notebook.WritingPlanService;
 import com.putl.agentservice.client.engine.stream.StreamingCancelledException;
 import com.putl.agentservice.client.engine.stream.StreamingControl;
@@ -88,14 +92,29 @@ public class DefaultFirstDraftService implements FirstDraftService {
     @Override
     public void generateDraftByWebSocket(String userId, GenerateDraftRequest request) {
         Integer sessionId = request == null ? null : request.getSessionId();
+        String requestId = request == null ? null : request.getRequestId();
         DraftGenerationRegistry.DraftGenerationHandle handle = request != null && request.getApprovalId() != null
-                ? activeDraftGenerationRegistry.registerIfIdle(userId, sessionId)
-                : activeDraftGenerationRegistry.register(userId, sessionId);
+                ? activeDraftGenerationRegistry.registerIfIdle(userId, sessionId, requestId)
+                : activeDraftGenerationRegistry.register(userId, sessionId, requestId);
         if (handle == null) {
+            if (requestId != null) {
+                send(userId, AgentStreamEventConstants.ARTIFACT_FAILED, ModelDispatchPayloads.correlate(
+                        payload(sessionId, "message", "本次会话已有首稿任务正在处理"), requestId));
+            }
             return;
         }
+        handle.observeDispatch(status -> sendIfActive(handle, AgentStreamEventConstants.ARTIFACT_STATUS,
+                ModelDispatchPayloads.status(sessionId, status)));
         try {
             agentChatStreamExecutor.execute(() -> doGenerateDraftByWebSocket(handle, request));
+        } catch (RejectedExecutionException ex) {
+            var failure = new ModelDispatchException(ModelDispatchException.Code.MODEL_QUEUE_FULL);
+            try {
+                sendIfActive(handle, AgentStreamEventConstants.ARTIFACT_FAILED,
+                        payload(sessionId, "message", failure.getMessage(), "code", failure.code().name()));
+            } finally {
+                activeDraftGenerationRegistry.complete(handle);
+            }
         } catch (RuntimeException ex) {
             activeDraftGenerationRegistry.complete(handle);
             throw ex;
@@ -108,19 +127,21 @@ public class DefaultFirstDraftService implements FirstDraftService {
         DraftGenerationRegistry.DraftGenerationHandle handle = activeDraftGenerationRegistry.cancel(
                 userId,
                 sessionId,
+                request == null ? null : request.getRequestId(),
                 "User requested stop");
         log.info("Agent draft generation stop requested. sessionId={}, userId={}, activeTaskFound={}",
                 sessionId, userId, handle != null);
-        send(userId, AgentStreamEventConstants.ARTIFACT_STOPPED, payload(sessionId,
-                "statusText", "已停止生成，你可以直接接管正文"));
+        send(userId, AgentStreamEventConstants.ARTIFACT_STOPPED, ModelDispatchPayloads.correlate(
+                payload(sessionId, "statusText", "已停止生成，你可以直接接管正文"),
+                request == null ? null : request.getRequestId()));
     }
 
     private void doGenerateDraftByWebSocket(DraftGenerationRegistry.DraftGenerationHandle handle,
                                             GenerateDraftRequest request) {
         Integer sessionId = request == null ? null : request.getSessionId();
         Thread executionThread = Thread.currentThread();
-        handle.onCancel(executionThread::interrupt);
-        try {
+        try (var registration = handle.subscribeCancellation(executionThread::interrupt)) {
+            handle.throwIfCancelled();
             log.info("Starting agent draft generation. sessionId={}, userId={}", sessionId, handle.getUserId());
             sendIfActive(handle, AgentStreamEventConstants.ARTIFACT_STARTED, payload(sessionId, "statusText", "正在准备写作素材..."));
             sendIfActive(handle, AgentStreamEventConstants.ARTIFACT_STATUS, payload(sessionId, "statusText", "正在生成首稿内容..."));
@@ -167,11 +188,12 @@ public class DefaultFirstDraftService implements FirstDraftService {
             log.error("Agent draft generation failed. sessionId={}, userId={}, reason={}",
                     sessionId, handle.getUserId(), ex.getMessage(), ex);
             var failure = payload(sessionId, "message", defaultText(ex.getMessage(), "生成草稿失败，请稍后重试"));
+            ModelDispatchPayloads.describeFailure(failure, ex);
             if (ex instanceof SectionalFirstDraft.QualityFailure quality) {
                 failure.put("sectionId", quality.sectionId);
                 failure.put("sectionIssues", quality.issues);
             }
-            send(handle.getUserId(), AgentStreamEventConstants.ARTIFACT_FAILED, failure);
+            sendIfActive(handle, AgentStreamEventConstants.ARTIFACT_FAILED, failure);
         } finally {
             activeDraftGenerationRegistry.complete(handle);
             Thread.interrupted();
@@ -196,9 +218,16 @@ public class DefaultFirstDraftService implements FirstDraftService {
             return existingDraft(session.getId(), session.getTargetDraftId(), planVersion);
         }
         boolean sectional = request.getGenerationMode() == GenerationMode.SECTIONAL;
-        AiInvocationResult<ArticleDraftResult> result = sectional
-                ? sectionalFirstDraft.generate(session.getId(), planVersion, plan, safeStreamingControl, onSection, chunkConsumer)
-                : runtime.generateDraft(plan, chunkConsumer, safeStreamingControl);
+        var selection = request.getModelSelection();
+        AiInvocationResult<ArticleDraftResult> result;
+        if (sectional) {
+            result = selection == null
+                    ? sectionalFirstDraft.generate(session.getId(), planVersion, plan, safeStreamingControl, onSection, chunkConsumer)
+                    : sectionalFirstDraft.generate(session.getId(), planVersion, plan, selection, safeStreamingControl, onSection, chunkConsumer);
+        } else {
+            result = selection == null ? runtime.generateDraft(plan, chunkConsumer, safeStreamingControl)
+                    : runtime.generateDraft(plan, selection, chunkConsumer, safeStreamingControl);
+        }
         safeStreamingControl.throwIfCancelled();
         ArticleDraftResult draftResult = requireDraftResult(result, request.getSessionId());
 
@@ -338,7 +367,7 @@ public class DefaultFirstDraftService implements FirstDraftService {
         if (handle == null || handle.isCancelled() || !activeDraftGenerationRegistry.isCurrent(handle)) {
             return;
         }
-        send(handle.getUserId(), type, payload);
+            send(handle.getUserId(), type, ModelDispatchPayloads.correlate(payload, handle.getRequestId()));
     }
 
     private Map<String, Object> payload(Integer sessionId, Object... keyValues) {
