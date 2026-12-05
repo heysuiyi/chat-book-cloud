@@ -34,6 +34,9 @@ import com.putl.agentservice.model.vo.SceneDecision;
 import com.putl.agentservice.chat.ConversationWindow;
 import com.putl.agentservice.notebook.NotebookSummaryStore;
 import com.putl.articleservice.api.ArticleClient;
+import com.putl.articleservice.api.dto.DraftDetailDTO;
+import fun.amireux.chat.book.framework.common.pojo.CommonResult;
+import fun.amireux.chat.book.framework.common.utils.JsonUtil;
 import fun.amireux.chat.book.framework.websocket.server.MessagePublisher;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
@@ -119,7 +122,7 @@ class DefaultAgentChatServiceTest {
         when(notebookSummaryStore.getNotebook(anyInt())).thenReturn(NotebookSummary.builder().build());
         lenient().when(modelTaskGateway.summarizeNotebook(any(ModelTaskContext.class))).thenReturn(
                 new AiInvocationResult<>(NotebookSummary.builder().goal("写作主题").build(), 0, 0, 0, "test"));
-        when(writingPlans.snapshot(any(AgentSessionDO.class))).thenReturn(new WritingNotebook(NotebookMode.CHAT, 0, null));
+        lenient().when(writingPlans.snapshot(any(AgentSessionDO.class))).thenReturn(new WritingNotebook(NotebookMode.CHAT, 0, null));
         when(writingPlans.requireOwnedSession(anyInt(), org.mockito.ArgumentMatchers.nullable(String.class))).thenReturn(AgentSessionDO.builder()
                 .id(101)
                 .sceneType(AgentSceneType.DISCUSS)
@@ -135,6 +138,55 @@ class DefaultAgentChatServiceTest {
                 .thenAnswer(invocation -> invocation.getArgument(0));
         lenient().when(agentSceneRouter.finalizeDecision(any(SceneDecision.class), any(NotebookSummary.class), anyBoolean()))
                 .thenAnswer(invocation -> invocation.getArgument(0));
+    }
+
+    @Test
+    void bindsEditingProposalToTheOriginalInstructionAndCurrentDraftInStreamingCompletion() {
+        when(writingPlans.snapshot(any(AgentSessionDO.class))).thenReturn(new WritingNotebook(NotebookMode.WRITING, 2, null));
+        when(writingPlans.requireOwnedSession(anyInt(), org.mockito.ArgumentMatchers.nullable(String.class)))
+                .thenReturn(AgentSessionDO.builder().id(101).userId(7).targetDraftId(24).sceneType(AgentSceneType.EDIT).build());
+        when(articleClient.getDraftDetail(24)).thenReturn(CommonResult.success(DraftDetailDTO.builder()
+                .draftId(24).userId(7).currentVersionNo(4).build()));
+        when(modelTaskGateway.chat(any(ModelTaskContext.class), any(), any(StreamingControl.class)))
+                .thenReturn(new AiInvocationResult<>(AgentAssistantMessage.builder()
+                        .messageType(AgentMessageTypeConstants.PROJECT_CANDIDATE).content("请选择用于修订的资料。").build(),
+                        1, 1, 1, "test"));
+        AgentChatRequest request = new AgentChatRequest();
+        request.setSessionId(101);
+        request.setContent("按项目资料重写结论，保留时延条件");
+
+        service.chatByWebSocket("u-1", request);
+
+        ArgumentCaptor<AgentMessageDO> messages = ArgumentCaptor.forClass(AgentMessageDO.class);
+        verify(agentMessageMapper, times(2)).insert(messages.capture());
+        var finalMessage = messages.getValue();
+        var proposal = JsonUtil.parseTree(finalMessage.getPayload());
+        assertEquals(AgentMessageTypeConstants.PROJECT_CANDIDATE, finalMessage.getMessageType());
+        assertEquals(101, proposal.path("sessionId").asInt());
+        assertEquals(24, proposal.path("draftId").asInt());
+        assertEquals(4, proposal.path("baseVersionNo").asInt());
+        assertEquals(request.getContent(), proposal.path("instruction").asText());
+        ArgumentCaptor<Object> events = ArgumentCaptor.forClass(Object.class);
+        verify(messagePublisher, times(2)).sendToUser(anyString(), events.capture());
+        String completion = String.valueOf(events.getValue());
+        assertTrue(completion.contains("\"finalMessage\""));
+        assertTrue(completion.contains("\"project_candidate\""));
+        assertTrue(completion.contains("\"baseVersionNo\":4"));
+    }
+
+    @Test
+    void doesNotAttachAProposalWithoutAWritingDraft() {
+        when(modelTaskGateway.chat(any(ModelTaskContext.class), any(), any(StreamingControl.class)))
+                .thenReturn(new AiInvocationResult<>(AgentAssistantMessage.builder()
+                        .messageType(AgentMessageTypeConstants.PROJECT_CANDIDATE).content("请选择资料。").build(),
+                        1, 1, 1, "test"));
+        AgentChatRequest request = new AgentChatRequest();
+        request.setSessionId(101);
+        request.setContent("按资料修订");
+
+        var response = service.chat(request);
+
+        assertEquals(AgentMessageTypeConstants.TEXT, response.getMessage().getMessageType());
     }
 
     @Test

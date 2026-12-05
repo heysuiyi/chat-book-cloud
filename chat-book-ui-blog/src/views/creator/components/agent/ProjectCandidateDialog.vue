@@ -1,10 +1,10 @@
 <template>
     <UiButton ref="trigger" text size="small" aria-haspopup="dialog" :disabled="disabled || !instruction.trim()"
-        @click="open = true">项目资料</UiButton>
+        @click="open = true">{{ suggested ? '选择项目资料' : '项目资料' }}</UiButton>
 
     <UiOverlay v-if="open" v-model="open" title="项目候选" width="34rem" :close-on-click-modal="false">
         <p class="project-goal">{{ goal }}</p>
-        <p>基于当前 v{{ store.draft?.versionNo }} 草稿</p>
+        <p>基于 v{{ target?.versionNo }} 草稿</p>
         <template v-if="saved">
             <p role="status">候选 v{{ saved.versionNo }} 已保存，可以采用或继续审阅。</p>
         </template>
@@ -58,11 +58,12 @@ import UiButton from '@/components/ui/UiButton.vue';
 import UiOverlay from '@/components/ui/UiOverlay.vue';
 import { useAgentStudioStore } from '@/store/agentStudio.js';
 
-const props = defineProps({ instruction: { type: String, required: true }, disabled: Boolean });
+const props = defineProps({ instruction: { type: String, required: true }, disabled: Boolean, suggested: Boolean });
 const store = useAgentStudioStore();
 const shown = ref(false);
 const trigger = ref(null);
 const goal = ref('');
+const target = ref(null);
 const files = ref([]);
 const readingFiles = ref(false);
 const error = ref('');
@@ -85,6 +86,7 @@ function clear() {
     readingFiles.value = false;
     error.value = '';
     saved.value = null;
+    target.value = null;
 }
 
 const open = computed({
@@ -93,6 +95,7 @@ const open = computed({
         if (value) {
             activeDialog = Symbol('project candidate');
             goal.value = props.instruction.trim();
+            target.value = { sessionId: store.sessionId, draftId: store.draft?.draftId, versionNo: store.draft?.versionNo };
             shown.value = true;
         } else if (store.projectCandidatePhase !== 'confirming' && !store.adoptingCandidate) {
             store.cancelProjectCandidate();
@@ -120,8 +123,7 @@ function selectFiles(event) {
 async function prepare() {
     if (!files.value.length || readingFiles.value || store.revisingDraft) return;
     const run = activeDialog;
-    const sessionId = store.sessionId;
-    const baseVersion = store.draft?.versionNo;
+    const { sessionId, draftId, versionNo } = target.value;
     const requestedGoal = goal.value;
     readingFiles.value = true;
     error.value = '';
@@ -130,7 +132,11 @@ async function prepare() {
             path: file.webkitRelativePath || file.name,
             text: await file.text()
         })));
-        if (activeDialog !== run || store.sessionId !== sessionId || store.draft?.versionNo !== baseVersion) return;
+        if (activeDialog !== run) return;
+        if (store.sessionId !== sessionId || store.draft?.draftId !== draftId || store.draft?.versionNo !== versionNo) {
+            error.value = '草稿版本已变化，请关闭后重新选择资料。';
+            return;
+        }
         await store.prepareProjectCandidate({
             projectId: String(sessionId),
             files: snapshot,

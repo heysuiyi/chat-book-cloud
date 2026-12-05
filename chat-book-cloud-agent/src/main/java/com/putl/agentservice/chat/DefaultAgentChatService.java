@@ -48,6 +48,7 @@ import java.io.IOException;
 import java.util.List;
 import java.util.LinkedHashMap;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Map;
 import java.util.StringJoiner;
 import java.util.concurrent.Executor;
@@ -188,6 +189,20 @@ public class DefaultAgentChatService implements AgentChatService {
             }
             reply = AgentAssistantMessage.builder().messageType(AgentMessageTypeConstants.TEXT).content(content).build();
         }
+        Map<String, Object> projectProposal = null;
+        if (isProjectProposal(reply)) {
+            if (writingNotebook.mode() == NotebookMode.WRITING && request.getInteractionResponse() == null
+                    && draftDetail != null && draftDetail.getDraftId() != null
+                    && draftDetail.getDraftId().equals(session.getTargetDraftId())
+                    && Objects.equals(draftDetail.getUserId(), session.getUserId())
+                    && draftDetail.getCurrentVersionNo() != null && draftDetail.getCurrentVersionNo() > 0) {
+                projectProposal = Map.of("sessionId", session.getId(), "draftId", draftDetail.getDraftId(),
+                        "baseVersionNo", draftDetail.getCurrentVersionNo(), "instruction", preparedUserMessage.content());
+            } else {
+                reply = AgentAssistantMessage.builder().messageType(AgentMessageTypeConstants.TEXT)
+                        .content(reply.getContent()).build();
+            }
+        }
         AssistantMessageResolution resolution = reconcileAssistantMessage(reply, previewState);
         publishCompletionPreviewFallbackIfNeeded(resolution.message(), previewConsumer, previewState);
         AgentAssistantMessage assistant = resolution.message();
@@ -197,7 +212,7 @@ public class DefaultAgentChatService implements AgentChatService {
                 AgentMessageRole.ASSISTANT,
                 assistant.getMessageType(),
                 assistant.getContent(),
-                JsonUtil.toJsonString(assistant.getPayload()),
+                JsonUtil.toJsonString(projectProposal == null ? assistant.getPayload() : projectProposal),
                 aiReply.getTokenInput(),
                 aiReply.getTokenOutput(),
                 aiReply.getLatencyMs());
@@ -546,6 +561,11 @@ public class DefaultAgentChatService implements AgentChatService {
         return stabilized;
     }
 
+    private boolean isProjectProposal(AgentAssistantMessage message) {
+        return message != null && AgentMessageTypeConstants.PROJECT_CANDIDATE.equalsIgnoreCase(
+                defaultText(message.getMessageType()).trim());
+    }
+
     private AgentAssistantMessage normalizeAssistantMessage(AgentAssistantMessage message) {
         if (message == null) {
             return AgentAssistantMessage.builder()
@@ -557,6 +577,10 @@ public class DefaultAgentChatService implements AgentChatService {
         String messageType = defaultText(message.getMessageType()).trim().toLowerCase(Locale.ROOT);
         if (!StringUtils.hasText(messageType)) {
             messageType = AgentMessageTypeConstants.TEXT;
+        }
+        if (isProjectProposal(message)) {
+            return AgentAssistantMessage.builder().messageType(AgentMessageTypeConstants.PROJECT_CANDIDATE)
+                    .content(defaultText(message.getContent()).trim()).build();
         }
         if (!AgentMessageTypeConstants.INTERACTIVE_FORM.equals(messageType)) {
             return AgentAssistantMessage.builder()

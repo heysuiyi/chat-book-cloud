@@ -62,6 +62,21 @@ class ModelResponseParserTest {
     }
 
     @Test
+    void onlyEditingResponsesCanProposeAProjectCandidate() {
+        String raw = """
+                <agent_preview>请选择资料。</agent_preview>
+                <agent_final>{"messageType":"project_candidate","content":"请选择资料。",
+                  "payload":{"draftId":999,"baseVersionNo":99}}</agent_final>
+                """;
+
+        var editing = parser.parseEditingChat(raw);
+        assertEquals(AgentMessageTypeConstants.PROJECT_CANDIDATE, editing.getMessageType());
+        assertEquals("请选择资料。", editing.getContent());
+        assertNull(editing.getPayload());
+        assertEquals(AgentMessageTypeConstants.TEXT, parser.parseStructuredChat(raw).getMessageType());
+    }
+
+    @Test
     void parseStructuredChatShouldNormalizeInteractiveFormPayload() {
         AgentAssistantMessage message = parser.parseStructuredChat("""
                 {

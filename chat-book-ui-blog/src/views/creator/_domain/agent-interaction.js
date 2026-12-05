@@ -1,6 +1,7 @@
 export const AGENT_MESSAGE_TYPE = Object.freeze({
     TEXT: 'text',
-    INTERACTIVE_FORM: 'interactive_form'
+    INTERACTIVE_FORM: 'interactive_form',
+    PROJECT_CANDIDATE: 'project_candidate'
 });
 
 const QUESTION_TYPE = Object.freeze({
@@ -13,6 +14,9 @@ export function normalizeAgentMessageType(type) {
     const normalized = String(type || '').trim().toLowerCase();
     if (normalized === AGENT_MESSAGE_TYPE.INTERACTIVE_FORM) {
         return AGENT_MESSAGE_TYPE.INTERACTIVE_FORM;
+    }
+    if (normalized === AGENT_MESSAGE_TYPE.PROJECT_CANDIDATE) {
+        return AGENT_MESSAGE_TYPE.PROJECT_CANDIDATE;
     }
     return AGENT_MESSAGE_TYPE.TEXT;
 }
@@ -121,6 +125,13 @@ export function normalizeMessagePayload(messageType, payload) {
     const raw = parseAgentPayload(payload);
     if (normalizeAgentMessageType(messageType) === AGENT_MESSAGE_TYPE.INTERACTIVE_FORM) {
         return normalizeInteractiveFormPayload(raw);
+    }
+    if (normalizeAgentMessageType(messageType) === AGENT_MESSAGE_TYPE.PROJECT_CANDIDATE) {
+        const instruction = typeof raw?.instruction === 'string' ? raw.instruction.trim() : '';
+        if (!instruction || !Number.isInteger(raw?.sessionId) || raw.sessionId <= 0
+            || !Number.isInteger(raw.draftId) || raw.draftId <= 0
+            || !Number.isInteger(raw?.baseVersionNo) || raw.baseVersionNo <= 0) return null;
+        return { instruction, sessionId: raw.sessionId, draftId: raw.draftId, baseVersionNo: raw.baseVersionNo };
     }
     return raw;
 }

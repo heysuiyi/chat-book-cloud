@@ -4,6 +4,8 @@ import { mount } from '@vue/test-utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import ChatController from './ChatController.vue';
+import ProjectCandidateDialog from './ProjectCandidateDialog.vue';
+import { resolveCompletedStreamingMessage } from '@/views/creator/_domain/agent-message.js';
 
 const mockStore = vi.hoisted(() => ({
     sessionHeading: '',
@@ -28,7 +30,8 @@ const mockStore = vi.hoisted(() => ({
     sendMessage: vi.fn(),
     interruptChat: vi.fn(),
     createDraftFromSession: vi.fn(),
-    submitInteractiveForm: vi.fn()
+    submitInteractiveForm: vi.fn(),
+    cancelProjectCandidate: vi.fn()
 }));
 
 vi.mock('./ModelPicker.vue', () => ({
@@ -81,6 +84,7 @@ describe('ChatController', () => {
         mockStore.canGenerateFirstDraft = false;
         mockStore.writingNotebook = null;
         mockStore.draft = null;
+        mockStore.sessionId = null;
         mockStore.sceneFooterHint = '继续讨论';
         mockStore.creatingSession = false;
         mockStore.interruptingChat = false;
@@ -130,6 +134,35 @@ describe('ChatController', () => {
         expect(project.element.disabled).toBe(true);
         await wrapper.get('textarea').setValue('按资料修订正文');
         expect(project.element.disabled).toBe(false);
+    });
+
+    it('uses the bound editing request from the final message and ignores a stale proposal', () => {
+        mockStore.writingNotebook = { mode: 'WRITING' };
+        mockStore.draft = { draftId: 24, versionNo: 3 };
+        mockStore.sessionId = 11;
+        const message = resolveCompletedStreamingMessage({}, {
+            finalMessage: {
+                id: 100, role: 'ASSISTANT', messageType: 'project_candidate', content: '请选择项目资料。',
+                payload: '{"sessionId":11,"draftId":24,"baseVersionNo":3,"instruction":"按项目资料修订原稿"}'
+            }
+        }, '请选择项目资料。');
+        mockStore.visibleMessages = [message];
+        const active = mount(ChatController);
+        expect(active.getComponent(ProjectCandidateDialog).props('instruction')).toBe('按项目资料修订原稿');
+        expect(active.findAll('button').find(item => item.text() === '选择项目资料').element.disabled).toBe(false);
+        active.unmount();
+
+        mockStore.draft = { draftId: 24, versionNo: 4 };
+        const stale = mount(ChatController);
+        expect(stale.getComponent(ProjectCandidateDialog).props('suggested')).toBe(false);
+        expect(stale.findAll('button').some(item => item.text() === '选择项目资料')).toBe(false);
+        stale.unmount();
+
+        mockStore.draft = { draftId: 24, versionNo: 3 };
+        mockStore.sessionId = 12;
+        const otherSession = mount(ChatController);
+        expect(otherSession.getComponent(ProjectCandidateDialog).props('suggested')).toBe(false);
+        otherSession.unmount();
     });
 
     it('renders streaming assistant messages with streaming renderer only', () => {

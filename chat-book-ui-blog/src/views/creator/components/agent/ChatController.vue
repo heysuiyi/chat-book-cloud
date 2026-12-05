@@ -98,7 +98,8 @@
                             <div v-show="!store.chatting && !store.chatPreviewSettled" v-if="!showWelcome"
                                 ref="planActionTarget" class="composer-plan-slot"></div>
                             <ProjectCandidateDialog v-if="store.writingNotebook?.mode === 'WRITING' && store.draft?.draftId"
-                                :instruction="inputValue" :disabled="inputDisabled || store.chatting || store.revisingDraft" />
+                                :instruction="projectProposal?.instruction ?? inputValue" :suggested="Boolean(projectProposal)"
+                                :disabled="inputDisabled || sending || store.chatting || store.revisingDraft" />
                             <UiDropdown v-if="showWelcome" placement="top-start" @command="applyWritingStarter">
                                 <UiButton
                                     class="writing-starters-trigger"
@@ -168,6 +169,7 @@ import StreamingMessageRenderer from '@/views/creator/components/agent/Streaming
 import Check from '@lucide/vue/dist/esm/icons/check.mjs';
 import Copy from '@lucide/vue/dist/esm/icons/copy.mjs';
 import { notify } from '@/utils/feedback.js';
+import { AGENT_MESSAGE_TYPE } from '@/views/creator/_domain/agent-interaction.js';
 import { SECTIONAL_FIRST_DRAFT_MODE } from '@/views/creator/_domain/agent.js';
 import { ArrowDown, Compass, List, Plus, Square, WandSparkles } from '@/components/ui/icons.js';
 
@@ -199,6 +201,15 @@ const draftActionLocked = computed(() => store.chatting || store.loadingSession 
 const inputDisabled = computed(() => (
     store.loadingSession || store.creatingSession || store.generatingDraft || generatingPlan.value || store.hasPendingInteractiveForm || deletingActiveSession.value
 ));
+const projectProposal = computed(() => {
+    if (inputValue.value.trim()) return null;
+    const latest = store.visibleMessages?.at(-1);
+    const proposal = latest?.payload;
+    if (latest?.role !== 'assistant' || latest.streaming || latest.messageType !== AGENT_MESSAGE_TYPE.PROJECT_CANDIDATE
+        || !proposal?.instruction || proposal.sessionId !== store.sessionId || proposal.draftId !== store.draft?.draftId
+        || proposal.baseVersionNo !== store.draft?.versionNo) return null;
+    return proposal;
+});
 const inputPlaceholder = computed(() => {
     if (store.hasPendingInteractiveForm) return '请先完成上方问题卡片';
     return showWelcome.value ? '写下你想探讨的主题或问题…' : '继续你的讨论…';

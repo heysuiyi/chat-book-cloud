@@ -53,7 +53,7 @@ public class EditingChatTask extends AbstractModelTask<AgentAssistantMessage> {
 
     @Override
     public AgentAssistantMessage parseResponse(String rawText) {
-        return aiResponseParser.parseStructuredChat(rawText);
+        return aiResponseParser.parseEditingChat(rawText);
     }
 
     private Map<String, String> buildDraftSnapshot(ModelTaskContext context) {

@@ -37,6 +37,14 @@ public class ModelResponseParser {
      * @return 解析后的助手消息对象
      */
     public AgentAssistantMessage parseStructuredChat(String rawText) {
+        return parseStructuredChat(rawText, false);
+    }
+
+    public AgentAssistantMessage parseEditingChat(String rawText) {
+        return parseStructuredChat(rawText, true);
+    }
+
+    private AgentAssistantMessage parseStructuredChat(String rawText, boolean allowProjectProposal) {
         String previewText = ChatResponseEnvelope.extractPreview(rawText).trim();
         String payload = extractJsonPayload(rawText);
         AgentAssistantMessage parsed = JsonUtil.parseObject(payload, AgentAssistantMessage.class);
@@ -51,7 +59,14 @@ public class ModelResponseParser {
                     .payload(null)
                     .build();
         }
-        return normalizeStructuredChat(parsed, StringUtils.hasText(previewText) ? previewText : rawText);
+        String fallback = StringUtils.hasText(previewText) ? previewText : rawText;
+        if (allowProjectProposal && AgentMessageTypeConstants.PROJECT_CANDIDATE.equalsIgnoreCase(
+                defaultText(parsed.getMessageType()).trim()) && StringUtils.hasText(parsed.getContent())) {
+            // 草稿版本和原始要求由聊天服务绑定。模型只决定是否提出动作。
+            return AgentAssistantMessage.builder().messageType(AgentMessageTypeConstants.PROJECT_CANDIDATE)
+                    .content(parsed.getContent().trim()).build();
+        }
+        return normalizeStructuredChat(parsed, fallback);
     }
 
     /**
