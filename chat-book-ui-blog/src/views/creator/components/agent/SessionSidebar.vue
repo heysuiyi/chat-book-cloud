@@ -40,7 +40,7 @@
                         <UiIcon class="session-icon" aria-hidden="true"><ChatDotRound /></UiIcon>
                         <span class="session-name" :title="item.title">{{ item.title }}</span>
                         <span v-if="item.id !== store.sessionId && store.isSessionRunning(item.id)"
-                            class="session-running">进行中</span>
+                            class="ui-spinner session-spinner" role="img" aria-label="任务进行中"></span>
                     </button>
                     <button
                         type="button"
@@ -264,10 +264,10 @@ onBeforeUnmount(() => {
     font-weight: 650;
 }
 
-.session-running {
+.session-spinner {
     flex: none;
     margin-inline-start: auto;
-    font-size: 11px;
+    font-size: 12px;
     color: var(--text-color-secondary);
 }
 
