@@ -4,8 +4,6 @@
       <h1>系统接入</h1>
     </div>
 
-    <ModelDirectoryPanel />
-
     <section class="panel">
       <div class="panel-header">
         <h2>服务与接口</h2>
@@ -23,6 +21,5 @@
 </template>
 
 <script setup lang="ts">
-import ModelDirectoryPanel from "@/views/model-directory/ModelDirectoryPanel.vue";
 import { dashboardServices } from "@/data/admin-config";
 </script>

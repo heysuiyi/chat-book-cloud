@@ -1,204 +1,799 @@
 <template>
   <section class="directory-section">
-    <div class="directory-actions">
-      <label>
-        渠道
-        <select v-model="selectedId" :disabled="busy || discovering">
-          <option :value="null">新增渠道</option>
-          <option v-for="channel in channels" :key="channel.id" :value="channel.id">{{ channel.name }}</option>
-        </select>
-      </label>
-      <button v-if="selected" type="button" :disabled="busy || discovering" @click="toggle">
-        {{ selected.enabled ? "下架渠道" : "启用渠道" }}
+    <div class="directory-bar">
+      <h4>渠道列表</h4>
+      <button
+        class="directory-button"
+        data-variant="primary"
+        type="button"
+        :disabled="busy"
+        @click="openChannelForm()"
+      >
+        新增渠道
       </button>
     </div>
-    <p v-if="selected">
-      {{ selected.enabled ? "已启用" : "已下架" }} · {{ selected.configured ? "已配置凭证" : "缺少凭证" }}
-      <span v-if="affectedDefaults.length"> · 默认项：{{ affectedDefaults.join("、") }}</span>
-    </p>
-    <form class="directory-form" @submit.prevent="save">
-      <label>名称 <input v-model.trim="name" required maxlength="120" :disabled="busy" /></label>
-      <label>编码 <input v-model.trim="code" required pattern="[a-z0-9][a-z0-9-]{0,47}" :disabled="busy || !!selected" /></label>
-      <label>服务端地址引用 <input v-model.trim="endpointRef" required maxlength="64" :disabled="busy" /></label>
-      <label>API Key
-        <input v-model="apiKey" type="password" autocomplete="new-password" :disabled="busy || clearApiKey"
-          :placeholder="selected?.configured ? '留空保留现有凭证' : '输入渠道凭证'" />
-      </label>
-      <label v-if="selected?.configured">
-        <input v-model="clearApiKey" type="checkbox" :disabled="busy" /> 清除凭证并下架渠道
-      </label>
-      <button type="submit" :disabled="busy || discovering">保存渠道</button>
-    </form>
+    <div v-if="channels.length" class="directory-table-wrap directory-scroll">
+      <table class="directory-table">
+        <thead>
+          <tr>
+            <th scope="col">渠道</th>
+            <th scope="col">凭证</th>
+            <th scope="col">状态</th>
+            <th scope="col">绑定模型</th>
+            <th scope="col">操作</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr
+            v-for="channel in channels"
+            :key="channel.id"
+            :data-selected="selected?.id === channel.id"
+          >
+            <td>
+              <button
+                class="directory-link"
+                type="button"
+                :disabled="busy"
+                :aria-pressed="selected?.id === channel.id"
+                @click="selectedId = channel.id"
+              >
+                {{ channel.name }}
+              </button>
+              <code>{{ channel.code }}</code>
+            </td>
+            <td>
+              <span
+                class="directory-badge"
+                :data-tone="channel.configured ? 'neutral' : 'warning'"
+                >{{ channel.configured ? "已配置" : "未配置" }}</span
+              >
+            </td>
+            <td>
+              <span class="directory-badge" :data-tone="channel.enabled ? 'success' : 'neutral'">{{
+                channel.enabled ? "已启用" : "未启用"
+              }}</span>
+            </td>
+            <td>{{ channelBindings(channel.id).length }}</td>
+            <td>
+              <button
+                class="directory-link"
+                type="button"
+                :disabled="busy"
+                @click="openChannelForm(channel)"
+              >
+                编辑渠道
+              </button>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p v-else class="directory-empty">暂无渠道。新增渠道并配置凭证后，即可绑定模型。</p>
 
-    <template v-if="selected">
-      <div class="directory-actions">
-        <h3>上游模型目录</h3>
-        <button v-if="provider.adapterCode !== 'minimax'" type="button"
-          :disabled="busy || discovering || !selected.configured" @click="loadDiscovery(true)">获取上游模型</button>
-        <button v-if="!directory.state.managed && selected.legacySourceVersion !== null && discovery?.lastSuccessAt && !discovery.lastError"
-          type="button" :disabled="busy || discovering || !selected.enabled" @click="importDiscovered">
-          迁入旧目录的可选模型
+    <article v-if="selected" class="directory-card">
+      <header class="directory-bar directory-card-header">
+        <h4>{{ selected.name }} · 渠道详情</h4>
+        <button
+          class="directory-button"
+          :data-variant="selected.enabled ? 'danger' : 'primary'"
+          type="button"
+          :disabled="busy || (!selected.enabled && !canEnable)"
+          @click="selected.enabled ? (confirming = true) : toggle()"
+        >
+          {{ selected.enabled ? "下架渠道" : "启用渠道" }}
         </button>
+      </header>
+      <p v-if="!selected.enabled && !canEnable" class="directory-hint">
+        {{ selected.configured ? "先启用并验证至少一个模型绑定。" : "先在渠道中配置 API Key。" }}
+      </p>
+      <nav class="directory-tabs directory-card-tabs" aria-label="渠道管理">
+        <button
+          type="button"
+          :aria-pressed="tab === 'bindings'"
+          :disabled="busy"
+          @click="tab = 'bindings'"
+        >
+          模型绑定
+        </button>
+        <button
+          v-if="supportsDiscovery"
+          type="button"
+          :aria-pressed="tab === 'discovery'"
+          :disabled="busy"
+          @click="tab = 'discovery'"
+        >
+          上游目录
+        </button>
+      </nav>
+
+      <div v-if="tab === 'bindings'" class="directory-card-body">
+        <div class="directory-toolbar">
+          <button class="directory-button" type="button" :disabled="busy" @click="openBinding()">
+            绑定模型
+          </button>
+        </div>
+        <div v-if="bindings.length" class="directory-table-wrap">
+          <table class="directory-table">
+            <thead>
+              <tr>
+                <th scope="col">模型</th>
+                <th scope="col">绑定 / 验证</th>
+                <th scope="col">操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="{ binding, model } in boundModels" :key="binding.modelId">
+                <td>
+                  <button
+                    v-if="model"
+                    type="button"
+                    class="directory-link"
+                    :disabled="busy"
+                    @click="emit('open-model', model.id)"
+                  >
+                    {{ model.displayName }}
+                  </button>
+                  <span v-else>{{ binding.modelId }}</span>
+                  <code v-if="binding.upstreamModelId !== model?.displayName">{{
+                    binding.upstreamModelId
+                  }}</code>
+                  <span v-if="model?.preferredChannelId === selected.id" class="directory-muted"
+                    >首选渠道</span
+                  >
+                </td>
+                <td>
+                  <span>{{ binding.enabled ? "已启用" : "已停用" }}</span>
+                  <span
+                    class="directory-badge"
+                    :data-tone="verified(binding, selected) ? 'success' : 'warning'"
+                    >{{ verificationLabel(binding, selected) }}</span
+                  >
+                </td>
+                <td>
+                  <div class="directory-inline">
+                    <button
+                      class="directory-link"
+                      type="button"
+                      :disabled="busy"
+                      @click="openBinding(binding)"
+                    >
+                      编辑
+                    </button>
+                    <button
+                      class="directory-link"
+                      type="button"
+                      :disabled="busy || !selected.configured"
+                      @click="test(binding.modelId)"
+                    >
+                      调用测试
+                    </button>
+                    <button
+                      v-if="
+                        model &&
+                        !model.enabled &&
+                        bindingReady(binding, selected) &&
+                        provider.enabled
+                      "
+                      class="directory-link"
+                      type="button"
+                      :disabled="busy"
+                      @click="publish(model, selected.id)"
+                    >
+                      设为首选并上架
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p v-else class="directory-empty">
+          暂无模型绑定。{{
+            supportsDiscovery
+              ? "可以从上游目录选模型，也可以手动填写模型 ID。"
+              : "请手动填写上游模型 ID，再进行调用测试。"
+          }}
+        </p>
       </div>
-      <p v-if="provider.adapterCode === 'minimax'">该渠道使用手工模型 ID 和调用测试。</p>
-      <p v-if="discoveryError" role="alert">{{ discoveryError }}</p>
-      <p v-if="discovery?.lastError" role="alert">{{ discovery.lastError }}</p>
-      <p v-if="discovery?.lastSuccessAt">上次成功读取 {{ formatTime(discovery.lastSuccessAt) }}</p>
-      <p v-if="missingIds.length">当前目录未返回：{{ missingIds.join("、") }}</p>
-      <ul v-if="discovery?.models.length" class="directory-list">
-        <li v-for="item in discovery.models" :key="item.id">
-          {{ item.label }} <code>{{ item.id }}</code>
-          <button type="button" :disabled="busy || discovering" @click="useDiscovered(item)">使用此模型</button>
-        </li>
-      </ul>
-      <h3>模型绑定</h3>
-      <form class="directory-form" @submit.prevent="saveBinding">
-        <label>对外模型
-          <select v-model="modelId" required :disabled="busy">
-            <option :value="null">选择模型</option>
-            <option v-for="item in models" :key="item.id" :value="item.id">{{ item.displayName }}</option>
+
+      <div v-else class="directory-card-body">
+        <div class="directory-bar">
+          <p class="directory-muted">
+            {{
+              discovery?.lastSuccessAt
+                ? "上次成功读取 " + new Date(discovery.lastSuccessAt).toLocaleString()
+                : ""
+            }}
+          </p>
+          <div class="directory-inline">
+            <button
+              class="directory-button"
+              type="button"
+              :disabled="busy || discovering || !selected.configured"
+              @click="loadDiscovery(true)"
+            >
+              {{ discovering ? "正在读取…" : "获取上游模型" }}
+            </button>
+            <button
+              v-if="
+                !directory.state.managed &&
+                selected.legacySourceVersion !== null &&
+                discovery?.lastSuccessAt &&
+                !discovery.lastError
+              "
+              class="directory-button"
+              type="button"
+              :disabled="busy || discovering || !selected.enabled"
+              @click="
+                submit(
+                  '/channels/' + selected.id + '/import-models',
+                  'POST',
+                  {},
+                  '已迁入原目录中的可选模型'
+                )
+              "
+            >
+              迁入旧目录的可选模型
+            </button>
+          </div>
+        </div>
+        <p
+          v-if="discoveryError || discovery?.lastError"
+          class="directory-feedback"
+          data-tone="danger"
+          role="alert"
+        >
+          {{ discoveryError || discovery?.lastError }}
+        </p>
+        <p v-if="missingIds.length" class="directory-feedback" data-tone="warning">
+          当前目录缺少已绑定的上游模型 {{ missingIds.join("、") }}
+        </p>
+        <template v-if="discovery?.models.length">
+          <label class="directory-search"
+            >搜索上游模型<input v-model.trim="query" type="search" placeholder="输入名称或模型 ID"
+          /></label>
+          <div v-if="discoveredRows.length" class="directory-table-wrap directory-scroll">
+            <table class="directory-table">
+              <thead>
+                <tr>
+                  <th scope="col">上游模型</th>
+                  <th scope="col">操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="item in discoveredRows" :key="item.id">
+                  <td>
+                    <strong>{{ item.label }}</strong
+                    ><code v-if="item.label !== item.id">{{ item.id }}</code>
+                  </td>
+                  <td>
+                    <span v-if="item.bound" class="directory-badge" data-tone="neutral"
+                      >已绑定</span
+                    >
+                    <button
+                      v-else
+                      class="directory-link"
+                      type="button"
+                      :disabled="busy || discovering"
+                      @click="openDiscovered(item)"
+                    >
+                      绑定
+                    </button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p v-else class="directory-empty">没有匹配的上游模型。</p>
+        </template>
+        <p v-else-if="!discovering" class="directory-empty">
+          {{
+            selected.configured
+              ? "暂无上游模型。点击「获取上游模型」读取目录。"
+              : "配置 API Key 后可读取上游目录。"
+          }}
+        </p>
+      </div>
+    </article>
+
+    <DirectoryDialog
+      v-if="channelForm"
+      :title="channelForm.id ? '编辑渠道' : '新增渠道'"
+      :busy="busy"
+      :error="error"
+      @close="channelForm = null"
+    >
+      <form class="directory-form" @submit.prevent="saveChannel">
+        <label
+          >渠道名称<input v-model.trim="channelForm.name" required maxlength="120" :disabled="busy"
+        /></label>
+        <label
+          >渠道编码<input
+            v-model.trim="channelForm.code"
+            required
+            pattern="[a-z0-9][a-z0-9\-]{0,47}"
+            :disabled="busy || !!channelForm.id"
+          />
+          <small>小写字母、数字和连字符，创建后固定。</small></label
+        >
+        <label>
+          上游 Base URL
+          <select v-model="channelForm.endpointSource" :disabled="busy || channelForm.inUse">
+            <option value="default">使用 {{ provider.displayName }} 默认地址</option>
+            <option value="alias">使用服务端配置的地址别名</option>
           </select>
         </label>
-        <label>上游模型 ID <input v-model.trim="upstreamId" required maxlength="128" :disabled="busy" /></label>
-        <label><input v-model="bindingEnabled" type="checkbox" :disabled="busy" /> 启用绑定</label>
-        <button type="submit" :disabled="busy || !modelId">保存绑定</button>
+        <label v-if="channelForm.endpointSource === 'alias'">
+          地址别名
+          <input
+            v-model.trim="channelForm.endpointAlias"
+            required
+            maxlength="64"
+            :disabled="busy || channelForm.inUse"
+          />
+          <small>填写 Agent 服务配置 agent.model-management.endpoints 下的别名。</small>
+        </label>
+        <label
+          >API Key<input
+            v-model="channelForm.apiKey"
+            type="password"
+            autocomplete="new-password"
+            :disabled="busy || channelForm.clearApiKey || channelForm.inUse"
+            :placeholder="channelForm.configured ? '留空保留现有凭证' : '输入渠道凭证'"
+        /></label>
+        <p v-if="channelForm.inUse" class="directory-muted">
+          当前有模型使用此渠道。切换首选渠道或下架后，可修改连接设置。
+        </p>
+        <label v-if="channelForm.configured" class="directory-checkbox"
+          ><input v-model="channelForm.clearApiKey" type="checkbox" :disabled="busy" />{{
+            channelForm.enabled ? "清除凭证并下架渠道" : "清除凭证"
+          }}</label
+        >
+        <footer class="directory-dialog-actions">
+          <button
+            class="directory-button"
+            type="button"
+            :disabled="busy"
+            @click="channelForm = null"
+          >
+            取消
+          </button>
+          <button class="directory-button" data-variant="primary" type="submit" :disabled="busy">
+            保存渠道
+          </button>
+        </footer>
       </form>
-      <ul class="directory-list">
-        <li v-for="binding in bindings" :key="binding.modelId">
-          <span>{{ modelLabel(binding.modelId) }} · <code>{{ binding.upstreamModelId }}</code></span>
-          <span>{{ binding.enabled ? "已启用" : "已停用" }} · {{ verificationLabel(binding, selected) }}</span>
-          <button type="button" :disabled="busy" @click="editBinding(binding)">编辑</button>
-          <button type="button" :disabled="busy || !selected.configured" @click="test(binding.modelId)">调用测试</button>
-        </li>
-      </ul>
-    </template>
+    </DirectoryDialog>
+
+    <DirectoryDialog
+      v-if="bindingForm"
+      :title="bindingForm.editing ? '编辑模型绑定' : '绑定模型'"
+      :busy="busy"
+      :error="bindingError || error"
+      @close="bindingForm = null"
+    >
+      <form class="directory-form" @submit.prevent="saveBinding">
+        <label v-if="!bindingForm.editing"
+          >绑定方式<select v-model="bindingForm.create" :disabled="busy">
+            <option :value="false" :disabled="!unboundModels.length">选择已有模型</option>
+            <option :value="true">新建对外模型</option>
+          </select></label
+        >
+        <template v-if="bindingForm.create">
+          <label
+            >对外模型名称<input
+              v-model.trim="bindingForm.displayName"
+              maxlength="160"
+              required
+              :disabled="busy"
+          /></label>
+          <label
+            >对外模型 ID<input
+              v-model.trim="bindingForm.modelKey"
+              maxlength="128"
+              :pattern="modelIdPattern"
+              required
+              :disabled="busy"
+          /></label>
+        </template>
+        <label v-else
+          >对外模型<select
+            v-model="bindingForm.modelId"
+            required
+            :disabled="busy || bindingForm.editing"
+          >
+            <option :value="null" disabled>请选择</option>
+            <option v-for="model in bindingOptions" :key="model.id" :value="model.id">
+              {{ model.displayName }}
+            </option>
+          </select></label
+        >
+        <label
+          >上游模型 ID<input
+            v-model.trim="bindingForm.upstreamId"
+            maxlength="128"
+            :pattern="modelIdPattern"
+            required
+            :disabled="busy"
+        /></label>
+        <label class="directory-checkbox"
+          ><input v-model="bindingForm.enabled" type="checkbox" :disabled="busy" />启用绑定</label
+        >
+        <footer class="directory-dialog-actions">
+          <button
+            class="directory-button"
+            type="button"
+            :disabled="busy"
+            @click="bindingForm = null"
+          >
+            取消
+          </button>
+          <button class="directory-button" data-variant="primary" type="submit" :disabled="busy">
+            保存绑定
+          </button>
+        </footer>
+      </form>
+    </DirectoryDialog>
+
+    <DirectoryDialog
+      v-if="confirming && selected"
+      title="下架渠道"
+      :busy="busy"
+      :error="error"
+      @close="confirming = false"
+    >
+      <p>使用 {{ selected.name }} 作为首选渠道的模型将停止调用。</p>
+      <p v-if="affectedDefaults.length" class="directory-feedback" data-tone="warning">
+        影响的任务默认项 {{ affectedDefaults.join("、") }}
+      </p>
+      <footer class="directory-dialog-actions">
+        <button class="directory-button" type="button" :disabled="busy" @click="confirming = false">
+          取消
+        </button>
+        <button
+          class="directory-button"
+          data-variant="danger"
+          type="button"
+          :disabled="busy"
+          @click="toggle"
+        >
+          确认下架
+        </button>
+      </footer>
+    </DirectoryDialog>
   </section>
 </template>
 
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { requestModelDirectory } from "@/services/admin-api";
-import { tasks, verificationLabel, type Binding, type Discovery, type ModelDirectory, type Provider, type SubmitChange } from "./model-directory";
+import DirectoryDialog from "./DirectoryDialog.vue";
+import {
+  available,
+  bindingReady,
+  modelIdPattern,
+  tasks,
+  verificationLabel,
+  verified,
+  type Binding,
+  type Channel,
+  type Discovery,
+  type Model,
+  type ModelDirectory,
+  type Provider,
+  type SubmitChange,
+} from "./model-directory";
 
-const props = defineProps<{ directory: ModelDirectory; provider: Provider; busy: boolean; submit: SubmitChange }>();
-const channels = computed(() => props.directory.channels.filter((channel) => channel.providerId === props.provider.id));
-const models = computed(() => props.directory.models.filter((model) => model.providerId === props.provider.id));
-const selectedId = ref<number | null>(channels.value[0]?.id ?? null);
-const selected = computed(() => channels.value.find((channel) => channel.id === selectedId.value));
-const bindings = computed(() => props.directory.bindings.filter((binding) => binding.channelId === selectedId.value));
-const affectedDefaults = computed(() => props.directory.defaults
-  .filter((value) => models.value.some((model) => model.id === value.modelId && model.preferredChannelId === selectedId.value))
-  .map((value) => tasks.find((task) => task.id === value.taskCode)?.label ?? value.taskCode));
-const name = ref("");
-const code = ref("");
-const endpointRef = ref("provider-default");
-const apiKey = ref("");
-const clearApiKey = ref(false);
-const modelId = ref<number | null>(null);
-const upstreamId = ref("");
-const bindingEnabled = ref(true);
+const props = defineProps<{
+  directory: ModelDirectory;
+  provider: Provider;
+  busy: boolean;
+  error: string;
+  submit: SubmitChange;
+}>();
+const defaultEndpointRef = "provider-default";
+const selectedId = defineModel<number | null>("selectedId", { required: true });
+const emit = defineEmits<{ "open-model": [id: number] }>();
+const channels = computed(() =>
+  props.directory.channels.filter((channel) => channel.providerId === props.provider.id)
+);
+const models = computed(() =>
+  props.directory.models.filter((model) => model.providerId === props.provider.id)
+);
+const selected = computed(
+  () => channels.value.find((channel) => channel.id === selectedId.value) ?? channels.value[0]
+);
+const bindings = computed(() => channelBindings(selected.value?.id));
+const boundModels = computed(() =>
+  bindings.value.map((binding) => ({
+    binding,
+    model: models.value.find((model) => model.id === binding.modelId),
+  }))
+);
+const unboundModels = computed(() =>
+  models.value.filter((model) => !bindings.value.some((binding) => binding.modelId === model.id))
+);
+const canEnable = computed(() => {
+  const channel = selected.value;
+  return (
+    channel?.configured &&
+    bindings.value.some((binding) => binding.enabled && verified(binding, channel))
+  );
+});
+const affectedDefaults = computed(() =>
+  tasks
+    .filter((task) =>
+      props.directory.defaults.some(
+        (item) =>
+          item.taskCode === task.id &&
+          models.value.some(
+            (model) => model.id === item.modelId && model.preferredChannelId === selected.value?.id
+          )
+      )
+    )
+    .map((task) => task.label)
+);
+const supportsDiscovery = computed(() => props.provider.adapterCode !== "minimax");
+const tab = ref("bindings");
+const query = ref("");
 const discovery = ref<Discovery | null>(null);
 const discoveryError = ref("");
 const discovering = ref(false);
+const confirming = ref(false);
+const channelForm = ref<{
+  id?: number;
+  name: string;
+  code: string;
+  endpointSource: "default" | "alias";
+  endpointAlias: string;
+  apiKey: string;
+  clearApiKey: boolean;
+  configured: boolean;
+  enabled: boolean;
+  inUse: boolean;
+} | null>(null);
+const bindingForm = ref<{
+  editing: boolean;
+  create: boolean;
+  modelId: number | null;
+  displayName: string;
+  modelKey: string;
+  upstreamId: string;
+  enabled: boolean;
+} | null>(null);
+const bindingError = ref("");
+const bindingOptions = computed(() =>
+  bindingForm.value?.editing ? models.value : unboundModels.value
+);
+const discoveredRows = computed(() => {
+  const matches = query.value.toLowerCase();
+  const boundIds = new Set(bindings.value.map((binding) => binding.upstreamModelId));
+  return (discovery.value?.models ?? [])
+    .filter(
+      ({ id, label }) => id.toLowerCase().includes(matches) || label.toLowerCase().includes(matches)
+    )
+    .map((item) => ({ ...item, bound: boundIds.has(item.id) }));
+});
 const missingIds = computed(() => {
   if (!discovery.value?.lastSuccessAt || discovery.value.lastError) return [];
   const ids = new Set(discovery.value.models.map((model) => model.id));
-  return [...new Set(bindings.value.map((binding) => binding.upstreamModelId).filter((id) => !ids.has(id)))];
+  return [
+    ...new Set(
+      bindings.value.map((binding) => binding.upstreamModelId).filter((id) => !ids.has(id))
+    ),
+  ];
 });
 
-watch(selectedId, () => {
-  name.value = selected.value?.name ?? "";
-  code.value = selected.value?.code ?? "";
-  endpointRef.value = selected.value?.endpointRef ?? "provider-default";
-  apiKey.value = "";
-  clearApiKey.value = false;
-  modelId.value = null;
-  upstreamId.value = "";
+watch(
+  () => selected.value?.id,
+  () => {
+    tab.value = "bindings";
+    query.value = "";
+  }
+);
+watch([tab, () => selected.value?.id, () => selected.value?.connectionVersion], () => {
   discovery.value = null;
   discoveryError.value = "";
-  if (selected.value) void loadDiscovery(false);
-}, { immediate: true });
+  if (tab.value === "discovery") void loadDiscovery(false);
+});
 
-async function save() {
-  const editing = selected.value;
-  const saved = await props.submit(editing ? `/channels/${editing.id}` : "/channels", editing ? "PUT" : "POST", {
-    providerId: props.provider.id, code: code.value, name: name.value, endpointRef: endpointRef.value,
-    apiKey: !clearApiKey.value && apiKey.value ? apiKey.value : null, clearApiKey: clearApiKey.value,
-  }, "已保存渠道");
-  if (!saved) return;
-  apiKey.value = "";
-  clearApiKey.value = false;
-  if (!editing) selectedId.value = channels.value.find((channel) => channel.code === code.value)?.id ?? null;
-  else await loadDiscovery(false);
+function channelBindings(id?: number) {
+  return props.directory.bindings.filter((binding) => binding.channelId === id);
 }
 
-function toggle() {
+function openChannelForm(channel?: Channel) {
+  const endpoint = channel?.endpointRef ?? defaultEndpointRef;
+  const usesDefault = endpoint === defaultEndpointRef;
+  channelForm.value = {
+    id: channel?.id,
+    name: channel?.name ?? "",
+    code: channel?.code ?? "",
+    endpointSource: usesDefault ? "default" : "alias",
+    endpointAlias: usesDefault ? "" : endpoint,
+    apiKey: "",
+    clearApiKey: false,
+    configured: channel?.configured ?? false,
+    enabled: channel?.enabled ?? false,
+    inUse:
+      !!channel &&
+      models.value.some(
+        (model) => model.preferredChannelId === channel.id && available(model, props.directory)
+      ),
+  };
+}
+
+async function saveChannel() {
+  const form = channelForm.value;
+  if (!form) return;
+  const saved = await props.submit(
+    form.id ? `/channels/${form.id}` : "/channels",
+    form.id ? "PUT" : "POST",
+    {
+      providerId: props.provider.id,
+      code: form.code,
+      name: form.name,
+      endpointRef: form.endpointSource === "default" ? defaultEndpointRef : form.endpointAlias,
+      apiKey: form.clearApiKey ? null : form.apiKey || null,
+      clearApiKey: form.clearApiKey,
+    },
+    "已保存渠道"
+  );
+  if (!saved) return;
+  selectedId.value =
+    form.id ?? channels.value.find((channel) => channel.code === form.code)?.id ?? null;
+  channelForm.value = null;
+}
+
+async function toggle() {
   const channel = selected.value;
   if (!channel) return;
-  return props.submit(`/channels/${channel.id}/status`, "PUT", { enabled: !channel.enabled },
-    channel.enabled ? "渠道已下架" : "渠道已启用");
+  if (
+    await props.submit(
+      `/channels/${channel.id}/status`,
+      "PUT",
+      { enabled: !channel.enabled },
+      channel.enabled ? "渠道已下架" : "渠道已启用"
+    )
+  )
+    confirming.value = false;
 }
 
+let discoveryRequest = 0;
 async function loadDiscovery(refresh: boolean) {
   const channel = selected.value;
   if (!channel) return;
+  const request = ++discoveryRequest;
   discovering.value = true;
   discoveryError.value = "";
   try {
-    if (refresh) {
-      const applied = await props.submit(`/channels/${channel.id}/discovery`, "POST", undefined, "已更新上游目录检查结果");
-      if (!applied) return;
-    }
-    const result = await requestModelDirectory<Discovery | null>(`/channels/${channel.id}/discovery`);
-    if (selected.value?.id === channel.id) {
-      discovery.value = result?.connectionVersion === selected.value.connectionVersion ? result : null;
+    if (
+      refresh &&
+      !(await props.submit(
+        `/channels/${channel.id}/discovery`,
+        "POST",
+        undefined,
+        "已更新上游目录检查结果"
+      ))
+    )
+      return;
+    const result = await requestModelDirectory<Discovery | null>(
+      `/channels/${channel.id}/discovery`
+    );
+    if (
+      request === discoveryRequest &&
+      selected.value?.id === channel.id &&
+      result?.connectionVersion === selected.value.connectionVersion
+    ) {
+      discovery.value = result;
     }
   } catch (cause) {
-    if (selected.value?.id === channel.id) discoveryError.value = cause instanceof Error ? cause.message : "读取上游目录失败";
+    if (request === discoveryRequest && selected.value?.id === channel.id) {
+      discoveryError.value = cause instanceof Error ? cause.message : "读取上游目录失败";
+    }
   } finally {
-    discovering.value = false;
+    if (request === discoveryRequest) discovering.value = false;
   }
 }
 
-async function useDiscovered(item: { id: string; label: string }) {
-  if (!models.value.some((model) => model.modelKey === item.id)) {
-    if (!await props.submit("/models", "POST", {
-      providerId: props.provider.id, modelKey: item.id, displayName: item.label,
-    }, "已添加模型，可保存绑定")) return;
+function openBinding(binding?: Binding) {
+  bindingError.value = "";
+  bindingForm.value = {
+    editing: !!binding,
+    create: !binding && !unboundModels.value.length,
+    modelId: binding?.modelId ?? null,
+    displayName: "",
+    modelKey: "",
+    upstreamId: binding?.upstreamModelId ?? "",
+    enabled: binding?.enabled ?? true,
+  };
+}
+
+function openDiscovered(item: { id: string; label: string }) {
+  const existing = unboundModels.value.find((model) => model.modelKey === item.id);
+  bindingError.value = "";
+  bindingForm.value = {
+    editing: false,
+    create: !existing,
+    modelId: existing?.id ?? null,
+    displayName: item.label,
+    modelKey: item.id,
+    upstreamId: item.id,
+    enabled: true,
+  };
+}
+
+async function saveBinding() {
+  const form = bindingForm.value;
+  const channel = selected.value;
+  if (!form || !channel) return;
+  bindingError.value = "";
+  let modelId = form.modelId;
+  if (form.create) {
+    let model = models.value.find((item) => item.modelKey === form.modelKey);
+    const existingId = model?.id;
+    if (bindings.value.some((binding) => binding.modelId === existingId)) {
+      bindingError.value = "该模型已绑定当前渠道，请编辑现有绑定或填写其他模型 ID。";
+      return;
+    }
+    if (model && form.modelId !== model.id) {
+      bindingError.value = "此模型 ID 已存在，请使用「选择已有模型」。";
+      return;
+    }
+    if (!model) {
+      const saved = await props.submit(
+        "/models",
+        "POST",
+        {
+          providerId: props.provider.id,
+          modelKey: form.modelKey,
+          displayName: form.displayName,
+        },
+        "已创建对外模型"
+      );
+      if (!saved) return;
+      model = models.value.find((item) => item.modelKey === form.modelKey);
+      form.modelId = model?.id ?? null;
+    }
+    modelId = model?.id ?? null;
   }
-  modelId.value = models.value.find((model) => model.modelKey === item.id)?.id ?? null;
-  upstreamId.value = item.id;
-  bindingEnabled.value = true;
+  if (modelId === null) return;
+  if (
+    await props.submit(
+      `/channels/${channel.id}/bindings`,
+      "PUT",
+      {
+        modelId,
+        upstreamModelId: form.upstreamId,
+        enabled: form.enabled,
+      },
+      "已保存模型绑定"
+    )
+  ) {
+    bindingForm.value = null;
+    tab.value = "bindings";
+  }
 }
 
-function editBinding(binding: Binding) {
-  modelId.value = binding.modelId;
-  upstreamId.value = binding.upstreamModelId;
-  bindingEnabled.value = binding.enabled;
+function test(modelId: number) {
+  return props.submit(
+    `/channels/${selected.value?.id}/bindings/${modelId}/test`,
+    "POST",
+    undefined,
+    "模型调用验证通过"
+  );
 }
 
-function saveBinding() {
-  if (!selected.value || modelId.value === null) return;
-  return props.submit(`/channels/${selected.value.id}/bindings`, "PUT", {
-    modelId: modelId.value, upstreamModelId: upstreamId.value, enabled: bindingEnabled.value,
-  }, "已保存模型绑定");
-}
-
-function test(id: number) {
-  if (!selected.value) return;
-  return props.submit(`/channels/${selected.value.id}/bindings/${id}/test`, "POST", undefined, "模型调用验证通过");
-}
-
-function importDiscovered() {
-  if (!selected.value) return;
-  return props.submit(`/channels/${selected.value.id}/import-models`, "POST", {}, "已迁入原目录中的可选模型");
-}
-
-function modelLabel(id: number) {
-  return models.value.find((model) => model.id === id)?.displayName ?? String(id);
-}
-
-function formatTime(value: string) {
-  return new Date(value).toLocaleString();
+async function publish(model: Model, channelId: number) {
+  if (
+    model.preferredChannelId !== channelId &&
+    !(await props.submit(
+      `/models/${model.id}`,
+      "PUT",
+      { displayName: model.displayName, preferredChannelId: channelId },
+      "已设为首选渠道"
+    ))
+  )
+    return;
+  await props.submit(`/models/${model.id}/status`, "PUT", { enabled: true }, "模型已上架");
 }
 </script>

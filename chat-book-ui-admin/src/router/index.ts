@@ -11,6 +11,7 @@ import ContentView from "@/views/ContentView.vue";
 import TagsView from "@/views/TagsView.vue";
 import InteractionsView from "@/views/InteractionsView.vue";
 import SystemView from "@/views/SystemView.vue";
+import ModelDirectoryPanel from "@/views/model-directory/ModelDirectoryPanel.vue";
 import ThemeView from "@/views/ThemeView.vue";
 import LoginView from "@/views/LoginView.vue";
 import ForbiddenView from "@/views/ForbiddenView.vue";
@@ -45,6 +46,7 @@ const router = createRouter({
         { path: "tags", component: TagsView },
         { path: "interactions", component: InteractionsView },
         { path: "system", component: SystemView },
+        { path: "agent-models", component: ModelDirectoryPanel },
         { path: "theme", component: ThemeView },
       ],
     },

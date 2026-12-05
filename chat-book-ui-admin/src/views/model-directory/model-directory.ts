@@ -46,7 +46,7 @@ export type SubmitChange = (
   path: string,
   method: "POST" | "PUT",
   payload: object | undefined,
-  success: string,
+  success: string
 ) => Promise<boolean>;
 
 export const tasks = [
@@ -56,19 +56,54 @@ export const tasks = [
   { id: "optimize", label: "改写与审稿" },
 ];
 
+export const modelIdPattern = "[A-Za-z0-9][A-Za-z0-9._:\\/\\-]{0,127}";
+
+export function verified(binding: Binding, channel: Channel) {
+  if (!binding.verifiedAt || binding.verifiedConnectionVersion !== channel.connectionVersion)
+    return false;
+  return (
+    binding.verification === "CALL" ||
+    (binding.verification === "CATALOG" &&
+      Date.now() - new Date(binding.verifiedAt).getTime() < 7 * 24 * 60 * 60 * 1000)
+  );
+}
+
 export function verificationLabel(binding: Binding, channel: Channel) {
-  if (!binding.verifiedAt || binding.verifiedConnectionVersion !== channel.connectionVersion) return "待验证";
+  if (!binding.verifiedAt || binding.verifiedConnectionVersion !== channel.connectionVersion)
+    return "待验证";
   if (binding.verification === "CALL") return "调用通过";
-  const expired = Date.now() - new Date(binding.verifiedAt).getTime() >= 7 * 24 * 60 * 60 * 1000;
-  return expired ? "目录验证已过期" : "目录已验证";
+  if (binding.verification === "CATALOG")
+    return verified(binding, channel) ? "目录已验证" : "目录验证已过期";
+  return "待验证";
+}
+
+export function bindingReady(binding: Binding, channel: Channel) {
+  return channel.enabled && channel.configured && binding.enabled && verified(binding, channel);
 }
 
 export function available(model: Model, directory: ModelDirectory) {
-  if (!model.enabled || !directory.providers.some((provider) => provider.id === model.providerId && provider.enabled)) {
+  if (
+    !model.enabled ||
+    !directory.providers.some((provider) => provider.id === model.providerId && provider.enabled)
+  ) {
     return false;
   }
   const channel = directory.channels.find((item) => item.id === model.preferredChannelId);
-  const binding = directory.bindings.find((item) => item.modelId === model.id && item.channelId === channel?.id);
-  return Boolean(channel?.enabled && channel.configured && binding?.enabled &&
-    ["调用通过", "目录已验证"].includes(verificationLabel(binding, channel)));
+  const binding = directory.bindings.find(
+    (item) => item.modelId === model.id && item.channelId === channel?.id
+  );
+  return Boolean(channel && binding && bindingReady(binding, channel));
+}
+
+export function defaultsReady(providerId: string | null, directory: ModelDirectory) {
+  return (
+    providerId !== null &&
+    tasks.every((task) => {
+      const selection = directory.defaults.find(
+        (item) => item.providerId === providerId && item.taskCode === task.id
+      );
+      const model = directory.models.find((item) => item.id === selection?.modelId);
+      return model !== undefined && available(model, directory);
+    })
+  );
 }
