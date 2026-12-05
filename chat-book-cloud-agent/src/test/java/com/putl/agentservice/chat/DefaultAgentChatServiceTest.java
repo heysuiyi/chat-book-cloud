@@ -51,6 +51,7 @@ import java.util.List;
 import java.util.concurrent.Executor;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
@@ -61,6 +62,8 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -119,7 +122,7 @@ class DefaultAgentChatServiceTest {
             current.add(invocation.getArgument(2, AgentMessageDO.class));
             return current;
         });
-        when(notebookSummaryStore.getNotebook(anyInt())).thenReturn(NotebookSummary.builder().build());
+        lenient().when(notebookSummaryStore.getNotebook(anyInt())).thenReturn(NotebookSummary.builder().build());
         lenient().when(modelTaskGateway.summarizeNotebook(any(ModelTaskContext.class))).thenReturn(
                 new AiInvocationResult<>(NotebookSummary.builder().goal("写作主题").build(), 0, 0, 0, "test"));
         lenient().when(writingPlans.snapshot(any(AgentSessionDO.class))).thenReturn(new WritingNotebook(NotebookMode.CHAT, 0, null));
@@ -127,7 +130,7 @@ class DefaultAgentChatServiceTest {
                 .id(101)
                 .sceneType(AgentSceneType.DISCUSS)
                 .build());
-        when(agentSceneRouter.route(any(), anyList(), any(NotebookSummary.class), anyBoolean())).thenReturn(SceneDecision.builder()
+        lenient().when(agentSceneRouter.route(any(), anyList(), any(NotebookSummary.class), anyBoolean())).thenReturn(SceneDecision.builder()
                 .currentScene(AgentSceneType.DISCUSS)
                 .nextScene(AgentSceneType.DRAFT)
                 .switchReason("route")
@@ -138,6 +141,67 @@ class DefaultAgentChatServiceTest {
                 .thenAnswer(invocation -> invocation.getArgument(0));
         lenient().when(agentSceneRouter.finalizeDecision(any(SceneDecision.class), any(NotebookSummary.class), anyBoolean()))
                 .thenAnswer(invocation -> invocation.getArgument(0));
+    }
+
+    @Test
+    void repliesToSmallTalkWithAnExistingDraftWithoutReadingItOrRefreshingTheNotebook() {
+        when(writingPlans.snapshot(any(AgentSessionDO.class))).thenReturn(new WritingNotebook(NotebookMode.WRITING, 2, null));
+        when(writingPlans.requireOwnedSession(anyInt(), org.mockito.ArgumentMatchers.nullable(String.class)))
+                .thenReturn(AgentSessionDO.builder().id(101).userId(7).targetDraftId(24).sceneType(AgentSceneType.EDIT).build());
+        when(modelTaskGateway.chat(any(ModelTaskContext.class), any(), any(StreamingControl.class))).thenAnswer(call -> {
+            ModelTaskContext context = call.getArgument(0);
+            assertTrue(context.isDirectReply());
+            assertEquals(AgentSceneType.DISCUSS, context.getSceneType());
+            assertNull(context.getCurrentContent());
+            assertNull(context.getWritingPlan());
+            assertNull(context.getNotebookSummary());
+            // 即使模型错误提出项目动作，这一轮也只能回传普通文本。
+            return new AiInvocationResult<>(AgentAssistantMessage.builder()
+                    .messageType(AgentMessageTypeConstants.PROJECT_CANDIDATE).content("好啊，聊点别的。").build(),
+                    1, 1, 1, "test");
+        });
+        AgentChatRequest request = new AgentChatRequest();
+        request.setSessionId(101);
+        request.setContent("刚才那个候选先别改了，聊点别的。");
+
+        service.chatByWebSocket("u-1", request);
+
+        verifyNoInteractions(articleClient, notebookSummaryStore, agentSceneRouter);
+        verify(modelTaskGateway, never()).summarizeNotebook(any());
+        ArgumentCaptor<Object> events = ArgumentCaptor.forClass(Object.class);
+        verify(messagePublisher, times(3)).sendToUser(anyString(), events.capture());
+        String completion = String.valueOf(events.getValue());
+        assertTrue(completion.contains("\"directReply\":true"));
+        assertTrue(completion.contains("\"messageType\":\"text\""));
+        assertTrue(!completion.contains("project_candidate"));
+    }
+
+    @Test
+    void consultsTheCurrentDraftWhenAskedForAnOpinionWithoutRunningWritingActions() {
+        when(writingPlans.snapshot(any(AgentSessionDO.class))).thenReturn(new WritingNotebook(NotebookMode.WRITING, 2, null));
+        when(writingPlans.requireOwnedSession(anyInt(), org.mockito.ArgumentMatchers.nullable(String.class)))
+                .thenReturn(AgentSessionDO.builder().id(101).userId(7).targetDraftId(24).build());
+        when(articleClient.getDraftDetail(24)).thenReturn(CommonResult.success(DraftDetailDTO.builder()
+                .draftId(24).userId(7).currentVersionNo(4).content("原稿结论。").build()));
+        when(modelTaskGateway.chat(any(ModelTaskContext.class), any(), any(StreamingControl.class))).thenAnswer(call -> {
+            ModelTaskContext context = call.getArgument(0);
+            assertTrue(context.isDirectReply());
+            assertEquals("原稿结论。", context.getCurrentContent());
+            return new AiInvocationResult<>(AgentAssistantMessage.builder()
+                    .messageType(AgentMessageTypeConstants.TEXT).content("这句省略了适用条件。").build(), 1, 1, 1, "test");
+        });
+        AgentChatRequest request = new AgentChatRequest();
+        request.setSessionId(101);
+        request.setContent("你觉得这个结论为什么读起来别扭？");
+
+        var response = service.chat(request);
+
+        assertTrue(response.isDirectReply());
+        assertEquals("这句省略了适用条件。", response.getReply());
+        assertEquals(NotebookMode.WRITING, response.getWritingNotebook().mode());
+        verify(articleClient, times(1)).getDraftDetail(24);
+        org.mockito.Mockito.verifyNoMoreInteractions(articleClient);
+        verifyNoInteractions(notebookSummaryStore, agentSceneRouter);
     }
 
     @Test

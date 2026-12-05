@@ -165,6 +165,22 @@ describe('ChatController', () => {
         otherSession.unmount();
     });
 
+    it('shows a direct reply without the previous writing context', () => {
+        mockStore.writingNotebook = { mode: 'WRITING' };
+        mockStore.draft = { draftId: 24, versionNo: 3 };
+        mockStore.visibleMessages = [resolveCompletedStreamingMessage({}, {
+            finalMessage: {
+                id: 100, role: 'ASSISTANT', messageType: 'text', content: '好啊，聊两句。',
+                payload: { directReply: true }
+            }
+        })];
+        const wrapper = mount(ChatController);
+        expect(wrapper.text()).toContain('好啊，聊两句。');
+        expect(wrapper.find('.chat-context').exists()).toBe(false);
+        expect(wrapper.findAll('button').some(item => item.text() === '选择项目资料')).toBe(false);
+        wrapper.unmount();
+    });
+
     it('renders streaming assistant messages with streaming renderer only', () => {
         mockStore.visibleMessages = [{
             id: 'assistant-1',

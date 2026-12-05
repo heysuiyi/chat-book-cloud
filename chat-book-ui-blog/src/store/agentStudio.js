@@ -681,6 +681,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         });
 
         socketService.on(AGENT_RUNTIME_EVENT.MESSAGE_COMPLETED, (payload = {}) => {
+            if (payload.sessionId != null && payload.sessionId !== sessionId.value) return;
             console.log('[Agent Studio] Message completed:', {
                 newTime: new Date().toISOString(),
                 currentScene: payload.currentScene,
@@ -692,7 +693,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             });
             interruptingChat.value = false;
             if (payload.sessionId === sessionId.value) applyWritingNotebook(payload.writingNotebook);
-            applyScenePayload(payload);
+            if (!payload.directReply) applyScenePayload(payload);
             if (hasPendingPreviewPlayback()) {
                 pendingCompletionPayload = payload;
                 completionPlaybackBudget = Math.max(2, Math.ceil(queuedPreviewTokens.length / 6));
@@ -701,7 +702,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
                 finishStreamingMessage(payload);
             }
             syncActiveSessionHistory({
-                sceneType: payload.currentScene ?? currentScene.value,
+                sceneType: payload.directReply ? currentScene.value : payload.currentScene ?? currentScene.value,
                 updateTime: new Date().toISOString()
             }, {
                 removeWhenFiltered: true

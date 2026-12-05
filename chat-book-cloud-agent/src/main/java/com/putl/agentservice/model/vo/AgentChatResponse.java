@@ -39,4 +39,6 @@ public class AgentChatResponse {
 
     /** 本轮完成后的模式与计划版本。 */
     private WritingNotebook writingNotebook;
+
+    private boolean directReply;
 }

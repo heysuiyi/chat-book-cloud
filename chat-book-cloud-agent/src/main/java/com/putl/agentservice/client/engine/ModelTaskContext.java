@@ -65,6 +65,9 @@ public class ModelTaskContext {
     /** Runtime 生成的本轮模式和任务指令。 */
     private final String runtimeInstructions;
 
+    /** 直接回复沿用讨论任务的模型与流协议，跳过写作上下文装配。 */
+    private final boolean directReply;
+
     /** 当前计划数据，首稿任务使用已确认快照。 */
     private final WritingPlan writingPlan;
 

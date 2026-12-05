@@ -5,6 +5,9 @@ import com.putl.agentservice.model.dto.AgentModelSelection;
 import com.putl.agentservice.model.dto.ReviewDraftRequest.Evidence;
 import com.putl.agentservice.client.engine.stream.StreamingControl;
 import com.putl.agentservice.client.engine.ModelTaskContext;
+import com.putl.agentservice.enums.AgentAssistantAction;
+import com.putl.agentservice.enums.AgentSceneType;
+import com.putl.agentservice.enums.DraftReadiness;
 import com.putl.agentservice.enums.NotebookMode;
 import com.putl.agentservice.enums.DraftEditMode;
 import com.putl.agentservice.model.vo.WritingNotebook;
@@ -79,7 +82,21 @@ public class WritingAgentRuntime {
                 .currentTitle(draft == null ? null : draft.getTitle())
                 .currentSummary(draft == null ? null : draft.getSummary())
                 .currentContent(draft == null ? null : draft.getContent())
-                .runtimeInstructions(instructions)
+                .runtimeInstructions(instructions + " 若当前只是闲聊或询问看法，请直接回应当前消息；只有本轮明确交办时才提出创作动作。")
+                .build(), chunkConsumer, control);
+        return new ChatTurn(scene, reply);
+    }
+
+    public ChatTurn replyDirectly(List<AgentMessageDO> messages, DraftDetailDTO draft, AgentModelSelection modelSelection,
+                                  Consumer<String> chunkConsumer, StreamingControl control) {
+        var scene = SceneDecision.builder().currentScene(AgentSceneType.DISCUSS).nextScene(AgentSceneType.DISCUSS)
+                .assistantAction(AgentAssistantAction.ASK).draftReadiness(DraftReadiness.NOT_READY).build();
+        var reply = modelTasks.chat(ModelTaskContext.builder()
+                .messages(messages)
+                .modelSelection(modelSelection)
+                .sceneType(scene.getCurrentScene())
+                .directReply(true)
+                .currentContent(draft == null ? null : draft.getContent())
                 .build(), chunkConsumer, control);
         return new ChatTurn(scene, reply);
     }

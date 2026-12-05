@@ -32,7 +32,7 @@
                 </section>
 
                 <div v-else ref="messageList" class="chat-column chat-list">
-                    <div v-if="store.writingNotebook?.mode !== 'CHAT'" class="chat-context">
+                    <div v-if="store.writingNotebook?.mode !== 'CHAT' && !latestDirectReply" class="chat-context">
                         <p>{{ store.currentSceneSubtitle }}</p>
                         <p v-if="store.nextSceneLabel && store.nextSceneLabel !== store.currentSceneLabel" class="chat-next">
                             下一阶段 · {{ store.nextSceneLabel }}
@@ -194,6 +194,10 @@ const writingStarters = [
     { label: '讨论结构', icon: List, tone: 'blue', instruction: '和我聊聊文章可以怎么展开。' }
 ];
 const showWelcome = computed(() => !store.hasMessages && !store.loadingSession);
+const latestDirectReply = computed(() => {
+    const latest = store.visibleMessages?.at(-1);
+    return latest?.role === 'assistant' && latest.payload?.directReply === true;
+});
 const showDraftAction = computed(() => store.canGenerateFirstDraft || store.generatingDraft);
 const deletingActiveSession = computed(() => Boolean(store.deletingSessionId && store.deletingSessionId === store.sessionId));
 const draftActionLocked = computed(() => store.chatting || store.loadingSession || deletingActiveSession.value

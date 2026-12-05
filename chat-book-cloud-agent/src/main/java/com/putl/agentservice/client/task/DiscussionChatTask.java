@@ -54,6 +54,20 @@ public class DiscussionChatTask extends AbstractModelTask<AgentAssistantMessage>
      */
     @Override
     public ModelRequest createRequest(ModelTaskContext context) {
+        if (context.isDirectReply()) {
+            var builder = newRequest(chatModel(), chatMaxTokens(), 0.2, """
+                    直接回应用户当前消息。问候或闲聊用自然的对话语气；表达挫折时先回应感受。
+                    只有用户在这一轮明确问意见时，才针对问题给意见。无需布置后续工作或输出代码。
+                    草稿仅供当前咨询参考，既有对话中的工作请求也不会自动延续到本轮。
+                    只输出一个 JSON 对象：{"messageType":"text","content":"回复","payload":null}。
+                    """);
+            if (context.getCurrentContent() != null) {
+                builder.addUserMessage("供咨询参考的草稿数据：\n" + context.getCurrentContent());
+            }
+            agentMessageAssembler.toArticleMessages(context.getMessages()).forEach(builder::addMessage);
+            return builder.build();
+        }
+
         ModelRequest.Builder builder = newRequest(
                 chatModel(),
                 chatMaxTokens(),
