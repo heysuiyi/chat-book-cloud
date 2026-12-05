@@ -130,6 +130,7 @@ class WorkspaceToolActionsTest {
         when(plans.snapshot(session)).thenReturn(new WritingNotebook(NotebookMode.WRITING, 1, null));
         when(articles.getDraftDetail(24)).thenReturn(CommonResult.success(draft(4)),
                 CommonResult.success(draft(4)), CommonResult.success(draft(4)), CommonResult.success(draft(6)));
+        when(articles.matchesCurrentConfirmation(24, 8, 4, 6, APPROVAL_ID)).thenReturn(CommonResult.success(false));
         var call = JsonUtil.parseObject("""
                 {"name":"precise_edit_draft","originalText":"正文","replacement":"新正文"}
                 """, DraftToolCall.class);
@@ -152,6 +153,36 @@ class WorkspaceToolActionsTest {
         assertThrows(IllegalArgumentException.class, () -> actions.execute(call.name(), "8", 12, args, null, APPROVAL_ID));
         verify(drafts, times(2)).preciseEdit(12, 24, 4, edit, APPROVAL_ID);
         verify(drafts, times(2)).adoptVersion(adopt);
+    }
+
+    @Test
+    void preciseEditRecoversTheReceiptWhenAdoptionCommittedBeforeTheResponseWasLost() {
+        var session = ownedSession();
+        when(plans.snapshot(session)).thenReturn(new WritingNotebook(NotebookMode.WRITING, 1, null));
+        var adopted = draft(5);
+        adopted.setContent("新正文");
+        when(articles.getDraftDetail(24)).thenReturn(CommonResult.success(draft(4)),
+                CommonResult.success(draft(4)), CommonResult.success(adopted));
+        when(articles.matchesCurrentConfirmation(24, 8, 4, 5, APPROVAL_ID)).thenReturn(CommonResult.success(true));
+        var call = JsonUtil.parseObject("""
+                {"name":"precise_edit_draft","originalText":"正文","replacement":"新正文"}
+                """, DraftToolCall.class);
+        var args = actions.bind("8", 12, call, ignored -> {});
+        var response = DraftOptimizeResponse.builder().draftId(24).baseVersionNo(4).candidateVersionNo(5)
+                .title(adopted.getTitle()).summary(adopted.getSummary()).content("新正文").build();
+        when(drafts.preciseEdit(12, 24, 4, args.preciseEdit(), APPROVAL_ID)).thenReturn(response);
+        var adopt = new AdoptDraftVersionRequest();
+        adopt.setSessionId(12);
+        adopt.setDraftId(24);
+        adopt.setBaseVersionNo(4);
+        adopt.setVersionNo(5);
+        doThrow(new IllegalStateException("采用响应丢失")).when(drafts).adoptVersion(adopt);
+
+        assertThrows(IllegalStateException.class, () -> actions.execute(call.name(), "8", 12, args, null, APPROVAL_ID));
+        assertEquals(response, actions.execute(call.name(), "8", 12, args, null, APPROVAL_ID).modelResult());
+        verify(drafts).preciseEdit(12, 24, 4, args.preciseEdit(), APPROVAL_ID);
+        verify(drafts).adoptVersion(adopt);
+        verify(articles).matchesCurrentConfirmation(24, 8, 4, 5, APPROVAL_ID);
     }
 
     @Test

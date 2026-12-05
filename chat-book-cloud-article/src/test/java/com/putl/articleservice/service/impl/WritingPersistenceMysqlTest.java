@@ -161,7 +161,13 @@ class WritingPersistenceMysqlTest {
             }
             assertEquals(2, candidateCount(sql, draftId));
             assertEquals(1, drafts.getDraftDetail(draftId).getCurrentVersionNo());
+            var confirmationId = request.getConfirmationId();
+            assertFalse(drafts.matchesCurrentConfirmation(draftId, 701, 1, version, confirmationId));
             adopt(drafts, draftId, 1, version);
+            assertTrue(drafts.matchesCurrentConfirmation(draftId, 701, 1, version, confirmationId));
+            assertFalse(drafts.matchesCurrentConfirmation(draftId, 701, 1, version, UUID.randomUUID().toString()));
+            assertFalse(drafts.matchesCurrentConfirmation(draftId, 702, 1, version, confirmationId));
+            assertFalse(drafts.matchesCurrentConfirmation(draftId, 701, version, version, confirmationId));
             assertEquals(version, drafts.createDraftVersion(request).getVersionNo());
             request.setUserId(702);
             assertThrows(IllegalArgumentException.class, () -> drafts.createDraftVersion(request));
@@ -171,6 +177,10 @@ class WritingPersistenceMysqlTest {
             request.setConfirmationId(UUID.randomUUID().toString());
             assertThrows(IllegalArgumentException.class, () -> drafts.createDraftVersion(request));
             assertEquals(2, candidateCount(sql, draftId));
+            var newer = drafts.saveEditorVersion(draftId, 701, version, "作者另存", "", "作者编辑");
+            assertFalse(drafts.matchesCurrentConfirmation(draftId, 701, 1, version, confirmationId));
+            assertFalse(drafts.matchesCurrentConfirmation(draftId, 701, 1, newer, confirmationId));
+            assertEquals(newer, drafts.getDraftDetail(draftId).getCurrentVersionNo());
         }
     }
 

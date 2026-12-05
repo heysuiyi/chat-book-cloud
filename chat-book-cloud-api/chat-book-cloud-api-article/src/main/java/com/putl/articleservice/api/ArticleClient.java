@@ -117,6 +117,11 @@ public interface ArticleClient {
     @PostMapping("/draft/internal/version/adopt")
     CommonResult<Void> adoptDraftVersion(@RequestBody DraftVersionAdoptRequest request);
 
+    @GetMapping("/draft/internal/version/current-confirmation")
+    CommonResult<Boolean> matchesCurrentConfirmation(@RequestParam("draftId") Integer draftId,
+            @RequestParam("userId") Integer userId, @RequestParam("baseVersionNo") Integer baseVersionNo,
+            @RequestParam("versionNo") Integer versionNo, @RequestParam("confirmationId") String confirmationId);
+
     @PostMapping("/draft/internal/article/status")
     CommonResult<String> changeWorkspaceArticle(@RequestBody WorkspaceArticleCommand command);
 

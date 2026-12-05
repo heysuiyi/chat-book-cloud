@@ -92,6 +92,12 @@ public class ArticleClientFallback implements FallbackFactory<ArticleClient> {
             }
 
             @Override
+            public CommonResult<Boolean> matchesCurrentConfirmation(Integer draftId, Integer userId,
+                    Integer baseVersionNo, Integer versionNo, String confirmationId) {
+                return CommonResult.error(503, "文章服务暂不可用");
+            }
+
+            @Override
             public CommonResult<String> changeWorkspaceArticle(com.putl.articleservice.api.dto.WorkspaceArticleCommand command) {
                 return CommonResult.error(503, "文章服务暂不可用");
             }

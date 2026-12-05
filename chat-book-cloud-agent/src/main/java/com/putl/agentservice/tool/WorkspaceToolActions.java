@@ -8,6 +8,7 @@ import com.putl.agentservice.model.dto.ProposeDraftFactsRequest.Fact;
 import com.putl.agentservice.model.dto.RepairDraftRequest;
 import com.putl.agentservice.model.dto.ReviewDraftRequest;
 import com.putl.agentservice.model.vo.AgentAssistantMessage.DraftToolCall;
+import com.putl.agentservice.model.vo.DraftOptimizeResponse;
 import com.putl.agentservice.model.vo.WritingPlan;
 import com.putl.agentservice.notebook.PlanDocumentService;
 import com.putl.agentservice.notebook.WritingPlanService;
@@ -22,6 +23,7 @@ import org.springframework.stereotype.Component;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.function.LongConsumer;
 
@@ -76,8 +78,13 @@ public class WorkspaceToolActions {
         // 确认期间可能发生保存、下架或删除。重新解析后才允许各资源处理已确认的操作。
         registry.requireAvailable(tool, Resources.forDraft(draft, false));
         if (!Objects.equals(draft.getDraftId(), args.draftId())
-                || !Objects.equals(draft.getCurrentVersionNo(), args.draftVersion())
                 || (args.article() != null && !Objects.equals(args.article().articleId(), draft.getArticleId()))) {
+            throw new IllegalArgumentException("草稿版本已变化，请重新发起操作");
+        }
+        if (!Objects.equals(draft.getCurrentVersionNo(), args.draftVersion())) {
+            if (DraftTools.PRECISE_EDIT_DRAFT.equals(tool)) {
+                return recoverPreciseEdit(draft, args.draftVersion(), approvalId);
+            }
             throw new IllegalArgumentException("草稿版本已变化，请重新发起操作");
         }
 
@@ -87,6 +94,21 @@ public class WorkspaceToolActions {
             case ARTICLE -> articleTools.execute(tool, draft);
             case PLAN_DOCUMENT -> throw new IllegalStateException("计划文档应由计划工具执行");
         };
+    }
+
+    private Result recoverPreciseEdit(DraftDetailDTO draft, Integer baseVersionNo, String approvalId) {
+        // 只有 Article 确认此审批的候选仍是当前版本，才从已读取的同版快照恢复回执。
+        var match = articles.matchesCurrentConfirmation(draft.getDraftId(), draft.getUserId(), baseVersionNo,
+                draft.getCurrentVersionNo(), UUID.fromString(approvalId).toString());
+        if (match == null || !match.isSuccess()) {
+            throw new IllegalStateException("暂时无法核对精确改稿的采用结果，请重试");
+        }
+        if (!Boolean.TRUE.equals(match.getData())) {
+            throw new IllegalArgumentException("草稿版本已变化，请重新发起操作");
+        }
+        return new Result(DraftOptimizeResponse.builder()
+                .draftId(draft.getDraftId()).baseVersionNo(baseVersionNo).candidateVersionNo(draft.getCurrentVersionNo())
+                .title(draft.getTitle()).summary(draft.getSummary()).content(draft.getContent()).build(), null);
     }
 
     public DraftPreflight preflight(String userId, AgentSessionDO session, DraftDetailDTO toolResultDraft,

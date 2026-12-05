@@ -302,6 +302,23 @@ public class DraftServiceImpl implements DraftService {
     }
 
     @Override
+    @Transactional
+    public boolean matchesCurrentConfirmation(Integer draftId, Integer userId, Integer baseVersionNo,
+                                              Integer versionNo, String confirmationId) {
+        // 与采用和编辑保存共用草稿行锁，保证当前版号与候选采用状态来自同一次检查。
+        var draft = lockDraft(draftId);
+        if (!Objects.equals(draft.getUserId(), userId) || !Objects.equals(draft.getCurrentVersionNo(), versionNo)) {
+            return false;
+        }
+        return articleDraftVersionMapper.selectCount(Wrappers.<ArticleDraftVersionDO>lambdaQuery()
+                .eq(ArticleDraftVersionDO::getDraftId, draftId)
+                .eq(ArticleDraftVersionDO::getVersionNo, versionNo)
+                .eq(ArticleDraftVersionDO::getBaseVersionNo, baseVersionNo)
+                .eq(ArticleDraftVersionDO::getConfirmationId, confirmationId)
+                .eq(ArticleDraftVersionDO::getAdopted, 1)) > 0;
+    }
+
+    @Override
     public Integer currentVersion(Integer draftId) {
         var draft = articleDraftMapper.selectById(draftId);
         return draft == null ? null : draft.getCurrentVersionNo();

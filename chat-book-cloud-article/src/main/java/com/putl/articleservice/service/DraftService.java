@@ -48,4 +48,7 @@ public interface DraftService {
      * @throws IllegalArgumentException 候选不存在或基准已变化
      */
     void adoptVersion(DraftVersionAdoptRequest request);
+
+    boolean matchesCurrentConfirmation(Integer draftId, Integer userId, Integer baseVersionNo,
+                                       Integer versionNo, String confirmationId);
 }

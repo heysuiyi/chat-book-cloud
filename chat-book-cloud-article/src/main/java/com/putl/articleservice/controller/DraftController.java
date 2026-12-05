@@ -84,4 +84,12 @@ public class DraftController {
         draftService.adoptVersion(request);
         return CommonResult.success();
     }
+
+    @GetMapping("/internal/version/current-confirmation")
+    public CommonResult<Boolean> matchesCurrentConfirmation(@RequestParam("draftId") Integer draftId,
+            @RequestParam("userId") Integer userId, @RequestParam("baseVersionNo") Integer baseVersionNo,
+            @RequestParam("versionNo") Integer versionNo, @RequestParam("confirmationId") String confirmationId) {
+        return CommonResult.success(
+                draftService.matchesCurrentConfirmation(draftId, userId, baseVersionNo, versionNo, confirmationId));
+    }
 }
