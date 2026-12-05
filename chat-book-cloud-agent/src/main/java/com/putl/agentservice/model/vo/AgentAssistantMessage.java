@@ -5,6 +5,9 @@ import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
+import com.putl.agentservice.model.dto.ProposeDraftFactsRequest.Fact;
+import com.putl.agentservice.model.dto.ReviewDraftRequest.Evidence;
+import java.util.List;
 
 @Data
 @Builder
@@ -30,6 +33,15 @@ public class AgentAssistantMessage {
 
     private DraftToolCall toolCall;
 
-    public record DraftToolCall(String name, WritingPlan plan) {
+    public record DraftToolCall(String name, WritingPlan plan, String instruction, String editMode, Integer candidateVersionNo,
+                                List<Fact> facts, String reviewResultId, Integer findingIndex, String replacement,
+                                List<Evidence> evidence, Boolean archiveForBook) {
+        public DraftToolCall(String name, WritingPlan plan) {
+            this(name, plan, null);
+        }
+
+        public DraftToolCall(String name, WritingPlan plan, String instruction) {
+            this(name, plan, instruction, null, null, null, null, null, null, null, null);
+        }
     }
 }

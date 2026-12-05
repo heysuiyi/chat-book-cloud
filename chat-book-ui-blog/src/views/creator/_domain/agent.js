@@ -114,7 +114,7 @@ export function confirmProjectCandidate(params) {
 }
 
 export function decideAgentTool(params) {
-    return request.post('/agent/tools/decision', params);
+    return request.post('/agent/tools/decision', params, { timeout: 300000 });
 }
 
 export function isAgentToolAvailable(params) {

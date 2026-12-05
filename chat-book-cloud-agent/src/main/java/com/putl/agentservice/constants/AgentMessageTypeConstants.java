@@ -21,4 +21,6 @@ public final class AgentMessageTypeConstants {
     public static final String TOOL_APPROVAL = "tool_approval";
 
     public static final String TOOL_CALL = "tool_call";
+
+    public static final String TOOL_RESULT = "tool_result";
 }

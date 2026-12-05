@@ -1,6 +1,8 @@
 package com.putl.agentservice.api.http;
 
 import com.putl.agentservice.tool.ToolExecutor;
+import com.putl.agentservice.runtime.resource.ProjectResourceReader.ProjectFile;
+import java.util.List;
 import fun.amireux.chat.book.framework.common.context.UserContext;
 import fun.amireux.chat.book.framework.common.pojo.CommonResult;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -26,11 +28,11 @@ public class ToolApprovalController {
     }
 
     @PostMapping("/decision")
-    public CommonResult<ToolExecutor.AuthorizedDraftRun> decide(@RequestBody Decision request) {
-        return CommonResult.success(tools.decideDraft(
-                UserContext.getUserId(), request.sessionId(), request.approvalId(), request.approved()));
+    public CommonResult<Object> decide(@RequestBody Decision request) {
+        return CommonResult.success(tools.decide(
+                UserContext.getUserId(), request.sessionId(), request.approvalId(), request.approved(), request.files()));
     }
 
-    public record Decision(Integer sessionId, String approvalId, boolean approved) {
+    public record Decision(Integer sessionId, String approvalId, boolean approved, List<ProjectFile> files) {
     }
 }

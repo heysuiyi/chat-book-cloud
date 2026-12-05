@@ -1,9 +1,27 @@
 <template>
     <section class="tool-approval" aria-labelledby="tool-approval-title">
-        <h2 id="tool-approval-title">根据当前讨论生成文章草稿？</h2>
-        <p>{{ proposal.plan.goal }}</p>
-        <p v-if="proposal.plan.audience">读者 · {{ proposal.plan.audience }}</p>
-        <ol v-if="proposal.plan.outline?.length">
+        <h2 id="tool-approval-title">{{ proposal.title }}</h2>
+        <p v-if="proposal.draftVersion">当前草稿 v{{ proposal.draftVersion }}</p>
+        <p v-if="proposal.candidateVersionNo">拟采用 v{{ proposal.candidateVersionNo }}</p>
+        <p v-if="proposal.planVersion && !proposal.draftVersion">写作计划 v{{ proposal.planVersion }}</p>
+        <p v-if="proposal.instruction">{{ proposal.instruction }}</p>
+        <p v-if="proposal.editMode">{{ proposal.editMode === 'POLISH' ? '润色' : '改写并校验' }}</p>
+        <p v-if="requiresFiles">使用所选资料生成并保存候选版本。</p>
+        <p v-if="proposal.repair">将「{{ proposal.repair.target.claim }}」替换为「{{ proposal.repair.replacement }}」</p>
+        <p v-if="proposal.review?.archiveForBook">审稿结果将归档到书稿。</p>
+        <details v-if="proposal.review?.evidence?.length">
+            <summary>查看本次审稿引用的资料</summary>
+            <div v-for="source in proposal.review.evidence" :key="source.sourceId">
+                <h3>{{ source.locator }}</h3>
+                <p>{{ source.excerpt }}</p>
+            </div>
+        </details>
+        <ul v-if="proposal.facts?.length">
+            <li v-for="fact in proposal.facts" :key="fact.factId">{{ fact.description || fact.factId }}</li>
+        </ul>
+        <p v-if="proposal.plan?.goal">{{ proposal.plan.goal }}</p>
+        <p v-if="proposal.plan?.audience">读者 · {{ proposal.plan.audience }}</p>
+        <ol v-if="proposal.plan?.outline?.length">
             <li v-for="(item, index) in proposal.plan.outline" :key="index">{{ item }}</li>
         </ol>
         <details v-if="additionalDetails.length">
@@ -13,10 +31,18 @@
                 <ul><li v-for="(item, index) in group.items" :key="index">{{ item }}</li></ul>
             </div>
         </details>
+        <label v-if="requiresFiles">
+            本次允许读取的项目资料
+            <input type="file" multiple accept=".md,.txt,.vue,.js,.ts,.json,.csv,.html,.css"
+                :disabled="busy || checking" @change="files = Array.from($event.target.files)" />
+        </label>
+        <p v-if="busy" role="status">正在处理工具请求…</p>
         <p v-if="error" role="alert">{{ error }}</p>
         <div class="approval-actions">
             <UiButton :disabled="busy || checking" @click="decide(false)">继续讨论</UiButton>
-            <UiButton type="primary" :disabled="busy || checking" @click="decide(true)">确认生成</UiButton>
+            <UiButton type="primary" :disabled="busy || checking || (requiresFiles && !files.length)" @click="decide(true)">
+                {{ proposal.tool === 'start_article_draft' ? '确认生成' : '允许本次操作' }}
+            </UiButton>
         </div>
     </section>
 </template>
@@ -33,10 +59,12 @@ const store = useAgentStudioStore();
 const busy = ref(false);
 const checking = ref(true);
 const error = ref('');
+const files = ref([]);
+const requiresFiles = computed(() => props.proposal.tool === 'revise_with_project_files');
 const additionalDetails = computed(() => [
-    { label: '素材', items: props.proposal.plan.materials },
-    { label: '写作要求', items: props.proposal.plan.styleRules },
-    { label: '待核实问题', items: props.proposal.plan.openQuestions }
+    { label: '素材', items: props.proposal.plan?.materials },
+    { label: '写作要求', items: props.proposal.plan?.styleRules },
+    { label: '待核实问题', items: props.proposal.plan?.openQuestions }
 ].filter(group => group.items?.length));
 
 onMounted(async () => {
@@ -51,13 +79,18 @@ onMounted(async () => {
 });
 
 async function decide(approved) {
-    if (busy.value || checking.value) return;
+    if (busy.value || checking.value || (approved && requiresFiles.value && !files.value.length)) return;
     const proposal = props.proposal;
     busy.value = true;
     error.value = '';
     emit('deciding', proposal.approvalId);
     try {
-        if (await store.decideDraftTool(proposal, approved) && !approved) {
+        const sources = approved && requiresFiles.value ? await Promise.all(files.value.map(async file => ({
+            path: file.webkitRelativePath || file.name,
+            text: await file.text()
+        }))) : undefined;
+        if (await store.decideWorkspaceTool(proposal, approved, sources)
+            && (!approved || proposal.tool !== 'start_article_draft')) {
             emit('decided', proposal.approvalId);
         }
     } catch (failure) {

@@ -192,6 +192,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         || draftFactProposalLoading.value || !!projectCandidatePhase.value);
     const chatRun = ref(createRunRuntime({ runKind: AGENT_RUN_KIND.CHAT }));
     const draftRun = ref(createRunRuntime({ runKind: AGENT_RUN_KIND.DRAFT }));
+    let activeDraftApproval;
     const chatPreviewSettled = ref(false);
 
     // WebSocket Internals (not reactive)
@@ -219,7 +220,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
     });
 
     const visibleMessages = computed(() => messages.value
-        .filter((message) => !isInteractionResponseMessage(message))
+        .filter((message) => message.messageType !== AGENT_MESSAGE_TYPE.TOOL_RESULT && !isInteractionResponseMessage(message))
         .map((message) => {
             const projectedMessage = projectVisibleMessage(message);
             if (projectedMessage.role === 'assistant' && projectedMessage.messageType === AGENT_MESSAGE_TYPE.INTERACTIVE_FORM) {
@@ -790,12 +791,11 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
                 nextSuggestedAction: payload.assistantAction ?? AGENT_ASSISTANT_ACTION.EDIT_DRAFT
             });
         
-            messages.value.push(normalizeMessage({
-                id: `system-${Date.now()}`,
-                role: 'SYSTEM',
-                messageType: AGENT_MESSAGE_TYPE.TEXT,
-                content: '文章草稿已生成。'
-            }));
+            if (activeDraftApproval?.sessionId === sessionId.value) {
+                const { approvalId } = activeDraftApproval;
+                activeDraftApproval = null;
+                void sendMessage('', approvalId);
+            }
         
             syncActiveSessionHistory({
                 sceneType: payload.currentScene ?? AGENT_SCENE_TYPE.DRAFT,
@@ -1114,28 +1114,31 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         await router.push({ name: 'AgentStudio' });
     };
 
-    const sendMessage = async (content) => {
-        if (!content || (deletingSessionId.value && deletingSessionId.value === sessionId.value)) return false;
-        if (hasPendingInteractiveForm.value) {
+    const sendMessage = async (content, toolResultApprovalId) => {
+        if ((!content && !toolResultApprovalId) || (deletingSessionId.value && deletingSessionId.value === sessionId.value)) return false;
+        if (!toolResultApprovalId && hasPendingInteractiveForm.value) {
             notify.warning('请先完成当前问题卡片');
             return false;
         }
 
         console.log('[Agent Studio] Sending message:', { sessionId: sessionId.value, contentLength: content.length });
         let userMessageId;
+        let assistantMessageId;
         try {
             const currentSessionId = await ensureSession(content);
             const service = await ensureSocketReady();
             if (currentSessionId !== sessionId.value || deletingSessionId.value === currentSessionId) return false;
 
-            userMessageId = `user-${Date.now()}`;
-            messages.value.push(normalizeMessage({
-                id: userMessageId,
-                role: 'USER',
-                messageType: AGENT_MESSAGE_TYPE.TEXT,
-                content
-            }));
-            const assistantMessageId = `assistant-${Date.now()}`;
+            if (!toolResultApprovalId) {
+                userMessageId = `user-${Date.now()}`;
+                messages.value.push(normalizeMessage({
+                    id: userMessageId,
+                    role: 'USER',
+                    messageType: AGENT_MESSAGE_TYPE.TEXT,
+                    content
+                }));
+            }
+            assistantMessageId = `assistant-${Date.now()}`;
             beginStreamingAssistantMessage(assistantMessageId, currentSessionId);
             messages.value.push(normalizeMessage({
                 id: assistantMessageId,
@@ -1148,7 +1151,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             const sent = service.send(AGENT_RUNTIME_COMMAND.MESSAGE_CREATE, {
                 sessionId: currentSessionId,
                 modelSelection: modelPreferences.requestSelection,
-                content
+                ...(toolResultApprovalId ? { toolResultApprovalId } : { content })
             });
             console.log('[Agent Studio] Message sent successfully:', sent);
             if (!sent) {
@@ -1163,8 +1166,8 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             return true;
         } catch (error) {
             console.error('[Agent Studio] Failed to send agent message:', error);
+            if (assistantMessageId) discardStreamingMessage();
             if (userMessageId) {
-                discardStreamingMessage();
                 const index = findMessageIndex(userMessageId);
                 if (index >= 0) messages.value.splice(index, 1);
             }
@@ -1212,6 +1215,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             source: 'agent-studio',
             statusText: '正在准备成文'
         });
+        activeDraftApproval = request.approvalId ? { sessionId: targetSessionId, approvalId: request.approvalId } : null;
         try {
             const socket = await ensureSocketReady();
             if (sessionId.value !== targetSessionId || deletingSessionId.value === targetSessionId) return false;
@@ -1251,18 +1255,28 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         });
     };
 
-    const decideDraftTool = async (proposal, approved) => {
+    const decideWorkspaceTool = async (proposal, approved, files) => {
         const currentSessionId = sessionId.value;
         if (proposal.sessionId !== currentSessionId || deletingSessionId.value === currentSessionId) return false;
-        const run = await decideAgentTool({ sessionId: currentSessionId, approvalId: proposal.approvalId, approved });
+        const result = await decideAgentTool({ sessionId: currentSessionId, approvalId: proposal.approvalId, approved,
+            ...(files?.length ? { files } : {}) });
         if (sessionId.value !== currentSessionId || deletingSessionId.value === currentSessionId) return false;
         if (!approved) return true;
-        if (run?.sessionId !== currentSessionId || run.approvalId !== proposal.approvalId || !run.planVersion) {
+        if (proposal.tool !== 'start_article_draft') {
+            await sendMessage('', proposal.approvalId);
+            if (result?.editorDraft && sessionId.value === currentSessionId) {
+                clearAgentGenerationIntent();
+                saveAgentDraftImport(normalizeAgentDraft(result.editorDraft));
+                await router.push({ name: 'Write' });
+            }
+            return true;
+        }
+        if (result?.sessionId !== currentSessionId || result.approvalId !== proposal.approvalId || !result.planVersion) {
             throw new Error('未能准备本次首稿生成');
         }
 
-        applyWritingNotebook({ mode: 'WRITING', planVersion: run.planVersion, plan: proposal.plan });
-        return startDraftGeneration(run);
+        applyWritingNotebook({ mode: 'WRITING', planVersion: result.planVersion, plan: proposal.plan });
+        return startDraftGeneration(result);
     };
 
     const optimizeCurrentDraft = async (instruction, editMode = 'POLISH') => {
@@ -1679,7 +1693,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         interruptChat,
         submitInteractiveForm,
         createDraftFromSession,
-        decideDraftTool,
+        decideWorkspaceTool,
         optimizeCurrentDraft,
         prepareProjectCandidate,
         confirmProjectCandidate,

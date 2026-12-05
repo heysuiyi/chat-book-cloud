@@ -1,10 +1,7 @@
 <template>
     <div class="chat-controller" :style="{ '--chat-scrollbar-inset': `${scrollbarInset}px` }">
-        <div v-if="store.sessionHeading || store.draft?.content" class="chat-toolbar">
-            <h1 v-if="store.sessionHeading" class="chat-title" :title="store.sessionHeading">{{ store.sessionHeading }}</h1>
-            <UiButton v-if="store.draft?.content" size="small" class="open-draft" @click="store.importDraftToEditor">
-                在编辑器中打开草稿
-            </UiButton>
+        <div v-if="store.sessionHeading" class="chat-toolbar">
+            <h1 class="chat-title" :title="store.sessionHeading">{{ store.sessionHeading }}</h1>
         </div>
 
         <div class="chat-main" :class="{ 'is-empty': showWelcome }">
@@ -36,14 +33,7 @@
                         :class="`msg-${msg.role}`"
                         :aria-label="msg.role === 'assistant' ? 'AI 助手' : msg.role === 'user' ? '你的消息' : undefined"
                     >
-                        <InteractiveFormCard
-                            v-if="msg.role === 'assistant' && msg.messageType === 'interactive_form'"
-                            class="msg-interactive-card"
-                            :message="msg"
-                            :disabled="store.chatting || store.generatingDraft"
-                            @submit="handleInteractiveSubmit(msg, $event)"
-                        />
-                        <div v-else class="msg-bubble">
+                        <div class="msg-bubble">
                             <p v-if="msg.streaming && !msg.content" class="streaming-hint" role="status">
                                 <span class="typing-dot"></span> 正在思考...
                             </p>
@@ -70,9 +60,11 @@
                         type="button" class="jump-to-latest" @click="jumpToLatest">
                         <UiIcon aria-hidden="true"><ArrowDown /></UiIcon> 回到最新
                     </button>
-                    <WritingPlanPanel :key="store.sessionId" />
-                    <ToolApprovalPanel v-show="!store.generatingDraft" v-if="draftToolProposal" :key="draftToolProposal.approvalId"
-                        :proposal="draftToolProposal" @deciding="decidingTool = $event" @decided="dismissedTools.add($event)" />
+                    <InteractiveFormCard v-if="pendingForm" :key="pendingForm.id"
+                        :message="pendingForm" :disabled="store.chatting || store.generatingDraft"
+                        @submit="handleInteractiveSubmit(pendingForm, $event)" />
+                    <ToolApprovalPanel v-if="toolProposal" v-show="!store.generatingDraft" :key="toolProposal.approvalId"
+                        :proposal="toolProposal" @deciding="decidingTool = $event" @decided="dismissedTools.add($event)" />
                     <MessageComposer
                         v-model="inputValue"
                         :max-length="messageMaxLength"
@@ -90,12 +82,6 @@
                             <p v-else-if="store.generatingDraft" class="composer-status" role="status">
                                 {{ store.draftStreamingStatusText || '正在生成文章草稿' }}
                             </p>
-                            <FirstDraftConfirmation v-if="firstDraftProposal"
-                                :key="firstDraftProposal.id" :proposal="firstDraftProposal.payload"
-                                :disabled="inputDisabled || sending || store.chatting" />
-                            <ProjectCandidateDialog v-if="store.writingNotebook?.mode === 'WRITING' && store.draft?.draftId"
-                                :instruction="projectProposal?.instruction ?? inputValue" :suggested="Boolean(projectProposal)"
-                                :disabled="inputDisabled || sending || store.chatting || store.revisingDraft" />
                             <UiDropdown v-if="showWelcome" placement="top-start" @command="applyWritingStarter">
                                 <UiButton
                                     class="writing-starters-trigger"
@@ -159,9 +145,6 @@ import RichTextViewer from '@/components/common/rich-text/RichTextViewer.vue';
 import MessageComposer from '@/components/common/MessageComposer.vue';
 import ModelPicker from '@/views/creator/components/agent/ModelPicker.vue';
 import InteractiveFormCard from '@/views/creator/components/agent/InteractiveFormCard.vue';
-import WritingPlanPanel from '@/views/creator/components/agent/WritingPlanPanel.vue';
-import FirstDraftConfirmation from '@/views/creator/components/agent/FirstDraftConfirmation.vue';
-import ProjectCandidateDialog from '@/views/creator/components/agent/ProjectCandidateDialog.vue';
 import ToolApprovalPanel from '@/views/creator/components/agent/ToolApprovalPanel.vue';
 import StreamingMessageRenderer from '@/views/creator/components/agent/StreamingMessageRenderer.vue';
 import Check from '@lucide/vue/dist/esm/icons/check.mjs';
@@ -200,33 +183,17 @@ const inputDisabled = computed(() => (
     store.loadingSession || store.creatingSession || store.generatingDraft || store.hasPendingInteractiveForm
     || Boolean(decidingTool.value) || deletingActiveSession.value
 ));
-const draftToolProposal = computed(() => {
-    if (store.draft?.draftId) return null;
+const pendingForm = computed(() => store.hasPendingInteractiveForm
+    ? store.visibleMessages?.findLast(message => message.role === 'assistant'
+        && message.messageType === AGENT_MESSAGE_TYPE.INTERACTIVE_FORM && message.payload?.formId && !message.interactionResponse)
+    : null);
+const toolProposal = computed(() => {
     const latest = store.visibleMessages?.at(-1);
     if (latest?.role !== 'assistant' || latest.streaming || latest.messageType !== AGENT_MESSAGE_TYPE.TOOL_APPROVAL) return null;
     const proposal = latest.payload;
-    if (proposal?.tool !== 'start_article_draft' || proposal.sessionId !== store.sessionId
-        || !proposal.approvalId || !proposal.plan?.goal || dismissedTools.value.has(proposal.approvalId)) return null;
+    if (!proposal?.tool || !proposal.title || proposal.sessionId !== store.sessionId
+        || !proposal.approvalId || dismissedTools.value.has(proposal.approvalId)) return null;
     return proposal;
-});
-const projectProposal = computed(() => {
-    if (inputValue.value.trim()) return null;
-    const latest = store.visibleMessages?.at(-1);
-    const proposal = latest?.payload;
-    if (latest?.role !== 'assistant' || latest.streaming || latest.messageType !== AGENT_MESSAGE_TYPE.PROJECT_CANDIDATE
-        || !proposal?.instruction || proposal.sessionId !== store.sessionId || proposal.draftId !== store.draft?.draftId
-        || proposal.baseVersionNo !== store.draft?.versionNo) return null;
-    return proposal;
-});
-const firstDraftProposal = computed(() => {
-    if (inputValue.value.trim() || store.draft?.draftId || store.loadingSession) return null;
-    const latest = store.visibleMessages?.at(-1);
-    const proposal = latest?.payload;
-    const notebook = store.writingNotebook;
-    if (latest?.role !== 'assistant' || latest.streaming || latest.messageType !== AGENT_MESSAGE_TYPE.FIRST_DRAFT_PROPOSAL
-        || !proposal || proposal.sessionId !== store.sessionId || proposal.planVersion !== notebook?.planVersion
-        || !notebook?.plan?.outline?.length) return null;
-    return latest;
 });
 const inputPlaceholder = computed(() => {
     if (store.hasPendingInteractiveForm) return '请先完成上方问题卡片';
@@ -404,7 +371,6 @@ onBeforeUnmount(cancelScheduledAutoScroll);
     white-space: nowrap;
 }
 
-.open-draft { margin-inline-start: auto; }
 
 .send-btn {
     --control-bg: var(--color-primary);

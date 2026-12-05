@@ -4,7 +4,6 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import ChatController from './ChatController.vue';
-import ProjectCandidateDialog from './ProjectCandidateDialog.vue';
 import { resolveCompletedStreamingMessage } from '@/views/creator/_domain/agent-message.js';
 
 const mockStore = vi.hoisted(() => ({
@@ -30,8 +29,7 @@ const mockStore = vi.hoisted(() => ({
     sendMessage: vi.fn(),
     interruptChat: vi.fn(),
     submitInteractiveForm: vi.fn(),
-    decideDraftTool: vi.fn(),
-    importDraftToEditor: vi.fn(),
+    decideWorkspaceTool: vi.fn(),
     cancelProjectCandidate: vi.fn()
 }));
 
@@ -108,20 +106,20 @@ describe('ChatController', () => {
         expect(wrapper.get('.chat-toolbar').text()).not.toContain('讨论共创');
     });
 
-    it.each(['CHAT', 'WRITING'])('shows the saved plan without standalone generation shortcuts in %s mode', (mode) => {
+    it.each(['CHAT', 'WRITING'])('removes the fixed plan and generation shortcuts in %s mode', (mode) => {
         mockStore.canGenerateFirstDraft = true;
         mockStore.sessionId = 11;
         mockStore.writingNotebook = { mode, planVersion: 3, plan: { outline: ['首节', '次节'] } };
         const wrapper = mount(ChatController);
         expect(wrapper.find('.chat-toolbar').exists()).toBe(false);
-        expect(wrapper.get('.writing-plan summary').text()).toContain('写作计划');
+        expect(wrapper.find('.writing-plan').exists()).toBe(false);
         expect(wrapper.text()).not.toMatch(/生成大纲|更新大纲|按节生成首稿|按计划生成首稿/);
         expect(wrapper.get('.message-composer textarea').element.disabled).toBe(false);
     });
 
     it('asks for tool approval above the composer and forwards the confirmed action', async () => {
         mockStore.sessionId = 11;
-        mockStore.decideDraftTool.mockResolvedValue(true);
+        mockStore.decideWorkspaceTool.mockResolvedValue(true);
         const proposal = {
             tool: 'start_article_draft', approvalId: 'approved-draft', sessionId: 11,
             title: '打开编辑器并生成首稿', plan: { goal: '城市骑行记录', outline: ['路线选择'] }
@@ -136,87 +134,34 @@ describe('ChatController', () => {
         const panel = wrapper.get('.chat-footer .tool-approval');
         expect(panel.text()).toContain('路线选择');
         expect(wrapper.find('.chat-body .tool-approval').exists()).toBe(false);
-        expect(mockStore.decideDraftTool).not.toHaveBeenCalled();
+        expect(mockStore.decideWorkspaceTool).not.toHaveBeenCalled();
         const approve = panel.findAll('button').find(button => button.text() === '确认生成');
         await approve.trigger('click');
         await flushPromises();
 
-        expect(mockStore.decideDraftTool).toHaveBeenCalledWith(proposal, true);
-        expect(mockStore.importDraftToEditor).not.toHaveBeenCalled();
+        expect(mockStore.decideWorkspaceTool).toHaveBeenCalledWith(proposal, true, undefined);
         expect(wrapper.find('.open-draft').exists()).toBe(false);
     });
 
-    it('opens the editor as a separate action for the generated draft', async () => {
+    it('shows editor access only after a tool proposal for the current session', async () => {
+        mockStore.sessionId = 11;
         mockStore.draft = { draftId: 24, versionNo: 1, content: '生成的正文' };
-        const wrapper = mount(ChatController);
-
-        await wrapper.get('.open-draft').trigger('click');
-
-        expect(mockStore.importDraftToEditor).toHaveBeenCalledOnce();
-        expect(mockStore.decideDraftTool).not.toHaveBeenCalled();
-    });
-
-    it('offers project evidence next to the composer when a draft and instruction are present', async () => {
-        mockStore.writingNotebook = { mode: 'WRITING' };
-        mockStore.draft = { draftId: 24, versionNo: 3 };
-        const wrapper = mount(ChatController);
-        const project = wrapper.findAll('button').find(item => item.text() === '项目资料');
-        expect(project.element.disabled).toBe(true);
-        await wrapper.get('textarea').setValue('按资料修订正文');
-        expect(project.element.disabled).toBe(false);
-    });
-
-    it('uses the bound editing request from the final message and ignores a stale proposal', () => {
-        mockStore.writingNotebook = { mode: 'WRITING' };
-        mockStore.draft = { draftId: 24, versionNo: 3 };
-        mockStore.sessionId = 11;
-        const message = resolveCompletedStreamingMessage({}, {
-            finalMessage: {
-                id: 100, role: 'ASSISTANT', messageType: 'project_candidate', content: '请选择项目资料。',
-                payload: '{"sessionId":11,"draftId":24,"baseVersionNo":3,"instruction":"按项目资料修订原稿"}'
-            }
-        }, '请选择项目资料。');
-        mockStore.visibleMessages = [message];
-        const active = mount(ChatController);
-        expect(active.getComponent(ProjectCandidateDialog).props('instruction')).toBe('按项目资料修订原稿');
-        expect(active.findAll('button').find(item => item.text() === '选择项目资料').element.disabled).toBe(false);
-        active.unmount();
-
-        mockStore.draft = { draftId: 24, versionNo: 4 };
-        const stale = mount(ChatController);
-        expect(stale.getComponent(ProjectCandidateDialog).props('suggested')).toBe(false);
-        expect(stale.findAll('button').some(item => item.text() === '选择项目资料')).toBe(false);
-        stale.unmount();
-
-        mockStore.draft = { draftId: 24, versionNo: 3 };
-        mockStore.sessionId = 12;
-        const otherSession = mount(ChatController);
-        expect(otherSession.getComponent(ProjectCandidateDialog).props('suggested')).toBe(false);
-        otherSession.unmount();
-    });
-
-    it('offers first-draft confirmation only for the matching session and plan', () => {
-        mockStore.sessionId = 11;
-        mockStore.writingNotebook = { mode: 'CHAT', planVersion: 3, plan: { goal: '骑行', outline: ['路线'] } };
+        const proposal = { tool: 'open_draft_editor', approvalId: 'open', sessionId: 11,
+            title: '在编辑器中打开草稿', draftVersion: 1 };
         mockStore.visibleMessages = [resolveCompletedStreamingMessage({}, {
-            finalMessage: {
-                id: 100, role: 'ASSISTANT', messageType: 'first_draft_proposal',
-                payload: { sessionId: 11, planVersion: 3 }, content: '可按大纲生成首稿。'
-            }
+            finalMessage: { id: 15, role: 'ASSISTANT', messageType: 'tool_approval', payload: proposal }
         })];
-        const matches = () => {
-            const wrapper = mount(ChatController);
-            const found = wrapper.findAll('button').some(button => button.text() === '确认首稿');
-            wrapper.unmount();
-            return found;
-        };
-
-        expect(matches()).toBe(true);
-        mockStore.writingNotebook.planVersion = 4;
-        expect(matches()).toBe(false);
-        mockStore.writingNotebook.planVersion = 3;
+        mockStore.decideWorkspaceTool.mockResolvedValue(true);
+        const wrapper = mount(ChatController);
+        await flushPromises();
+        expect(wrapper.find('.chat-toolbar').exists()).toBe(false);
+        expect(mockStore.decideWorkspaceTool).not.toHaveBeenCalled();
+        const button = wrapper.get('.tool-approval').findAll('button').find(item => item.text() === '允许本次操作');
+        await button.trigger('click');
+        expect(mockStore.decideWorkspaceTool).toHaveBeenCalledWith(proposal, true, undefined);
+        wrapper.unmount();
         mockStore.sessionId = 12;
-        expect(matches()).toBe(false);
+        expect(mount(ChatController).find('.tool-approval').exists()).toBe(false);
     });
 
     it('shows a direct reply without the previous writing context', () => {
@@ -388,7 +333,8 @@ describe('ChatController', () => {
         expect(wrapper.find('.streaming-renderer').attributes('data-streaming')).toBe('true');
     });
 
-    it('keeps interactive form messages on the final card renderer', () => {
+    it('shows the pending question above the composer and keeps only text in the transcript', () => {
+        mockStore.hasPendingInteractiveForm = true;
         mockStore.visibleMessages = [{
             id: 'assistant-form-1',
             role: 'assistant',
@@ -412,9 +358,10 @@ describe('ChatController', () => {
             }
         });
 
-        expect(wrapper.find('.interactive-form-card').exists()).toBe(true);
+        expect(wrapper.find('.chat-footer .interactive-form-card').exists()).toBe(true);
+        expect(wrapper.find('.chat-body .interactive-form-card').exists()).toBe(false);
         expect(wrapper.find('.streaming-renderer').exists()).toBe(false);
-        expect(wrapper.find('.rich-text-viewer').exists()).toBe(false);
+        expect(wrapper.get('.chat-body .rich-text-viewer').text()).toBe('请补充信息');
     });
 
     it('opens the writing menu from the keyboard and preserves draft text when applying a starter', async () => {

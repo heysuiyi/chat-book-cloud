@@ -1,6 +1,7 @@
 package com.putl.agentservice.chat;
 
 import com.putl.agentservice.tool.ToolExecutor;
+import com.putl.agentservice.tool.ToolRegistry;
 
 import com.putl.agentservice.notebook.WritingPlanService;
 import com.putl.agentservice.client.engine.response.ChatResponseEnvelope;
@@ -156,15 +157,18 @@ public class DefaultAgentChatService implements AgentChatService {
                                             StreamingControl streamingControl,
                                             StreamingChatPreviewState previewState) {
         var measurements = new ChatMeasurements();
-        PreparedUserMessage preparedUserMessage = prepareUserMessage(request);
         AgentSessionDO session = writingPlans.requireOwnedSession(request == null ? null : request.getSessionId(), userId);
+        boolean continuingTool = StringUtils.hasText(request.getToolResultApprovalId());
+        PreparedUserMessage preparedUserMessage = continuingTool
+                ? new PreparedUserMessage(tools.resultForModel(userId, session.getId(), request.getToolResultApprovalId()), null)
+                : prepareUserMessage(request);
         WritingNotebook writingNotebook = writingPlans.snapshot(session);
         NotebookSummary currentNotebook = notebookSummaryStore.getNotebook(session.getId());
         List<AgentMessageDO> recentMessages = agentConversationWindowService.getRecentMessages(request.getSessionId());
         AgentMessageDO userMessage = saveMessage(
                 request.getSessionId(),
-                AgentMessageRole.USER,
-                AgentMessageTypeConstants.TEXT,
+                continuingTool ? AgentMessageRole.SYSTEM : AgentMessageRole.USER,
+                continuingTool ? AgentMessageTypeConstants.TOOL_RESULT : AgentMessageTypeConstants.TEXT,
                 preparedUserMessage.content(),
                 preparedUserMessage.payload(),
                 0,
@@ -181,22 +185,6 @@ public class DefaultAgentChatService implements AgentChatService {
         SceneDecision routedScene = turn.scene();
         AiInvocationResult<AgentAssistantMessage> aiReply = turn.reply();
         AgentAssistantMessage reply = aiReply.getData();
-        boolean outlineSaved = false;
-        if (reply != null && AgentMessageTypeConstants.ARTICLE_OUTLINE.equals(reply.getMessageType())) {
-            WritingPlan plan = reply.getPlanProposal();
-            String feedback = "本轮未生成可保存的大纲。你可以明确文章主题和希望覆盖的内容。";
-            if (writingNotebook.mode() == NotebookMode.CHAT && session.getTargetDraftId() == null
-                    && request.getInteractionResponse() == null && plan != null
-                    && !plan.goal().isBlank() && !plan.outline().isEmpty()) {
-                streamingControl.throwIfCancelled();
-                // 模型只提供计划内容。基准来自本轮开始时的会话快照。
-                WritingNotebook saved = writingPlans.propose(session, plan);
-                outlineSaved = saved.mode() == NotebookMode.CHAT && Objects.equals(saved.plan(), plan);
-                feedback = outlineSaved ? "写作大纲 v" + saved.planVersion() + " 已生成，可在写作计划中审阅。"
-                        : "写作计划已有更新，请查看当前版本。";
-            }
-            reply = AgentAssistantMessage.builder().messageType(AgentMessageTypeConstants.TEXT).content(feedback).build();
-        }
         boolean updateNotebook = request.getInteractionResponse() != null || (reply != null && reply.isUpdateNotebook());
         boolean unexpectedForm = writingNotebook.mode() == NotebookMode.CHAT && reply != null
                 && AgentMessageTypeConstants.INTERACTIVE_FORM.equalsIgnoreCase(defaultText(reply.getMessageType()).trim());
@@ -211,17 +199,15 @@ public class DefaultAgentChatService implements AgentChatService {
             }
             reply = AgentAssistantMessage.builder().messageType(AgentMessageTypeConstants.TEXT).content(content).build();
         }
-        Map<String, Object> actionPayload = null;
         ToolExecutor.DraftProposal toolProposal = null;
-        if (reply != null && AgentMessageTypeConstants.TOOL_CALL.equals(reply.getMessageType())) {
+        var call = resolveToolCall(reply, preparedUserMessage.content());
+        if (call != null) {
             streamingControl.throwIfCancelled();
-            var call = reply.getToolCall();
             try {
-                if (call == null || request.getInteractionResponse() != null) {
-                    throw new IllegalArgumentException("无法准备首稿，请补充创作要求后重试");
+                if (request.getInteractionResponse() != null) {
+                    throw new IllegalArgumentException("工具请求缺少必要参数");
                 }
-                var plan = call.plan() == null ? writingNotebook.plan() : call.plan();
-                toolProposal = tools.proposeDraft(call.name(), userId, session.getId(), writingNotebook.planVersion(), plan);
+                toolProposal = tools.propose(call, userId, session.getId(), writingNotebook.planVersion(), writingNotebook.plan());
                 reply = AgentAssistantMessage.builder().messageType(AgentMessageTypeConstants.TOOL_APPROVAL)
                         .content(reply.getContent()).build();
             } catch (IllegalArgumentException ex) {
@@ -229,43 +215,14 @@ public class DefaultAgentChatService implements AgentChatService {
                         .content(ex.getMessage()).build();
             }
         }
-        if (isProjectProposal(reply)) {
-            DraftDetailDTO draftDetail = null;
-            if (writingNotebook.mode() == NotebookMode.WRITING && request.getInteractionResponse() == null) {
-                streamingControl.throwIfCancelled();
-                draftDetail = turn.draftRead() ? turn.draft() : loadDraftDetail(session, measurements);
-                streamingControl.throwIfCancelled();
-            }
-            if (draftDetail != null) {
-                actionPayload = Map.of("sessionId", session.getId(), "draftId", draftDetail.getDraftId(),
-                        "baseVersionNo", draftDetail.getCurrentVersionNo(), "instruction", preparedUserMessage.content());
-            } else {
-                reply = AgentAssistantMessage.builder().messageType(AgentMessageTypeConstants.TEXT)
-                        .content(reply.getContent()).build();
-            }
-        }
-        if (reply != null && AgentMessageTypeConstants.FIRST_DRAFT_PROPOSAL.equals(reply.getMessageType())) {
-            streamingControl.throwIfCancelled();
-            if (request.getInteractionResponse() == null && session.getTargetDraftId() == null
-                    && writingNotebook.hasDraftableOutline()) {
-                // 只交付确认所需的快照标识。计划确认和创建首稿仍由原有入口完成。
-                actionPayload = Map.of("sessionId", session.getId(), "planVersion", writingNotebook.planVersion());
-                reply = AgentAssistantMessage.builder().messageType(AgentMessageTypeConstants.FIRST_DRAFT_PROPOSAL)
-                        .content("可按当前大纲生成首稿，请在输入框旁确认。").build();
-            } else {
-                reply = AgentAssistantMessage.builder().messageType(AgentMessageTypeConstants.TEXT)
-                        .content("当前会话需要一份可用的新文章大纲才能生成首稿。").build();
-            }
-        }
         AssistantMessageResolution resolution = reconcileAssistantMessage(reply, previewState);
         publishCompletionPreviewFallbackIfNeeded(resolution.message(), previewConsumer, previewState);
         AgentAssistantMessage assistant = resolution.message();
         aiReply.setData(assistant);
         // 仅模型显式请求或实际接受的结构化动作推进相应业务。
-        boolean directReply = !updateNotebook && !outlineSaved && AgentMessageTypeConstants.TEXT.equals(assistant.getMessageType());
+        boolean directReply = !updateNotebook && AgentMessageTypeConstants.TEXT.equals(assistant.getMessageType());
         Object assistantPayload = directReply ? Map.of("directReply", true)
-                : toolProposal != null ? toolProposal
-                : actionPayload == null ? assistant.getPayload() : actionPayload;
+                : toolProposal != null ? toolProposal : assistant.getPayload();
         AgentMessageDO assistantMessage = saveMessage(
                 request.getSessionId(),
                 AgentMessageRole.ASSISTANT,
@@ -646,9 +603,18 @@ public class DefaultAgentChatService implements AgentChatService {
         return stabilized;
     }
 
-    private boolean isProjectProposal(AgentAssistantMessage message) {
-        return message != null && AgentMessageTypeConstants.PROJECT_CANDIDATE.equalsIgnoreCase(
-                defaultText(message.getMessageType()).trim());
+    private AgentAssistantMessage.DraftToolCall resolveToolCall(AgentAssistantMessage reply, String instruction) {
+        if (reply == null) return null;
+        return switch (defaultText(reply.getMessageType())) {
+            case AgentMessageTypeConstants.TOOL_CALL -> reply.getToolCall();
+            case AgentMessageTypeConstants.ARTICLE_OUTLINE -> new AgentAssistantMessage.DraftToolCall(
+                    ToolRegistry.SAVE_WRITING_PLAN, reply.getPlanProposal());
+            case AgentMessageTypeConstants.FIRST_DRAFT_PROPOSAL -> new AgentAssistantMessage.DraftToolCall(
+                    ToolRegistry.START_ARTICLE_DRAFT, null);
+            case AgentMessageTypeConstants.PROJECT_CANDIDATE -> new AgentAssistantMessage.DraftToolCall(
+                    ToolRegistry.PROJECT_REVISION, null, instruction);
+            default -> null;
+        };
     }
 
     private AgentAssistantMessage normalizeAssistantMessage(AgentAssistantMessage message) {
@@ -663,8 +629,7 @@ public class DefaultAgentChatService implements AgentChatService {
         if (!StringUtils.hasText(messageType)) {
             messageType = AgentMessageTypeConstants.TEXT;
         }
-        if (isProjectProposal(message) || AgentMessageTypeConstants.FIRST_DRAFT_PROPOSAL.equals(messageType)
-                || AgentMessageTypeConstants.TOOL_APPROVAL.equals(messageType)) {
+        if (AgentMessageTypeConstants.TOOL_APPROVAL.equals(messageType)) {
             return AgentAssistantMessage.builder().messageType(messageType)
                     .content(defaultText(message.getContent()).trim()).build();
         }

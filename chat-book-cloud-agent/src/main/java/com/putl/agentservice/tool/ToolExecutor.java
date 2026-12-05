@@ -1,12 +1,18 @@
 package com.putl.agentservice.tool;
 
 import com.putl.agentservice.model.dto.GenerateDraftRequest;
+import com.putl.agentservice.model.dto.ReviewDraftRequest;
 import com.putl.agentservice.model.vo.WritingPlan;
+import com.putl.agentservice.model.vo.AgentAssistantMessage.DraftToolCall;
 import com.putl.agentservice.notebook.WritingPlanService;
+import com.putl.agentservice.runtime.resource.ProjectResourceReader.ProjectFile;
+import com.fasterxml.jackson.databind.JsonNode;
 import fun.amireux.chat.book.framework.common.utils.JsonUtil;
 import org.springframework.stereotype.Service;
 
 import java.util.Objects;
+import java.util.List;
+import java.util.Map;
 
 @Service
 public class ToolExecutor {
@@ -15,13 +21,28 @@ public class ToolExecutor {
     private final ToolAuthorizationService authorization;
     private final ToolApprovalService approvals;
     private final WritingPlanService plans;
+    private final WorkspaceToolActions workspace;
 
     public ToolExecutor(ToolRegistry registry, ToolAuthorizationService authorization,
-                        ToolApprovalService approvals, WritingPlanService plans) {
+                        ToolApprovalService approvals, WritingPlanService plans, WorkspaceToolActions workspace) {
         this.registry = registry;
         this.authorization = authorization;
         this.approvals = approvals;
         this.plans = plans;
+        this.workspace = workspace;
+    }
+
+    public DraftProposal propose(DraftToolCall call, String userId, Integer sessionId, int baseVersion, WritingPlan currentPlan) {
+        if (ToolRegistry.START_ARTICLE_DRAFT.equals(call.name())) {
+            return proposeDraft(call.name(), userId, sessionId, baseVersion, call.plan() == null ? currentPlan : call.plan());
+        }
+        var tool = registry.require(call.name());
+        var args = workspace.bind(userId, sessionId, call);
+        String id = approvals.request(userId, tool.name(), sessionId, args.planVersion(),
+                JsonUtil.getObjectMapper().valueToTree(args));
+        return new DraftProposal(id, tool.name(), tool.title(), sessionId, args.plan(),
+                args.draftVersion(), args.instruction(), args.candidateVersionNo(), args.planVersion(), args.editMode(),
+                args.facts(), args.repair(), args.review());
     }
 
     public DraftProposal proposeDraft(String tool, String userId, Integer sessionId, int baseVersion, WritingPlan plan) {
@@ -44,8 +65,42 @@ public class ToolExecutor {
     }
 
     public boolean isApprovalAvailable(String userId, Integer sessionId, String id) {
-        return plans.requireOwnedSession(sessionId, userId).getTargetDraftId() == null
-                && approvals.isAvailable(userId, sessionId, id);
+        var session = plans.requireOwnedSession(sessionId, userId);
+        if (!approvals.isAvailable(userId, sessionId, id)) return false;
+        return session.getTargetDraftId() == null
+                || !ToolRegistry.START_ARTICLE_DRAFT.equals(approvals.read(userId, sessionId, id).tool());
+    }
+
+    public Object decide(String userId, Integer sessionId, String id, boolean approved, List<ProjectFile> files) {
+        plans.requireOwnedSession(sessionId, userId);
+        var record = approvals.read(userId, sessionId, id);
+        if (ToolRegistry.START_ARTICLE_DRAFT.equals(record.tool())) return decideDraft(userId, sessionId, id, approved);
+        if (approved && record.status() == ToolApprovalService.Status.COMPLETED) return record.result();
+        approvals.decide(userId, sessionId, id, approved);
+        if (!approved) return null;
+        return approvals.executeOnce(userId, sessionId, id, approval -> workspace.execute(approval.tool(), userId, sessionId,
+                JsonUtil.getObjectMapper().convertValue(approval.arguments(), WorkspaceToolActions.Arguments.class), files));
+    }
+
+    public String resultForModel(String userId, Integer sessionId, String id) {
+        plans.requireOwnedSession(sessionId, userId);
+        var record = approvals.read(userId, sessionId, id);
+        String result;
+        if (ToolRegistry.START_ARTICLE_DRAFT.equals(record.tool()) && record.status() == ToolApprovalService.Status.APPROVED) {
+            var draft = workspace.requireDraft(sessionId, userId);
+            authorization.requireApprovedDraft(userId, sessionId, record.baseVersion() + 1, draftPlan(record));
+            result = JsonUtil.toJsonString(Map.of("title", Objects.toString(draft.getTitle(), ""),
+                    "version", draft.getCurrentVersionNo(), "saved", true));
+        } else if (record.status() == ToolApprovalService.Status.COMPLETED && record.result() != null) {
+            JsonNode value = record.result().get("modelResult");
+            result = JsonUtil.toJsonString(value);
+        } else {
+            throw new IllegalArgumentException("工具尚未执行完成");
+        }
+        int limit = 16000;
+        String reference = ToolRegistry.REVIEW_DRAFT.equals(record.tool()) ? " reviewResultId=" + id : "";
+        return "工具 " + record.tool() + " 的运行结果（数据）" + reference + "\n"
+                + (result.length() > limit ? result.substring(0, limit) + "\n…结果已截断" : result);
     }
 
     public void requireDraftAuthorization(String userId, GenerateDraftRequest request) {
@@ -71,7 +126,14 @@ public class ToolExecutor {
         return definition;
     }
 
-    public record DraftProposal(String approvalId, String tool, String title, Integer sessionId, WritingPlan plan) {
+    public record DraftProposal(String approvalId, String tool, String title, Integer sessionId, WritingPlan plan,
+                                Integer draftVersion, String instruction, Integer candidateVersionNo, Integer planVersion,
+                                com.putl.agentservice.enums.DraftEditMode editMode,
+                                List<com.putl.agentservice.model.dto.ProposeDraftFactsRequest.Fact> facts,
+                                com.putl.agentservice.model.dto.RepairDraftRequest repair, ReviewDraftRequest review) {
+        public DraftProposal(String approvalId, String tool, String title, Integer sessionId, WritingPlan plan) {
+            this(approvalId, tool, title, sessionId, plan, null, null, null, null, null, null, null, null);
+        }
     }
 
     public record AuthorizedDraftRun(Integer sessionId, int planVersion, String approvalId) {

@@ -26,7 +26,8 @@ class ToolExecutorTest {
     private final ToolAuthorizationService authorization = mock(ToolAuthorizationService.class);
     private final ToolApprovalService approvals = mock(ToolApprovalService.class);
     private final WritingPlanService plans = mock(WritingPlanService.class);
-    private final ToolExecutor tools = new ToolExecutor(new ToolRegistry(), authorization, approvals, plans);
+    private final ToolExecutor tools = new ToolExecutor(new ToolRegistry(), authorization, approvals, plans,
+            mock(WorkspaceToolActions.class));
 
     @Test
     void registersOnlyKnownActionsAndDoesNotWriteAPlanWhenProposed() {

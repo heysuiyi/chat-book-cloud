@@ -10,6 +10,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.function.Function;
 
 @Service
 public class ToolApprovalService {
@@ -63,7 +64,36 @@ public class ToolApprovalService {
     public boolean isAvailable(String userId, Integer sessionId, String id) {
         String saved = redis.opsForValue().get(key(userId, id));
         var approval = saved == null ? null : JsonUtil.parseObject(saved, Approval.class);
-        return approval != null && Objects.equals(approval.sessionId(), sessionId) && approval.status() != Status.DECLINED;
+        return approval != null && Objects.equals(approval.sessionId(), sessionId)
+                && (approval.status() == Status.PENDING || approval.status() == Status.APPROVED);
+    }
+
+    public JsonNode executeOnce(String userId, Integer sessionId, String id, Function<Approval, Object> action) {
+        String key = key(userId, id);
+        String saved = redis.opsForValue().get(key);
+        var approval = requireRecord(saved, sessionId);
+        if (approval.status() == Status.COMPLETED) return approval.result();
+        if (approval.status() != Status.APPROVED) {
+            throw new IllegalArgumentException("请先确认工具请求，或等待执行完成");
+        }
+        var running = new Approval(approval.tool(), sessionId, approval.baseVersion(), approval.arguments(), Status.RUNNING);
+        String runningJson = JsonUtil.toJsonString(running);
+        if (!Long.valueOf(1).equals(redis.execute(DECIDE, List.of(key), saved, runningJson))) {
+            throw new IllegalArgumentException("工具请求正在处理，请稍后重试");
+        }
+        try {
+            JsonNode result = JsonUtil.getObjectMapper().valueToTree(action.apply(approval));
+            var finished = new Approval(approval.tool(), sessionId, approval.baseVersion(), approval.arguments(), Status.COMPLETED, result);
+            redis.execute(DECIDE, List.of(key), runningJson, JsonUtil.toJsonString(finished));
+            return result;
+        } catch (RuntimeException error) {
+            redis.execute(DECIDE, List.of(key), runningJson, saved);
+            throw error;
+        }
+    }
+
+    public Approval read(String userId, Integer sessionId, String id) {
+        return requireRecord(redis.opsForValue().get(key(userId, id)), sessionId);
     }
 
     private Approval requireRecord(String saved, Integer sessionId) {
@@ -81,10 +111,13 @@ public class ToolApprovalService {
         return "chatbook:tool-approval:v1:" + userId + ":" + UUID.fromString(id);
     }
 
-    public record Approval(String tool, Integer sessionId, int baseVersion, JsonNode arguments, Status status) {
+    public record Approval(String tool, Integer sessionId, int baseVersion, JsonNode arguments, Status status, JsonNode result) {
+        public Approval(String tool, Integer sessionId, int baseVersion, JsonNode arguments, Status status) {
+            this(tool, sessionId, baseVersion, arguments, status, null);
+        }
     }
 
     public enum Status {
-        PENDING, APPROVED, DECLINED
+        PENDING, APPROVED, DECLINED, RUNNING, COMPLETED
     }
 }

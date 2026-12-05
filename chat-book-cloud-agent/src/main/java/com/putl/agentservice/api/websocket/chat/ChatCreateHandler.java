@@ -43,7 +43,7 @@ public class ChatCreateHandler implements MessageHandler<ChatCreateCommand> {
         boolean hasInteractionResponse = request.getInteractionResponse() != null
                 && request.getInteractionResponse().getAnswers() != null
                 && !request.getInteractionResponse().getAnswers().isEmpty();
-        if (!StringUtils.hasText(content) && !hasInteractionResponse) {
+        if (!StringUtils.hasText(content) && !hasInteractionResponse && !StringUtils.hasText(request.getToolResultApprovalId())) {
             sendError(userId, "消息内容不能为空");
             return;
         }
