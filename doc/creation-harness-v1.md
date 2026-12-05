@@ -26,7 +26,7 @@
 
 每条消息通过同一个对话入口。模型结合本轮消息、历史和工作上下文，决定直接回复、追问，还是提出动作。寒暄、咨询和已经有草稿的会话都遵循同一协议。纯文本默认结束本轮，记录消息并保留现有写作状态。模型可以明确请求更新写作摘要，或返回受约束的表单或资料选择提议。后者由服务端按会话、作者和草稿版本校验，落稿继续依赖已有确认流程。
 
-Claude Code Sourcemap 的还原实现以实际收到的 `tool_use` 判断是否续跑，oh-my-pi 则从助手消息中提取调用、回传结果并继续。首版沿用现有结构化流协议，用模型输出驱动分支，复用已有项目资料和候选流程。按需读取草稿以及模型原生工具调用仍待接入。 [Claude Code Sourcemap](https://github.com/ChinaSiro/claude-code-sourcemap/blob/a8a678cb6244e6770e1e421767ff0987a1d95549/restored-src/src/query.ts#L822) · [oh-my-pi](https://github.com/can1357/oh-my-pi/blob/142a6b685f27b9d65d891ff143003d793d6cfa86/packages/agent/src/agent-loop.ts#L1760)
+统一对话的调用链、模型返回格式、确认边界和测试场景详见独立设计。 [创作 Harness 对话与动作设计](creation-harness-conversation-design.md)
 
 ## 工具反馈与效率
 
@@ -78,7 +78,7 @@ Claude Code Sourcemap 的还原实现以实际收到的 `tool_use` 判断是否�
 
 ## 每小时迭代
 
-计划按 Asia/Shanghai 的每小时整点运行（`0 * * * *`）。上一轮仍在运行时跳过。发现遗留工作时先核对并续做，保护已有改动。
+计划按 Asia/Shanghai 的每小时整点运行（`0 * * * *`）。上一轮仍在运行时跳过。发现遗留工作时先核对并续做，保护已有改动。后续开发在从 `master` 创建的 `creation-harness/iterations` 分支上接续最新迭代提交。
 
 1. 读评分表，核对分支、提交、工作区和上一轮验收。先处理阻塞或未完成切片，再选依赖已具备的低分事项。同分时优先影响首版验收且能在一轮验证的事项。
 2. 阅读生产入口、调用方、数据、事件契约及测试，记录层级、职责、依赖和需保留的行为。
