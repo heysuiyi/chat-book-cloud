@@ -3,6 +3,8 @@ package com.putl.articleservice.service;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.extension.spring.MybatisSqlSessionFactoryBean;
 import com.putl.articleservice.controller.vo.ArticleListVO;
+import com.putl.articleservice.controller.vo.MatchedReaderTaskVO;
+import com.putl.articleservice.controller.vo.MatchedTopicVO;
 import com.putl.articleservice.mapper.HomeRecommendationMapper;
 import com.putl.articleservice.mapper.HomeRecommendationMapper.ArticleImpressions;
 import com.putl.articleservice.utils.PageResult;
@@ -14,15 +16,16 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 
+import java.nio.charset.StandardCharsets;
 import java.sql.Timestamp;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-import static com.putl.articleservice.service.HomeRecommendationTracking.Event.CLICK;
-import static com.putl.articleservice.service.HomeRecommendationTracking.Event.IMPRESSION;
-import static com.putl.articleservice.service.HomeRecommendationTracking.Event.QUALIFIED_READ;
+import static com.putl.articleservice.service.ArticleRecommendationTracking.Event.CLICK;
+import static com.putl.articleservice.service.ArticleRecommendationTracking.Event.IMPRESSION;
+import static com.putl.articleservice.service.ArticleRecommendationTracking.Event.QUALIFIED_READ;
 import static org.assertj.core.api.Assertions.assertThat;
 
 @EnabledIfEnvironmentVariable(named = "ARTICLE_RECOMMENDATION_MYSQL_URL", matches = ".+")
@@ -39,6 +42,10 @@ class HomeRecommendationTrackingMysqlTest {
                 new ClassPathResource("db/migrate-article-home-recommendation-read.sql"));
         qualifiedReadMigration.execute(dataSource);
         qualifiedReadMigration.execute(dataSource);
+        var surfaceMigration = new ResourceDatabasePopulator(
+                new ClassPathResource("db/migrate-article-recommendation-surface.sql"));
+        surfaceMigration.execute(dataSource);
+        surfaceMigration.execute(dataSource);
 
         var configuration = new MybatisConfiguration();
         configuration.addMapper(HomeRecommendationMapper.class);
@@ -46,15 +53,22 @@ class HomeRecommendationTrackingMysqlTest {
         factory.setDataSource(dataSource);
         factory.setConfiguration(configuration);
         var mapper = new SqlSessionTemplate(factory.getObject()).getMapper(HomeRecommendationMapper.class);
-        var tracking = new HomeRecommendationTracking(mapper);
+        var tracking = new ArticleRecommendationTracking(mapper);
         var db = new JdbcTemplate(dataSource);
 
         var page = new PageResult<>(List.of(ArticleListVO.builder().id(17).build(),
                 ArticleListVO.builder().id(42).build()), 2L);
-        UUID batch = tracking.recordReturnedPage(3, page).recommendationId();
-        UUID otherBatch = tracking.recordReturnedPage(4, page).recommendationId();
+        UUID batch = tracking.recordHomePage(3, page).recommendationId();
+        UUID otherBatch = tracking.recordHomePage(4, page).recommendationId();
+        var topic = new MatchedTopicVO(7, "TOPIC_REDIS", "Redis");
+        var task = new MatchedReaderTaskVO(8, "READER_TASK_DO", "完成操作");
+        var related = new PageResult<>(List.of(ArticleListVO.builder().id(17).build(),
+                ArticleListVO.builder().id(42).matchedTopics(List.of(topic)).build(),
+                ArticleListVO.builder().id(99).matchedTopics(List.of(topic)).matchedReaderTasks(List.of(task)).build()), 3L);
+        UUID relatedBatch = tracking.recordRelatedPage(50, null, related).recommendationId();
         assertThat(batch).isNotNull().isNotEqualTo(otherBatch);
         assertThat(otherBatch).isNotNull();
+        assertThat(relatedBatch).isNotNull();
 
         try {
             var returned = item(db, batch, 17);
@@ -63,6 +77,7 @@ class HomeRecommendationTrackingMysqlTest {
             assertThat(returned.get("returned_at")).isNotNull();
             assertThat(returned.get("impression_at")).isNull();
             assertThat(returned.get("clicked_at")).isNull();
+            assertThat(returned.get("surface")).isEqualTo("HOME");
             var lookback = LocalDateTime.now().minusDays(7);
             assertThat(mapper.countVisibleImpressions(List.of(17, 42), lookback)).isEmpty();
 
@@ -85,8 +100,25 @@ class HomeRecommendationTrackingMysqlTest {
                 UPDATE article_home_recommendation_item SET returned_at = ?
                 WHERE recommendation_id = ? AND article_id = ?
                 """, Timestamp.valueOf(lookback.minusDays(1)), otherBatch.toString(), 17);
+            tracking.recordEvent(relatedBatch, 17, IMPRESSION);
+            tracking.recordEvent(relatedBatch, 42, CLICK);
+            tracking.recordEvent(relatedBatch, 99, IMPRESSION);
+            tracking.recordEvent(relatedBatch, 99, CLICK);
+            tracking.recordEvent(relatedBatch, 99, QUALIFIED_READ);
+            assertThat(item(db, relatedBatch, 99)).containsEntry("surface", "RELATED_ARTICLE")
+                    .containsEntry("source_article_id", 50).containsEntry("explanation", "TOPIC_AND_TASK")
+                    .containsEntry("page_no", 1).containsEntry("page_position", 3)
+                    .containsEntry("qualified_read_at", null);
             assertThat(mapper.countVisibleImpressions(List.of(17, 42, 99), lookback))
                     .containsExactly(new ArticleImpressions(17, 1L));
+
+            String report = new ClassPathResource("db/diagnostics/article-related-recommendation-explanations.sql")
+                    .getContentAsString(StandardCharsets.UTF_8);
+            var explanations = db.queryForList(report);
+            assertThat(explanations).extracting(row -> row.get("explanation"))
+                    .containsExactly("NONE", "TOPIC", "TOPIC_AND_TASK");
+            assertThat(explanations).extracting(row -> row.get("visible_items")).containsExactly(1L, 0L, 1L);
+            assertThat(explanations).extracting(row -> row.get("visible_and_clicked")).containsExactly(0L, 0L, 1L);
 
             var firstEvent = Timestamp.valueOf("2026-01-01 12:00:00");
             db.update("""
@@ -106,14 +138,15 @@ class HomeRecommendationTrackingMysqlTest {
                 SELECT COUNT(*) FROM article_home_recommendation_item WHERE recommendation_id = ?
                 """, Integer.class, batch.toString())).isEqualTo(2);
         } finally {
-            db.update("DELETE FROM article_home_recommendation_item WHERE recommendation_id IN (?, ?)",
-                    batch.toString(), otherBatch.toString());
+            db.update("DELETE FROM article_home_recommendation_item WHERE recommendation_id IN (?, ?, ?)",
+                    batch.toString(), otherBatch.toString(), relatedBatch.toString());
         }
     }
 
     private Map<String, Object> item(JdbcTemplate db, UUID batchId, int articleId) {
         return db.queryForMap("""
-            SELECT page_no, page_position, returned_at, impression_at, clicked_at, qualified_read_at
+            SELECT surface, source_article_id, explanation, page_no, page_position,
+                   returned_at, impression_at, clicked_at, qualified_read_at
             FROM article_home_recommendation_item WHERE recommendation_id = ? AND article_id = ?
             """, batchId.toString(), articleId);
     }

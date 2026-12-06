@@ -71,3 +71,9 @@ Google Search Console 将结构化数据的有效项数量与具体排查入口�
 在详情页的推荐卡片上分别展示「共同主题」和「共同用途」。例如「共同主题 · Redis」告诉读者联系在哪，「共同用途 · 排查故障」帮助读者判断下一篇能不能继续解决眼前的问题。只显示双方已有记录的用途。只有主题证据的卡片照常显示主题。
 
 Reddit 在推荐内容旁提供匹配依据，TikTok 把技术信号转换为读者可以理解的说明。ChatBook 用直接可核对的目录标签呈现两条短说明。下一步可比较不同说明覆盖下的点击行为，并通过样本访谈确认读者是否区分了主题和用途。 [Reddit 推荐说明](https://support.reddithelp.com/hc/en-us/articles/23511859482388-Reddit-s-Approach-to-Content-Recommendations) · [TikTok 推荐说明](https://newsroom.tiktok.com/learn-why-a-video-is-recommended-for-you?lang=en)
+
+## 第 10 轮 · 相关推荐的展示与点击
+
+详情页单独统计相关推荐的已返回、实际曝光和点击，按「无说明」「共同主题」「主题和用途」分组。快速点击单独留痕。用曝光后的点击率观察用户选择，并同时检查各组的曝光规模。说明分组随内容和位置变化，组间差异只能作为观察线索，因果验证需要后续实验。
+
+YouTube 在首页和接下来播放位置使用可见性门槛，Google Analytics 分开记录列表展示与选择，同时保留列表及位置。ChatBook 沿用首页的可见性口径，给详情页的每个批次增加来源文章和说明级别。 [YouTube 曝光](https://support.google.com/youtube/answer/9314486) · [Google Analytics 列表与选择](https://developers.google.com/analytics/devguides/collection/ga4/ecommerce#select_list_items)

@@ -1,10 +1,15 @@
 package com.putl.articleservice.controller;
 
 import com.putl.articleservice.controller.vo.ArticleListVO;
+import com.putl.articleservice.controller.vo.MatchedReaderTaskVO;
+import com.putl.articleservice.controller.vo.MatchedTopicVO;
 import com.putl.articleservice.mapper.HomeRecommendationMapper;
+import com.putl.articleservice.mapper.HomeRecommendationMapper.Explanation;
+import com.putl.articleservice.mapper.HomeRecommendationMapper.ReturnedItem;
+import com.putl.articleservice.mapper.HomeRecommendationMapper.Surface;
 import com.putl.articleservice.service.ArticleListCacheService;
 import com.putl.articleservice.service.ArticlePageService;
-import com.putl.articleservice.service.HomeRecommendationTracking;
+import com.putl.articleservice.service.ArticleRecommendationTracking;
 import com.putl.articleservice.utils.PageResult;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -17,6 +22,7 @@ import java.util.List;
 
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -32,7 +38,7 @@ class HomeRecommendationControllerTest {
     private final HomeRecommendationMapper trackingRows = mock(HomeRecommendationMapper.class);
     private final MockMvc mvc = MockMvcBuilders.standaloneSetup(
             new ArticlePageController(articles, mock(ArticleListCacheService.class),
-                    new HomeRecommendationTracking(trackingRows))).build();
+                    new ArticleRecommendationTracking(trackingRows))).build();
 
     @Test
     void returnsBatchIdAndRecordsOnlyExplicitClientEvents() throws Exception {
@@ -46,7 +52,8 @@ class HomeRecommendationControllerTest {
                 .andExpect(jsonPath("$.data.total").value(1))
                 .andReturn();
         var batchId = ArgumentCaptor.forClass(String.class);
-        verify(trackingRows).insertReturnedItems(batchId.capture(), eq(1), eq(List.of(42)));
+        verify(trackingRows).insertReturnedItems(batchId.capture(), eq(Surface.HOME), isNull(),
+                eq(1), eq(List.of(new ReturnedItem(42, Explanation.NONE))));
         jsonPath("$.data.recommendationId").value(batchId.getValue()).match(result);
         verifyNoMoreInteractions(trackingRows);
 
@@ -70,13 +77,39 @@ class HomeRecommendationControllerTest {
         when(articles.getSystemRecommendPage(1, 15))
                 .thenReturn(new PageResult<>(List.of(ArticleListVO.builder().id(42).build()), 1L));
         doThrow(new DataAccessResourceFailureException("unavailable"))
-                .when(trackingRows).insertReturnedItems(anyString(), eq(1), eq(List.of(42)));
+                .when(trackingRows).insertReturnedItems(anyString(), eq(Surface.HOME), isNull(),
+                        eq(1), eq(List.of(new ReturnedItem(42, Explanation.NONE))));
 
         mvc.perform(post("/article/systemRecommendPage").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"pageNo\":1,\"pageSize\":15}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.list[0].id").value(42))
                 .andExpect(jsonPath("$.data.recommendationId").doesNotExist());
+    }
+
+    @Test
+    void records_related_article_positions_and_explanations_when_returning_the_batch() throws Exception {
+        var topic = new MatchedTopicVO(7, "TOPIC_REDIS", "Redis");
+        var task = new MatchedReaderTaskVO(8, "READER_TASK_DO", "完成操作");
+        when(articles.relatedPage(50, 1, 10)).thenReturn(new PageResult<>(List.of(
+                ArticleListVO.builder().id(42).matchedReaderTasks(List.of(task)).build(),
+                ArticleListVO.builder().id(43).matchedTopics(List.of(topic)).build(),
+                ArticleListVO.builder().id(44).matchedTopics(List.of(topic)).matchedReaderTasks(List.of(task)).build()), 3L));
+
+        var result = mvc.perform(post("/article/relatedPage").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"articleId\":50,\"pageNo\":1,\"pageSize\":10}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.total").value(3))
+                .andReturn();
+        var batchId = ArgumentCaptor.forClass(String.class);
+        verify(trackingRows).insertReturnedItems(batchId.capture(), eq(Surface.RELATED_ARTICLE), eq(50), eq(1),
+                eq(List.of(new ReturnedItem(42, Explanation.NONE), new ReturnedItem(43, Explanation.TOPIC),
+                        new ReturnedItem(44, Explanation.TOPIC_AND_TASK))));
+        jsonPath("$.data.recommendationId").value(batchId.getValue()).match(result);
+        mvc.perform(post("/article/relatedRecommendationEvent").param("recommendationId", batchId.getValue())
+                        .param("articleId", "44").param("event", "CLICK"))
+                .andExpect(status().isOk());
+        verify(trackingRows).recordClick(batchId.getValue(), 44);
     }
 
     private void recordEvent(String batchId, String event) throws Exception {

@@ -4,7 +4,7 @@ import { reportRecommendationEvent } from '@/views/article/_domain/homeRecommend
 const MIN_VISIBLE_RATIO = 0.5;
 const MIN_VISIBLE_TIME_MS = 1000;
 
-export function useHomeRecommendationTracking(articleList, recommendationId) {
+export function useRecommendationTracking(articleList, recommendationId, surface = 'home') {
     watch([articleList, recommendationId], ([list, batchId], _, onCleanup) => {
         if (!list || !batchId || typeof IntersectionObserver === 'undefined') return;
 
@@ -31,7 +31,7 @@ export function useHomeRecommendationTracking(articleList, recommendationId) {
                         cancelImpression(target);
                         pendingCards.delete(target);
                         observer.unobserve(target);
-                        reportRecommendationEvent(batchId, target.dataset.recommendedArticleId, 'IMPRESSION');
+                        reportRecommendationEvent(batchId, target.dataset.recommendedArticleId, 'IMPRESSION', surface);
                     }, MIN_VISIBLE_TIME_MS);
                     timers.set(target, timer);
                 }
@@ -63,7 +63,7 @@ export function useHomeRecommendationTracking(articleList, recommendationId) {
 
     function recordRecommendationClick(articleId) {
         if (recommendationId.value) {
-            reportRecommendationEvent(recommendationId.value, articleId, 'CLICK');
+            reportRecommendationEvent(recommendationId.value, articleId, 'CLICK', surface);
         }
     }
 

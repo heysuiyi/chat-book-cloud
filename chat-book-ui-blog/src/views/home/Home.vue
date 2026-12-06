@@ -63,7 +63,7 @@ import ArticleListCard from '@/views/article/components/ArticleListCard.vue';
 import ArticleSearchForm from '@/components/common/ArticleSearchForm.vue';
 import ArticleTagFilter from './components/ArticleTagFilter.vue';
 import { articlePageSize, useHomeLogic } from './_hooks/useHomeLogic.js';
-import { useHomeRecommendationTracking } from './_hooks/useHomeRecommendationTracking.js';
+import { useRecommendationTracking } from '@/views/article/_hooks/useRecommendationTracking.js';
 
 const route = useRoute();
 const router = useRouter();
@@ -129,7 +129,7 @@ const filters = computed(() => {
 
 const { posts, total, loading, failed, recommendationId, retry } = useHomeLogic(filters);
 const articleList = ref(null);
-const { recordRecommendationClick } = useHomeRecommendationTracking(articleList, recommendationId);
+const { recordRecommendationClick } = useRecommendationTracking(articleList, recommendationId);
 const pageCount = computed(() => Math.ceil(total.value / articlePageSize));
 
 watch(() => [route.path, keyword.value], () => { searchInput.value = keyword.value; }, { immediate: true });

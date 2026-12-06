@@ -29,7 +29,8 @@ SELECT article_id,
        COUNT(clicked_at) AS clicked_items,
        COUNT(CASE WHEN impression_at IS NOT NULL AND clicked_at IS NOT NULL THEN 1 END) AS visible_and_clicked
 FROM article_home_recommendation_item
-WHERE returned_at >= CURRENT_TIMESTAMP - INTERVAL 7 DAY
+WHERE surface = 'HOME'
+  AND returned_at >= CURRENT_TIMESTAMP - INTERVAL 7 DAY
 GROUP BY article_id;
 ```
 
@@ -92,7 +93,17 @@ Article 先按原有分类交错顺序切出请求页，再按页内近期候选
 
 2026-12-06 本地验收通过。前端 162 项测试和生产构建通过。卡片测试覆盖正确分行、两个用途的显示上限、只有主题时的回退，以及缺少主题证据时隐藏用途。尚未部署，读者理解与点击效果待观察。
 
+## 第 10 轮 · 相关推荐曝光与点击归因
+
+现有相关推荐接口补充批次 ID。沿用首页的观察器，卡片在前台至少 50% 可见连续 1 秒才记录曝光。文章标题点击单独上报。同一批次的曝光和点击各保留首次时间。切换来源文章清空批次，过期响应不会把新文章的行为记到旧批次。
+
+第 2 轮归因表新增入口、来源文章 ID 和说明级别。首页旧记录默认归入 `HOME`，相关推荐写入 `RELATED_ARTICLE`。说明枚举在返回时根据已匹配证据固定为 `NONE`、`TOPIC` 或 `TOPIC_AND_TASK`。首页新作发现继续只统计 `HOME` 的实际曝光。本轮详情页只归因曝光和点击，有效阅读仍使用首页口径。
+
+已有环境先执行[推荐入口迁移](../chat-book-cloud-article/src/main/resources/db/migrate-article-recommendation-surface.sql)，诊断使用[相关推荐说明统计](../chat-book-cloud-article/src/main/resources/db/diagnostics/article-related-recommendation-explanations.sql)核查最近七天的返回量、曝光量、点击量和曝光点击率。
+
+2026-12-06 本地验收通过。前端 164 项测试及生产构建通过。后端 22 项定向测试通过，含 MySQL 8.0 对既有库迁移、新库建表、说明分组与首页曝光隔离的验证。尚未部署，组间点击差异暂无线上数值。
+
 ## 下一轮候选
 
 - 在可访问的生产只读库复跑主题覆盖统计。按缺口来源评估标签规则或目录关系是否需要修正。
-- 为详情页相关推荐建立独立的展示与点击口径，能按「无说明」「共同主题」「主题和用途」核对覆盖和读者选择。
+- 按入口分别归因相关推荐的有效阅读，检验点击后的阅读行为并避免与首页数据混用。
