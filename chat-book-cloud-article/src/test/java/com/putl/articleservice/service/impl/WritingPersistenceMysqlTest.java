@@ -13,6 +13,8 @@ import com.putl.articleservice.api.dto.FinishDraftRepairRequest;
 import com.putl.articleservice.api.dto.StartDraftRepairRequest;
 import com.putl.articleservice.api.dto.SaveDraftReviewRequest;
 import com.putl.articleservice.api.dto.WorkspaceArticleCommand;
+import com.putl.articleservice.controller.vo.ArticleVO;
+import com.putl.articleservice.enums.ArticleStatus;
 import com.putl.articleservice.mapper.ArticleBookEditionMapper;
 import com.putl.articleservice.mapper.ArticleDraftMapper;
 import com.putl.articleservice.mapper.ArticleDraftRepairRunMapper;
@@ -72,6 +74,7 @@ import java.util.concurrent.TimeUnit;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -83,6 +86,57 @@ import static org.mockito.Mockito.when;
 
 @EnabledIfEnvironmentVariable(named = "WRITING_REPAIR_MYSQL_URL", matches = ".+")
 class WritingPersistenceMysqlTest {
+
+    @Test
+    void savesEditorDraftWithDefaultCreationTimeAndUsesFirstPublicationAfterApproval() throws Exception {
+        var datasource = datasource();
+        var sql = new JdbcTemplate(datasource);
+        try (var context = serviceContext(datasource)) {
+            var articles = context.getBean(ArticleService.class);
+            var transaction = new TransactionTemplate(context.getBean(DataSourceTransactionManager.class));
+            transaction.executeWithoutResult(status -> {
+                status.setRollbackOnly();
+                UserContext.setUser(UserInfo.builder().userId("701").username("作者").build());
+                var command = ArticleVO.builder()
+                        .title("创作时间回归")
+                        .abstractText("保存并提交文章")
+                        .content("正文。")
+                        .contentFormat("MARKDOWN")
+                        .category(0)
+                        .contentType(0)
+                        .articleType("ORIGINAL")
+                        .authorTags(List.of("创作"))
+                        .build();
+                var draft = articles.saveDraft(command);
+                assertEquals(ArticleStatus.DRAFT, draft.getStatus());
+                int articleId = draft.getArticleId();
+                var createdAt = sql.queryForObject(
+                        "SELECT create_time FROM article WHERE id = ?", LocalDateTime.class, articleId);
+                assertNotNull(createdAt);
+                assertEquals(createdAt, sql.queryForObject(
+                        "SELECT discovery_published_at FROM article WHERE id = ?", LocalDateTime.class, articleId));
+                assertNull(firstPublishedAt(sql, articleId));
+
+                // Separate both timestamps even if draft creation and approval occur in the same second.
+                sql.update("UPDATE article SET create_time = ? WHERE id = ?", createdAt.minusDays(1), articleId);
+                command.setId(articleId);
+                command.setCurrentVersionNo(draft.getCurrentVersionNo());
+                command.setUpdatedAt(draft.getUpdatedAt());
+                assertEquals(ArticleStatus.PENDING_REVIEW, articles.publish(command).getStatus());
+                assertNull(firstPublishedAt(sql, articleId));
+
+                UserContext.setUser(UserInfo.builder().userId("702").build());
+                articles.approveArticle(articleId);
+                var publishedAt = firstPublishedAt(sql, articleId);
+                assertNotNull(publishedAt);
+                assertTrue(publishedAt.isAfter(createdAt.minusDays(1)));
+                assertEquals(publishedAt, sql.queryForObject(
+                        "SELECT discovery_published_at FROM article WHERE id = ?", LocalDateTime.class, articleId));
+            });
+        } finally {
+            UserContext.remove();
+        }
+    }
 
     @Test
     void recordsFirstApprovalAtomicallyAndKeepsItAcrossRepublishing() throws Exception {
