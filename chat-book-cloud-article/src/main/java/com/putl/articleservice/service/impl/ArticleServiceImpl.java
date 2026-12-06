@@ -103,8 +103,11 @@ public class ArticleServiceImpl extends BaseAbstractArticle implements ArticleSe
             case UNPUBLISH -> ArticleStatus.UNPUBLISHED;
             case DELETE_DRAFT -> ArticleStatus.DELETED;
         };
-        int changed = articleMapper.updateById(
-                ArticleDO.builder().id(article.getId()).status(target).updateTime(LocalDateTime.now()).build());
+        LocalDateTime changedAt = LocalDateTime.now();
+        int changed = articleMapper.updateById(ArticleDO.builder()
+                .id(article.getId()).status(target).updateTime(changedAt)
+                .firstPublishedAt(firstPublicationTimeToWrite(article, target, changedAt))
+                .build());
         if (changed != 1) throw new IllegalStateException("文章状态保存失败");
         if (approvalId != null) {
             // 状态变更与审批回执一起提交，供同一审批核对。
@@ -166,7 +169,9 @@ public class ArticleServiceImpl extends BaseAbstractArticle implements ArticleSe
         validateOwnership(article);
         requireNoActiveModeration(article);
         var target = validateStoredPublication(article);
-        articleMapper.updateById(ArticleDO.builder().id(articleId).status(target).updateTime(LocalDateTime.now()).build());
+        LocalDateTime changedAt = LocalDateTime.now();
+        articleMapper.updateById(ArticleDO.builder().id(articleId).status(target).updateTime(changedAt)
+                .firstPublishedAt(firstPublicationTimeToWrite(article, target, changedAt)).build());
     }
 
     private ArticleStatus validateStoredPublication(ArticleDO article) {
@@ -229,7 +234,7 @@ public class ArticleServiceImpl extends BaseAbstractArticle implements ArticleSe
     @Override
     @Transactional(readOnly = true)
     public ArticleReviewContentVO getReviewContent(Integer articleId) {
-        requirePendingReviewArticle(articleId, "文章当前不在待审核状态，请刷新审核队列");
+        requirePendingReviewArticle(articleId, articleMapper.selectById(articleId), "文章当前不在待审核状态，请刷新审核队列");
         ArticleInfoDO info = findArticleInfo(articleId);
         return info == null
                 ? new ArticleReviewContentVO(null, null)
@@ -391,6 +396,7 @@ public class ArticleServiceImpl extends BaseAbstractArticle implements ArticleSe
                 .articleType(normalizeArticleType(command.getArticleType()))
                 .creationStatement(joinCreationStatements(command.getCreationStatements()))
                 .status(targetStatus)
+                .firstPublishedAt(firstPublicationTimeToWrite(null, targetStatus, LocalDateTime.now()))
                 .build();
         articleMapper.insert(articleDO);
         upsertArticleInfo(articleDO, command.getContent(), usernameSnapshot, command.getContentFormat());
@@ -407,10 +413,11 @@ public class ArticleServiceImpl extends BaseAbstractArticle implements ArticleSe
         requireNoActiveModeration(existing);
         validateOptimisticLock(existing, command);
         Integer workspaceDraftId = existing.getWorkspaceDraftId();
+        ArticleDO locked;
         if (existing.getWorkspaceDraftId() != null) {
             workspaceDrafts.saveEditorVersion(existing.getWorkspaceDraftId(), currentUserId, command.getCurrentVersionNo(),
                     command.getTitle(), command.getAbstractText(), command.getContent());
-            var locked = articleMapper.selectOne(Wrappers.<ArticleDO>lambdaQuery()
+            locked = articleMapper.selectOne(Wrappers.<ArticleDO>lambdaQuery()
                     .eq(ArticleDO::getId, existing.getId()).last("FOR UPDATE"));
             if (locked == null || locked.getStatus() != existing.getStatus()
                     || (locked.getStatus() != ArticleStatus.DRAFT && locked.getStatus() != ArticleStatus.UNPUBLISHED)) {
@@ -418,7 +425,7 @@ public class ArticleServiceImpl extends BaseAbstractArticle implements ArticleSe
             }
             requireNoActiveModeration(locked);
         } else {
-            var locked = articleMapper.selectOne(Wrappers.<ArticleDO>lambdaQuery()
+            locked = articleMapper.selectOne(Wrappers.<ArticleDO>lambdaQuery()
                     .eq(ArticleDO::getId, existing.getId()).last("FOR UPDATE"));
             if (locked == null || locked.getStatus() == ArticleStatus.DELETED || locked.getWorkspaceDraftId() != null) {
                 throw new BusinessException(409, "文章已更新，请刷新后重试");
@@ -433,6 +440,7 @@ public class ArticleServiceImpl extends BaseAbstractArticle implements ArticleSe
                     command.getTitle(), command.getAbstractText(), command.getContent());
         }
 
+        LocalDateTime changedAt = LocalDateTime.now();
         ArticleDO articleDO = ArticleDO.builder()
                 .id(existing.getId())
                 .workspaceDraftId(workspaceDraftId)
@@ -447,7 +455,8 @@ public class ArticleServiceImpl extends BaseAbstractArticle implements ArticleSe
                 .creationStatement(joinCreationStatements(command.getCreationStatements()))
                 .status(targetStatus == ArticleStatus.DRAFT && existing.getStatus() == ArticleStatus.UNPUBLISHED
                         ? ArticleStatus.UNPUBLISHED : targetStatus)
-                .updateTime(LocalDateTime.now())
+                .updateTime(changedAt)
+                .firstPublishedAt(firstPublicationTimeToWrite(locked, targetStatus, changedAt))
                 .build();
         articleMapper.updateById(articleDO);
         upsertArticleInfo(articleMapper.selectById(existing.getId()), command.getContent(), articleDO.getUserName(), command.getContentFormat());
@@ -634,19 +643,27 @@ public class ArticleServiceImpl extends BaseAbstractArticle implements ArticleSe
         return Integer.valueOf(userId);
     }
 
-    private ArticleDO requirePendingReviewArticle(Integer articleId, String statusError) {
-        ArticleDO articleDO = articleMapper.selectById(articleId);
+    private void requirePendingReviewArticle(Integer articleId, ArticleDO articleDO, String statusError) {
         if (articleDO == null || articleDO.getStatus() == ArticleStatus.DELETED) {
             throw new ArticleNotFoundException(articleId);
         }
         if (articleDO.getStatus() != ArticleStatus.PENDING_REVIEW) {
             throw new BusinessException(409, statusError);
         }
-        return articleDO;
+    }
+
+    private LocalDateTime firstPublicationTimeToWrite(ArticleDO article, ArticleStatus target, LocalDateTime changedAt) {
+        if (target == ArticleStatus.PUBLISHED
+                && (article == null || (article.getFirstPublishedAt() == null && article.getModerationId() == null))) {
+            return changedAt;
+        }
+        return null;
     }
 
     private ArticleReviewResultVO reviewArticleInternal(Integer articleId, ArticleReviewAction action, String reason, String batchId) {
-        ArticleDO articleDO = requirePendingReviewArticle(articleId, "文章当前不在待审核状态，无法重复审核");
+        ArticleDO articleDO = articleMapper.selectOne(Wrappers.<ArticleDO>lambdaQuery()
+                .eq(ArticleDO::getId, articleId).last("FOR UPDATE"));
+        requirePendingReviewArticle(articleId, articleDO, "文章当前不在待审核状态，无法重复审核");
         String normalizedReason = normalizeReviewReason(action, reason);
         Integer reviewerId = currentUserId();
         String reviewerName = UserContext.getUsername() != null && !UserContext.getUsername().isBlank()
@@ -659,6 +676,7 @@ public class ArticleServiceImpl extends BaseAbstractArticle implements ArticleSe
                 .id(articleId)
                 .status(targetStatus)
                 .updateTime(reviewedAt)
+                .firstPublishedAt(firstPublicationTimeToWrite(articleDO, targetStatus, reviewedAt))
                 .build());
 
         articleReviewLogMapper.insert(ArticleReviewLogDO.builder()

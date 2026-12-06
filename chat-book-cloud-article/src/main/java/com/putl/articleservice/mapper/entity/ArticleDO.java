@@ -69,6 +69,8 @@ public class ArticleDO implements Serializable {
     //创建时间
     private LocalDateTime createTime;
 
+    private LocalDateTime firstPublishedAt;
+
     //最后更新时间
     private LocalDateTime updateTime;
 

@@ -95,3 +95,9 @@ YouTube Hype 为发布后首七天的作品提供发现机会，YouTube Analytic
 从首日覆盖汇总进一步查看具体文章。报告列出首日是否被首页推荐返回、首次返回在哪一页和第几位，以及文章现在是否还在公共候选范围。这样可以分别抽查首日没有返回记录、返回后没有实际曝光的文章。当前候选范围只是查询时的快照，首日当时的候选范围没有留档。
 
 Google Search Console 将站点汇总与单页排查结合，Google Analytics 的列表事件保留位置。ChatBook 按汇总口径抽取文章样本，使用实际返回时记录的位置核对曝光缺口。仅凭样本无法区分用户没滚动到该位置、停留不足或事件采集缺失。 [Google Search Console 报表与单页排查](https://developers.google.com/search/docs/monitor-debug/search-console-start) · [Google Analytics 列表位置](https://developers.google.com/analytics/devguides/collection/ga4/ecommerce#select_list_items)
+
+## 第 14 轮 · 文章首发时间
+
+首发时间记录作品第一次对读者公开的时刻。需要审核的文章在通过审核并公开时开始计时。作者撤回、编辑后重发或再次审核通过时，沿用已有首发时间。这样，长期未公开的旧草稿在首次发布后仍可成为新作，重发也不会重复获得新作资格。历史作品优先使用最早的通过审核记录，确认曾公开但缺少审核记录的作品以创建时间估算。
+
+Google 的文章结构化数据将首次发布时间和最近修改时间分别建模。YouTube 的视频数据接口也区分素材上传和公开发布，Hype 从发布开始计算新作窗口。ChatBook 先存储文章首发时间，下一轮再将它接入首页新作发现和首曝诊断。 [Google 文章结构化数据](https://developers.google.com/search/docs/appearance/structured-data/article) · [YouTube 发布字段](https://developers.google.com/youtube/data/reference/rest/v3/videos#snippet.publishedAt) · [YouTube Hype](https://support.google.com/youtube/answer/15509925)

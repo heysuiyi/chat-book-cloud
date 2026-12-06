@@ -17,6 +17,7 @@ create table article
     creation_statement varchar(128) default ''           not null comment '创作声明，逗号分隔 PERSONAL_VIEW/NETWORK_SOURCE/AI_ASSISTED',
     status        tinyint      default 0                 not null comment '文章状态 0-草稿、1待审核、2已发布、3作者撤回、-1删除',
     create_time   datetime     default CURRENT_TIMESTAMP not null comment '创建时间',
+    first_published_at datetime null comment '首次公开时间',
     update_time   datetime     default CURRENT_TIMESTAMP not null comment '最后更新时间',
     unique key uk_article_workspace_draft (workspace_draft_id),
     key idx_article_status_time (status, create_time, id),

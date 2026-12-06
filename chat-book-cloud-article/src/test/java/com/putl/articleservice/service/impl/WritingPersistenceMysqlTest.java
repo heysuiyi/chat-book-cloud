@@ -43,6 +43,8 @@ import com.putl.articleservice.service.DraftReviewArchive;
 import com.putl.articleservice.service.RepairEvidenceFixture;
 import com.putl.interactionservice.api.InteractionClient;
 import com.putl.userservice.api.UserClient;
+import fun.amireux.chat.book.framework.common.context.UserContext;
+import fun.amireux.chat.book.framework.common.context.UserInfo;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.mybatis.spring.SqlSessionTemplate;
@@ -59,6 +61,7 @@ import org.springframework.transaction.annotation.EnableTransactionManagement;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.sql.Statement;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Callable;
@@ -80,6 +83,89 @@ import static org.mockito.Mockito.when;
 
 @EnabledIfEnvironmentVariable(named = "WRITING_REPAIR_MYSQL_URL", matches = ".+")
 class WritingPersistenceMysqlTest {
+
+    @Test
+    void recordsFirstApprovalAtomicallyAndKeepsItAcrossRepublishing() throws Exception {
+        var datasource = datasource();
+        var sql = new JdbcTemplate(datasource);
+        try (var context = serviceContext(datasource)) {
+            var articles = context.getBean(ArticleService.class);
+            int draftId = createChapter(context.getBean(DraftService.class), "旧草稿首次发表", "正文。");
+            sql.update("""
+                    INSERT INTO article (workspace_draft_id, user_id, article_type, create_time)
+                    VALUES (?, 701, 'ORIGINAL', CURRENT_TIMESTAMP - INTERVAL 30 DAY)
+                    """, draftId);
+            int articleId = sql.queryForObject("SELECT id FROM article WHERE workspace_draft_id = ?", Integer.class, draftId);
+            when(context.getBean(AuthorTagService.class).getArticleAuthorTags(articleId)).thenReturn(List.of("创作"));
+            var publish = new WorkspaceArticleCommand(articleId, draftId, 701, 1, WorkspaceArticleCommand.Action.PUBLISH, null);
+            assertEquals("PENDING_REVIEW", articles.changeWorkspaceArticle(publish));
+            assertNull(firstPublishedAt(sql, articleId));
+
+            UserContext.setUser(UserInfo.builder().userId("702").build());
+            articles.rejectArticle(articleId, "补充案例");
+            assertNull(firstPublishedAt(sql, articleId));
+            assertEquals("PENDING_REVIEW", articles.changeWorkspaceArticle(publish));
+            new TransactionTemplate(context.getBean(DataSourceTransactionManager.class)).executeWithoutResult(transaction -> {
+                articles.approveArticle(articleId);
+                transaction.setRollbackOnly();
+            });
+            assertNull(firstPublishedAt(sql, articleId));
+
+            articles.approveArticle(articleId);
+            var publishedAt = firstPublishedAt(sql, articleId);
+            assertEquals(sql.queryForObject("""
+                    SELECT create_time FROM article_review_log WHERE article_id = ? AND review_action = 'APPROVE'
+                    """, LocalDateTime.class, articleId), publishedAt);
+            assertTrue(publishedAt.isAfter(sql.queryForObject(
+                    "SELECT create_time FROM article WHERE id = ?", LocalDateTime.class, articleId)));
+
+            // Make a second approval detectably later even when both actions run within one second.
+            var originalPublication = publishedAt.minusDays(1);
+            sql.update("UPDATE article SET first_published_at = ? WHERE id = ?", originalPublication, articleId);
+            UserContext.setUser(UserInfo.builder().userId("701").build());
+            articles.transitionOwnedArticle(articleId, false);
+            articles.republishOwnedArticle(articleId);
+            assertEquals(originalPublication, firstPublishedAt(sql, articleId));
+            UserContext.setUser(UserInfo.builder().userId("702").build());
+            articles.approveArticle(articleId);
+            assertEquals(originalPublication, firstPublishedAt(sql, articleId));
+        } finally {
+            UserContext.remove();
+        }
+    }
+
+    @Test
+    void backfillsLegacyPublicationUsingApprovalThenCreationAndLeavesDraftsUnknown() {
+        var datasource = datasource();
+        var sql = new JdbcTemplate(datasource);
+        var migration = new ResourceDatabasePopulator(new ClassPathResource("db/migrate-article-first-publication.sql"));
+        try {
+            sql.update("""
+                    INSERT INTO article (id, user_id, status, create_time) VALUES
+                    (-101, 701, 0, '2025-01-01 00:00:00'),
+                    (-102, 701, 3, '2025-02-01 00:00:00'),
+                    (-103, 701, 0, '2025-03-01 00:00:00')
+                    """);
+            sql.update("""
+                    INSERT INTO article_review_log (article_id, reviewer_id, review_action, create_time) VALUES
+                    (-101, 702, 'REJECT', '2025-01-02 00:00:00'),
+                    (-101, 702, 'APPROVE', '2025-01-04 00:00:00'),
+                    (-101, 702, 'APPROVE', '2025-01-03 00:00:00')
+                    """);
+            migration.execute(datasource);
+            migration.execute(datasource);
+            assertEquals(LocalDateTime.parse("2025-01-03T00:00:00"), firstPublishedAt(sql, -101));
+            assertEquals(LocalDateTime.parse("2025-02-01T00:00:00"), firstPublishedAt(sql, -102));
+            assertNull(firstPublishedAt(sql, -103));
+        } finally {
+            sql.update("DELETE FROM article_review_log WHERE article_id = -101");
+            sql.update("DELETE FROM article WHERE id IN (-101, -102, -103)");
+        }
+    }
+
+    private LocalDateTime firstPublishedAt(JdbcTemplate sql, int articleId) {
+        return sql.queryForObject("SELECT first_published_at FROM article WHERE id = ?", LocalDateTime.class, articleId);
+    }
 
     @Test
     void publicationReceiptCommitsWithTheTransitionAndReplaysAfterStatusChanges() throws Exception {
@@ -722,6 +808,7 @@ class WritingPersistenceMysqlTest {
         configuration.addMapper(ArticleDraftReviewMapper.class);
         configuration.addMapper(ArticleBookEditionMapper.class);
         configuration.addMapper(ArticleMapper.class);
+        configuration.addMapper(ArticleReviewLogMapper.class);
         var template = new SqlSessionTemplate(sessions);
         var context = new AnnotationConfigApplicationContext();
         context.register(Transactions.class);
@@ -736,7 +823,7 @@ class WritingPersistenceMysqlTest {
         context.registerBean(UserClient.class, () -> mock(UserClient.class));
         context.registerBean(SystemTagService.class, () -> mock(SystemTagService.class));
         context.registerBean(ArticleService.class, () -> new ArticleServiceImpl(context.getBean(ArticleMapper.class),
-                mock(ArticleInfoMapper.class), mock(ArticleReviewLogMapper.class),
+                mock(ArticleInfoMapper.class), template.getMapper(ArticleReviewLogMapper.class),
                 context.getBean(InteractionClient.class), context.getBean(UserClient.class), mock(ArticleTagService.class),
                 context.getBean(AuthorTagService.class), context.getBean(SystemTagService.class), context.getBean(DraftService.class)));
         context.registerBean(BookManuscriptService.class, () -> new BookManuscriptService(
