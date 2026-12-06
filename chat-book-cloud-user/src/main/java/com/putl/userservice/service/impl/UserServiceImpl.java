@@ -216,7 +216,8 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, UserDO> implements 
         return new ManagedAccount(target, accountManagementPolicy.permissionsFor(operator, target));
     }
 
-    private UserVO requireActiveAdmin(Integer operatorId) {
+    @Override
+    public UserVO requireActiveAdmin(Integer operatorId) {
         UserVO operator = userMapper.findUserView(operatorId);
         if (!accountManagementPolicy.isActiveAdmin(operator)) {
             throw new AccountManagementPolicy.Forbidden("当前账号没有账号管理权限。");

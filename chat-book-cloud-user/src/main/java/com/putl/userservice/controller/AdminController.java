@@ -13,6 +13,7 @@ import com.putl.userservice.mapper.entity.AdminOperationLogDO;
 import com.putl.userservice.service.AccountManagementPolicy;
 import com.putl.userservice.service.UserService;
 import fun.amireux.chat.book.framework.common.context.UserContext;
+import fun.amireux.chat.book.framework.common.pojo.AdminAudit;
 import fun.amireux.chat.book.framework.common.pojo.CommonResult;
 import fun.amireux.chat.book.framework.common.pojo.ErrorType;
 import fun.amireux.chat.book.framework.mvc.security.annotation.RequireAdmin;
@@ -117,14 +118,25 @@ public class AdminController {
             @RequestParam(required = false) String action,
             @RequestParam(required = false) String targetType,
             @RequestParam(required = false) Integer targetId,
+            @RequestParam(required = false) String targetKey,
             @RequestParam(required = false) Integer operatorId,
+            @RequestParam(required = false) String operatorName,
+            @RequestParam(required = false) AdminAudit.Result result,
             @RequestParam(required = false) @DateTimeFormat(pattern = "yyyy-MM-dd HH:mm:ss") LocalDateTime startTime,
             @RequestParam(required = false) @DateTimeFormat(pattern = "yyyy-MM-dd HH:mm:ss") LocalDateTime endTime) {
+        String operator = UserContext.getUserId();
+        if (operator == null) return CommonResult.error(ErrorType.ERROR_401);
+        userService.requireActiveAdmin(Integer.valueOf(operator));
         LambdaQueryWrapper<AdminOperationLogDO> w = new LambdaQueryWrapper<>();
+        // Successful account changes are already recorded in the same transaction as their mutations.
+        w.apply("(audit_request_id IS NULL OR target_type <> 'USER' OR result <> 'SUCCESS')");
         w.eq(action != null, AdminOperationLogDO::getAction, action);
         w.eq(targetType != null, AdminOperationLogDO::getTargetType, targetType);
         w.eq(targetId != null, AdminOperationLogDO::getTargetId, targetId);
+        w.eq(targetKey != null, AdminOperationLogDO::getTargetKey, targetKey);
         w.eq(operatorId != null, AdminOperationLogDO::getOperatorId, operatorId);
+        w.eq(operatorName != null, AdminOperationLogDO::getOperatorName, operatorName);
+        w.eq(result != null, AdminOperationLogDO::getResult, result == null ? null : result.name());
         w.ge(startTime != null, AdminOperationLogDO::getCreateTime, startTime);
         w.le(endTime != null, AdminOperationLogDO::getCreateTime, endTime);
         w.orderByDesc(AdminOperationLogDO::getCreateTime, AdminOperationLogDO::getId);

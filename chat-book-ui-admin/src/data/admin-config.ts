@@ -14,7 +14,7 @@ export const adminNavigation: NavGroup[] = [
     title: "账号与审计",
     items: [
       { href: "/users", label: "账号管理", description: "查询账号、调整角色、禁用或恢复账号" },
-      { href: "/users/audit", label: "账号操作日志", description: "查询角色调整、禁用和恢复的操作记录" },
+      { href: "/audit", label: "后台审计日志", description: "查询账号、内容、标签与模型配置操作" },
     ],
   },
   {
@@ -37,6 +37,58 @@ export const auditActionLabels: Record<string, string> = {
   USER_ROLE_CHANGE: "角色调整",
   USER_DISABLE: "禁用账号",
   USER_ENABLE: "恢复账号",
+  ARTICLE_APPROVE: "通过文章审核",
+  ARTICLE_REJECT: "驳回文章审核",
+  ARTICLE_BATCH_REVIEW: "批量审核文章",
+  ARTICLE_UNPUBLISH: "下架文章",
+  ARTICLE_RESTORE: "恢复文章",
+  ARTICLE_BATCH_UNPUBLISH: "批量下架文章",
+  ARTICLE_APPEAL_DECIDE: "处理文章申诉",
+  ARTICLE_REVISION_DECIDE: "审核文章修订",
+  COMMENT_HIDE: "屏蔽评论",
+  COMMENT_RESTORE: "恢复评论",
+  COMMENT_DELETE: "删除评论",
+  TAG_CREATE: "创建平台标签",
+  TAG_UPDATE: "修改平台标签",
+  TAG_DELETE: "删除平台标签",
+  ARTICLE_TAG_UPDATE: "修改文章标签",
+  TAG_MAP_UPDATE: "编辑作者标签归类",
+  TAG_MAP_BATCH_ADD: "批量归类作者标签",
+  TAG_MAP_SYNC: "重新同步文章标签",
+  MODEL_DIRECTORY_IMPORT: "导入模型目录",
+  MODEL_DIRECTORY_ACTIVATE: "激活模型目录",
+  MODEL_CHANNEL_IMPORT: "导入渠道模型",
+  MODEL_PROVIDER_STATUS: "调整模型厂商状态",
+  MODEL_CHANNEL_CREATE: "创建模型渠道",
+  MODEL_CHANNEL_UPDATE: "修改模型渠道",
+  MODEL_CHANNEL_STATUS: "调整模型渠道状态",
+  MODEL_CHANNEL_DISCOVER: "更新渠道模型发现",
+  MODEL_BINDING_UPDATE: "修改模型渠道绑定",
+  MODEL_BINDING_TEST: "测试模型渠道绑定",
+  MODEL_CREATE: "创建模型",
+  MODEL_UPDATE: "修改模型",
+  MODEL_STATUS: "调整模型状态",
+  MODEL_CONTEXT_WINDOW: "修改渠道上下文配置",
+  MODEL_DEFAULTS_UPDATE: "修改默认模型路由",
+};
+
+export const auditTargetLabels: Record<string, string> = {
+  USER: "账号",
+  ARTICLE: "文章",
+  COMMENT: "评论",
+  TAG: "平台标签",
+  AUTHOR_TAG: "作者标签",
+  MODEL: "模型",
+  MODEL_CHANNEL: "模型渠道",
+  MODEL_PROVIDER: "模型厂商",
+  MODEL_CONFIG: "模型配置",
+};
+
+export const auditResultLabels: Record<string, string> = {
+  SUCCESS: "成功",
+  DENIED: "拒绝",
+  FAILED: "失败",
+  UNKNOWN: "结果待确认",
 };
 
 export const articleStatusMap: Record<number, string> = {

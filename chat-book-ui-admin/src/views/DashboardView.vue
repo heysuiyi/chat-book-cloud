@@ -168,23 +168,22 @@
 
       <section class="panel" aria-labelledby="dashboard-audit">
         <div class="dashboard-panel-heading">
-          <h2 id="dashboard-audit">最近的账号操作</h2>
-          <RouterLink class="inline-link" to="/users/audit"
-            >账号操作日志 <span aria-hidden="true">→</span></RouterLink
+          <h2 id="dashboard-audit">最近的后台操作</h2>
+          <RouterLink class="inline-link" to="/audit"
+            >后台审计日志 <span aria-hidden="true">→</span></RouterLink
           >
         </div>
-        <p v-if="auditState === 'error'" class="form-message error" role="alert">暂时无法读取账号操作。</p>
+        <p v-if="auditState === 'error'" class="form-message error" role="alert">暂时无法读取后台操作。</p>
         <p v-else-if="!auditPage" class="meta-line" role="status">正在读取操作记录…</p>
         <p v-else-if="!auditPage.list.length" class="dashboard-activity-empty">
-          暂无账号操作记录。
+          暂无后台操作记录。
         </p>
         <ul v-else class="workspace-rows">
           <li v-for="log in auditPage.list" :key="log.id" class="workspace-row">
             <span>
               <strong>{{ auditActionLabels[log.action] || log.action }}</strong>
               <small
-                >{{ log.operatorName || "未知操作人"
-                }}<template v-if="log.targetId != null"> · UID {{ log.targetId }}</template></small
+                >{{ log.operatorName || "未知操作人" }} · {{ auditResultLabels[log.result] || log.result }}</small
               >
             </span>
             <span class="meta-line">{{ log.createTime }}</span>
@@ -207,6 +206,7 @@ import {
   articleVisibilityFilters,
   articleVisibilityQuery,
   auditActionLabels,
+  auditResultLabels,
 } from "@/data/admin-config";
 import {
   getAdminOperationLogsPage,
@@ -251,8 +251,8 @@ const draftRequest = useDashboardRequest(() => getContentArticlesPage({ pageSize
 const deletedRequest = useDashboardRequest(() => getContentArticlesPage({ pageSize: 1, status: -1 }));
 const commentRequest = useDashboardRequest(getInteractionReviewStats);
 const reviewRequest = useDashboardRequest(() => getReviewArticlesPage({ page: 1, size: 3 }));
-const auditRequest = useDashboardRequest(() =>
-  getAdminOperationLogsPage({ page: 1, size: 3, targetType: "USER" })
+const auditRequest = useDashboardRequest((signal) =>
+  getAdminOperationLogsPage({ page: 1, size: 3 }, signal)
 );
 const accountRequest = useDashboardRequest(async () => (await getUsersPage({ page: 1, size: 1 })).total);
 const modelRequest = useDashboardRequest(() => requestModelDirectory<ModelDirectory>());

@@ -33,6 +33,12 @@ public class AdminOperationLogDO {
     /** 对象ID */
     private Integer targetId;
 
+    private String targetKey;
+
+    private String result;
+
+    private Integer resultCode;
+
     /** 操作详情JSON */
     private String detail;
 

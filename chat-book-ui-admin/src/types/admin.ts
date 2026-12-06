@@ -102,6 +102,9 @@ export type AdminOperationLog = {
   action: string;
   targetType: string;
   targetId?: number | null;
+  targetKey?: string | null;
+  result: string;
+  resultCode?: number | null;
   detail?: string | null;
   ip?: string | null;
   createTime: string;

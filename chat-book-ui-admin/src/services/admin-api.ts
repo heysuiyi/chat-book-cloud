@@ -83,6 +83,9 @@ type BackendAdminOperationLog = {
   action: string;
   targetType: string;
   targetId?: number | null;
+  targetKey?: string | null;
+  result?: string | null;
+  resultCode?: number | null;
   detail?: string | null;
   ip?: string | null;
   createTime?: string | null;
@@ -298,6 +301,9 @@ function mapAdminOperationLog(page: BackendUserPage<BackendAdminOperationLog>): 
       action: item.action,
       targetType: item.targetType,
       targetId: item.targetId ?? null,
+      targetKey: item.targetKey ?? null,
+      result: item.result || "SUCCESS",
+      resultCode: item.resultCode ?? null,
       detail: item.detail ?? null,
       ip: item.ip ?? null,
       createTime: item.createTime || "时间未返回",
@@ -444,7 +450,10 @@ export async function getAdminOperationLogsPage(params?: {
   action?: string | null;
   targetType?: string | null;
   targetId?: number | null;
+  targetKey?: string | null;
   operatorId?: number | null;
+  operatorName?: string | null;
+  result?: string | null;
   startTime?: string | null;
   endTime?: string | null;
 }, signal?: AbortSignal): Promise<PaginatedResult<AdminOperationLog>> {
@@ -456,7 +465,10 @@ export async function getAdminOperationLogsPage(params?: {
   if (params?.action) searchParams.set("action", params.action);
   if (params?.targetType) searchParams.set("targetType", params.targetType);
   if (params?.targetId != null) searchParams.set("targetId", String(params.targetId));
+  if (params?.targetKey) searchParams.set("targetKey", params.targetKey);
   if (params?.operatorId != null) searchParams.set("operatorId", String(params.operatorId));
+  if (params?.operatorName) searchParams.set("operatorName", params.operatorName);
+  if (params?.result) searchParams.set("result", params.result);
   if (params?.startTime) searchParams.set("startTime", params.startTime);
   if (params?.endTime) searchParams.set("endTime", params.endTime);
 

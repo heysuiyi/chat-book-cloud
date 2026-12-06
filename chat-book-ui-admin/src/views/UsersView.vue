@@ -6,7 +6,7 @@
           <h2>筛选账号</h2>
         </div>
         <div class="inline-actions">
-          <RouterLink class="panel-action-button" to="/users/audit">账号操作日志</RouterLink>
+          <RouterLink class="panel-action-button" to="/audit">后台审计日志</RouterLink>
         </div>
       </div>
       <form class="workspace-filter-form" role="search" aria-label="筛选账号" @submit.prevent="applyFilters">
@@ -114,7 +114,7 @@
                       >{{ user.role === "admin" ? "降为用户" : "升为管理员" }}</button>
                       <RouterLink
                         class="table-action-button"
-                        :to="{ path: '/users/audit', query: { targetType: 'USER', targetId: user.userId } }"
+                        :to="{ path: '/audit', query: { targetType: 'USER', targetId: user.userId } }"
                       >操作记录</RouterLink>
                     </div>
                   </td>

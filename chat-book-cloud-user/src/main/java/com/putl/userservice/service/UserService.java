@@ -17,6 +17,8 @@ import java.util.List;
  * @since 1.0.0
  */
 public interface UserService extends IService<UserDO> {
+
+    UserVO requireActiveAdmin(Integer operatorId);
     
     /**
      * 根据ID查询用户信息

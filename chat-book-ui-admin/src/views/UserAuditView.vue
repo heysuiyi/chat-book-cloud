@@ -16,12 +16,26 @@
             </select>
           </label>
           <label class="field">
-            <span>账号 ID</span>
-            <input v-model.trim="filter.targetId" inputmode="numeric" />
+            <span>对象类型</span>
+            <select v-model="filter.targetType">
+              <option value="">全部对象</option>
+              <option v-for="(label, type) in auditTargetLabels" :key="type" :value="type">{{ label }}</option>
+            </select>
           </label>
           <label class="field">
-            <span>操作人 ID</span>
-            <input v-model.trim="filter.operatorId" inputmode="numeric" />
+            <span>对象标识</span>
+            <input v-model.trim="filter.target" maxlength="128" placeholder="编号或配置标识" />
+          </label>
+          <label class="field">
+            <span>操作人</span>
+            <input v-model.trim="filter.operator" maxlength="64" placeholder="账号 ID 或用户名" />
+          </label>
+          <label class="field">
+            <span>结果</span>
+            <select v-model="filter.result">
+              <option value="">全部结果</option>
+              <option v-for="(label, value) in auditResultLabels" :key="value" :value="value">{{ label }}</option>
+            </select>
           </label>
           <label class="field">
             <span>开始时间</span>
@@ -50,9 +64,15 @@
 
         <RequestStatePanel
           v-if="logPage.list.length === 0"
-          title="当前没有符合条件的审计记录"
-          description="尝试调整筛选条件后重新搜索。"
-        />
+          :title="hasAppliedFilters ? '当前没有符合条件的审计记录' : '暂无后台审计记录'"
+          :description="hasAppliedFilters
+            ? '可清除筛选，查看已有的账号操作记录。'
+            : '账号权限、文章审核、评论治理、标签和模型配置的后台操作会在这里留痕。'"
+        >
+          <button v-if="hasAppliedFilters" class="panel-action-button" type="button" @click="resetFilters">
+            清除筛选
+          </button>
+        </RequestStatePanel>
 
         <AdminTableRegion v-else label="操作记录列表">
           <table class="data-table">
@@ -61,7 +81,8 @@
                 <th scope="col">时间</th>
                 <th scope="col">操作人</th>
                 <th scope="col">动作</th>
-                <th scope="col">账号</th>
+                <th scope="col">对象</th>
+                <th scope="col">结果</th>
                 <th scope="col">详情</th>
                 <th scope="col">IP</th>
               </tr>
@@ -79,7 +100,16 @@
                   <span class="pill pill-neutral">{{ auditActionLabels[log.action] || log.action }}</span>
                 </td>
                 <td>
-                  <span class="mono">UID {{ log.targetId ?? "--" }}</span>
+                  <div class="user-cell">
+                    <strong>{{ auditTargetLabels[log.targetType] || log.targetType }}</strong>
+                    <span class="mono">{{ [log.targetId, log.targetKey].filter((value) => value != null).join(" · ") || "—" }}</span>
+                  </div>
+                </td>
+                <td>
+                  <span class="pill" :class="log.result === 'SUCCESS' ? 'pill-safe' : 'pill-neutral'">
+                    {{ auditResultLabels[log.result] || log.result }}
+                  </span>
+                  <small v-if="log.resultCode != null && log.result !== 'SUCCESS'" class="meta-line"> {{ log.resultCode }}</small>
                 </td>
                 <td class="mono">{{ log.detail || "-" }}</td>
                 <td class="mono">{{ log.ip || "-" }}</td>
@@ -110,13 +140,13 @@
 </template>
 
 <script setup lang="ts">
-import { onScopeDispose, ref, watch } from "vue";
+import { computed, onScopeDispose, ref, watch } from "vue";
 import { useRoute, useRouter, type LocationQuery } from "vue-router";
 import AdminTableRegion from "@/components/shared/AdminTableRegion.vue";
 import PaginationControls from "@/components/shared/PaginationControls.vue";
 import WorkspaceFilters from "@/components/shared/WorkspaceFilters.vue";
 import RequestStatePanel from "@/components/shared/RequestStatePanel.vue";
-import { auditActionLabels } from "@/data/admin-config";
+import { auditActionLabels, auditResultLabels, auditTargetLabels } from "@/data/admin-config";
 import { BrowserApiError, getAdminOperationLogsPage } from "@/services/admin-api";
 import type { AdminOperationLog, PaginatedResult } from "@/types/admin";
 
@@ -128,6 +158,7 @@ const errorMessage = ref("");
 const filterError = ref("");
 const routeFilterError = ref(false);
 const filter = ref(filtersFromQuery(route.query));
+const hasAppliedFilters = computed(() => Object.values(filtersFromQuery(route.query)).some(Boolean));
 type AuditFilters = ReturnType<typeof filtersFromQuery>;
 
 function parsePositiveInt(value: unknown) {
@@ -140,8 +171,10 @@ function filtersFromQuery(query: LocationQuery) {
   const text = (value: unknown) => typeof value === "string" ? value : "";
   return {
     action: text(query.action),
-    targetId: text(query.targetId),
-    operatorId: text(query.operatorId),
+    targetType: text(query.targetType),
+    target: text(query.targetId) || text(query.targetKey),
+    operator: text(query.operatorId) || text(query.operatorName),
+    result: text(query.result),
     startTime: text(query.startTime),
     endTime: text(query.endTime),
   };
@@ -159,10 +192,11 @@ function toApiDateTime(value: string, endOfMinute = false) {
   return value.length === 16 ? time + (endOfMinute ? ":59" : ":00") : time;
 }
 
-function validateFilters({ action, targetId, operatorId, startTime, endTime }: AuditFilters) {
-  if (action && !Object.prototype.hasOwnProperty.call(auditActionLabels, action)) return "请选择可查询的账号操作。";
-  if (targetId && !parsePositiveInt(targetId)) return "请输入有效的账号 ID。";
-  if (operatorId && !parsePositiveInt(operatorId)) return "请输入有效的操作人 ID。";
+function validateFilters({ action, targetType, target, operator, result, startTime, endTime }: AuditFilters) {
+  if (action && !Object.keys(auditActionLabels).includes(action)) return "请选择可查询的操作。";
+  if (targetType && !Object.keys(auditTargetLabels).includes(targetType)) return "请选择可查询的对象类型。";
+  if (result && !Object.keys(auditResultLabels).includes(result)) return "请选择可查询的结果。";
+  if (target.length > 128 || operator.length > 64) return "对象标识或操作人名称过长。";
   if ((startTime && !validDateTime(startTime)) || (endTime && !validDateTime(endTime))) {
     return "请输入有效的开始时间和结束时间。";
   }
@@ -174,7 +208,7 @@ function validateFilters({ action, targetId, operatorId, startTime, endTime }: A
 
 function pageLocation(page: number) {
   return {
-    path: "/users/audit",
+    path: "/audit",
     query: { ...route.query, page: page > 1 ? String(page) : undefined },
   };
 }
@@ -183,11 +217,12 @@ let activeRead: AbortController | undefined;
 onScopeDispose(() => activeRead?.abort());
 
 function validateQuery(query: LocationQuery, filters: AuditFilters) {
-  if (query.targetType && query.targetType !== "USER") {
-    return "此页面查询账号操作记录。请重新选择筛选条件。";
-  }
-  if (Object.keys(filters).some((key) => Array.isArray(query[key]))) {
+  const keys = ["action", "targetType", "targetId", "targetKey", "operatorId", "operatorName", "result", "startTime", "endTime"];
+  if (keys.some((key) => Array.isArray(query[key]))) {
     return "筛选地址包含重复条件，请重新搜索。";
+  }
+  if ((query.targetId && !parsePositiveInt(query.targetId)) || (query.operatorId && !parsePositiveInt(query.operatorId))) {
+    return "请输入有效的账号或对象编号。";
   }
   return validateFilters(filters);
 }
@@ -211,9 +246,12 @@ async function loadLogs() {
       page: requestedPage,
       size: 20,
       action: filters.action,
-      targetType: "USER",
-      targetId: parsePositiveInt(filters.targetId),
-      operatorId: parsePositiveInt(filters.operatorId),
+      targetType: filters.targetType,
+      targetId: parsePositiveInt(query.targetId),
+      targetKey: typeof query.targetKey === "string" ? query.targetKey : undefined,
+      operatorId: parsePositiveInt(query.operatorId),
+      operatorName: typeof query.operatorName === "string" ? query.operatorName : undefined,
+      result: filters.result,
       startTime: toApiDateTime(filters.startTime),
       endTime: toApiDateTime(filters.endTime, true),
     }, signal);
@@ -236,13 +274,19 @@ async function loadLogs() {
 function applyFilters() {
   filterError.value = validateFilters(filter.value);
   if (filterError.value) return;
-  const { action, targetId, operatorId, startTime, endTime } = filter.value;
+  const { action, targetType, target, operator, result, startTime, endTime } = filter.value;
+  const targetId = parsePositiveInt(target);
+  const operatorId = parsePositiveInt(operator);
   const location = {
-    path: "/users/audit",
+    path: "/audit",
     query: {
       action: action || undefined,
-      targetId: targetId || undefined,
-      operatorId: operatorId || undefined,
+      targetType: targetType || undefined,
+      targetId,
+      targetKey: targetId ? undefined : target || undefined,
+      operatorId,
+      operatorName: operatorId ? undefined : operator || undefined,
+      result: result || undefined,
       startTime: startTime || undefined,
       endTime: endTime || undefined,
     },
@@ -263,9 +307,8 @@ function handlePageChange(nextPage: number) {
 watch(
   () => route.query,
   () => {
-    if (route.path !== "/users/audit") return;
+    if (route.path !== "/audit") return;
     filter.value = filtersFromQuery(route.query);
-    if (route.query.targetType && route.query.targetType !== "USER") filter.value.targetId = "";
     void loadLogs();
   },
   { immediate: true }

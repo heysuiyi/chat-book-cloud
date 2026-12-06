@@ -50,12 +50,19 @@ create table admin_operation_log
     action        varchar(64)  default ''                not null comment '操作类型',
     target_type   varchar(32)  default ''                not null comment '对象类型',
     target_id     int                                    null comment '对象ID',
+    target_key    varchar(128)                           null,
+    result        varchar(16) default 'SUCCESS'          not null,
+    result_code   int                                    null,
+    audit_request_id char(36)                            null,
+    audit_position int default 0                         not null,
     detail        text                                   null comment '操作详情JSON',
     ip            varchar(64)  default ''                not null comment '操作人IP',
     create_time   datetime     default CURRENT_TIMESTAMP not null comment '创建时间',
     key idx_admin_operation_log_operator_id (operator_id),
     key idx_admin_operation_log_target (target_type, target_id),
     key idx_admin_operation_log_action (action),
+    unique key uk_admin_operation_request (audit_request_id, audit_position),
+    key idx_admin_operation_log_result_time (result, create_time, id),
     key idx_admin_operation_log_create_time (create_time)
 )
     comment '管理员操作日志表' row_format = DYNAMIC;
