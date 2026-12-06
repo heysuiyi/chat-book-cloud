@@ -157,8 +157,17 @@
 }
 
 .directory-card-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
   margin: 0 14px;
   border-bottom: 1px solid var(--cb-border-subtle);
+}
+
+.directory-card-actions {
+  justify-content: flex-end;
+  margin-inline-start: auto;
 }
 
 .directory-badge {
@@ -217,11 +226,6 @@
 .directory-scroll {
   max-height: min(38vh, 420px);
   overflow: auto;
-}
-
-.directory-toolbar {
-  display: flex;
-  justify-content: flex-end;
 }
 
 .directory-table {

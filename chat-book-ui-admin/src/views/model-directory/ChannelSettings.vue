@@ -97,32 +97,71 @@
       <header class="directory-bar directory-card-header">
         <h4>{{ selected.name }} · 渠道详情</h4>
       </header>
-      <nav class="directory-tabs directory-card-tabs" aria-label="渠道管理">
-        <button
-          type="button"
-          :aria-pressed="tab === 'bindings'"
-          :disabled="busy"
-          @click="tab = 'bindings'"
-        >
-          模型绑定
-        </button>
-        <button
-          v-if="supportsDiscovery"
-          type="button"
-          :aria-pressed="tab === 'discovery'"
-          :disabled="busy"
-          @click="tab = 'discovery'"
-        >
-          上游目录
-        </button>
-      </nav>
-
-      <div v-if="tab === 'bindings'" class="directory-card-body">
-        <div class="directory-toolbar">
-          <button class="directory-button" type="button" :disabled="busy" @click="openBinding()">
+      <div class="directory-card-tabs">
+        <nav class="directory-tabs" aria-label="渠道管理">
+          <button
+            type="button"
+            :aria-pressed="tab === 'bindings'"
+            :disabled="busy"
+            @click="tab = 'bindings'"
+          >
+            模型绑定
+          </button>
+          <button
+            v-if="supportsDiscovery"
+            type="button"
+            :aria-pressed="tab === 'discovery'"
+            :disabled="busy"
+            @click="tab = 'discovery'"
+          >
+            上游目录
+          </button>
+        </nav>
+        <div class="directory-inline directory-card-actions">
+          <button
+            v-if="tab === 'bindings'"
+            class="directory-button"
+            type="button"
+            :disabled="busy"
+            @click="openBinding()"
+          >
             绑定模型
           </button>
+          <template v-else>
+            <button
+              class="directory-button"
+              type="button"
+              :disabled="busy || discovering || !selected.configured"
+              @click="loadDiscovery(true)"
+            >
+              {{ discovering ? "正在读取…" : "获取上游模型" }}
+            </button>
+            <button
+              v-if="
+                !directory.state.managed &&
+                selected.legacySourceVersion !== null &&
+                discovery?.lastSuccessAt &&
+                !discovery.lastError
+              "
+              class="directory-button"
+              type="button"
+              :disabled="busy || discovering || !selected.enabled"
+              @click="
+                submit(
+                  '/channels/' + selected.id + '/import-models',
+                  'POST',
+                  {},
+                  '已迁入原目录中的可选模型'
+                )
+              "
+            >
+              迁入旧目录的可选模型
+            </button>
+          </template>
         </div>
+      </div>
+
+      <div v-if="tab === 'bindings'" class="directory-card-body">
         <AdminTableRegion v-if="bindings.length" label="渠道绑定模型列表">
           <table class="directory-table">
             <thead>
@@ -208,46 +247,9 @@
       </div>
 
       <div v-else class="directory-card-body">
-        <div class="directory-bar">
-          <p class="directory-muted">
-            {{
-              discovery?.lastSuccessAt
-                ? "上次成功读取 " + new Date(discovery.lastSuccessAt).toLocaleString()
-                : ""
-            }}
-          </p>
-          <div class="directory-inline">
-            <button
-              class="directory-button"
-              type="button"
-              :disabled="busy || discovering || !selected.configured"
-              @click="loadDiscovery(true)"
-            >
-              {{ discovering ? "正在读取…" : "获取上游模型" }}
-            </button>
-            <button
-              v-if="
-                !directory.state.managed &&
-                selected.legacySourceVersion !== null &&
-                discovery?.lastSuccessAt &&
-                !discovery.lastError
-              "
-              class="directory-button"
-              type="button"
-              :disabled="busy || discovering || !selected.enabled"
-              @click="
-                submit(
-                  '/channels/' + selected.id + '/import-models',
-                  'POST',
-                  {},
-                  '已迁入原目录中的可选模型'
-                )
-              "
-            >
-              迁入旧目录的可选模型
-            </button>
-          </div>
-        </div>
+        <p v-if="discovery?.lastSuccessAt" class="directory-muted">
+          上次成功读取 {{ new Date(discovery.lastSuccessAt).toLocaleString() }}
+        </p>
         <p
           v-if="discoveryError || discovery?.lastError"
           class="directory-feedback"
