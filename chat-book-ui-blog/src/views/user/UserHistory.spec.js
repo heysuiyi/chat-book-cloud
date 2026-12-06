@@ -31,7 +31,7 @@ describe('UserHistory', () => {
     }
 
     it('shows the empty state for a successful empty list', async () => {
-        getHistory.mockResolvedValue([]);
+        getHistory.mockResolvedValue({ items: [], hasMore: false });
 
         await mountHistory();
 
@@ -56,7 +56,7 @@ describe('UserHistory', () => {
         expect(wrapper.get('[role="status"]').text()).toBe('正在加载浏览历史…');
         expect(wrapper.find('[role="alert"]').exists()).toBe(false);
 
-        completeRetry([{ id: 81, title: '历史文章' }]);
+        completeRetry({ items: [{ id: 81, title: '历史文章' }], hasMore: false });
         await flushPromises();
         expect(wrapper.text()).toContain('历史文章');
         expect(wrapper.find('[role="status"]').exists()).toBe(false);
@@ -69,5 +69,47 @@ describe('UserHistory', () => {
 
         expect(wrapper.get('[role="alert"]').text()).toContain('浏览历史加载失败');
         expect(wrapper.text()).not.toContain('暂无浏览历史');
+    });
+
+    it('loads the next source page when all articles on the first page are unavailable', async () => {
+        getHistory.mockResolvedValueOnce({ items: [], hasMore: true })
+            .mockResolvedValueOnce({ items: [{ id: 81, title: '更早的文章' }], hasMore: false });
+
+        await mountHistory();
+
+        expect(getHistory.mock.calls).toEqual([[1, 10], [2, 10]]);
+        expect(wrapper.text()).toContain('更早的文章');
+        expect(wrapper.text()).not.toContain('加载更多');
+    });
+
+    it('retries a failed later page and preserves the earlier scan progress', async () => {
+        getHistory.mockResolvedValueOnce({ items: [], hasMore: true })
+            .mockRejectedValueOnce(new Error('offline'))
+            .mockResolvedValueOnce({ items: [{ id: 81, title: '更早的文章' }], hasMore: false });
+
+        await mountHistory();
+        await wrapper.get('button').trigger('click');
+        await flushPromises();
+
+        expect(getHistory.mock.calls).toEqual([[1, 10], [2, 10], [2, 10]]);
+        expect(wrapper.text()).toContain('更早的文章');
+    });
+
+    it('lets the reader continue after a run of empty pages without an observer', async () => {
+        vi.stubGlobal('IntersectionObserver', undefined);
+        getHistory.mockResolvedValueOnce({ items: [], hasMore: true })
+            .mockResolvedValueOnce({ items: [], hasMore: true })
+            .mockResolvedValueOnce({ items: [], hasMore: true })
+            .mockResolvedValueOnce({ items: [], hasMore: false });
+
+        await mountHistory();
+        expect(getHistory).toHaveBeenCalledTimes(3);
+        expect(wrapper.text()).not.toContain('暂无浏览历史');
+        const next = wrapper.get('button');
+        expect(next.text()).toBe('继续查找更早的记录');
+        await next.trigger('click');
+        await flushPromises();
+        expect(getHistory).toHaveBeenLastCalledWith(4, 10);
+        expect(wrapper.text()).toContain('暂无浏览历史');
     });
 });

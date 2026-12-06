@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.extension.service.IService;
 import com.putl.articleservice.api.dto.ArticleListVO;
 import com.putl.interactionservice.entity.UserFootDO;
 import com.putl.interactionservice.controller.vo.NotificationVO;
+import com.putl.interactionservice.controller.vo.HistoryPageVO;
 import com.putl.interactionservice.controller.vo.UserFootListVO;
 import com.putl.interactionservice.controller.vo.UserFootVO;
 import fun.amireux.chat.book.framework.common.pojo.CommonResult;
@@ -21,5 +22,6 @@ public interface UserFootService extends IService<UserFootDO> {
     UserFootListVO getUserFootList(Integer articleId);
     List<UserFootListVO> getUserFootListByArticleIds(List<Integer> articleIds);
     CommonResult<List<ArticleListVO>> getHistory(Integer userId, Integer page, Integer size);
+    CommonResult<HistoryPageVO> getHistoryPage(Integer userId, Integer page, Integer size);
     List<NotificationVO> getNotifications(int userId);
 }

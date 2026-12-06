@@ -7,7 +7,7 @@ import request from '@/utils/http.js'
  * @returns
  */
 export function getHistory(page, size) {
-    return request.get(`/interaction/foot/getHistory`, { params: { page, size } });
+    return request.get('/interaction/foot/history-page', { params: { page, size } });
 }
 
 /**

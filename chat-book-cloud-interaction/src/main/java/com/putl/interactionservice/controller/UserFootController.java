@@ -3,6 +3,7 @@ package com.putl.interactionservice.controller;
 import com.putl.articleservice.api.dto.ArticleListVO;
 import com.putl.interactionservice.service.UserFootService;
 import com.putl.interactionservice.controller.vo.NotificationVO;
+import com.putl.interactionservice.controller.vo.HistoryPageVO;
 import com.putl.interactionservice.controller.vo.UserFootListVO;
 import com.putl.interactionservice.controller.vo.UserFootVO;
 import fun.amireux.chat.book.framework.common.context.UserContext;
@@ -108,6 +109,19 @@ public class UserFootController {
             return CommonResult.error(ErrorType.ERROR_401);
         }
         return userFootService.getHistory(Integer.parseInt(userId), page, size);
+    }
+
+    @Operation(summary = "分页获取用户浏览记录")
+    @GetMapping("/history-page")
+    public CommonResult<HistoryPageVO> getHistoryPage(@RequestParam int page, @RequestParam int size) {
+        String userId = UserContext.getUserId();
+        if (userId == null) {
+            return CommonResult.error(ErrorType.ERROR_401);
+        }
+        if (page < 1 || size < 1 || size > 100) {
+            return CommonResult.error(400, "浏览历史分页参数无效");
+        }
+        return userFootService.getHistoryPage(Integer.parseInt(userId), page, size);
     }
 
     @Operation(summary = "获取互动通知（点赞/收藏/评论/浏览）")

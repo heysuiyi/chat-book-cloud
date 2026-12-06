@@ -182,6 +182,43 @@ class UserFootServiceImplTest {
     }
 
     @Test
+    void historyPageHasMoreWhenEveryArticleOnTheCurrentPageIsUnavailable() throws Exception {
+        when(userFootMapper.selectPage(any(Page.class), any())).thenReturn(
+                new Page<UserFootDO>(1, 1, 2).setRecords(List.of(FOOT)),
+                new Page<UserFootDO>(2, 1, 2).setRecords(List.of(FOOT)));
+        when(articleClient.selectIds(List.of(42))).thenReturn(
+                CommonResult.success(List.of()), CommonResult.success(List.of(ARTICLE)));
+        var mvc = MockMvcBuilders.standaloneSetup(new UserFootController(service)).build();
+
+        UserContext.setUser(UserInfo.builder().userId("7").build());
+        try {
+            mvc.perform(get("/interaction/foot/history-page").param("page", "1").param("size", "1"))
+                    .andExpect(jsonPath("$.data.items").isEmpty())
+                    .andExpect(jsonPath("$.data.hasMore").value(true));
+            mvc.perform(get("/interaction/foot/history-page").param("page", "2").param("size", "1"))
+                    .andExpect(jsonPath("$.data.items[0].id").value(42))
+                    .andExpect(jsonPath("$.data.hasMore").value(false));
+        } finally {
+            UserContext.remove();
+        }
+    }
+
+    @Test
+    void historyPageRequiresASessionAndValidPagination() throws Exception {
+        var mvc = MockMvcBuilders.standaloneSetup(new UserFootController(service)).build();
+        mvc.perform(get("/interaction/foot/history-page").param("page", "1").param("size", "10"))
+                .andExpect(jsonPath("$.code").value(401));
+        UserContext.setUser(UserInfo.builder().userId("7").build());
+        try {
+            mvc.perform(get("/interaction/foot/history-page").param("page", "0").param("size", "10"))
+                    .andExpect(jsonPath("$.code").value(400));
+        } finally {
+            UserContext.remove();
+        }
+        verifyNoInteractions(userFootMapper, articleClient);
+    }
+
+    @Test
     void historyEndpointReturnsAnErrorWhenArticleLookupFails() throws Exception {
         when(userFootMapper.selectPage(any(Page.class), any()))
                 .thenReturn(new Page<UserFootDO>(1, 10).setRecords(List.of(FOOT)));

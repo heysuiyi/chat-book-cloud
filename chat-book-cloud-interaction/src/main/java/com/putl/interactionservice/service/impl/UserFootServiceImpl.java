@@ -9,6 +9,7 @@ import com.putl.articleservice.api.ArticleClient;
 import com.putl.articleservice.api.dto.ArticleListVO;
 import com.putl.articleservice.api.dto.ArticleVO;
 import com.putl.interactionservice.controller.vo.NotificationVO;
+import com.putl.interactionservice.controller.vo.HistoryPageVO;
 import com.putl.interactionservice.controller.vo.UserFootListVO;
 import com.putl.interactionservice.controller.vo.UserFootVO;
 import com.putl.interactionservice.entity.ArticleStatDO;
@@ -169,14 +170,24 @@ public class UserFootServiceImpl extends ServiceImpl<UserFootMapper, UserFootDO>
 
     @Override
     public CommonResult<List<ArticleListVO>> getHistory(Integer userId, Integer page, Integer size) {
-        Page<UserFootDO> pages = userFootMapper.selectPage(new Page<>(page, size, false), Wrappers.<UserFootDO>lambdaQuery()
+        var result = loadHistory(userId, new Page<>(page, size, false));
+        return result.isSuccess() ? CommonResult.success(result.getData().items()) : CommonResult.error(result);
+    }
+
+    @Override
+    public CommonResult<HistoryPageVO> getHistoryPage(Integer userId, Integer page, Integer size) {
+        return loadHistory(userId, new Page<>(page, size));
+    }
+
+    private CommonResult<HistoryPageVO> loadHistory(Integer userId, Page<UserFootDO> page) {
+        Page<UserFootDO> pages = userFootMapper.selectPage(page, Wrappers.<UserFootDO>lambdaQuery()
             .select(UserFootDO::getDocumentId)
             .eq(UserFootDO::getUserId, userId)
             .eq(UserFootDO::getDocumentType, ARTICLE_DOCUMENT_TYPE)
             .eq(UserFootDO::getReadStat, 1)
             .orderByDesc(UserFootDO::getUpdateTime, UserFootDO::getCreateTime, UserFootDO::getId));
         if (pages.getRecords().isEmpty()) {
-            return CommonResult.success(List.of());
+            return CommonResult.success(new HistoryPageVO(List.of(), pages.hasNext()));
         }
         List<Integer> ids = pages.getRecords().stream().map(UserFootDO::getDocumentId).toList();
         CommonResult<List<ArticleListVO>> result = articleClient.selectIds(ids);
@@ -186,7 +197,8 @@ public class UserFootServiceImpl extends ServiceImpl<UserFootMapper, UserFootDO>
         }
         Map<Integer, ArticleListVO> articles = result.getData().stream()
             .collect(Collectors.toMap(ArticleListVO::getId, Function.identity(), (first, second) -> first));
-        return CommonResult.success(ids.stream().map(articles::get).filter(Objects::nonNull).toList());
+        List<ArticleListVO> items = ids.stream().map(articles::get).filter(Objects::nonNull).toList();
+        return CommonResult.success(new HistoryPageVO(items, pages.hasNext()));
     }
 
     @Override
