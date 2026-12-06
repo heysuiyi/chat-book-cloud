@@ -2,6 +2,7 @@ package com.putl.agentservice.draft;
 
 import com.putl.agentservice.notebook.WritingPlanService;
 import com.putl.agentservice.client.ModelTaskGateway;
+import com.putl.agentservice.client.engine.stream.StreamingControl;
 import com.putl.agentservice.enums.NotebookMode;
 import com.putl.agentservice.mapper.entity.AgentSessionDO;
 import com.putl.agentservice.model.dto.AdoptDraftVersionRequest;
@@ -154,6 +155,7 @@ public class DefaultDraftRevisionService implements DraftRevisionService {
 
     @Override
     public DraftRepairResponse repairDraft(RepairDraftRequest request) {
+        StreamingControl.throwIfInterrupted();
         if (request == null || request.baseVersionNo() == null || request.baseVersionNo() <= 0
                 || !StringUtils.hasText(request.evidenceFingerprint()) || !StringUtils.hasText(request.replacement())) {
             throw new IllegalArgumentException("请提供基准版本、审稿资料指纹和替换文本");
@@ -171,6 +173,7 @@ public class DefaultDraftRevisionService implements DraftRevisionService {
         String inputJson = JsonUtil.toJsonString(new RepairDraftRequest(request.sessionId(), request.draftId(),
                 request.baseVersionNo(), target, replacement, request.evidence(), request.evidenceFingerprint()));
         String operationId = operationId(request.operationId(), inputJson);
+        StreamingControl.throwIfInterrupted();
         var started = requireRepairResult(articleClient.startDraftRepair(new StartDraftRepairRequest(draft.getDraftId(),
                 request.baseVersionNo(), operationId, inputJson)), "无法开始或恢复修复运行");
         if (started.resultJson() != null) {
@@ -188,6 +191,7 @@ public class DefaultDraftRevisionService implements DraftRevisionService {
         String content = original.substring(0, start) + replacement + original.substring(end);
         Change change = new Change(start, end, start + replacement.length(), target.claim(), replacement);
         ReviewFocus focus = new ReviewFocus(start, target.claim(), target.explanation(), replacement);
+        StreamingControl.throwIfInterrupted();
         DraftReviewReport report = evidenceReview.recheck(draft, content, request.evidence(),
                 request.evidenceFingerprint(), focus);
         Verification status = verification(report, change);
@@ -198,6 +202,7 @@ public class DefaultDraftRevisionService implements DraftRevisionService {
         }
         var preview = new DraftRepairResponse(operationId, draft.getDraftId(), draft.getCurrentVersionNo(), null,
                 content, change, status, report);
+        StreamingControl.throwIfInterrupted();
         var finished = requireRepairResult(articleClient.finishDraftRepair(new FinishDraftRepairRequest(draft.getDraftId(),
                 operationId, JsonUtil.toJsonString(preview), candidate)), "无法提交修复运行结果");
         return completedRepair(finished);
@@ -211,6 +216,7 @@ public class DefaultDraftRevisionService implements DraftRevisionService {
 
     @Override
     public DraftRepairResponse resumeRepairAdoption(Integer draftId, Integer userId, Integer baseVersionNo, String approvalId) {
+        StreamingControl.throwIfInterrupted();
         return requireCompletedRepair(articleClient.resumeDraftRepairAdoption(new ResumeDraftRepairRequest(
                 draftId, userId, baseVersionNo, UUID.fromString(approvalId).toString())));
     }

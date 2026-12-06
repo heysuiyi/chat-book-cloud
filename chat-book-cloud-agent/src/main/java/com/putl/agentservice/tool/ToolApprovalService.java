@@ -1,6 +1,7 @@
 package com.putl.agentservice.tool;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.putl.agentservice.client.engine.stream.StreamingCancelledException;
 import fun.amireux.chat.book.framework.common.utils.JsonUtil;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
@@ -104,10 +105,14 @@ public class ToolApprovalService {
         try {
             output = action.apply(approval);
         } catch (RuntimeException error) {
+            // Redis 同步客户端等待回退时需要可用线程，清理后把中断交回调用方。
+            boolean restoreInterrupt = error instanceof StreamingCancelledException && Thread.interrupted();
             try {
                 redis.execute(DECIDE, List.of(key), runningJson, saved);
             } catch (RuntimeException rollbackError) {
                 error.addSuppressed(rollbackError);
+            } finally {
+                if (restoreInterrupt) Thread.currentThread().interrupt();
             }
             throw error;
         }

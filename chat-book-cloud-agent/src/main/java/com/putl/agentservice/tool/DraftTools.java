@@ -1,5 +1,6 @@
 package com.putl.agentservice.tool;
 
+import com.putl.agentservice.client.engine.stream.StreamingControl;
 import com.putl.agentservice.draft.DraftRevisionService;
 import com.putl.agentservice.draft.ProjectArticleCandidate;
 import com.putl.agentservice.draft.ProjectCandidateConfirmation;
@@ -199,7 +200,10 @@ public class DraftTools {
         var response = drafts.repairDraft(new RepairDraftRequest(request.sessionId(), request.draftId(),
                 request.baseVersionNo(), request.target(), request.replacement(), request.evidence(),
                 request.evidenceFingerprint(), operationId));
-        if (response.candidateVersionNo() != null) adoptVersion(sessionId, args, response.candidateVersionNo());
+        if (response.candidateVersionNo() != null) {
+            StreamingControl.throwIfInterrupted();
+            adoptVersion(sessionId, args, response.candidateVersionNo());
+        }
         return response;
     }
 

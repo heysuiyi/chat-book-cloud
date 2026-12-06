@@ -1,6 +1,7 @@
 package com.putl.agentservice.tool;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.putl.agentservice.client.engine.stream.StreamingCancelledException;
 import com.putl.agentservice.draft.DraftRevisionService;
 import com.putl.agentservice.draft.ProjectCandidateConfirmation;
 import com.putl.agentservice.mapper.PlanDocuments;
@@ -310,6 +311,31 @@ class ToolApprovalRedisTest {
             sql.update("DELETE FROM agent_plan_document WHERE session_id = ?", sessionId);
             sql.update("DELETE FROM agent_session WHERE id = ?", sessionId);
         }
+    }
+
+    @Test
+    void interruptedRepairRestoresApprovalForRetryAndPreservesTheCallerInterrupt() {
+        createApproval(DraftTools.REPAIR_FINDING, null);
+        first.decide(USER, SESSION, approvalId, true);
+        assertTrue(redis.expire(key, Duration.ofMinutes(1)));
+        var cancellation = new StreamingCancelledException();
+        try {
+            assertSame(cancellation, assertThrows(StreamingCancelledException.class,
+                    () -> first.executeOnce(USER, SESSION, approvalId, approval -> {
+                        Thread.currentThread().interrupt();
+                        throw cancellation;
+                    })));
+            assertTrue(Thread.currentThread().isInterrupted());
+            assertEquals(0, cancellation.getSuppressed().length);
+        } finally {
+            Thread.interrupted();
+        }
+
+        assertEquals(Status.APPROVED, second.read(USER, SESSION, approvalId).status());
+        assertEquals(5, second.executeOnce(USER, SESSION, approvalId, approval -> Map.of("version", 5))
+                .path("version").asInt());
+        long ttl = redis.getExpire(key, TimeUnit.SECONDS);
+        assertTrue(ttl > 0 && ttl <= 60);
     }
 
     @EnableTransactionManagement

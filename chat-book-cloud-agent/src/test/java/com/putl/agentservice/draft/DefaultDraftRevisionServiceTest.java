@@ -1,5 +1,6 @@
 package com.putl.agentservice.draft;
 
+import com.putl.agentservice.client.engine.stream.StreamingCancelledException;
 import com.putl.agentservice.model.dto.PreciseDraftEdit;
 import com.putl.agentservice.api.http.DraftWorkflowController;
 import com.putl.agentservice.chat.ChatSceneRouter;
@@ -443,6 +444,32 @@ class DefaultDraftRevisionServiceTest {
         assertEquals(List.of(starts.getValue(), starts.getValue(), starts.getValue()), starts.getAllValues());
         verify(articles).finishDraftRepair(any());
         verifyNoInteractions(reviewExecutor);
+    }
+
+    @Test
+    void interruptionAsReviewReturnsLeavesTheRunUncommittedAndRetryUsesItsOriginalId() {
+        var request = planRepair(SUFFIX);
+        var reviewed = new AiInvocationResult<>(new Assessment(List.of(supportedReplacement())), 0, 0, 0, "test");
+        when(reviewExecutor.execute(eq(reviewTask), any(ModelTaskContext.class)))
+                .thenAnswer(call -> {
+                    Thread.currentThread().interrupt();
+                    return reviewed;
+                }).thenReturn(reviewed);
+
+        try {
+            assertThrows(StreamingCancelledException.class, () -> service.repairDraft(request));
+            assertTrue(Thread.currentThread().isInterrupted());
+        } finally {
+            Thread.interrupted();
+        }
+        verify(articles, never()).finishDraftRepair(any());
+
+        var completed = service.repairDraft(request);
+        var starts = ArgumentCaptor.forClass(StartDraftRepairRequest.class);
+        verify(articles, times(2)).startDraftRepair(starts.capture());
+        assertEquals(starts.getAllValues().get(0), starts.getValue());
+        assertEquals(starts.getValue().operationId(), completed.operationId());
+        verify(articles).finishDraftRepair(any());
     }
 
     private RepairDraftRequest planRepair(String suffix) {
