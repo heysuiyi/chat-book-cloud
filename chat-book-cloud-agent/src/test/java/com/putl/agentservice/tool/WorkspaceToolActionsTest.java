@@ -47,7 +47,7 @@ class WorkspaceToolActionsTest {
     private final PlanTools planTools = new PlanTools(documents, registry);
     private final ArticleTools articleTools = new ArticleTools(articles);
     private final WorkspaceToolActions actions = new WorkspaceToolActions(registry, plans, articles, planTools,
-            new DraftTools(drafts, mock(ProjectCandidateConfirmation.class), mock(ToolApprovalService.class), planTools, articleTools),
+            new DraftTools(drafts, mock(ProjectCandidateConfirmation.class), mock(ToolApprovalService.class), planTools),
             new EditorTools(), articleTools);
 
     @Test
@@ -210,11 +210,14 @@ class WorkspaceToolActionsTest {
         pending.setStatus("PENDING_REVIEW");
         when(articles.getDraftDetail(24)).thenReturn(CommonResult.success(draft(4)), CommonResult.success(pending));
 
-        var args = actions.bind("8", 12, new DraftToolCall(DraftTools.DELETE_DRAFT, null), ignored -> {});
+        var args = actions.bind("8", 12, new DraftToolCall(ArticleTools.DELETE_DRAFT, null), ignored -> {});
+        var deletion = new WorkspaceArticleCommand(42, 24, 8, 4, WorkspaceArticleCommand.Action.DELETE_DRAFT, APPROVAL_ID);
+        when(articles.changeWorkspaceArticle(deletion)).thenReturn(CommonResult.error(409, "文章状态已变化"));
 
-        assertThrows(IllegalArgumentException.class, () -> actions.execute(DraftTools.DELETE_DRAFT, "8", 12, args, null, APPROVAL_ID));
+        assertThrows(IllegalArgumentException.class, () -> actions.execute(ArticleTools.DELETE_DRAFT, "8", 12, args, null, APPROVAL_ID));
         assertThrows(IllegalArgumentException.class,
-                () -> actions.bind("8", 12, new DraftToolCall(DraftTools.DELETE_DRAFT, null), ignored -> {}));
+                () -> actions.bind("8", 12, new DraftToolCall(ArticleTools.DELETE_DRAFT, null), ignored -> {}));
+        verify(articles).changeWorkspaceArticle(deletion);
     }
 
     @Test

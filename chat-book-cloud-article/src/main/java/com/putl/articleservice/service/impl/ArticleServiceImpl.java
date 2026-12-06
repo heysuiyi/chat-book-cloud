@@ -82,7 +82,7 @@ public class ArticleServiceImpl extends BaseAbstractArticle implements ArticleSe
                 || !Objects.equals(article.getUserId(), command.userId()) || command.action() == null) {
             throw new IllegalArgumentException("文章与当前授权不匹配");
         }
-        String approvalId = command.action() != WorkspaceArticleCommand.Action.DELETE_DRAFT && command.approvalId() != null
+        String approvalId = command.approvalId() != null
                 ? UUID.fromString(command.approvalId()).toString() : null;
         if (approvalId != null) {
             var recorded = articleMapper.findPublicationReceipt(command.articleId(), command.draftId(),
@@ -124,11 +124,11 @@ public class ArticleServiceImpl extends BaseAbstractArticle implements ArticleSe
     }
 
     private boolean matchesPublicationAction(String status, WorkspaceArticleCommand.Action action) {
-        // 回执表只存送审与下架，两种动作的成功状态互不重叠。
+        // 各动作的成功状态互不重叠，旧回执沿用相同的匹配规则。
         return switch (action) {
             case PUBLISH -> ArticleStatus.PENDING_REVIEW.name().equals(status) || ArticleStatus.PUBLISHED.name().equals(status);
             case UNPUBLISH -> ArticleStatus.UNPUBLISHED.name().equals(status);
-            case DELETE_DRAFT -> false;
+            case DELETE_DRAFT -> ArticleStatus.DELETED.name().equals(status);
         };
     }
 

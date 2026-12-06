@@ -24,7 +24,6 @@ import com.putl.agentservice.tool.WorkspaceToolActions.Arguments;
 import com.putl.agentservice.tool.WorkspaceToolActions.ArticleTarget;
 import com.putl.agentservice.tool.WorkspaceToolActions.Result;
 import com.putl.articleservice.api.dto.DraftDetailDTO;
-import com.putl.articleservice.api.dto.WorkspaceArticleCommand.Action;
 import fun.amireux.chat.book.framework.common.utils.JsonUtil;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
@@ -36,7 +35,7 @@ import java.util.UUID;
 import static com.putl.agentservice.tool.ToolRegistry.Resource.DRAFT;
 import static com.putl.agentservice.tool.ToolRegistry.register;
 
-/** 当前草稿的读取、改稿、审查和删除工具。 */
+/** 当前草稿的读取、改稿和审查工具。 */
 @Component
 public class DraftTools {
 
@@ -48,21 +47,18 @@ public class DraftTools {
     public static final String PROJECT_REVISION = "revise_with_project_files";
     public static final String ANNOTATE_FACTS = "annotate_draft_facts";
     public static final String REPAIR_FINDING = "repair_draft_finding";
-    public static final String DELETE_DRAFT = "delete_article_draft";
 
     private final DraftRevisionService drafts;
     private final ProjectCandidateConfirmation projects;
     private final ToolApprovalService approvals;
     private final PlanTools planTools;
-    private final ArticleTools articleTools;
 
     public DraftTools(DraftRevisionService drafts, ProjectCandidateConfirmation projects, ToolApprovalService approvals,
-                      PlanTools planTools, ArticleTools articleTools) {
+                      PlanTools planTools) {
         this.drafts = drafts;
         this.projects = projects;
         this.approvals = approvals;
         this.planTools = planTools;
-        this.articleTools = articleTools;
     }
 
     static List<ToolRegistry.Registration> registrations() {
@@ -84,9 +80,7 @@ public class DraftTools {
                 register(DRAFT, ANNOTATE_FACTS, "提议事实标注", "按 facts 定位稿件中的数值陈述。每项包含 factId、scope、unit、description。",
                         Resources::canEditDraft),
                 register(DRAFT, REPAIR_FINDING, "定点修复并复验", "按 reviewResultId、从零起算的 findingIndex 和 replacement 修复单处陈述。",
-                        Resources::canEditDraft),
-                register(DRAFT, DELETE_DRAFT, "删除草稿", "经作者两次确认后，删除当前未发布草稿。",
-                        resources -> resources.hasArticle() && resources.draftState() == DraftState.DRAFT));
+                        Resources::canEditDraft));
     }
 
     public static String previewPreciseEdit(DraftToolCall call, String selectedText) {
@@ -133,7 +127,6 @@ public class DraftTools {
             case ANNOTATE_FACTS -> new Result(drafts.proposeFacts(
                     new ProposeDraftFactsRequest(sessionId, args.draftId(), args.draftVersion(), args.facts())), null);
             case REPAIR_FINDING -> new Result(repair(sessionId, args, approvalId, control), null);
-            case DELETE_DRAFT -> articleTools.changeStatus(draft, Action.DELETE_DRAFT);
             default -> throw new IllegalArgumentException("此草稿工具当前不可用");
         };
     }

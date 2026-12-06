@@ -19,6 +19,8 @@ import com.putl.agentservice.tool.ToolRegistry.Resource;
 import com.putl.agentservice.tool.ToolRegistry.Resources;
 import com.putl.articleservice.api.ArticleClient;
 import com.putl.articleservice.api.dto.DraftDetailDTO;
+import com.putl.articleservice.api.dto.WorkspaceArticleCommand;
+import com.putl.articleservice.api.dto.WorkspaceArticleCommand.Action;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
@@ -79,11 +81,15 @@ public class WorkspaceToolActions {
             return planTools.execute(tool, userId, sessionId, args, approvalId);
         }
 
+        if (ArticleTools.DELETE_DRAFT.equals(tool)) {
+            return articleTools.execute(deletionCommand(userId, sessionId, args, approvalId));
+        }
+
         var draft = requireBoundDraft(tool, userId, sessionId, args);
         var resources = Resources.forDraft(draft, false);
-        if (ArticleTools.supportsPublicationReceipt(tool)
+        if (ArticleTools.supportsStatusReceipt(tool)
                 && (!registry.isAvailable(tool, resources) || !Objects.equals(draft.getCurrentVersionNo(), args.draftVersion()))) {
-            return articleTools.recoverPublication(tool, draft, args.draftVersion(), approvalId);
+            return articleTools.recoverStatus(tool, draft, args.draftVersion(), approvalId);
         }
         registry.requireAvailable(tool, resources);
         if (!Objects.equals(draft.getCurrentVersionNo(), args.draftVersion())) {
@@ -111,9 +117,12 @@ public class WorkspaceToolActions {
         if (PlanTools.writesPlan(tool)) {
             return planTools.recoverApprovedSave(userId, sessionId, args, approvalId);
         }
+        if (ArticleTools.DELETE_DRAFT.equals(tool)) {
+            return articleTools.recoverStatus(deletionCommand(userId, sessionId, args, approvalId));
+        }
         var draft = requireBoundDraft(tool, userId, sessionId, args);
-        if (ArticleTools.supportsPublicationReceipt(tool)) {
-            return articleTools.recoverPublication(tool, draft, args.draftVersion(), approvalId);
+        if (ArticleTools.supportsStatusReceipt(tool)) {
+            return articleTools.recoverStatus(tool, draft, args.draftVersion(), approvalId);
         }
         registry.requireAvailable(tool, Resources.forDraft(draft, false));
         if (DraftTools.REVIEW_DRAFT.equals(tool)) {
@@ -123,6 +132,17 @@ public class WorkspaceToolActions {
             return new Result(draftTools.resumeRepairAdoption(draft, args.draftVersion(), approvalId), null);
         }
         return recoverPreciseEdit(draft, args.draftVersion(), approvalId);
+    }
+
+    private WorkspaceArticleCommand deletionCommand(String userId, Integer sessionId, Arguments args, String approvalId) {
+        var session = plans.requireOwnedSession(sessionId, userId);
+        if (args.article() == null || args.article().articleId() == null || args.draftId() == null
+                || !Objects.equals(args.draftId(), session.getTargetDraftId())) {
+            throw new IllegalArgumentException("删除授权与当前会话稿件不一致");
+        }
+        // 草稿删除后详情不可读。操作和回执均使用已确认的身份，由 Article 核对。
+        return new WorkspaceArticleCommand(args.article().articleId(), args.draftId(), session.getUserId(),
+                args.draftVersion(), Action.DELETE_DRAFT, approvalId);
     }
 
     private DraftDetailDTO requireBoundDraft(String tool, String userId, Integer sessionId, Arguments args) {

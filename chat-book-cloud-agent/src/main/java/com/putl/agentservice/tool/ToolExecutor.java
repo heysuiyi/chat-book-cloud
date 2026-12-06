@@ -101,7 +101,7 @@ public class ToolExecutor {
             return approvals.recoverRunningReceipt(userId, sessionId, id,
                     approval -> workspace.recoverReceipt(approval.tool(), userId, sessionId, workspaceArguments(approval), id));
         }
-        if (approved && DraftTools.DELETE_DRAFT.equals(record.tool())) {
+        if (approved && ArticleTools.DELETE_DRAFT.equals(record.tool())) {
             if (!approvals.confirmDeletion(userId, sessionId, id, finalConfirmation)) {
                 return Map.of("requiresSecondConfirmation", true);
             }

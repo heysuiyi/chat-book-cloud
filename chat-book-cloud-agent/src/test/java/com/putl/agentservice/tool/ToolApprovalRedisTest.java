@@ -14,6 +14,8 @@ import com.putl.agentservice.notebook.WritingPlanService;
 import com.putl.agentservice.tool.ToolApprovalService.Status;
 import com.putl.articleservice.api.ArticleClient;
 import com.putl.articleservice.api.dto.DraftDetailDTO;
+import com.putl.articleservice.api.dto.WorkspaceArticleCommand;
+import com.putl.articleservice.api.dto.WorkspaceArticleCommand.Action;
 import fun.amireux.chat.book.framework.common.context.UserContext;
 import fun.amireux.chat.book.framework.common.context.UserInfo;
 import fun.amireux.chat.book.framework.common.pojo.CommonResult;
@@ -62,6 +64,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -204,6 +207,52 @@ class ToolApprovalRedisTest {
     }
 
     @Test
+    void deletionRequiresBothConfirmationsAndAnotherInstanceCanRecoverItsReceipt() {
+        var plans = mock(WritingPlanService.class);
+        var articles = mock(ArticleClient.class);
+        var registry = new ToolRegistry();
+        var articleTools = new ArticleTools(articles);
+        var workspace = new WorkspaceToolActions(registry, plans, articles, mock(PlanTools.class),
+                mock(DraftTools.class), new EditorTools(), articleTools);
+        var authorization = mock(ToolAuthorizationService.class);
+        var firstInstance = new ToolExecutor(registry, authorization, first, plans, workspace);
+        var secondInstance = new ToolExecutor(registry, authorization, second, plans, workspace);
+        var session = AgentSessionDO.builder().id(SESSION).userId(8).targetDraftId(24).build();
+        when(plans.requireOwnedSession(SESSION, USER)).thenReturn(session);
+        var base = DraftDetailDTO.builder().draftId(24).articleId(42).userId(8).currentVersionNo(4).build();
+        createApproval(ArticleTools.DELETE_DRAFT, JsonUtil.getObjectMapper()
+                .valueToTree(WorkspaceToolActions.Arguments.forDraft(1, base)));
+
+        assertThrows(IllegalArgumentException.class,
+                () -> firstInstance.decide(USER, SESSION, approvalId, true, true, null));
+        assertEquals(Map.of("requiresSecondConfirmation", true),
+                firstInstance.decide(USER, SESSION, approvalId, true, false, null));
+        assertEquals(Map.of("requiresSecondConfirmation", true),
+                secondInstance.decide(USER, SESSION, approvalId, true, false, null));
+        verifyNoInteractions(articles);
+
+        var command = new WorkspaceArticleCommand(42, 24, 8, 4, Action.DELETE_DRAFT, approvalId);
+        when(articles.changeWorkspaceArticle(command)).thenThrow(new AssertionError("Worker exited after submission"));
+        assertThrows(AssertionError.class, () -> firstInstance.decide(USER, SESSION, approvalId, true, true, null));
+        assertTrue(secondInstance.status(USER, SESSION, approvalId).canCheckReceipt());
+
+        session.setTargetDraftId(25);
+        assertThrows(IllegalArgumentException.class,
+                () -> secondInstance.decide(USER, SESSION, approvalId, true, true, null));
+        session.setTargetDraftId(24);
+        when(articles.findPublicationReceipt(42, 24, 8, 4, approvalId, Action.DELETE_DRAFT))
+                .thenReturn(CommonResult.success(null), CommonResult.success("DELETED"));
+        assertThrows(IllegalArgumentException.class,
+                () -> secondInstance.decide(USER, SESSION, approvalId, true, true, null));
+        assertEquals(Status.RUNNING, secondInstance.status(USER, SESSION, approvalId).status());
+        var result = (JsonNode) secondInstance.decide(USER, SESSION, approvalId, true, true, null);
+        assertEquals("DELETED", result.path("modelResult").path("status").asText());
+        assertEquals(result, firstInstance.decide(USER, SESSION, approvalId, true, true, null));
+        verify(articles).changeWorkspaceArticle(command);
+        verify(articles, never()).getDraftDetail(24);
+    }
+
+    @Test
     void anotherInstanceInspectsAndRecoversAnInterruptedPreciseEditThroughTheApprovalEntryPoint() throws Exception {
         var plans = mock(WritingPlanService.class);
         var articles = mock(ArticleClient.class);
@@ -212,7 +261,7 @@ class ToolApprovalRedisTest {
         var planTools = new PlanTools(mock(PlanDocumentService.class), registry);
         var articleTools = new ArticleTools(articles);
         var workspace = new WorkspaceToolActions(registry, plans, articles, planTools,
-                new DraftTools(drafts, mock(ProjectCandidateConfirmation.class), second, planTools, articleTools),
+                new DraftTools(drafts, mock(ProjectCandidateConfirmation.class), second, planTools),
                 new EditorTools(), articleTools);
         var retryingInstance = new ToolExecutor(registry, mock(ToolAuthorizationService.class), second, plans, workspace);
         when(plans.requireOwnedSession(SESSION, USER)).thenReturn(
@@ -284,7 +333,7 @@ class ToolApprovalRedisTest {
         var planTools = new PlanTools(documents, registry);
         var articleTools = new ArticleTools(articles);
         var workspace = new WorkspaceToolActions(registry, plans, articles, planTools,
-                new DraftTools(drafts, mock(ProjectCandidateConfirmation.class), second, planTools, articleTools),
+                new DraftTools(drafts, mock(ProjectCandidateConfirmation.class), second, planTools),
                 new EditorTools(), articleTools);
         var tools = new ToolExecutor(registry, mock(ToolAuthorizationService.class), second, plans, workspace);
         when(plans.requireOwnedSession(SESSION, USER)).thenReturn(
@@ -446,7 +495,7 @@ class ToolApprovalRedisTest {
             var planTools = new PlanTools(documents, registry);
             var articleTools = new ArticleTools(articles);
             var workspace = new WorkspaceToolActions(registry, plans, articles, planTools,
-                    new DraftTools(drafts, mock(ProjectCandidateConfirmation.class), second, planTools, articleTools),
+                    new DraftTools(drafts, mock(ProjectCandidateConfirmation.class), second, planTools),
                     new EditorTools(), articleTools);
             var retryingInstance = new ToolExecutor(registry, mock(ToolAuthorizationService.class), second, plans, workspace);
 

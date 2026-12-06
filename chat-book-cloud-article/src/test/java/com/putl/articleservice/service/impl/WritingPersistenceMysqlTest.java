@@ -156,6 +156,46 @@ class WritingPersistenceMysqlTest {
     }
 
     @Test
+    void deletionReceiptSurvivesLossOfDraftAccessAndIdentifiesTheExactApproval() throws Exception {
+        var datasource = datasource();
+        var migration = new ResourceDatabasePopulator(new ClassPathResource("db/migrate-workspace-publication-approval.sql"));
+        migration.execute(datasource);
+        var sql = new JdbcTemplate(datasource);
+        try (var context = serviceContext(datasource)) {
+            var drafts = context.getBean(DraftService.class);
+            var articles = context.getBean(ArticleService.class);
+            int draftId = createChapter(drafts, "准备删除", "正文。");
+            sql.update("INSERT INTO article (workspace_draft_id, user_id, article_type) VALUES (?, 701, 'ORIGINAL')", draftId);
+            int articleId = sql.queryForObject("SELECT id FROM article WHERE workspace_draft_id = ?", Integer.class, draftId);
+            var projection = new WorkspaceArticleProjection(context.getBean(ArticleMapper.class), mock(ArticleInfoMapper.class));
+            when(context.getBean(WorkspaceArticleProjection.class).find(draftId))
+                    .thenAnswer(call -> projection.find(draftId));
+            String approvalId = UUID.randomUUID().toString();
+            var deletion = WorkspaceArticleCommand.Action.DELETE_DRAFT;
+            var command = new WorkspaceArticleCommand(articleId, draftId, 701, 1, deletion, approvalId);
+            assertThrows(IllegalArgumentException.class, () -> articles.changeWorkspaceArticle(
+                    new WorkspaceArticleCommand(articleId, draftId, 701, 2, deletion, approvalId)));
+            new TransactionTemplate(context.getBean(DataSourceTransactionManager.class)).executeWithoutResult(transaction -> {
+                assertEquals("DELETED", articles.changeWorkspaceArticle(command));
+                transaction.setRollbackOnly();
+            });
+            assertEquals(0, sql.queryForObject("SELECT status FROM article WHERE id = ?", Integer.class, articleId));
+            assertNull(articles.findPublicationReceipt(articleId, draftId, 701, 1, approvalId, deletion));
+
+            assertEquals("DELETED", articles.changeWorkspaceArticle(command));
+            assertThrows(IllegalArgumentException.class, () -> drafts.getDraftDetail(draftId));
+            assertEquals("DELETED", articles.findPublicationReceipt(articleId, draftId, 701, 1, approvalId, deletion));
+            assertEquals("DELETED", articles.changeWorkspaceArticle(command));
+            assertNull(articles.findPublicationReceipt(articleId, draftId, 702, 1, approvalId, deletion));
+            assertNull(articles.findPublicationReceipt(articleId, draftId, 701, 1, UUID.randomUUID().toString(), deletion));
+            assertNull(articles.findPublicationReceipt(articleId, draftId, 701, 1, approvalId, WorkspaceArticleCommand.Action.UNPUBLISH));
+            assertThrows(IllegalArgumentException.class, () -> articles.changeWorkspaceArticle(
+                    new WorkspaceArticleCommand(articleId, draftId, 701, 1, WorkspaceArticleCommand.Action.UNPUBLISH, approvalId)));
+            assertEquals(1, sql.queryForObject("SELECT COUNT(*) FROM article_publication_approval WHERE article_id = ?", Integer.class, articleId));
+        }
+    }
+
+    @Test
     void rollsBackAnIncompleteCommitAndReusesAConcurrentSuccessfulCommit() throws Exception {
         var datasource = datasource();
         var migration = new ResourceDatabasePopulator(new ClassPathResource("db/migrate-draft-repair-run.sql"));
