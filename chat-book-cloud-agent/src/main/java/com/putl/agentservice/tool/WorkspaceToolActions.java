@@ -79,7 +79,13 @@ public class WorkspaceToolActions {
             return planTools.execute(tool, userId, sessionId, args, approvalId);
         }
 
-        var draft = requireApprovalDraft(tool, userId, sessionId, args);
+        var draft = requireBoundDraft(tool, userId, sessionId, args);
+        var resources = Resources.forDraft(draft, false);
+        if (ArticleTools.PUBLISH_DRAFT.equals(tool)
+                && (!resources.canManageUnpublishedArticle() || !Objects.equals(draft.getCurrentVersionNo(), args.draftVersion()))) {
+            return articleTools.recoverPublication(draft, args.draftVersion(), approvalId);
+        }
+        registry.requireAvailable(tool, resources);
         if (!Objects.equals(draft.getCurrentVersionNo(), args.draftVersion())) {
             if (DraftTools.PRECISE_EDIT_DRAFT.equals(tool)) {
                 return recoverPreciseEdit(draft, args.draftVersion(), approvalId);
@@ -93,7 +99,7 @@ public class WorkspaceToolActions {
         return switch (resource) {
             case DRAFT -> draftTools.execute(tool, sessionId, draft, args, files, approvalId, control);
             case EDITOR -> editorTools.open(draft);
-            case ARTICLE -> articleTools.execute(tool, draft);
+            case ARTICLE -> articleTools.execute(tool, draft, approvalId);
             case PLAN_DOCUMENT -> throw new IllegalStateException("计划文档应由计划工具执行");
         };
     }
@@ -105,7 +111,11 @@ public class WorkspaceToolActions {
         if (PlanTools.writesPlan(tool)) {
             return planTools.recoverApprovedSave(userId, sessionId, args, approvalId);
         }
-        var draft = requireApprovalDraft(tool, userId, sessionId, args);
+        var draft = requireBoundDraft(tool, userId, sessionId, args);
+        if (ArticleTools.PUBLISH_DRAFT.equals(tool)) {
+            return articleTools.recoverPublication(draft, args.draftVersion(), approvalId);
+        }
+        registry.requireAvailable(tool, Resources.forDraft(draft, false));
         if (DraftTools.REVIEW_DRAFT.equals(tool)) {
             return new Result(draftTools.recoverArchivedReview(draft, args.draftVersion(), approvalId), null);
         }
@@ -115,11 +125,10 @@ public class WorkspaceToolActions {
         return recoverPreciseEdit(draft, args.draftVersion(), approvalId);
     }
 
-    private DraftDetailDTO requireApprovalDraft(String tool, String userId, Integer sessionId, Arguments args) {
+    private DraftDetailDTO requireBoundDraft(String tool, String userId, Integer sessionId, Arguments args) {
         var draft = requireDraft(sessionId, userId, nanos -> log.info(
                 "Article draft detail read for tool approval. tool={}, elapsedMs={}", tool, TimeUnit.NANOSECONDS.toMillis(nanos)));
         // 确认期间可能发生保存、下架或删除，恢复回执也要重新核对资源绑定。
-        registry.requireAvailable(tool, Resources.forDraft(draft, false));
         if (!Objects.equals(draft.getDraftId(), args.draftId())
                 || (args.article() != null && !Objects.equals(args.article().articleId(), draft.getArticleId()))) {
             throw new IllegalArgumentException("草稿版本已变化，请重新发起操作");

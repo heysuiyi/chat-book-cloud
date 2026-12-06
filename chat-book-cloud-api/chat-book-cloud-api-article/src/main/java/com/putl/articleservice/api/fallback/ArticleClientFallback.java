@@ -122,6 +122,12 @@ public class ArticleClientFallback implements FallbackFactory<ArticleClient> {
             }
 
             @Override
+            public CommonResult<String> findPublicationReceipt(Integer articleId, Integer draftId, Integer userId,
+                    Integer version, String approvalId) {
+                return CommonResult.error(503, "文章服务暂不可用");
+            }
+
+            @Override
             public CommonResult<List<com.putl.articleservice.api.dto.WorkspaceArticleItem>> listWorkspaceArticles(
                     Integer userId, boolean published) {
                 return CommonResult.error(503, "文章服务暂不可用");

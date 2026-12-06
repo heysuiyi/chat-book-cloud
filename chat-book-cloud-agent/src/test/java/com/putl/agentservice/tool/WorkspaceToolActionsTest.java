@@ -281,15 +281,21 @@ class WorkspaceToolActionsTest {
     void articleToolsPublishTheVersionFrozenAtApproval() {
         var session = ownedSession();
         when(plans.snapshot(session)).thenReturn(new WritingNotebook(NotebookMode.WRITING, 1, null));
-        when(articles.getDraftDetail(24)).thenReturn(CommonResult.success(draft(4)));
-        var command = new WorkspaceArticleCommand(42, 24, 8, 4, WorkspaceArticleCommand.Action.PUBLISH);
+        var published = draft(5);
+        published.setStatus("PUBLISHED");
+        when(articles.getDraftDetail(24)).thenReturn(CommonResult.success(draft(4)), CommonResult.success(draft(4)),
+                CommonResult.success(published), CommonResult.success(published));
+        var command = new WorkspaceArticleCommand(42, 24, 8, 4, WorkspaceArticleCommand.Action.PUBLISH, APPROVAL_ID);
         when(articles.changeWorkspaceArticle(command)).thenReturn(CommonResult.success("PENDING_REVIEW"));
+        when(articles.findPublicationReceipt(42, 24, 8, 4, APPROVAL_ID)).thenReturn(CommonResult.success("PENDING_REVIEW"));
         var tool = ArticleTools.PUBLISH_DRAFT;
 
         var args = actions.bind("8", 12, new DraftToolCall(tool, null), ignored -> {});
 
-        assertEquals(Map.of("articleId", 42, "status", "PENDING_REVIEW"),
-                actions.execute(tool, "8", 12, args, null, APPROVAL_ID).modelResult());
+        var receipt = Map.of("articleId", 42, "status", "PENDING_REVIEW");
+        assertEquals(receipt, actions.execute(tool, "8", 12, args, null, APPROVAL_ID).modelResult());
+        assertEquals(receipt, actions.recoverReceipt(tool, "8", 12, args, APPROVAL_ID).modelResult());
+        assertEquals(receipt, actions.execute(tool, "8", 12, args, null, APPROVAL_ID).modelResult());
         verify(articles).changeWorkspaceArticle(command);
         verifyNoInteractions(drafts);
     }

@@ -82,6 +82,13 @@ public class ArticleServiceImpl extends BaseAbstractArticle implements ArticleSe
                 || !Objects.equals(article.getUserId(), command.userId()) || command.action() == null) {
             throw new IllegalArgumentException("文章与当前授权不匹配");
         }
+        String approvalId = command.action() == WorkspaceArticleCommand.Action.PUBLISH && command.approvalId() != null
+                ? UUID.fromString(command.approvalId()).toString() : null;
+        if (approvalId != null) {
+            var recorded = articleMapper.findPublicationReceipt(command.articleId(), command.draftId(),
+                    command.userId(), command.version(), approvalId);
+            if (recorded != null) return recorded;
+        }
         var expected = command.action() == WorkspaceArticleCommand.Action.UNPUBLISH ? ArticleStatus.PUBLISHED : ArticleStatus.DRAFT;
         if (article.getStatus() != expected && !(command.action() == WorkspaceArticleCommand.Action.PUBLISH
                 && article.getStatus() == ArticleStatus.UNPUBLISHED)) {
@@ -92,8 +99,20 @@ public class ArticleServiceImpl extends BaseAbstractArticle implements ArticleSe
             case UNPUBLISH -> ArticleStatus.UNPUBLISHED;
             case DELETE_DRAFT -> ArticleStatus.DELETED;
         };
-        articleMapper.updateById(ArticleDO.builder().id(article.getId()).status(target).updateTime(LocalDateTime.now()).build());
+        int changed = articleMapper.updateById(
+                ArticleDO.builder().id(article.getId()).status(target).updateTime(LocalDateTime.now()).build());
+        if (changed != 1) throw new IllegalStateException("文章状态保存失败");
+        if (approvalId != null) {
+            // 送审状态和审批结果要一起提交，供丢失回执的同一审批核对。
+            articleMapper.recordPublication(command.articleId(), command.draftId(), command.userId(),
+                    command.version(), approvalId, target.name());
+        }
         return target.name();
+    }
+
+    @Override
+    public String findPublicationReceipt(Integer articleId, Integer draftId, Integer userId, Integer version, String approvalId) {
+        return articleMapper.findPublicationReceipt(articleId, draftId, userId, version, UUID.fromString(approvalId).toString());
     }
 
     @Override

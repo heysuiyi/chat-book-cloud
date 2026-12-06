@@ -8,6 +8,8 @@ import com.putl.articleservice.mapper.entity.ArticleDO;
 import com.putl.articleservice.utils.PageResult;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Insert;
+import org.apache.ibatis.annotations.Select;
 
 import java.util.List;
 
@@ -18,6 +20,22 @@ import java.util.List;
  */
 @Mapper
 public interface ArticleMapper extends BaseMapper<ArticleDO> {
+
+    @Select("""
+            SELECT p.result_status FROM article_publication_approval p
+            JOIN article a ON a.id = p.article_id AND a.workspace_draft_id = p.draft_id AND a.user_id = p.user_id
+            WHERE p.article_id = #{articleId} AND p.draft_id = #{draftId} AND p.user_id = #{userId}
+                AND p.version_no = #{version} AND p.approval_id = #{approvalId}
+            """)
+    String findPublicationReceipt(@Param("articleId") Integer articleId, @Param("draftId") Integer draftId,
+            @Param("userId") Integer userId, @Param("version") Integer version, @Param("approvalId") String approvalId);
+
+    @Insert("""
+            INSERT INTO article_publication_approval(article_id, draft_id, user_id, version_no, approval_id, result_status)
+            VALUES (#{articleId}, #{draftId}, #{userId}, #{version}, #{approvalId}, #{resultStatus})
+            """)
+    void recordPublication(@Param("articleId") Integer articleId, @Param("draftId") Integer draftId, @Param("userId") Integer userId,
+            @Param("version") Integer version, @Param("approvalId") String approvalId, @Param("resultStatus") String resultStatus);
 
     Page<ArticleDO> selectPublicFilterPage(Page<ArticleDO> page,
                                            @Param("contentType") Integer contentType,

@@ -41,6 +41,13 @@ public class DraftController {
         return CommonResult.success(articles.changeWorkspaceArticle(command));
     }
 
+    @GetMapping("/internal/article/publication-receipt")
+    public CommonResult<String> findPublicationReceipt(@RequestParam("articleId") Integer articleId,
+            @RequestParam("draftId") Integer draftId, @RequestParam("userId") Integer userId,
+            @RequestParam("version") Integer version, @RequestParam("approvalId") String approvalId) {
+        return CommonResult.success(articles.findPublicationReceipt(articleId, draftId, userId, version, approvalId));
+    }
+
     @GetMapping("/internal/article/list")
     public CommonResult<java.util.List<com.putl.articleservice.api.dto.WorkspaceArticleItem>> listArticles(
             @RequestParam("userId") Integer userId, @RequestParam("published") boolean published) {

@@ -36,20 +36,35 @@ public class ArticleTools {
                         resources -> resources.hasArticle() && resources.draftState() == DraftState.PUBLISHED));
     }
 
-    Result execute(String tool, DraftDetailDTO draft) {
+    Result execute(String tool, DraftDetailDTO draft, String approvalId) {
         return switch (tool) {
-            case PUBLISH_DRAFT -> changeStatus(draft, Action.PUBLISH);
+            case PUBLISH_DRAFT -> changeStatus(draft, Action.PUBLISH, approvalId);
             case UNPUBLISH_ARTICLE -> changeStatus(draft, Action.UNPUBLISH);
             default -> throw new IllegalArgumentException("此文章工具当前不可用");
         };
     }
 
     Result changeStatus(DraftDetailDTO draft, Action action) {
+        return changeStatus(draft, action, null);
+    }
+
+    private Result changeStatus(DraftDetailDTO draft, Action action, String approvalId) {
         // Article 服务在更新状态的事务内再次检查作者、文章身份和草稿版本。
         var result = articles.changeWorkspaceArticle(new WorkspaceArticleCommand(draft.getArticleId(), draft.getDraftId(),
-                draft.getUserId(), draft.getCurrentVersionNo(), action));
+                draft.getUserId(), draft.getCurrentVersionNo(), action, approvalId));
         if (result == null || !result.isSuccess()) {
             throw new IllegalArgumentException(result == null ? "文章服务暂不可用" : result.getMsg());
+        }
+        return new Result(Map.of("articleId", draft.getArticleId(), "status", result.getData()), null);
+    }
+
+    Result recoverPublication(DraftDetailDTO draft, Integer version, String approvalId) {
+        var result = articles.findPublicationReceipt(draft.getArticleId(), draft.getDraftId(), draft.getUserId(), version, approvalId);
+        if (result == null || !result.isSuccess()) {
+            throw new IllegalStateException("暂时无法核对文章送审结果，请重试");
+        }
+        if (result.getData() == null) {
+            throw new IllegalArgumentException("未找到该审批对应的文章送审回执");
         }
         return new Result(Map.of("articleId", draft.getArticleId(), "status", result.getData()), null);
     }

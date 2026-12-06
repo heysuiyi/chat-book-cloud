@@ -12,11 +12,16 @@ import com.putl.articleservice.api.dto.ResumeDraftRepairRequest;
 import com.putl.articleservice.api.dto.FinishDraftRepairRequest;
 import com.putl.articleservice.api.dto.StartDraftRepairRequest;
 import com.putl.articleservice.api.dto.SaveDraftReviewRequest;
+import com.putl.articleservice.api.dto.WorkspaceArticleCommand;
+import com.putl.articleservice.mapper.AdminOperationLogMapper;
 import com.putl.articleservice.mapper.ArticleBookEditionMapper;
 import com.putl.articleservice.mapper.ArticleDraftMapper;
 import com.putl.articleservice.mapper.ArticleDraftRepairRunMapper;
 import com.putl.articleservice.mapper.ArticleDraftReviewMapper;
 import com.putl.articleservice.mapper.ArticleDraftVersionMapper;
+import com.putl.articleservice.mapper.ArticleInfoMapper;
+import com.putl.articleservice.mapper.ArticleMapper;
+import com.putl.articleservice.mapper.ArticleReviewLogMapper;
 import com.putl.articleservice.model.book.BookManuscript;
 import com.putl.articleservice.model.book.BookManuscript.Chapter;
 import com.putl.articleservice.model.book.BookManuscript.ChapterReference;
@@ -29,10 +34,16 @@ import com.putl.articleservice.model.book.BookManuscriptCheck.Issue;
 import com.putl.articleservice.model.book.BookChapterEvidence.Origin;
 import com.putl.articleservice.model.book.BookTerminologyFinding;
 import com.putl.articleservice.service.BookManuscriptService;
+import com.putl.articleservice.service.ArticleService;
+import com.putl.articleservice.service.ArticleTagService;
+import com.putl.articleservice.service.AuthorTagService;
+import com.putl.articleservice.service.SystemTagService;
 import com.putl.articleservice.service.BookEvidenceTrace;
 import com.putl.articleservice.service.DraftService;
 import com.putl.articleservice.service.DraftReviewArchive;
 import com.putl.articleservice.service.RepairEvidenceFixture;
+import com.putl.interactionservice.api.InteractionClient;
+import com.putl.userservice.api.UserClient;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.mybatis.spring.SqlSessionTemplate;
@@ -46,6 +57,7 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.transaction.annotation.EnableTransactionManagement;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.sql.Statement;
 import java.util.List;
@@ -61,9 +73,49 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 @EnabledIfEnvironmentVariable(named = "WRITING_REPAIR_MYSQL_URL", matches = ".+")
 class WritingPersistenceMysqlTest {
+
+    @Test
+    void publicationReceiptCommitsWithTheTransitionAndReplaysAfterStatusChanges() throws Exception {
+        var datasource = datasource();
+        var migration = new ResourceDatabasePopulator(new ClassPathResource("db/migrate-workspace-publication-approval.sql"));
+        migration.execute(datasource);
+        migration.execute(datasource);
+        var sql = new JdbcTemplate(datasource);
+        try (var context = serviceContext(datasource)) {
+            var drafts = context.getBean(DraftService.class);
+            var articles = context.getBean(ArticleService.class);
+            int draftId = createChapter(drafts, "待送审", "该稿为原创内容。");
+            sql.update("INSERT INTO article (workspace_draft_id, user_id, article_type) VALUES (?, 701, 'ORIGINAL')", draftId);
+            int articleId = sql.queryForObject("SELECT id FROM article WHERE workspace_draft_id = ?", Integer.class, draftId);
+            var tags = context.getBean(AuthorTagService.class);
+            when(tags.getArticleAuthorTags(articleId)).thenReturn(List.of("创作"));
+            String approvalId = UUID.randomUUID().toString();
+            var command = new WorkspaceArticleCommand(articleId, draftId, 701, 1, WorkspaceArticleCommand.Action.PUBLISH, approvalId);
+            new TransactionTemplate(context.getBean(DataSourceTransactionManager.class)).executeWithoutResult(transaction -> {
+                assertEquals("PENDING_REVIEW", articles.changeWorkspaceArticle(command));
+                transaction.setRollbackOnly();
+            });
+            assertEquals(0, sql.queryForObject("SELECT status FROM article WHERE id = ?", Integer.class, articleId));
+            assertNull(articles.findPublicationReceipt(articleId, draftId, 701, 1, approvalId));
+
+            assertEquals("PENDING_REVIEW", articles.changeWorkspaceArticle(command));
+            assertEquals("PENDING_REVIEW", articles.changeWorkspaceArticle(command));
+            assertNull(articles.findPublicationReceipt(articleId, draftId, 702, 1, approvalId));
+            assertNull(articles.findPublicationReceipt(articleId, draftId, 701, 2, approvalId));
+            assertNull(articles.findPublicationReceipt(articleId, draftId, 701, 1, UUID.randomUUID().toString()));
+            assertNull(articles.findPublicationReceipt(articleId, draftId + 1, 701, 1, approvalId));
+            assertEquals(1, sql.queryForObject("SELECT COUNT(*) FROM article_publication_approval WHERE article_id = ?", Integer.class, articleId));
+            sql.update("UPDATE article SET status = 2 WHERE id = ?", articleId);
+            assertEquals("PENDING_REVIEW", articles.findPublicationReceipt(articleId, draftId, 701, 1, approvalId));
+            assertEquals("PENDING_REVIEW", articles.changeWorkspaceArticle(command));
+            assertEquals(2, sql.queryForObject("SELECT status FROM article WHERE id = ?", Integer.class, articleId));
+        }
+    }
 
     @Test
     void rollsBackAnIncompleteCommitAndReusesAConcurrentSuccessfulCommit() throws Exception {
@@ -574,6 +626,7 @@ class WritingPersistenceMysqlTest {
         configuration.addMapper(ArticleDraftRepairRunMapper.class);
         configuration.addMapper(ArticleDraftReviewMapper.class);
         configuration.addMapper(ArticleBookEditionMapper.class);
+        configuration.addMapper(ArticleMapper.class);
         var template = new SqlSessionTemplate(sessions);
         var context = new AnnotationConfigApplicationContext();
         context.register(Transactions.class);
@@ -582,6 +635,15 @@ class WritingPersistenceMysqlTest {
         context.registerBean(DraftService.class, () -> new DraftServiceImpl(template.getMapper(ArticleDraftMapper.class),
                 template.getMapper(ArticleDraftVersionMapper.class), template.getMapper(ArticleDraftRepairRunMapper.class),
                 context.getBean(WorkspaceArticleProjection.class)));
+        context.registerBean(AuthorTagService.class, () -> mock(AuthorTagService.class));
+        context.registerBean(ArticleMapper.class, () -> template.getMapper(ArticleMapper.class));
+        context.registerBean(InteractionClient.class, () -> mock(InteractionClient.class));
+        context.registerBean(UserClient.class, () -> mock(UserClient.class));
+        context.registerBean(SystemTagService.class, () -> mock(SystemTagService.class));
+        context.registerBean(ArticleService.class, () -> new ArticleServiceImpl(context.getBean(ArticleMapper.class),
+                mock(ArticleInfoMapper.class), mock(ArticleReviewLogMapper.class), mock(AdminOperationLogMapper.class),
+                context.getBean(InteractionClient.class), context.getBean(UserClient.class), mock(ArticleTagService.class),
+                context.getBean(AuthorTagService.class), context.getBean(SystemTagService.class), context.getBean(DraftService.class)));
         context.registerBean(BookManuscriptService.class, () -> new BookManuscriptService(
                 template.getMapper(ArticleDraftMapper.class), template.getMapper(ArticleBookEditionMapper.class),
                 new BookEvidenceTrace(template.getMapper(ArticleDraftRepairRunMapper.class),

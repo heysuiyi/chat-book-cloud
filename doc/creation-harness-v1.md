@@ -41,6 +41,8 @@
 
 工作台选择归档审稿时，Article 在同一事务记录审批 ID 和实际采用的审稿归档 ID。只要同一报告仍登记在当前稿件版本上，就可用原审批恢复报告。后续归档替换报告时，旧审批无法恢复。已有数据库需在部署 Article 前重新执行审稿依据迁移，再更新 Agent。 [审稿依据迁移](../chat-book-cloud-article/src/main/resources/db/migrate-draft-review.sql)
 
+工作台提交发布时，Article 在同一事务保存状态变更与审批回执。回执绑定作者、文章、稿件和提交版本。同一审批可查询当时的送审结果，即使文章随后已经通过审核。已有数据库需在部署 Article 前执行送审回执迁移，再更新 Agent。 [送审回执迁移](../chat-book-cloud-article/src/main/resources/db/migrate-workspace-publication-approval.sql)
+
 精确改稿用审批 ID 保存候选。采用失败且基准仍有效时，重试复用该候选。若采用已经生效但响应丢失，Article 核对当前版本、作者、审批 ID 和基准后，Agent 可恢复该版本的回执。作者另存新版后，旧审批仍受版本检查约束。
 
 实例退出后，仍有效且处于执行态的精确改稿也可通过原审批接口核对。Article 能确认采用时，Agent 原子保存回执并保留原过期时间。若暂时无法确认，审批继续保留执行状态，用户可以在有效期内再次核对。
