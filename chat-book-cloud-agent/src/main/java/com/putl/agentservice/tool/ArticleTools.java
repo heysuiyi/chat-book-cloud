@@ -37,9 +37,17 @@ public class ArticleTools {
     }
 
     Result execute(String tool, DraftDetailDTO draft, String approvalId) {
+        return changeStatus(draft, publicationAction(tool), approvalId);
+    }
+
+    static boolean supportsPublicationReceipt(String tool) {
+        return PUBLISH_DRAFT.equals(tool) || UNPUBLISH_ARTICLE.equals(tool);
+    }
+
+    private Action publicationAction(String tool) {
         return switch (tool) {
-            case PUBLISH_DRAFT -> changeStatus(draft, Action.PUBLISH, approvalId);
-            case UNPUBLISH_ARTICLE -> changeStatus(draft, Action.UNPUBLISH);
+            case PUBLISH_DRAFT -> Action.PUBLISH;
+            case UNPUBLISH_ARTICLE -> Action.UNPUBLISH;
             default -> throw new IllegalArgumentException("此文章工具当前不可用");
         };
     }
@@ -58,13 +66,14 @@ public class ArticleTools {
         return new Result(Map.of("articleId", draft.getArticleId(), "status", result.getData()), null);
     }
 
-    Result recoverPublication(DraftDetailDTO draft, Integer version, String approvalId) {
-        var result = articles.findPublicationReceipt(draft.getArticleId(), draft.getDraftId(), draft.getUserId(), version, approvalId);
+    Result recoverPublication(String tool, DraftDetailDTO draft, Integer version, String approvalId) {
+        var result = articles.findPublicationReceipt(draft.getArticleId(), draft.getDraftId(), draft.getUserId(),
+                version, approvalId, publicationAction(tool));
         if (result == null || !result.isSuccess()) {
-            throw new IllegalStateException("暂时无法核对文章送审结果，请重试");
+            throw new IllegalStateException("暂时无法核对文章状态变更结果，请重试");
         }
         if (result.getData() == null) {
-            throw new IllegalArgumentException("未找到该审批对应的文章送审回执");
+            throw new IllegalArgumentException("未找到该审批对应的文章状态回执");
         }
         return new Result(Map.of("articleId", draft.getArticleId(), "status", result.getData()), null);
     }

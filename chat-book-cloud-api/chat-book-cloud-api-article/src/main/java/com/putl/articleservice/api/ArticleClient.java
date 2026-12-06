@@ -143,7 +143,8 @@ public interface ArticleClient {
     @GetMapping("/draft/internal/article/publication-receipt")
     CommonResult<String> findPublicationReceipt(@RequestParam("articleId") Integer articleId,
             @RequestParam("draftId") Integer draftId, @RequestParam("userId") Integer userId,
-            @RequestParam("version") Integer version, @RequestParam("approvalId") String approvalId);
+            @RequestParam("version") Integer version, @RequestParam("approvalId") String approvalId,
+            @RequestParam("action") WorkspaceArticleCommand.Action action);
 
     @GetMapping("/draft/internal/article/list")
     CommonResult<List<WorkspaceArticleItem>> listWorkspaceArticles(@RequestParam("userId") Integer userId,

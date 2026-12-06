@@ -101,19 +101,57 @@ class WritingPersistenceMysqlTest {
                 transaction.setRollbackOnly();
             });
             assertEquals(0, sql.queryForObject("SELECT status FROM article WHERE id = ?", Integer.class, articleId));
-            assertNull(articles.findPublicationReceipt(articleId, draftId, 701, 1, approvalId));
+            assertNull(articles.findPublicationReceipt(articleId, draftId, 701, 1, approvalId, WorkspaceArticleCommand.Action.PUBLISH));
 
             assertEquals("PENDING_REVIEW", articles.changeWorkspaceArticle(command));
             assertEquals("PENDING_REVIEW", articles.changeWorkspaceArticle(command));
-            assertNull(articles.findPublicationReceipt(articleId, draftId, 702, 1, approvalId));
-            assertNull(articles.findPublicationReceipt(articleId, draftId, 701, 2, approvalId));
-            assertNull(articles.findPublicationReceipt(articleId, draftId, 701, 1, UUID.randomUUID().toString()));
-            assertNull(articles.findPublicationReceipt(articleId, draftId + 1, 701, 1, approvalId));
+            assertNull(articles.findPublicationReceipt(articleId, draftId, 702, 1, approvalId, WorkspaceArticleCommand.Action.PUBLISH));
+            assertNull(articles.findPublicationReceipt(articleId, draftId, 701, 2, approvalId, WorkspaceArticleCommand.Action.PUBLISH));
+            assertNull(articles.findPublicationReceipt(articleId, draftId, 701, 1, UUID.randomUUID().toString(), WorkspaceArticleCommand.Action.PUBLISH));
+            assertNull(articles.findPublicationReceipt(articleId, draftId + 1, 701, 1, approvalId, WorkspaceArticleCommand.Action.PUBLISH));
             assertEquals(1, sql.queryForObject("SELECT COUNT(*) FROM article_publication_approval WHERE article_id = ?", Integer.class, articleId));
             sql.update("UPDATE article SET status = 2 WHERE id = ?", articleId);
-            assertEquals("PENDING_REVIEW", articles.findPublicationReceipt(articleId, draftId, 701, 1, approvalId));
+            assertEquals("PENDING_REVIEW", articles.findPublicationReceipt(articleId, draftId, 701, 1, approvalId, WorkspaceArticleCommand.Action.PUBLISH));
             assertEquals("PENDING_REVIEW", articles.changeWorkspaceArticle(command));
             assertEquals(2, sql.queryForObject("SELECT status FROM article WHERE id = ?", Integer.class, articleId));
+        }
+    }
+
+    @Test
+    void unpublishReceiptCommitsAtomicallyAndCannotBeUsedToReplayPublication() throws Exception {
+        var datasource = datasource();
+        var migration = new ResourceDatabasePopulator(new ClassPathResource("db/migrate-workspace-publication-approval.sql"));
+        migration.execute(datasource);
+        var sql = new JdbcTemplate(datasource);
+        try (var context = serviceContext(datasource)) {
+            var drafts = context.getBean(DraftService.class);
+            var articles = context.getBean(ArticleService.class);
+            int draftId = createChapter(drafts, "已发布", "正文。");
+            sql.update("INSERT INTO article (workspace_draft_id, user_id, article_type, status) VALUES (?, 701, 'ORIGINAL', 2)", draftId);
+            int articleId = sql.queryForObject("SELECT id FROM article WHERE workspace_draft_id = ?", Integer.class, draftId);
+            String approvalId = UUID.randomUUID().toString();
+            var command = new WorkspaceArticleCommand(articleId, draftId, 701, 1, WorkspaceArticleCommand.Action.UNPUBLISH, approvalId);
+            new TransactionTemplate(context.getBean(DataSourceTransactionManager.class)).executeWithoutResult(transaction -> {
+                assertEquals("UNPUBLISHED", articles.changeWorkspaceArticle(command));
+                transaction.setRollbackOnly();
+            });
+            assertEquals(2, sql.queryForObject("SELECT status FROM article WHERE id = ?", Integer.class, articleId));
+            assertNull(articles.findPublicationReceipt(articleId, draftId, 701, 1, approvalId, command.action()));
+
+            assertEquals("UNPUBLISHED", articles.changeWorkspaceArticle(command));
+            assertEquals("UNPUBLISHED", articles.changeWorkspaceArticle(command));
+            assertEquals(3, sql.queryForObject("SELECT status FROM article WHERE id = ?", Integer.class, articleId));
+            var publish = WorkspaceArticleCommand.Action.PUBLISH;
+            assertNull(articles.findPublicationReceipt(articleId, draftId, 701, 1, approvalId, publish));
+            assertThrows(IllegalArgumentException.class, () -> articles.changeWorkspaceArticle(
+                    new WorkspaceArticleCommand(articleId, draftId, 701, 1, publish, approvalId)));
+            assertNull(articles.findPublicationReceipt(articleId, draftId, 702, 1, approvalId, command.action()));
+
+            sql.update("UPDATE article SET status = 2 WHERE id = ?", articleId);
+            assertEquals("UNPUBLISHED", articles.findPublicationReceipt(articleId, draftId, 701, 1, approvalId, command.action()));
+            assertEquals("UNPUBLISHED", articles.changeWorkspaceArticle(command));
+            assertEquals(2, sql.queryForObject("SELECT status FROM article WHERE id = ?", Integer.class, articleId));
+            assertEquals(1, sql.queryForObject("SELECT COUNT(*) FROM article_publication_approval WHERE article_id = ?", Integer.class, articleId));
         }
     }
 

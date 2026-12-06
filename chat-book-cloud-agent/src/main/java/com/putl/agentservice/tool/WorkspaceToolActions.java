@@ -81,9 +81,9 @@ public class WorkspaceToolActions {
 
         var draft = requireBoundDraft(tool, userId, sessionId, args);
         var resources = Resources.forDraft(draft, false);
-        if (ArticleTools.PUBLISH_DRAFT.equals(tool)
-                && (!resources.canManageUnpublishedArticle() || !Objects.equals(draft.getCurrentVersionNo(), args.draftVersion()))) {
-            return articleTools.recoverPublication(draft, args.draftVersion(), approvalId);
+        if (ArticleTools.supportsPublicationReceipt(tool)
+                && (!registry.isAvailable(tool, resources) || !Objects.equals(draft.getCurrentVersionNo(), args.draftVersion()))) {
+            return articleTools.recoverPublication(tool, draft, args.draftVersion(), approvalId);
         }
         registry.requireAvailable(tool, resources);
         if (!Objects.equals(draft.getCurrentVersionNo(), args.draftVersion())) {
@@ -112,8 +112,8 @@ public class WorkspaceToolActions {
             return planTools.recoverApprovedSave(userId, sessionId, args, approvalId);
         }
         var draft = requireBoundDraft(tool, userId, sessionId, args);
-        if (ArticleTools.PUBLISH_DRAFT.equals(tool)) {
-            return articleTools.recoverPublication(draft, args.draftVersion(), approvalId);
+        if (ArticleTools.supportsPublicationReceipt(tool)) {
+            return articleTools.recoverPublication(tool, draft, args.draftVersion(), approvalId);
         }
         registry.requireAvailable(tool, Resources.forDraft(draft, false));
         if (DraftTools.REVIEW_DRAFT.equals(tool)) {

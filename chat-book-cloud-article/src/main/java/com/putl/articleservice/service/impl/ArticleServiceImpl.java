@@ -82,12 +82,17 @@ public class ArticleServiceImpl extends BaseAbstractArticle implements ArticleSe
                 || !Objects.equals(article.getUserId(), command.userId()) || command.action() == null) {
             throw new IllegalArgumentException("文章与当前授权不匹配");
         }
-        String approvalId = command.action() == WorkspaceArticleCommand.Action.PUBLISH && command.approvalId() != null
+        String approvalId = command.action() != WorkspaceArticleCommand.Action.DELETE_DRAFT && command.approvalId() != null
                 ? UUID.fromString(command.approvalId()).toString() : null;
         if (approvalId != null) {
             var recorded = articleMapper.findPublicationReceipt(command.articleId(), command.draftId(),
                     command.userId(), command.version(), approvalId);
-            if (recorded != null) return recorded;
+            if (recorded != null) {
+                if (!matchesPublicationAction(recorded, command.action())) {
+                    throw new IllegalArgumentException("该审批已用于其他文章状态操作");
+                }
+                return recorded;
+            }
         }
         var expected = command.action() == WorkspaceArticleCommand.Action.UNPUBLISH ? ArticleStatus.PUBLISHED : ArticleStatus.DRAFT;
         if (article.getStatus() != expected && !(command.action() == WorkspaceArticleCommand.Action.PUBLISH
@@ -103,7 +108,7 @@ public class ArticleServiceImpl extends BaseAbstractArticle implements ArticleSe
                 ArticleDO.builder().id(article.getId()).status(target).updateTime(LocalDateTime.now()).build());
         if (changed != 1) throw new IllegalStateException("文章状态保存失败");
         if (approvalId != null) {
-            // 送审状态和审批结果要一起提交，供丢失回执的同一审批核对。
+            // 状态变更与审批回执一起提交，供同一审批核对。
             articleMapper.recordPublication(command.articleId(), command.draftId(), command.userId(),
                     command.version(), approvalId, target.name());
         }
@@ -111,8 +116,20 @@ public class ArticleServiceImpl extends BaseAbstractArticle implements ArticleSe
     }
 
     @Override
-    public String findPublicationReceipt(Integer articleId, Integer draftId, Integer userId, Integer version, String approvalId) {
-        return articleMapper.findPublicationReceipt(articleId, draftId, userId, version, UUID.fromString(approvalId).toString());
+    public String findPublicationReceipt(Integer articleId, Integer draftId, Integer userId, Integer version,
+                                         String approvalId, WorkspaceArticleCommand.Action action) {
+        String recorded = articleMapper.findPublicationReceipt(
+                articleId, draftId, userId, version, UUID.fromString(approvalId).toString());
+        return matchesPublicationAction(recorded, action) ? recorded : null;
+    }
+
+    private boolean matchesPublicationAction(String status, WorkspaceArticleCommand.Action action) {
+        // 回执表只存送审与下架，两种动作的成功状态互不重叠。
+        return switch (action) {
+            case PUBLISH -> ArticleStatus.PENDING_REVIEW.name().equals(status) || ArticleStatus.PUBLISHED.name().equals(status);
+            case UNPUBLISH -> ArticleStatus.UNPUBLISHED.name().equals(status);
+            case DELETE_DRAFT -> false;
+        };
     }
 
     @Override

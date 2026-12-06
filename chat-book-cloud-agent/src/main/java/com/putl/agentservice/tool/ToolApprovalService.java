@@ -164,7 +164,7 @@ public class ToolApprovalService {
     static boolean supportsReceiptRecovery(Approval approval) {
         String tool = approval.tool();
         return canRepeatRead(tool) || DraftTools.PRECISE_EDIT_DRAFT.equals(tool)
-                || DraftTools.REPAIR_FINDING.equals(tool) || PlanTools.writesPlan(tool) || ArticleTools.PUBLISH_DRAFT.equals(tool)
+                || DraftTools.REPAIR_FINDING.equals(tool) || PlanTools.writesPlan(tool) || ArticleTools.supportsPublicationReceipt(tool)
                 || (DraftTools.REVIEW_DRAFT.equals(tool) && approval.arguments() != null
                 && approval.arguments().path("review").path("archiveForBook").asBoolean(false));
     }

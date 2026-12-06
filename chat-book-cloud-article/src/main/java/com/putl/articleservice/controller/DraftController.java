@@ -44,8 +44,9 @@ public class DraftController {
     @GetMapping("/internal/article/publication-receipt")
     public CommonResult<String> findPublicationReceipt(@RequestParam("articleId") Integer articleId,
             @RequestParam("draftId") Integer draftId, @RequestParam("userId") Integer userId,
-            @RequestParam("version") Integer version, @RequestParam("approvalId") String approvalId) {
-        return CommonResult.success(articles.findPublicationReceipt(articleId, draftId, userId, version, approvalId));
+            @RequestParam("version") Integer version, @RequestParam("approvalId") String approvalId,
+            @RequestParam(value = "action", defaultValue = "PUBLISH") WorkspaceArticleCommand.Action action) {
+        return CommonResult.success(articles.findPublicationReceipt(articleId, draftId, userId, version, approvalId, action));
     }
 
     @GetMapping("/internal/article/list")
