@@ -83,3 +83,9 @@ YouTube 在首页和接下来播放位置使用可见性门槛，Google Analytic
 读者在同一标签页从相关推荐打开文章后，正文在前台视口内累计达到 10 秒且进度达到 50% 时，记为一次有效阅读。按说明级别同时查看每百次点击和每百次曝光带来的有效阅读。前者观察点击后的阅读，后者需要同一次推荐同时有曝光、点击和有效阅读。快速点击后认真阅读可以进入点击口径。
 
 YouTube 把建议视频列为单独来源，并追踪曝光如何转化为观看时长。Google Analytics 在页面处于前台时统计参与时长。ChatBook 保留首页与相关推荐各自的归因，沿用图文的时长和进度门槛。说明级别只用于观察转化差异，调整排序前还需要比较相同位置和相近内容的样本。 [YouTube 覆盖与来源报告](https://support.google.com/youtube/answer/9314355) · [Google Analytics 参与时长](https://support.google.com/analytics/answer/11109416)
+
+## 第 12 轮 · 首页新作的首曝与覆盖
+
+以近七天创建且当前公开的文章为分母，同时看尚未被首页推荐接口返回、已返回但零曝光、已有曝光三种情况。首曝耗时按已有曝光的文章计算平均值，另看拥有完整 24 小时观察期的文章中，有多少在首日仍未被看到。把两项放在一起，避免少数较快被看到的文章掩盖零曝光缺口。
+
+YouTube Hype 为发布后首七天的作品提供发现机会，YouTube Analytics 以可见缩略图记录曝光。Instagram Trial Reels 在约 24 小时后提供初期互动数据，并使用前 72 小时的观看表现辅助分发。ChatBook 延用首页的实际曝光口径，用七天划定观察范围，另设满 24 小时的首日比较口径。当前沿用创建时间，旧草稿刚发表时可能落在观察范围之外。 [YouTube Hype](https://support.google.com/youtube/answer/15509925) · [YouTube 缩略图曝光](https://support.google.com/youtube/answer/9314486) · [Instagram Trial Reels](https://about.fb.com/news/2024/12/trial-reels-try-content-non-followers-first-see-what-perfoms-best/)
