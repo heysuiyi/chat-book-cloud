@@ -22,6 +22,8 @@
 
 工作台在输入框上方内联展示 `ToolApprovalPanel`。客户端通过 `GET /api/agent/tools/available` 检查当前审批，并通过 `POST /api/agent/tools/decision` 提交同一会话与 `approvalId` 的决定。Redis 审批记录有效期为 30 分钟。审批绑定当前作者和会话，执行前重新校验资源状态与基准版本。普通工具使用原子状态转换取得执行权，并在记录有效期内复用已完成结果。 工具动作返回后，回执成功写入才向调用方返回完成结果。回执写入失败或审批已过期时，返回「回执暂未确认」。已保存的回执可重放，仍在执行态或已过期的审批凭据会拒绝再次执行。成功执行后，客户端用 `toolResultApprovalId` 发起后续对话，服务端从已存回执重建工具结果并按系统数据记入历史。 [审批服务](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/tool/ToolApprovalService.java) · [工作台审批面板](../chat-book-ui-blog/src/views/creator/components/agent/ToolApprovalPanel.vue)
 
+审批集成测试通过 `AGENT_TEST_REDIS_PORT` 连接本机 Redis。两个独立连接竞争同一审批，检查执行次数、回执和原有过期时间。动作执行期间审批过期时，迟到的完成回执无法重建该记录。
+
 ### Markdown 计划与首稿
 
 - `read_writing_plan` 读取当前计划，包含版本和完整 Markdown。`save_writing_plan` 创建计划，`update_writing_plan` 以模型实际读到的版本更新完整文档。作者批准后，`PlanDocumentService` 在会话行锁内核对版本并追加文档。首稿关联后锁定计划。
