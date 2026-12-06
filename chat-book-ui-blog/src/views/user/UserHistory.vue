@@ -6,12 +6,9 @@
             <ArticleListCard v-for="post in posts" :key="post.id" :post="post" date-label="发布于 " />
         </ul>
 
-        <p v-if="loading" class="activity-state" role="status">正在加载浏览历史…</p>
-        <div v-else-if="failed" class="activity-state" role="alert">
-            <span>浏览历史加载失败</span>
-            <button class="activity-action" type="button" @click="loadHistory">重试</button>
-        </div>
-        <p v-else-if="finished && !posts.length" class="activity-state">暂无浏览历史</p>
+        <UiRequestState v-if="loading" state="loading" message="正在加载浏览历史…" />
+        <UiRequestState v-else-if="failed" state="error" message="浏览历史加载失败" @retry="loadHistory" />
+        <UiRequestState v-else-if="finished && !posts.length" message="暂无浏览历史" />
         <button v-else-if="posts.length && !finished" class="activity-action activity-more" type="button"
             @click="loadHistory">加载更多</button>
         <div ref="sentinel" class="activity-sentinel" aria-hidden="true"></div>
@@ -20,6 +17,7 @@
 
 <script setup>
 import { onMounted, onUnmounted, ref } from 'vue';
+import UiRequestState from '@/components/ui/UiRequestState.vue';
 import ArticleListCard from '@/views/article/components/ArticleListCard.vue';
 import { getHistory } from '@/views/article/_domain/interaction.js';
 

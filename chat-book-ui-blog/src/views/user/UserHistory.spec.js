@@ -40,19 +40,26 @@ describe('UserHistory', () => {
     });
 
     it('shows the error state on failure and displays history after retry', async () => {
+        let completeRetry;
         getHistory.mockRejectedValueOnce(new Error('浏览历史加载失败'))
-            .mockResolvedValueOnce([{ id: 81, title: '历史文章' }]);
+            .mockImplementationOnce(() => new Promise(resolve => { completeRetry = resolve; }));
 
         await mountHistory();
 
-        expect(wrapper.get('[role="alert"]').text()).toContain('浏览历史加载失败');
+        const alert = wrapper.get('[role="alert"]');
+        expect(alert.text()).toBe('浏览历史加载失败');
         expect(wrapper.text()).not.toContain('暂无浏览历史');
-        await wrapper.get('[role="alert"] button').trigger('click');
-        await flushPromises();
-
+        const retry = wrapper.get(`button[aria-describedby="${alert.attributes('id')}"]`);
+        expect(retry.text()).toBe('重试');
+        await retry.trigger('click');
         expect(getHistory).toHaveBeenNthCalledWith(2, 1, 10);
-        expect(wrapper.text()).toContain('历史文章');
+        expect(wrapper.get('[role="status"]').text()).toBe('正在加载浏览历史…');
         expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+
+        completeRetry([{ id: 81, title: '历史文章' }]);
+        await flushPromises();
+        expect(wrapper.text()).toContain('历史文章');
+        expect(wrapper.find('[role="status"]').exists()).toBe(false);
     });
 
     it('treats an invalid successful response as a loading failure', async () => {
