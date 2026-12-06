@@ -233,7 +233,7 @@ async function mountFeedbackList() {
 }
 
 it('limits feedback to the signed-in recommendation list', async () => {
-    const result = { list: [{ id: 17, title: 'Redis 排查' }], total: 1 };
+    const result = { list: [{ id: 17, title: 'Redis 排查', viewCount: 11, commentCount: 4 }], total: 1 };
     getSystemRecommendPage.mockResolvedValue(result);
     getLatestArticles.mockResolvedValue(result);
     const router = await mountFeedbackList();
@@ -243,7 +243,10 @@ it('limits feedback to the signed-in recommendation list', async () => {
     localStorage.setItem('token', 'test-token');
     window.dispatchEvent(new StorageEvent('storage', { key: 'token', newValue: 'test-token' }));
     await flushPromises();
-    const button = wrapper.get(action);
+    const stats = wrapper.get('.row-stats');
+    const button = stats.get(action);
+    expect(stats.element.lastElementChild).toBe(button.element);
+    expect(stats.findAll('.ui-icon')).toHaveLength(3);
     expect(button.get('svg').attributes('aria-hidden')).toBe('true');
     expect(button.attributes('title')).toBe('不感兴趣');
     expect(button.text()).toBe('');

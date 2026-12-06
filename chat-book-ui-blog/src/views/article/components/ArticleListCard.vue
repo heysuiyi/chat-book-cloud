@@ -33,13 +33,14 @@
                 </slot>
             </div>
         </div>
-        <div v-if="post.viewCount != null || post.commentCount != null" class="row-stats">
+        <div v-if="post.viewCount != null || post.commentCount != null || $slots['stats-actions']" class="row-stats">
             <span v-if="post.viewCount != null" :aria-label="post.viewCount + ' 次阅读'">
                 <UiIcon><Eye /></UiIcon>{{ post.viewCount }}
             </span>
             <span v-if="post.commentCount != null" :aria-label="post.commentCount + ' 条评论'">
                 <UiIcon><MessageCircleMore /></UiIcon>{{ post.commentCount }}
             </span>
+            <slot name="stats-actions" />
         </div>
         <div v-if="$slots.actions" class="row-actions"><slot name="actions" /></div>
         <div class="row-media">
@@ -162,9 +163,24 @@ const date = computed(() => (props.timestamp ?? props.post.createTime)?.slice(0,
 .row-board { text-decoration: none; overflow-wrap: anywhere; }
 .row-board:hover { text-decoration: underline; }
 .row-author { overflow-wrap: anywhere; }
-.row-stats { flex-shrink: 0; gap: 14px; font-variant-numeric: tabular-nums; }
+.row-stats {
+    --row-stat-icon-size: 14px;
+    flex-shrink: 0;
+    gap: 14px;
+    font-variant-numeric: tabular-nums;
+}
 .row-stats span { gap: 5px; }
-.row-stats .ui-icon { font-size: 14px; }
+.row-stats .ui-icon { font-size: var(--row-stat-icon-size); }
+.row-stats :slotted(.row-stats-button) {
+    position: relative;
+    z-index: 2;
+    width: 28px;
+    min-height: 28px;
+    margin-inline: -7px;
+    padding: 0;
+    color: inherit;
+    font-size: var(--row-stat-icon-size);
+}
 .row-media { position: relative; flex: none; width: 120px; }
 .row-cover {
     display: block;
