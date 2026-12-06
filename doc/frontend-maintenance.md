@@ -15,6 +15,15 @@
 
 页面优先使用各端主题已有的语义变量，例如主色、文字、背景、边框和圆角。用户端文章正文另有[阅读主题](../chat-book-ui-blog/src/styles/content-theme.css)。修改全局样式时，同时检查站点主题和文章主题下的可读性。
 
+| 用途 | 用户端 | 管理后台 |
+| --- | --- | --- |
+| 主操作色 | `--color-primary` | `--cb-primary` |
+| 页面底色 | `--bg-color-base` | `--cb-bg-main` |
+| 卡片和面板底色 | `--bg-color-white` | `--cb-panel-surface` |
+| 正文色 | `--text-color-primary` | `--cb-text-primary` |
+| 常规描边 | `--border-color-base` | `--cb-border-subtle` |
+| 基础圆角 | `--border-radius-base` | `--cb-radius-base` |
+
 后台工作区用侧栏底色、内容底色、面板底色和间距交代层级。表头、交替行、悬停和选中状态由[工作区色阶](../chat-book-ui-admin/src/styles/workspace-surfaces.css)及[主题变量](../chat-book-ui-admin/src/theme/styles/tokens/component-aliases.css)维护。输入框边缘和键盘焦点轮廓用于提示可操作区域，强制配色模式保留表格行线。
 
 后台的文章、用户、操作记录、模型用量及模型目录表格共用 [AdminTableRegion](../chat-book-ui-admin/src/components/shared/AdminTableRegion.vue)。页面传入表格名称并保留原生表格标签和列标题。当表格在横向或纵向溢出时，滚动容器进入 Tab 顺序，并向屏幕阅读器提供对应的方向键操作说明。模型目录表头、交替行、悬停和选中行沿用工作区色阶。
@@ -55,6 +64,8 @@
 
 - 用户端在 `chat-book-ui-blog` 运行 `npm run build` 和 `npm exec -- vitest run`。
 - 管理后台在 `chat-book-ui-admin` 运行 `npm run build`，该命令包含 TypeScript 类型检查。
+- 修改后台色阶时，用 Stylelint 检查涉及的工作区样式、组件变量和主题预设。切换默认及深色主题，检查表格的默认、悬停、选中和键盘焦点状态。
 - 检查布局时，从页面起点按 Tab，再按 Enter，确认焦点到达正文。后台窄屏再检查菜单展开、Escape 关闭和切换路由后的收起状态。
+- 发布前使用测试账号验证真实接口下的评论发布和回复、审核处理、书稿检查及模型目录保存。自动化测试和浏览器模拟数据用于检查前端行为，真实接口和辅助技术仍需单独验收。
 - 第一轮移除了已无引用的后台示例数据、用户端旧路径迁移脚本和 Vite 模板图标。删除类似文件前，核对导出名称、路由、构建入口、部署配置和动态引用。
 - 用户端旧页头、旧标志和两张示例资料卡已完成清理。导航入口由 [WorkspaceNavigation](../chat-book-ui-blog/src/layouts/WorkspaceNavigation.vue) 维护，文章搜索由公共表单提供。
