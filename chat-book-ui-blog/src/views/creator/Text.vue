@@ -3,25 +3,32 @@
         <CreativeHeader class="site-header">
             <template #actions>
                 <div class="editor-header-actions">
-                    <UiButton
-                        class="editor-header-btn editor-header-btn--secondary"
-                        aria-label="保存草稿"
-                        :class="{ 'mobile-icon-btn': layoutState.isMobile }"
-                        :loading="isSaving"
-                        @click="saveContent"
-                    >
-                        <UiIcon v-if="layoutState.isMobile"><DocumentChecked /></UiIcon>
-                        <span v-else>保存草稿</span>
-                    </UiButton>
-                    <UiButton
-                        class="editor-header-btn editor-header-btn--accent"
-                        aria-label="发布文章"
-                        :class="{ 'mobile-icon-btn': layoutState.isMobile }"
-                        @click="publishContent"
-                    >
-                        <UiIcon v-if="layoutState.isMobile"><Promotion /></UiIcon>
-                        <span v-else>发布文章</span>
-                    </UiButton>
+                    <UiButton v-if="revisionMode"
+                        class="editor-header-btn editor-header-btn--accent" aria-label="提交修订审核"
+                        :disabled="revisionLoading || !!revisionLoadError" :loading="isSaving"
+                        @click="openRevisionSubmission"
+                    >提交修订审核</UiButton>
+                    <template v-else>
+                        <UiButton
+                            class="editor-header-btn editor-header-btn--secondary"
+                            aria-label="保存草稿"
+                            :class="{ 'mobile-icon-btn': layoutState.isMobile }"
+                            :loading="isSaving"
+                            @click="saveContent"
+                        >
+                            <UiIcon v-if="layoutState.isMobile"><DocumentChecked /></UiIcon>
+                            <span v-else>保存草稿</span>
+                        </UiButton>
+                        <UiButton
+                            class="editor-header-btn editor-header-btn--accent"
+                            aria-label="发布文章"
+                            :class="{ 'mobile-icon-btn': layoutState.isMobile }"
+                            @click="publishContent"
+                        >
+                            <UiIcon v-if="layoutState.isMobile"><Promotion /></UiIcon>
+                            <span v-else>发布文章</span>
+                        </UiButton>
+                    </template>
                 </div>
             </template>
         </CreativeHeader>
@@ -48,7 +55,7 @@
                     </div>
                 </div>
                 <UiButton
-                    v-if="!layoutState.isMobile"
+                    v-if="!revisionMode && !layoutState.isMobile"
                     @click="toggleRight"
                     size="small"
                     class="sidebar-toggle-btn"
@@ -102,52 +109,60 @@
             <div class="layout-content" :class="{ 'is-dragging': dragging }" :style="{ width: contentWidth + '%' }">
                 <div class="scroll-area">
                     <div class="main-content">
-                        <div class="title-area">
-                            <input
-                                type="text"
-                                v-model="title"
-                                placeholder="请输入文章标题"
-                                class="title-input"
+                        <UiRequestState v-if="revisionLoading" state="loading" message="正在读取修订稿…" />
+                        <UiRequestState v-else-if="revisionLoadError" state="error" :message="revisionLoadError" @retry="loadModerationRevision" />
+                        <template v-else>
+                            <div class="title-area">
+                                <input
+                                    type="text"
+                                    v-model="title"
+                                    placeholder="请输入文章标题"
+                                    class="title-input"
+                                    :maxlength="revisionMode ? 48 : undefined"
+                                    :readonly="revisionMode && isSaving"
 
-                            />
-                        </div>
-
-                        <div class="summary-area">
-                            <div class="summary-area__header">
-                                <span class="summary-area__label">文章摘要</span>
-                                <span class="summary-area__hint">
-                                    可先手写摘要，也可在发布前再让 AI 提取。
-                                </span>
+                                />
                             </div>
-                            <textarea
-                                v-model="publishForm.abstractText"
-                                class="summary-textarea"
-                                placeholder="先写一句你希望文章最终留下的核心结论。"
 
+                            <div class="summary-area">
+                                <div class="summary-area__header">
+                                    <span class="summary-area__label">文章摘要</span>
+                                    <span class="summary-area__hint">
+                                        {{ revisionMode ? '审核通过后将采用此摘要。' : '可先手写摘要，也可在发布前再让 AI 提取。' }}
+                                    </span>
+                                </div>
+                                <textarea
+                                    v-model="publishForm.abstractText"
+                                    class="summary-textarea"
+                                    :maxlength="revisionMode ? 255 : undefined"
+                                    :readonly="revisionMode && isSaving"
+                                    placeholder="先写一句你希望文章最终留下的核心结论。"
+
+                                />
+                            </div>
+
+                            <RichTextEditor
+                                :editor="editor"
+                                class="main-content-editor"
+                                placeholder="请输入内容..."
+                                variant="article"
+
+                                :theme="articleTheme"
                             />
-                        </div>
-
-                        <RichTextEditor
-                            :editor="editor"
-                            class="main-content-editor"
-                            placeholder="请输入内容..."
-                            variant="article"
-
-                            :theme="articleTheme"
-                        />
+                        </template>
                     </div>
                 </div>
             </div>
 
             <div
-                v-if="!layoutState.isMobile"
+                v-if="!revisionMode && !layoutState.isMobile"
                 class="layout-splitter"
                 v-show="layoutState.rightOpen"
                 @mousedown.prevent="startDrag('right')"
             ></div>
 
             <div
-                v-if="!layoutState.isMobile"
+                v-if="!revisionMode && !layoutState.isMobile"
                 class="layout-right"
                 :class="{ 'is-dragging': dragging === 'right' }"
                 v-show="layoutState.rightOpen"
@@ -165,7 +180,7 @@
             </div>
 
             <UiOverlay
-                v-if="layoutState.isMobile"
+                v-if="!revisionMode && layoutState.isMobile"
                 v-model="layoutState.rightOpen"
                 class="editor-ai-drawer"
                 title="AI 编辑助手"
@@ -184,13 +199,14 @@
             </UiOverlay>
         </div>
 
-        <div v-if="layoutState.isMobile" class="mobile-fab-container">
+        <div v-if="!revisionMode && layoutState.isMobile" class="mobile-fab-container">
             <button class="mobile-ai-fab" @click="toggleRight">
                 <UiIcon><MagicStick /></UiIcon>
             </button>
         </div>
 
         <PublishDialog
+            v-if="!revisionMode"
             v-model="publishDialogVisible"
             :publish-form="publishForm"
             :category-options="categoryOptions"
@@ -203,12 +219,29 @@
             :before-cover-upload="beforeCoverUpload"
             @confirm="confirmPublish"
         />
+        <UiOverlay v-else v-model="revisionDialogVisible" title="提交修订审核" width="min(32rem, calc(100vw - 2rem))"
+            destroy-on-close :close-on-click-modal="!isSaving">
+            <form class="revision-submit-form" @submit.prevent="sendModerationRevision(revisionReason)">
+                <p>标题、摘要和正文将作为本次送审版本。审核期间文章继续下架。</p>
+                <label>
+                    <span>修改说明</span>
+                    <UiInput v-model="revisionReason" type="textarea" :rows="4" maxlength="500" required autofocus :disabled="isSaving" />
+                </label>
+                <p v-if="revisionSubmitError" role="alert">{{ revisionSubmitError }}</p>
+                <div class="revision-submit-actions">
+                    <UiButton native-type="submit" type="primary" :disabled="!revisionReason.trim()" :loading="isSaving">确认送审</UiButton>
+                    <UiButton :disabled="isSaving" @click="revisionDialogVisible = false">取消</UiButton>
+                </div>
+            </form>
+        </UiOverlay>
     </div>
 </template>
 
 <script setup>
 import UiButton from '@/components/ui/UiButton.vue';
+import UiInput from '@/components/ui/UiInput.vue';
 import UiOverlay from '@/components/ui/UiOverlay.vue';
+import UiRequestState from '@/components/ui/UiRequestState.vue';
 import { UiIcon } from '@/components/ui/primitives.js';
 import { computed, ref } from 'vue';
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router';
@@ -225,6 +258,9 @@ import { confirmAction } from '@/utils/feedback.js';
 import { FileCheck as DocumentChecked, Send as Promotion, WandSparkles as MagicStick } from '@/components/ui/icons.js';
 
 const containerRef = ref(null);
+const { revisionMode } = defineProps({ revisionMode: Boolean });
+const revisionDialogVisible = ref(false);
+const revisionReason = ref('');
 
 const {
     title,
@@ -244,6 +280,11 @@ const {
     hasUnsavedChanges,
     userId,
     articleId,
+    revisionLoading,
+    revisionLoadError,
+    revisionSubmitError,
+    loadModerationRevision,
+    sendModerationRevision,
     setAuthorTags,
     handleAuthorTagSearch,
     handleCoverUpload,
@@ -258,7 +299,7 @@ const {
     submitSaveDraft,
     confirmPublish,
     clearDraft,
-} = useEditorLogic();
+} = useEditorLogic({ revisionMode });
 
 const categoryOptions = CATEGORY_NAMES;
 const { articleTheme } = useSiteTheme();
@@ -292,7 +333,21 @@ const publishContent = async () => {
     publishDialogVisible.value = true;
 };
 
+function openRevisionSubmission() {
+    revisionSubmitError.value = '';
+    revisionDialogVisible.value = true;
+}
+
+async function confirmDiscardRevision() {
+    if (isSaving.value) return false;
+    if (!hasUnsavedChanges.value) return true;
+    return confirmAction('当前修订尚未送审。确定放弃并离开吗？', '放弃修订', {
+        confirmButtonText: '放弃并离开', cancelButtonText: '继续编辑', type: 'warning'
+    }).then(() => true, () => false);
+}
+
 onBeforeRouteLeave(async (to) => {
+    if (revisionMode) return confirmDiscardRevision();
     if (!hasUnsavedChanges.value) return true;
 
     await confirmAction(
@@ -326,6 +381,7 @@ onBeforeRouteLeave(async (to) => {
 });
 
 onBeforeRouteUpdate(async (to, from) => {
+    if (revisionMode && to.path !== from.path) return confirmDiscardRevision();
     if (to.params.id !== from.params.id) {
         if (!hasUnsavedChanges.value) return true;
 
@@ -363,6 +419,9 @@ onBeforeRouteUpdate(async (to, from) => {
 </script>
 
 <style scoped>
+.revision-submit-form { display: grid; gap: 12px; }
+.revision-submit-form p { margin: 0; }
+.revision-submit-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .editor-layout.route-view {
     flex: none;
 }

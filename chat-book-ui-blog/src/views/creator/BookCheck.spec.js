@@ -73,6 +73,19 @@ describe('BookCheck', () => {
         return page.findAll('button').find(button => button.text() === '冻结书稿');
     }
 
+    it('loads a local manifest into the editor without sending it for review', async () => {
+        const picker = page.get('input[type="file"]');
+        const content = JSON.stringify(manifest);
+        Object.defineProperty(picker.element, 'files', {
+            value: [{ text: async () => '\uFEFF' + content }]
+        });
+        await picker.trigger('change');
+        await flushPromises();
+        expect(page.get('#book-manifest').element.value).toBe(content);
+        expect(page.text()).toContain('《延迟实验》 · 2 章');
+        expect(request.post).not.toHaveBeenCalled();
+    });
+
     it('merges an exported facts array, preserves manifest metadata and shows both original quotes', async () => {
         await loadManifest();
         await importFacts([target]);

@@ -114,7 +114,7 @@ const activePanelProps = computed(() => {
         };
     }
 
-    return { articleId: articleId.value };
+    return { articleId: articleId.value, showTitle: !isCompact.value };
 });
 
 const activePanelComponent = computed(() => componentMap[activePanel.value] || ArticleViewerToc);

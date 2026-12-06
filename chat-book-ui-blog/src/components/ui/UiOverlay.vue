@@ -7,7 +7,7 @@
             <div class="ui-overlay__panel" v-if="!destroyOnClose || model">
                 <header class="ui-overlay__header" :class="headerClass">
                     <h2 :id="titleId">{{ title }}</h2>
-                    <button type="button" class="ui-close" aria-label="关闭" @click="close()">×</button>
+                    <button type="button" class="ui-close" aria-label="关闭" :disabled="!dismissible" @click="close()">×</button>
                 </header>
                 <div class="ui-overlay__body" :class="bodyClass"><slot /></div>
                 <footer v-if="$slots.footer" class="ui-overlay__footer" :class="footerClass"><slot name="footer" /></footer>
@@ -29,6 +29,7 @@ const props = defineProps({
     footerClass: String,
     destroyOnClose: Boolean,
     lockScroll: { type: Boolean, default: true },
+    dismissible: { type: Boolean, default: true },
     closeOnClickModal: { type: Boolean, default: true },
 });
 const model = defineModel({ type: Boolean, default: false });
@@ -67,7 +68,7 @@ function syncVisibility() {
 
 function close() {
     pointerStartedOnBackdrop = false;
-    model.value = false;
+    if (props.dismissible) model.value = false;
 }
 onMounted(syncVisibility);
 watch(model, syncVisibility, { flush: 'post' });

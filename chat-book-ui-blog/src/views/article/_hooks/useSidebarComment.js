@@ -1,128 +1,92 @@
-import { ref, computed } from 'vue';
-import { notify } from '@/utils/feedback.js';
-import { getByArticleId, saveReview, flattenCommentChildren } from "@/views/article/_domain/interaction.js";
-import { checkLogin } from "@/utils/http.js";
+import { computed, ref, unref, watch } from 'vue';
+import { flattenCommentChildren, getByArticleId, saveReview } from '@/views/article/_domain/interaction.js';
+import { checkLogin } from '@/utils/http.js';
 
 export function useSidebarComment(articleIdRef) {
     const mainCommentContent = ref('');
     const replyContent = ref('');
     const activeReplyId = ref(null);
     const comments = ref([]);
-    const submitting = ref(false);
+    const loading = ref(true);
+    const loadError = ref(false);
+    const submitting = ref(null);
+    const submissionError = ref(null);
+    const message = ref('');
+    let requestId = 0;
+    let articleContext = 0;
 
-    const totalComments = computed(() => {
-        let count = comments.value.length;
-        comments.value.forEach(c => {
-            if (c.children) count += c.children.length;
-        });
-        return count;
-    });
+    const totalComments = computed(() => comments.value.reduce((total, item) => total + 1 + item.children.length, 0));
 
-    const queryCommentRequest = async () => {
+    async function loadComments() {
+        const articleId = unref(articleIdRef);
+        const request = ++requestId;
+        loading.value = true;
+        loadError.value = false;
         try {
-            const articleId = typeof articleIdRef === 'object' ? articleIdRef.value : articleIdRef;
-            if (!articleId) return;
-            const res = await getByArticleId(articleId);
-            if (res) {
-                const oldExpandedState = {};
-                comments.value.forEach(c => {
-                    if (c.id) oldExpandedState[c.id] = c.expanded;
-                });
-
-                comments.value = res.map(comment => ({
-                    ...comment,
-                    expanded: oldExpandedState[comment.id] !== undefined ? oldExpandedState[comment.id] : true,
-                    children: flattenCommentChildren(comment.children, comment.username)
-                }));
-            }
-        } catch (error) {
-            console.error("Failed to fetch comments", error);
-        }
-    };
-
-    const handleKeydown = (e, isMain = false) => {
-        if (e.key === 'Enter' && !e.shiftKey) {
-            e.preventDefault();
-            if (isMain) {
-                handleMainSubmit();
-            } else {
-                submitReply();
-            }
-        }
-    };
-
-    const handleMainSubmit = () => {
-        submitComment(0, mainCommentContent.value);
-    };
-
-    const submitReply = () => {
-        const targetId = activeReplyId.value;
-        const content = replyContent.value;
-        if (targetId) {
-            submitComment(targetId, content);
-        }
-    };
-
-    const submitComment = async (parentId, content) => {
-        if (!checkLogin()) return;
-
-        if (!content || content.trim() === '') {
-            notify.warning('请输入评论内容');
-            return;
-        }
-
-        submitting.value = true;
-        try {
-            const articleId = typeof articleIdRef === 'object' ? articleIdRef.value : articleIdRef;
-            await saveReview({
-                articleId: articleId,
-                parentId: parentId,
-                content: content,
-            });
-
-            notify.success('发布成功');
-
-            if (parentId === 0) {
-                mainCommentContent.value = '';
-            } else {
-                replyContent.value = '';
-                activeReplyId.value = null;
-            }
-
-            await queryCommentRequest();
-        } catch (error) {
-            console.error("Publish comment failed", error);
+            const result = articleId ? await getByArticleId(articleId) : [];
+            if (request !== requestId) return;
+            if (!Array.isArray(result)) throw new Error('Invalid comment list');
+            const expanded = new Map(comments.value.map(item => [item.id, item.expanded]));
+            comments.value = result.map(item => ({
+                ...item,
+                expanded: expanded.get(item.id) ?? true,
+                children: flattenCommentChildren(item.children, item.username)
+            }));
+        } catch {
+            if (request === requestId) loadError.value = true;
         } finally {
-            submitting.value = false;
+            if (request === requestId) loading.value = false;
         }
-    };
+    }
 
-    const toggleExpand = (comment) => {
-        comment.expanded = !comment.expanded;
-    };
+    function setReply(id) {
+        if (submitting.value !== null) return;
+        if (submissionError.value?.parentId) submissionError.value = null;
+        activeReplyId.value = id;
+        replyContent.value = '';
+    }
 
-    const toggleReply = (id) => {
-        if (activeReplyId.value === id) {
-            activeReplyId.value = null;
-            replyContent.value = '';
-        } else {
-            activeReplyId.value = id;
-            replyContent.value = '';
+    async function submitComment(parentId) {
+        const draft = parentId === 0 ? mainCommentContent : replyContent;
+        const content = draft.value.trim();
+        if (submitting.value !== null || !content || !checkLogin()) return false;
+        const articleId = unref(articleIdRef);
+        const context = articleContext;
+        submitting.value = parentId;
+        submissionError.value = null;
+        message.value = '';
+        try {
+            await saveReview({ articleId, parentId, content });
+            if (articleContext !== context) return false;
+            draft.value = '';
+            if (parentId !== 0) activeReplyId.value = null;
+            message.value = parentId === 0 ? '评论已发布。' : '回复已发布。';
+            await loadComments();
+            return articleContext === context;
+        } catch (error) {
+            if (articleContext === context) {
+                submissionError.value = { parentId, text: error?.message || '发布失败，请重试。' };
+            }
+            return false;
+        } finally {
+            if (articleContext === context) submitting.value = null;
         }
-    };
+    }
+
+    watch(() => unref(articleIdRef), () => {
+        articleContext++;
+        comments.value = [];
+        mainCommentContent.value = '';
+        replyContent.value = '';
+        activeReplyId.value = null;
+        submitting.value = null;
+        submissionError.value = null;
+        message.value = '';
+        void loadComments();
+    }, { immediate: true, flush: 'sync' });
 
     return {
-        mainCommentContent,
-        replyContent,
-        activeReplyId,
-        comments,
-        submitting,
-        totalComments,
-        queryCommentRequest,
-        handleKeydown,
-        handleMainSubmit,
-        submitReply,
-        toggleExpand,
-        toggleReply
+        mainCommentContent, replyContent, activeReplyId, comments, totalComments, loading,
+        loadError, submitting, submissionError, message, loadComments, setReply, submitComment
     };
 }

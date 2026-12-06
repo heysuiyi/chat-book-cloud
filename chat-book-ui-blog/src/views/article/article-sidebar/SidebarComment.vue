@@ -1,152 +1,116 @@
 <template>
-    <div class="panel-content b-comment-panel c-sidebar-panel">
-        <div class="panel-header c-sidebar-panel__header">
-            <span class="title">评论 <span class="count" v-if="totalComments > 0">({{ totalComments }})</span></span>
-        </div>
-
-        <div class="input-section c-sidebar-panel__section">
-            <UiInput v-model="mainCommentContent" type="textarea" :rows="3"
-                placeholder="请输入您的评论... (Enter 发送，Shift+Enter 换行)" class="b-textarea" resize="none"
-                @keydown="handleKeydown($event, true)" />
-            <div class="input-actions">
-                <UiButton type="primary" size="small" :loading="submitting" @click="handleMainSubmit"
-                    :disabled="!mainCommentContent.trim()">发布评论</UiButton>
+    <section class="comment-panel c-sidebar-panel" :aria-labelledby="headingId">
+        <header class="discussion-header" :class="{ 'is-compact': !showTitle }">
+            <h2 :id="headingId" :class="{ 'discussion-sr-only': !showTitle }">评论</h2>
+            <span v-if="!loading || comments.length" class="discussion-count">{{ totalComments }} 条</span>
+        </header>
+        <div class="discussion-body c-sidebar-panel__body">
+            <div class="discussion-compose">
+                <CommentComposer v-model="mainCommentContent" label="发表评论" :locked="submitting !== null"
+                    :busy="submitting === 0" :error="errorFor(0)" @submit="submitComment(0)" />
+                <p class="discussion-status" role="status">{{ message }}</p>
             </div>
-        </div>
-
-        <div class="comments-container c-sidebar-panel__body">
-            <div class="comments-list" v-if="comments.length > 0">
-                <div v-for="(comment, index) in comments" :key="comment.id || index" class="comment-item">
-                    <div class="comment-main">
-                        <div class="avatar-col">
-                            <UiAvatar :size="32" :src="comment.headerImg" shape="square" />
-                        </div>
-                        <div class="content-col">
-                            <div class="info-row">
-                                <span class="username">{{ comment.username }}</span>
-                                <span class="time">{{ formatRelativeTime(comment.createTime) }}</span>
-                            </div>
-                            <div class="text-row">
-                                {{ comment.content }}
-                            </div>
-                            <div class="action-row">
-                                <button type="button" class="ui-link" @click="toggleReply(comment.id)">
-                                    {{ activeReplyId === comment.id ? '取消回复' : '回复' }}
+            <UiRequestState v-if="loadError" state="error" message="评论加载失败" @retry="loadComments" />
+            <UiRequestState v-else-if="loading && !comments.length" state="loading" message="正在加载评论…" />
+            <UiRequestState v-else-if="!comments.length" message="还没有评论，欢迎分享你的看法。" />
+            <ul v-if="comments.length" class="discussion-list" role="list" aria-label="评论列表">
+                <li v-for="comment in comments" :key="comment.id" class="discussion-thread">
+                    <CommentEntry :comment="comment">
+                        <button type="button" class="ui-link" :disabled="submitting !== null"
+                            :aria-expanded="activeReplyId === comment.id" @click="toggleReply(comment.id, $event)">
+                            {{ activeReplyId === comment.id ? '取消回复' : '回复' }}
+                        </button>
+                        <button v-if="comment.children.length" type="button" class="ui-link"
+                            :aria-controls="`${headingId}-replies-${comment.id}`" :aria-expanded="comment.expanded"
+                            @click="comment.expanded = !comment.expanded">
+                            {{ comment.expanded ? '收起回复' : `查看 ${comment.children.length} 条回复` }}
+                        </button>
+                    </CommentEntry>
+                    <CommentComposer v-if="activeReplyId === comment.id" v-model="replyContent" reply
+                        :label="`回复 ${comment.username || '读者'}`" :busy="submitting === comment.id"
+                        :locked="submitting !== null" :error="errorFor(comment.id)"
+                        @cancel="cancelReply" @submit="publishReply(comment.id)" />
+                    <ul v-if="comment.children.length" v-show="comment.expanded" :id="`${headingId}-replies-${comment.id}`"
+                        class="discussion-replies" role="list" aria-label="回复列表">
+                        <li v-for="reply in comment.children" :key="reply.id">
+                            <CommentEntry :comment="reply" compact>
+                                <button type="button" class="ui-link" :disabled="submitting !== null"
+                                    :aria-expanded="activeReplyId === reply.id" @click="toggleReply(reply.id, $event)">
+                                    {{ activeReplyId === reply.id ? '取消回复' : '回复' }}
                                 </button>
-                                <span v-if="comment.children && comment.children.length > 0"
-                                    class="ui-divider ui-divider--vertical" aria-hidden="true"></span>
-                                <button v-if="comment.children && comment.children.length > 0" type="button"
-                                    class="ui-link" @click="toggleExpand(comment)">
-                                    {{ comment.expanded ? '收起' : `查看回复 (${comment.children.length})` }}
-                                </button>
-                            </div>
-
-                            <!-- Inline Reply Box -->
-                            <div v-if="activeReplyId === comment.id" class="inline-reply-box">
-                                <UiInput v-model="replyContent" size="small"
-                                    :placeholder="`回复 ${comment.username}... (Enter 发送)`" ref="replyInputRef"
-                                    @keydown="handleKeydown($event)">
-                                    <template #append>
-                                        <UiButton :loading="submitting" @click="submitReply">发送</UiButton>
-                                    </template>
-                                </UiInput>
-                            </div>
-
-                            <!-- Sub Comments -->
-                            <div v-if="comment.expanded && comment.children && comment.children.length > 0"
-                                class="sub-comments-wrapper">
-                                <div v-for="(subComment, subIndex) in comment.children" :key="subComment.id || subIndex"
-                                    class="sub-comment-item">
-                                    <span class="sub-username">{{ subComment.username }}</span>
-                                    <span v-if="subComment.replyToUser" class="reply-target"> 回复 {{
-                                        subComment.replyToUser }}</span>
-                                    <span class="sub-content">：{{ subComment.content }}</span>
-                                    <div class="sub-meta">
-                                        <span class="sub-time">{{ formatRelativeTime(subComment.createTime) }}</span>
-                                        <button type="button" class="ui-link sub-action"
-                                            @click="toggleReply(subComment.id)">
-                                            {{ activeReplyId === subComment.id ? '取消' : '回复' }}
-                                        </button>
-                                    </div>
-
-                                    <!-- Sub Comment Inline Reply -->
-                                    <div v-if="activeReplyId === subComment.id" class="inline-reply-box sub-reply-box">
-                                        <UiInput v-model="replyContent" size="small"
-                                            :placeholder="`回复 ${subComment.username}... (Enter 发送)`"
-                                            @keydown="handleKeydown($event)">
-                                            <template #append>
-                                                <UiButton :loading="submitting" @click="submitReply">发送</UiButton>
-                                            </template>
-                                        </UiInput>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <div v-else class="empty-state c-empty-panel c-empty-panel--plain">
-                <span class="empty-text">暂无评论</span>
-            </div>
+                            </CommentEntry>
+                            <CommentComposer v-if="activeReplyId === reply.id" v-model="replyContent" reply
+                                :label="`回复 ${reply.username || '读者'}`" :busy="submitting === reply.id"
+                                :locked="submitting !== null" :error="errorFor(reply.id)"
+                                @cancel="cancelReply" @submit="publishReply(reply.id)" />
+                        </li>
+                    </ul>
+                </li>
+            </ul>
         </div>
-    </div>
+    </section>
 </template>
 
 <script setup>
-import UiAvatar from '@/components/ui/UiAvatar.vue';
-import UiButton from '@/components/ui/UiButton.vue';
-import UiInput from '@/components/ui/UiInput.vue';
-import { onMounted, toRef } from 'vue';
-import { notify } from '@/utils/feedback.js';
+import { nextTick, toRef, useId } from 'vue';
+import UiRequestState from '@/components/ui/UiRequestState.vue';
 import { useSidebarComment } from '../_hooks/useSidebarComment.js';
+import CommentComposer from './CommentComposer.vue';
+import CommentEntry from './CommentEntry.vue';
 
 const props = defineProps({
-    articleId: {
-        type: [Number, String],
-        required: true
-    }
+    articleId: { type: [Number, String], required: true },
+    showTitle: { type: Boolean, default: true }
 });
-
-const selfPhoto = localStorage.getItem('avatar');
-
-const articleIdRef = toRef(props, 'articleId');
-
+const headingId = useId();
 const {
-    mainCommentContent,
-    replyContent,
-    activeReplyId,
-    comments,
-    submitting,
-    totalComments,
-    queryCommentRequest,
-    handleKeydown,
-    handleMainSubmit,
-    submitReply,
-    toggleExpand,
-    toggleReply
-} = useSidebarComment(articleIdRef);
+    mainCommentContent, replyContent, activeReplyId, comments, totalComments, loading, loadError,
+    submitting, submissionError, message, loadComments, setReply, submitComment
+} = useSidebarComment(toRef(props, 'articleId'));
+let replyTrigger;
 
-// Utility: Relative Time
-const formatRelativeTime = (timeStr) => {
-    if (!timeStr) return '';
-    const date = new Date(timeStr);
-    const now = new Date();
-    const diff = now - date;
+function errorFor(id) {
+    return submissionError.value?.parentId === id ? submissionError.value.text : undefined;
+}
 
-    const minute = 60 * 1000;
-    const hour = 60 * minute;
-    const day = 24 * hour;
+function toggleReply(id, event) {
+    if (activeReplyId.value === id) {
+        cancelReply();
+        return;
+    }
+    replyTrigger = event.currentTarget;
+    setReply(id);
+}
 
-    if (diff < minute) return '刚刚';
-    if (diff < hour) return Math.floor(diff / minute) + '分钟前';
-    if (diff < day) return Math.floor(diff / hour) + '小时前';
-    if (diff < 7 * day) return Math.floor(diff / day) + '天前';
+function restoreReplyFocus() {
+    const trigger = replyTrigger;
+    replyTrigger = undefined;
+    void nextTick(() => { if (trigger?.isConnected) trigger.focus({ preventScroll: true }); });
+}
 
-    return timeStr.split(' ')[0];
-};
+function cancelReply() {
+    setReply(null);
+    restoreReplyFocus();
+}
 
-onMounted(() => {
-    queryCommentRequest();
-});
+async function publishReply(id) {
+    if (await submitComment(id)) restoreReplyFocus();
+}
 </script>
+
+<style scoped>
+.comment-panel { color: var(--text-color-primary); }
+.discussion-header { display: flex; align-items: center; justify-content: space-between; padding: var(--space-4); gap: var(--space-2); }
+.discussion-header.is-compact { justify-content: flex-end; padding: 0 var(--space-4) var(--space-2); }
+.discussion-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.discussion-header h2 { font-size: var(--font-size-large); }
+.discussion-count { padding: 2px var(--space-2); border-radius: var(--border-radius-round); background: var(--bg-color-secondary); color: var(--text-color-secondary); font-size: var(--font-size-small); }
+.discussion-body { display: grid; align-content: start; gap: var(--space-3); padding: 0 var(--space-4) var(--space-4); }
+.discussion-compose { padding: var(--space-3); border-radius: var(--border-radius-large); background: color-mix(in srgb, var(--bg-color-base) 78%, var(--bg-color-white)); }
+.discussion-status { color: var(--text-color-secondary); font-size: var(--font-size-small); }
+.discussion-status:not(:empty) { margin-top: var(--space-2); }
+.discussion-list, .discussion-replies { display: grid; gap: var(--space-3); list-style: none; }
+.discussion-thread { display: grid; min-width: 0; gap: var(--space-3); padding: var(--space-3); border-radius: var(--border-radius-large); background: color-mix(in srgb, var(--bg-color-base) 54%, var(--bg-color-white)); }
+.discussion-replies { padding-inline-start: var(--space-3); border-inline-start: 2px solid var(--border-color-base); }
+.discussion-replies > li { display: grid; min-width: 0; gap: var(--space-2); }
+</style>

@@ -1,20 +1,37 @@
 <template>
     <div class="workspace-page book-check">
         <header class="check-actions check-heading">
-            <h1 class="activity-title">书稿检查</h1>
-            <RouterLink :to="{ name: 'BookEdition' }">回查历史版本</RouterLink>
+            <div>
+                <h1 class="activity-title">书稿检查</h1>
+                <p class="check-note">核对章节版本、术语和跨章数值，检查通过后冻结当前书稿。</p>
+            </div>
+            <RouterLink class="ui-button" :to="{ name: 'BookEdition' }">回查历史版本</RouterLink>
         </header>
 
-        <form class="check-card" @submit.prevent="check">
-            <label for="book-manifest">书稿清单 JSON</label>
-            <textarea id="book-manifest" v-model="manifestText" rows="10" required
+        <form class="check-card check-editor" @submit.prevent="check">
+            <div class="check-actions check-heading">
+                <h2>书稿清单</h2>
+                <label class="ui-button check-file">
+                    选择 JSON 文件
+                    <input type="file" accept=".json,application/json" @change="importManifestFile" />
+                </label>
+            </div>
+            <label for="book-manifest" class="check-note">粘贴清单 JSON，或选择现有文件。</label>
+            <textarea id="book-manifest" v-model="manifestText" rows="8" required
                 :aria-invalid="manifestError ? 'true' : undefined"
-                :aria-describedby="manifestError ? 'book-manifest-error' : undefined" spellcheck="false" />
+                :aria-describedby="manifestError ? 'book-manifest-error' : undefined" spellcheck="false"
+                placeholder="在这里粘贴包含书稿和章节版本的 JSON" />
             <p v-if="manifestError" id="book-manifest-error" class="check-error" role="alert">{{ manifestError }}</p>
+            <p v-if="manifest" class="check-note">《{{ manifest.title }}》 · {{ manifest.chapters.length }} 章</p>
+            <details class="check-format">
+                <summary>查看清单格式</summary>
+                <pre>{{ manifestExample }}</pre>
+            </details>
             <div class="check-actions">
                 <UiButton type="primary" native-type="submit" :loading="loading">检查书稿</UiButton>
                 <UiButton :disabled="!checkedManifest" :loading="freezing" @click="freeze">冻结书稿</UiButton>
             </div>
+            <p v-if="!checkedManifest && !loading && !receipt" class="check-note">检查通过后可冻结当前版本。</p>
         </form>
 
         <details v-if="manifest" class="check-card">
@@ -40,11 +57,11 @@
         </details>
 
         <p v-if="requestError" class="check-error" role="alert">{{ requestError }}</p>
-        <p class="check-status" role="status" aria-atomic="true">{{ status }}</p>
+        <p class="check-status" :data-ready="report?.ready" role="status" aria-atomic="true">{{ status }}</p>
         <p v-if="freezeError" class="check-error" role="alert">{{ freezeError }}</p>
         <section v-if="receipt" class="check-card" aria-labelledby="book-frozen">
             <h2 id="book-frozen" role="status">已冻结《{{ receipt.manuscript.title }}》</h2>
-            <RouterLink :to="{ name: 'BookEdition', params: { editionId: receipt.editionId } }">查看冻结回执</RouterLink>
+            <RouterLink class="ui-button" :to="{ name: 'BookEdition', params: { editionId: receipt.editionId } }">查看冻结回执</RouterLink>
         </section>
 
         <section v-if="report?.factConflicts?.length" class="check-card" aria-labelledby="book-fact-conflicts">
@@ -116,6 +133,34 @@ const freezing = ref(false);
 const freezeError = ref('');
 const receipt = ref(null);
 let activeRequest;
+let fileRequest = 0;
+const manifestExample = JSON.stringify({
+    bookId: 'my-book',
+    title: '我的书稿',
+    chapters: [{ chapterId: 'intro', title: '序章', draftId: 1, versionNo: 1 }]
+}, null, 2);
+
+async function importManifestFile(event) {
+    const input = event.currentTarget;
+    const [file] = input.files;
+    if (!file) return;
+    input.value = '';
+    const current = manifestText.value;
+    const request = ++fileRequest;
+    try {
+        const contents = (await file.text()).replace(/^\uFEFF/, '');
+        if (request !== fileRequest || manifestText.value !== current) return;
+        manifestText.value = contents;
+        try {
+            parseBookManifest(contents);
+            manifestError.value = '';
+        } catch (error) {
+            manifestError.value = error.message;
+        }
+    } catch {
+        if (request === fileRequest) manifestError.value = '无法读取文件，请重新选择或粘贴清单。';
+    }
+}
 
 const manifest = computed(() => {
     try {
@@ -151,6 +196,7 @@ watch([chapterId, factsText], () => {
 }, { flush: 'sync' });
 onBeforeUnmount(() => {
     activeRequest = undefined;
+    fileRequest++;
 });
 
 function chapterName(id) {
@@ -260,9 +306,16 @@ async function freeze() {
 </script>
 
 <style scoped>
-.book-check { display: grid; gap: 0.85rem; max-width: 56rem; margin-inline: auto; overflow-wrap: anywhere; }
+.book-check { display: grid; align-content: start; gap: var(--space-4); max-width: 64rem; margin-inline: auto; overflow-wrap: anywhere; }
 .activity-title { margin-block-end: 0; }
-.check-card { min-width: 0; padding: 1rem; border: 1px solid var(--border-color, #d9dce0); border-radius: 0.65rem; }
+.check-card { min-width: 0; padding: clamp(14px, 2vw, 24px); border-radius: var(--border-radius-large); background: var(--bg-color-white); }
+.check-editor { display: grid; gap: var(--space-2); }
+.check-editor h2 { margin: 0; }
+.check-file { position: relative; cursor: pointer; }
+.check-file input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+.check-file:focus-within { outline: var(--focus-ring-width) solid var(--color-primary); outline-offset: 2px; }
+.check-format { padding: var(--space-2) var(--space-3); background: var(--bg-color-base); border-radius: var(--border-radius-base); }
+.check-format pre { overflow: auto; margin-top: var(--space-2); font-size: var(--font-size-small); }
 h2 { font-size: 1.1rem; margin: 0 0 0.55rem; }
 h3 { font-size: 1rem; margin: 0 0 0.5rem; }
 label, summary { font-weight: 600; }
@@ -273,23 +326,28 @@ textarea, select {
     width: 100%;
     margin: 0.35rem 0 0.75rem;
     padding: 0.6rem;
-    border: 1px solid var(--border-color, #d9dce0);
-    border-radius: 0.4rem;
+    border: 1px solid var(--border-color-base);
+    border-radius: var(--border-radius-base);
     color: inherit;
-    background: var(--bg-color-white, #fff);
+    background: var(--bg-color-base);
     font: inherit;
 }
 textarea { resize: vertical; font-family: ui-monospace, monospace; }
+:is(textarea, select):focus-visible { outline: var(--focus-ring-width) solid var(--color-primary); outline-offset: 2px; }
+.check-editor textarea { margin: 0; }
 .import-form { margin-block-start: 0.75rem; }
 .check-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .check-heading { align-items: baseline; justify-content: space-between; }
 .check-note, .check-error, .check-status { margin: 0.35rem 0; }
-.check-note { color: var(--text-secondary, #636872); font-size: 0.85rem; }
-.check-error { color: #9b302d; }
-.check-note:empty, .check-status:empty { margin: 0; }
+.check-note { color: var(--text-color-secondary); font-size: 0.85rem; }
+.check-error, .check-status:not(:empty) { padding: var(--space-3); border-radius: var(--border-radius-base); }
+.check-error { background: color-mix(in srgb, var(--color-danger) 12%, var(--bg-color-white)); }
+.check-status:not(:empty) { background: var(--bg-color-white); }
+.check-status[data-ready="true"] { background: color-mix(in srgb, var(--color-success) 14%, var(--bg-color-white)); }
+.check-note:empty, .check-status:empty { position: absolute; clip-path: inset(50%); margin: 0; }
 .book-conflict + .book-conflict { margin-block-start: 1rem; }
 .book-occurrences { list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(18rem, 100%), 1fr)); gap: 0.65rem; padding: 0; margin: 0; }
-.book-occurrences > li { min-width: 0; padding: 0.7rem; border: 1px solid var(--border-color, #d9dce0); border-radius: 0.4rem; }
+.book-occurrences > li { min-width: 0; padding: 0.7rem; background: var(--bg-color-base); border-radius: var(--border-radius-base); }
 blockquote { margin: 0.4rem 0 0; white-space: pre-wrap; }
 .check-list { padding-inline-start: 1.2rem; margin: 0; }
 .check-list li + li { margin-block-start: 0.45rem; }

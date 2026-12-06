@@ -1,15 +1,24 @@
 // @vitest-environment jsdom
 
-import { flushPromises, mount } from '@vue/test-utils';
-import { expect, it, vi } from 'vitest';
+import { enableAutoUnmount, flushPromises, mount, RouterLinkStub } from '@vue/test-utils';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import ArticleManagementStatus from './ArticleManagementStatus.vue';
-import { getModerationRevisionBase, requestArticleModerationReview, submitModerationRevision } from '../_domain/article.js';
+import { requestArticleModerationReview } from '../_domain/article.js';
 
 vi.mock('../_domain/article.js', () => ({
-    requestArticleModerationReview: vi.fn().mockResolvedValue(null),
-    getModerationRevisionBase: vi.fn(),
-    submitModerationRevision: vi.fn().mockResolvedValue(null)
+    requestArticleModerationReview: vi.fn().mockResolvedValue(null)
 }));
+enableAutoUnmount(afterEach);
+const nativeShowModal = HTMLDialogElement.prototype.showModal;
+const nativeClose = HTMLDialogElement.prototype.close;
+beforeEach(() => {
+    HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+    HTMLDialogElement.prototype.close = function () { this.open = false; };
+});
+afterEach(() => {
+    HTMLDialogElement.prototype.showModal = nativeShowModal;
+    HTMLDialogElement.prototype.close = nativeClose;
+});
 
 const article = {
     id: 10,
@@ -19,8 +28,16 @@ const article = {
     moderatedAt: '2026-12-06 15:38:56'
 };
 
-it('keeps the reason and time inside the expandable details and submits a review', async () => {
-    const wrapper = mount(ArticleManagementStatus, { props: { article } });
+function mountStatus(current = article) {
+    return mount(ArticleManagementStatus, {
+        props: { article: current },
+        global: { stubs: { RouterLink: RouterLinkStub, Teleport: true } },
+        attachTo: document.body
+    });
+}
+
+it('opens an appeal dialog while keeping the details collapsed', async () => {
+    const wrapper = mountStatus();
     const details = wrapper.get('details');
     expect(details.element.open).toBe(false);
     expect(details.get('summary').text()).toBe('处置详情');
@@ -28,39 +45,28 @@ it('keeps the reason and time inside the expandable details and submits a review
     const appeal = wrapper.findAll('button').find(button => button.text() === '申诉原下架决定');
     expect(details.element.contains(appeal.element)).toBe(false);
     await appeal.trigger('click');
-    expect(details.element.open).toBe(true);
-    expect(details.text()).toContain('需要核对出处');
-    await details.get('textarea').setValue('已提供原始出处');
-    await details.get('form').trigger('submit');
+    expect(details.element.open).toBe(false);
+    const dialog = wrapper.get('dialog[open]');
+    expect(dialog.text()).toContain('需要核对出处');
+    await dialog.get('textarea').setValue('已提供原始出处');
+    await dialog.get('form').trigger('submit');
     await flushPromises();
     expect(requestArticleModerationReview).toHaveBeenCalledWith(10, 8, '已提供原始出处');
     expect(wrapper.emitted('review-requested')).toHaveLength(1);
     expect(wrapper.get('[role="status"]').text()).toBe('申诉已提交');
+    expect(wrapper.find('dialog[open]').exists()).toBe(false);
 });
 
 it('shows the pending state for an already submitted request', () => {
-    const wrapper = mount(ArticleManagementStatus, {
-        props: { article: { ...article, moderationReview: { request: '核对出处', reviewedAt: null } } }
-    });
+    const wrapper = mountStatus({ ...article, moderationReview: { request: '核对出处', reviewedAt: null } });
     expect(wrapper.text()).toContain('等待管理员复审');
     expect(wrapper.get('[role="status"]').text()).toBe('申诉处理中');
     expect(wrapper.find('button').exists()).toBe(false);
 });
 
-it('loads, edits and sends a revision through its own submission path', async () => {
-    getModerationRevisionBase.mockResolvedValue({ title: '旧标题', summary: '', content: '旧正文', contentFormat: 'MARKDOWN' });
-    const wrapper = mount(ArticleManagementStatus, { props: { article } });
-    await wrapper.findAll('button').find(button => button.text() === '修订后送审').trigger('click');
-    expect(wrapper.get('details').element.open).toBe(true);
-    await flushPromises();
-    expect(getModerationRevisionBase).toHaveBeenCalledWith(10, 8);
-    const form = wrapper.get('form');
-    await form.findAll('textarea')[1].setValue('修改后的正文');
-    await form.findAll('textarea')[2].setValue('补充出处');
-    await form.trigger('submit');
-    await flushPromises();
-    expect(submitModerationRevision).toHaveBeenCalledWith(10, 8, {
-        title: '旧标题', summary: '', content: '修改后的正文', contentFormat: 'MARKDOWN', reason: '补充出处'
-    });
-    expect(wrapper.text()).toContain('修订稿已送审');
+it('links revision to the article editor with the article and moderation IDs', () => {
+    const wrapper = mountStatus();
+    const link = wrapper.getComponent(RouterLinkStub);
+    expect(link.text()).toBe('修订后送审');
+    expect(link.props('to')).toEqual({ name: 'EditModerationRevision', params: { id: 10, moderationId: 8 } });
 });

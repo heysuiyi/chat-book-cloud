@@ -3,6 +3,7 @@
 import { flushPromises, mount } from '@vue/test-utils';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import Text from './Text.vue';
+import { getModerationRevisionBase, publishArticle, saveDraftArticle, submitModerationRevision } from '@/views/article/_domain/article.js';
 import { AGENT_RUNTIME_COMMAND } from '@/views/creator/_domain/stream-constants.js';
 
 const {
@@ -11,6 +12,7 @@ const {
     mockClearAgentDraftImport,
     mockSocketSend,
     mockSocketClose,
+    mockRoute,
     mockSetContent,
     mockEditorRef
 } = vi.hoisted(() => ({
@@ -22,6 +24,7 @@ const {
     mockClearAgentDraftImport: vi.fn(),
     mockSocketSend: vi.fn(() => true),
     mockSocketClose: vi.fn(),
+    mockRoute: { params: { id: null }, query: {} },
     mockSetContent: vi.fn(),
     mockEditorRef: {
         __v_isRef: true,
@@ -39,7 +42,7 @@ mockEditorRef.value.commands.setContent = mockSetContent;
 
 // Mocks
 vi.mock('vue-router', () => ({
-    useRoute: () => ({ params: { id: null } }),
+    useRoute: () => mockRoute,
     useRouter: () => mockRouter,
     onBeforeRouteLeave: vi.fn(),
     onBeforeRouteUpdate: vi.fn(),
@@ -70,6 +73,8 @@ vi.mock('@/utils/websocket.js', () => ({
 }));
 
 vi.mock('@/views/article/_domain/article.js', () => ({
+    getModerationRevisionBase: vi.fn(),
+    submitModerationRevision: vi.fn(),
     publishArticle: vi.fn(),
     saveDraftArticle: vi.fn(),
     uploadFile: vi.fn()
@@ -94,7 +99,7 @@ vi.mock('@tiptap/vue-3', () => ({
 }));
 
 // Mock custom components
-vi.mock('@/views/creator/components/CreativeHeader.vue', () => ({ default: { template: '<header></header>' } }));
+vi.mock('@/views/creator/components/CreativeHeader.vue', () => ({ default: { template: '<header><slot name="actions" /></header>' } }));
 vi.mock('@/views/creator/components/TiptapToolbar.vue', () => ({ default: { template: '<div></div>' } }));
 vi.mock('@/views/creator/components/EditorAiPanel.vue', () => ({ default: { template: '<div class="editor-ai-panel"></div>' } }));
 vi.mock('@/views/creator/components/PublishDialog.vue', () => ({ default: { template: '<div class="publish-dialog"></div>' } }));
@@ -104,6 +109,37 @@ vi.mock('@/views/article/_domain/tag.js', () => ({
     getHotAuthorTags: vi.fn(() => Promise.resolve([])),
     searchAuthorTags: vi.fn(() => Promise.resolve([]))
 }));
+
+it('loads a revision in the existing editor and submits it without using normal draft or publish APIs', async () => {
+    vi.clearAllMocks();
+    mockRoute.params = { id: '10', moderationId: '8' };
+    getModerationRevisionBase.mockResolvedValue({ title: '上次稿件', summary: '原摘要', content: '**原正文**', contentFormat: 'MARKDOWN' });
+    submitModerationRevision.mockResolvedValue(null);
+    const wrapper = mount(Text, { props: { revisionMode: true } });
+    try {
+        await flushPromises();
+        expect(getModerationRevisionBase).toHaveBeenCalledWith(10, 8);
+        expect(wrapper.get('.title-input').element.value).toBe('上次稿件');
+        expect(mockSetContent).toHaveBeenCalledWith(expect.stringContaining('<strong>原正文</strong>'), false);
+        expect(wrapper.find('button[aria-label="保存草稿"]').exists()).toBe(false);
+        expect(wrapper.find('button[aria-label="发布文章"]').exists()).toBe(false);
+        await wrapper.get('.title-input').setValue('修订标题');
+        await wrapper.get('button[aria-label="提交修订审核"]').trigger('click');
+        await wrapper.get('.revision-submit-form textarea').setValue('补充来源');
+        await wrapper.get('.revision-submit-form').trigger('submit');
+        await flushPromises();
+        expect(submitModerationRevision).toHaveBeenCalledExactlyOnceWith(10, 8, {
+            title: '修订标题', summary: '原摘要', content: '**原正文**', contentFormat: 'MARKDOWN', reason: '补充来源'
+        });
+        expect(mockRouter.push).toHaveBeenCalledWith({ name: 'Content' });
+        expect(mockSocketSend).not.toHaveBeenCalled();
+        expect(saveDraftArticle).not.toHaveBeenCalled();
+        expect(publishArticle).not.toHaveBeenCalled();
+    } finally {
+        wrapper.unmount();
+        mockRoute.params = { id: null };
+    }
+});
 
 describe('Text.vue Three-Column Layout', () => {
     let wrapper;

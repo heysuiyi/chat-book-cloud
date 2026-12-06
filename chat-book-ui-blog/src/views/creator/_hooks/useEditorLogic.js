@@ -3,7 +3,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { notify, confirmAction } from '@/utils/feedback.js';
 import { useEditor } from '@tiptap/vue-3';
 
-import { publishArticle, saveDraftArticle } from '@/views/article/_domain/article.js';
+import { getModerationRevisionBase, publishArticle, saveDraftArticle, submitModerationRevision } from '@/views/article/_domain/article.js';
 import { getHotAuthorTags, searchAuthorTags } from '@/views/article/_domain/tag.js';
 import { ARTICLE_TYPE_ENUM } from '@/constants';
 import SocketService, { formatWsUrl } from '@/utils/websocket.js';
@@ -23,7 +23,7 @@ import { buildArticlePayload, extractTextSummarySource, hasMeaningfulContent } f
 import { useEditorLayout } from './useEditorLayout.js';
 import { useEditorForm } from './useEditorForm.js';
 
-export function useEditorLogic() {
+export function useEditorLogic({ revisionMode = false } = {}) {
     const SPELLCHECK_STORAGE_KEY = 'chat-book-editor-spellcheck';
     const route = useRoute();
     const router = useRouter();
@@ -55,6 +55,11 @@ export function useEditorLogic() {
     const wordCount = ref(0);
 
     const articleId = ref(route.params.id ? Number(route.params.id) : null);
+    const moderationId = revisionMode ? Number(route.params.moderationId) : null;
+    const revisionLoading = ref(revisionMode);
+    const revisionLoadError = ref('');
+    const revisionSubmitError = ref('');
+    let revisionBase = null;
     const lastSavedAt = ref(null);
     const currentVersionNo = ref(null);
     const isSaving = ref(false);
@@ -76,10 +81,16 @@ export function useEditorLogic() {
         return userInfo.id || null;
     });
 
-    const statusText = computed(() => SAVE_STATE_TEXT_MAP[saveState.value] || "未保存");
+    const statusText = computed(() => {
+        if (!revisionMode) return SAVE_STATE_TEXT_MAP[saveState.value] || '未保存';
+        if (revisionLoading.value) return '正在读取修订稿';
+        if (revisionLoadError.value) return '稿件读取失败';
+        return hasUnsavedChanges.value ? '修订未提交' : '治理下架 · 修订模式';
+    });
 
     const editor = useEditor({
         content: '',
+        editable: !revisionMode,
         extensions: createRichTextExtensions({ placeholder: '请输入内容...' }),
         onUpdate: ({ editor: editorInstance }) => {
             html.value = editorInstance.getHTML();
@@ -185,6 +196,65 @@ export function useEditorLogic() {
         }
     };
 
+    const loadModerationRevision = async () => {
+        revisionLoading.value = true;
+        revisionLoadError.value = '';
+        try {
+            const base = await getModerationRevisionBase(articleId.value, moderationId);
+            title.value = base.title ?? '';
+            const summary = base.summary ?? '';
+            publishForm.value.abstractText = summary;
+            const sourceHtml = base.contentFormat === 'MARKDOWN'
+                ? buildRichTextEditorHtml(base.content ?? '', 'markdown')
+                : base.content ?? '';
+            applyEditorHtml(sourceHtml);
+            html.value = editor.value?.getHTML() ?? sourceHtml;
+            revisionBase = { ...base, title: title.value, summary, editorHtml: html.value };
+            hasUnsavedChanges.value = false;
+            editor.value?.setEditable(true);
+        } catch (error) {
+            revisionLoadError.value = error?.message || '稿件读取失败，请重试';
+        } finally {
+            revisionLoading.value = false;
+        }
+    };
+
+    const sendModerationRevision = async (reason) => {
+        if (!revisionBase || isSaving.value) return;
+        revisionSubmitError.value = '';
+        const revisionTitle = title.value.trim();
+        const summary = publishForm.value.abstractText.trim();
+        const editorHtml = editor.value?.getHTML() ?? html.value;
+        const bodyChanged = editorHtml !== revisionBase.editorHtml;
+        const content = bodyChanged ? editorHtml : revisionBase.content ?? '';
+        const contentFormat = bodyChanged ? 'HTML' : revisionBase.contentFormat;
+        if (!revisionTitle || revisionTitle.length > 48 || summary.length > 255 || !content.trim()
+            || (bodyChanged && editor.value?.isEmpty) || content.length > 1_000_000) {
+            revisionSubmitError.value = '请填写标题和正文，并检查摘要与正文长度。';
+            return;
+        }
+        if (!reason.trim() || reason.trim().length > 500) {
+            revisionSubmitError.value = '请填写修改说明，最多 500 字。';
+            return;
+        }
+        isSaving.value = true;
+        editor.value?.setEditable(false);
+        try {
+            await submitModerationRevision(articleId.value, moderationId, {
+                title: revisionTitle, summary, content, contentFormat, reason: reason.trim()
+            });
+        } catch (error) {
+            revisionSubmitError.value = error?.message || '修订稿提交失败，请重试';
+            return;
+        } finally {
+            isSaving.value = false;
+            editor.value?.setEditable(true);
+        }
+        hasUnsavedChanges.value = false;
+        notify.success('修订稿已提交审核');
+        await router.push({ name: 'Content' });
+    };
+
     const applyCommandResult = (result, message) => {
         if (!result) return;
         articleId.value = result.articleId;
@@ -212,6 +282,7 @@ export function useEditorLogic() {
     };
 
     const submitSaveDraft = async (showMessage) => {
+        if (revisionMode) return;
         if (!hasMeaningfulContent(articleId.value, title.value, html.value)) {
             isSaving.value = false;
             saveState.value = SAVE_STATE_ENUM.SAVED;
@@ -253,6 +324,7 @@ export function useEditorLogic() {
     };
 
     const submitPublish = async () => {
+        if (revisionMode) return;
         if (!hasMeaningfulContent(articleId.value, title.value, html.value)) {
             notify.warning('文章内容不能为空');
             return;
@@ -293,6 +365,7 @@ export function useEditorLogic() {
     };
 
     const queueSaveFlow = () => {
+        if (revisionMode) return;
         clearTimeout(cacheTimer.value);
         clearTimeout(autosaveTimer.value);
         hasUnsavedChanges.value = true;
@@ -430,7 +503,7 @@ export function useEditorLogic() {
 
     const handleBeforeUnload = (event) => {
         if (hasUnsavedChanges.value) {
-            if (userId.value) {
+            if (!revisionMode && userId.value) {
                 saveDraft(userId.value, articleId.value, buildCurrentPayload());
             }
             event.preventDefault();
@@ -457,14 +530,25 @@ export function useEditorLogic() {
         return false;
     };
 
-    watch(html, (newVal, oldVal) => {
-        if (!isHydrating.value && newVal !== oldVal) {
-            queueSaveFlow();
-        }
-    });
+    if (revisionMode) {
+        watch([title, html, () => publishForm.value.abstractText], () => {
+            if (!revisionBase) return;
+            hasUnsavedChanges.value = title.value !== revisionBase.title || html.value !== revisionBase.editorHtml
+                || publishForm.value.abstractText !== revisionBase.summary;
+        });
+    } else {
+        watch(html, (newVal, oldVal) => {
+            if (!isHydrating.value && newVal !== oldVal) queueSaveFlow();
+        });
+    }
 
     onMounted(async () => {
         window.addEventListener('beforeunload', handleBeforeUnload);
+        if (revisionMode) {
+            if (layoutState.isMobile) layoutState.leftOpen = false;
+            await loadModerationRevision();
+            return;
+        }
         await loadTags();
         connectArticleWebSocket();
 
@@ -531,6 +615,11 @@ export function useEditorLogic() {
         hasUnsavedChanges,
         userId,
         articleId,
+        revisionLoading,
+        revisionLoadError,
+        revisionSubmitError,
+        loadModerationRevision,
+        sendModerationRevision,
 
         setAuthorTags,
         handleAuthorTagSearch,

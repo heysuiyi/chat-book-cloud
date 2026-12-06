@@ -41,25 +41,35 @@
             </dl>
         </details>
         <UiOverlay v-if="article.moderationId" v-model="requesting" title="申诉原下架决定"
-            width="min(32rem, calc(100vw - 2rem))" destroy-on-close :close-on-click-modal="!submitting">
-            <form class="appeal-form" @submit.prevent="submitReview">
-                <p v-if="article.moderationReason">下架原因 {{ article.moderationReason }}</p>
-                <label>
-                    <span>申诉说明</span>
-                    <UiInput v-model="reason" type="textarea" :rows="4" maxlength="500" required autofocus :disabled="submitting" />
-                </label>
-                <div class="review-actions">
-                    <UiButton native-type="submit" type="primary" :disabled="!reason.trim()" :loading="submitting">提交申请</UiButton>
-                    <UiButton :disabled="submitting" @click="requesting = false">取消</UiButton>
+            width="32rem" destroy-on-close :dismissible="!submitting" :aria-busy="submitting">
+            <form :id="formId" class="appeal-form" @submit.prevent="submitReview">
+                <div v-if="article.moderationReason" class="appeal-reason">
+                    <strong>下架原因</strong>
+                    <p>{{ article.moderationReason }}</p>
                 </div>
-                <p v-if="error" role="alert">{{ error }}</p>
+                <div class="appeal-label">
+                    <label :for="`${formId}-reason`">申诉说明</label>
+                    <span>{{ reason.length }} / 500</span>
+                </div>
+                <UiInput :id="`${formId}-reason`" v-model="reason" type="textarea" :rows="5"
+                    maxlength="500" required autofocus :disabled="submitting" :aria-describedby="`${formId}-hint`"
+                    placeholder="说明你对原下架决定有异议的原因" />
+                <p :id="`${formId}-hint`" class="appeal-hint">可附上原始来源或说明所在段落，方便管理员复核。</p>
+                <p v-if="error" class="appeal-error" role="alert">{{ error }}</p>
             </form>
+            <template #footer>
+                <div class="appeal-actions">
+                    <UiButton :disabled="submitting" @click="requesting = false">取消</UiButton>
+                    <UiButton :form="formId" native-type="submit" type="primary" :disabled="!reason.trim()"
+                        :loading="submitting">{{ submitting ? '正在提交…' : '提交申诉' }}</UiButton>
+                </div>
+            </template>
         </UiOverlay>
     </div>
 </template>
 
 <script setup>
-import { computed, ref } from 'vue';
+import { computed, ref, useId } from 'vue';
 import UiButton from '@/components/ui/UiButton.vue';
 import UiInput from '@/components/ui/UiInput.vue';
 import UiOverlay from '@/components/ui/UiOverlay.vue';
@@ -75,6 +85,7 @@ const revisionPending = computed(() => !!props.article.moderationRevision && !pr
 const appealPending = computed(() => props.article.moderationReview ? !props.article.moderationReview.reviewedAt : submitted.value);
 const reason = ref('');
 const error = ref('');
+const formId = useId();
 function openAppeal() {
     error.value = '';
     requesting.value = true;
@@ -106,5 +117,13 @@ async function submitReview() {
 .management-details dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 12px; margin: 8px 0; }
 .management-details dd { margin: 0; white-space: pre-wrap; }
 .review-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
-.appeal-form p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.appeal-form { display: grid; gap: var(--space-2); }
+.appeal-reason, .appeal-error { padding: var(--space-3); border-radius: var(--border-radius-base); white-space: pre-wrap; overflow-wrap: anywhere; }
+.appeal-reason { background: var(--bg-color-base); margin-bottom: var(--space-2); }
+.appeal-reason strong { display: block; margin: 0 0 var(--space-1); }
+.appeal-label, .appeal-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.appeal-label { justify-content: space-between; font-weight: 650; }
+.appeal-label span, .appeal-hint { color: var(--text-color-secondary); font-size: var(--font-size-small); }
+.appeal-actions { justify-content: flex-end; }
+.appeal-error { background: color-mix(in srgb, var(--color-danger) 13%, var(--bg-color-white)); }
 </style>

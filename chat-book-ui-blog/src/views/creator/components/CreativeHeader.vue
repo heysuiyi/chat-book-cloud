@@ -1,6 +1,6 @@
 <template>
     <header class="workspace-toolbar">
-        <span class="workspace-toolbar-title">{{ route.name === 'AgentStudio' ? 'AI 创作' : '文章编辑' }}</span>
+        <span class="workspace-toolbar-title">{{ route.name === 'AgentStudio' ? 'AI 创作' : route.name === 'EditModerationRevision' ? '文章修订' : '文章编辑' }}</span>
         <div class="workspace-toolbar-actions"><slot name="actions" /></div>
     </header>
 </template>

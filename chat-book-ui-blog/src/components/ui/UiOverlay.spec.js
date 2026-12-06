@@ -48,7 +48,14 @@ it('only dismisses when a pointer interaction starts and ends on the backdrop', 
     dispatchPoint(dialog, 'click', 1, 1);
     expect(wrapper.emitted('update:modelValue')).toBeUndefined();
 
-    await wrapper.setProps({ closeOnClickModal: true });
+    await wrapper.setProps({ dismissible: false, closeOnClickModal: true });
+    dialog.dispatchEvent(new Event('cancel', { cancelable: true }));
+    dispatchPoint(dialog, 'pointerdown', 1, 1);
+    dispatchPoint(dialog, 'click', 1, 1);
+    expect(dialog.querySelector('button[aria-label="关闭"]').disabled).toBe(true);
+    expect(wrapper.emitted('update:modelValue')).toBeUndefined();
+
+    await wrapper.setProps({ dismissible: true });
     dispatchPoint(dialog, 'pointerdown', 1, 1);
     dispatchPoint(dialog, 'click', 1, 1);
     expect(wrapper.emitted('update:modelValue')).toEqual([[false]]);
