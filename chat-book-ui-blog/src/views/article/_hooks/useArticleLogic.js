@@ -1,4 +1,4 @@
-import { onScopeDispose, ref } from 'vue';
+import { computed, onScopeDispose, ref } from 'vue';
 import { notify } from '@/utils/feedback.js';
 import { queryArticle } from "@/views/article/_domain/article.js";
 import { addBrowse, updateCollection, updatePraise } from "@/views/article/_domain/interaction.js";
@@ -19,7 +19,10 @@ export function useArticleLogic(articleIdRef) {
   const isSelfAuthor = ref(false);
   const authorActionLoading = ref(false);
 
-  const rightSidebarWidth = ref(SIDEBAR_CONFIG.DEFAULT_WIDTH);
+  const resizedSidebarWidth = ref(null);
+  const rightSidebarWidth = computed(() => resizedSidebarWidth.value ?? (
+    activePanel.value === PANEL_TYPE.COMMENT ? SIDEBAR_CONFIG.COMMENT_WIDTH : SIDEBAR_CONFIG.DEFAULT_WIDTH
+  ));
   const isResizing = ref(false);
 
   const loadAuthorContext = async (authorId) => {
@@ -163,7 +166,7 @@ export function useArticleLogic(articleIdRef) {
 
   const handleResize = (event) => {
     const width = resizeStartWidth + resizePointerX - event.clientX;
-    rightSidebarWidth.value = Math.min(resizeMaxWidth, Math.max(SIDEBAR_CONFIG.MIN_WIDTH, width));
+    resizedSidebarWidth.value = Math.min(resizeMaxWidth, Math.max(SIDEBAR_CONFIG.MIN_WIDTH, width));
   };
 
   const stopResize = () => {
