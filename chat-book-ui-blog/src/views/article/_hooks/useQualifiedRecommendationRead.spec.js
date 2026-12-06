@@ -16,7 +16,7 @@ afterEach(() => {
     vi.useRealTimers();
 });
 
-it('attributes one read after foreground viewing and sufficient article progress', async () => {
+it.each(['home', 'related'])('attributes one %s read after foreground viewing and sufficient progress', async surface => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'performance'] });
     let onIntersection;
     let hidden = false;
@@ -29,10 +29,10 @@ it('attributes one read after foreground viewing and sufficient article progress
     const articleId = ref('42');
     const content = ref(null);
     const readingProgress = ref(0);
-    let recommendationId = 'batch-a';
+    let recommendation = { batchId: 'batch-a', surface };
     scope = effectScope();
     scope.run(() => useQualifiedRecommendationRead({
-        articleId, content, readingProgress, getRecommendationId: () => recommendationId
+        articleId, content, readingProgress, getRecommendation: () => recommendation
     }));
 
     vi.advanceTimersByTime(15_000);
@@ -62,9 +62,9 @@ it('attributes one read after foreground viewing and sufficient article progress
     expect(reportRecommendationEvent).not.toHaveBeenCalled();
     readingProgress.value = 50;
     await nextTick();
-    expect(reportRecommendationEvent).toHaveBeenCalledExactlyOnceWith('batch-a', '42', 'QUALIFIED_READ');
+    expect(reportRecommendationEvent).toHaveBeenCalledExactlyOnceWith('batch-a', '42', 'QUALIFIED_READ', surface);
 
-    recommendationId = null;
+    recommendation = null;
     articleId.value = '43';
     await nextTick();
     vi.advanceTimersByTime(20_000);

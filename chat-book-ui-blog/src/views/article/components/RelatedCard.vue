@@ -3,6 +3,7 @@
         <h3 class="card-title c-panel-title c-panel-title--compact">相关推荐</h3>
         <ul v-if="relatedArticles.length" ref="articleList" class="activity-list" aria-label="相关推荐">
             <ArticleListCard v-for="article in relatedArticles" :key="article.id" :post="article" heading="h4"
+                :recommendation-id="recommendationId" recommendation-surface="related"
                 :data-recommended-article-id="recommendationId ? article.id : null"
                 @open-article="recordRecommendationClick(article.id)" />
         </ul>

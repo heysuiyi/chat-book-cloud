@@ -42,6 +42,11 @@ it('only reports visible related cards and their clicks against the related batc
     expect(send).not.toHaveBeenCalled();
 
     const card = wrapper.get('[data-recommended-article-id="42"]');
+    const title = card.getComponent(RouterLinkStub);
+    expect(title.props('to')).toMatchObject({
+        name: 'Article', params: { id: 42 },
+        state: { articleRecommendation: { batchId: 'related-batch', articleId: '42', surface: 'related' } }
+    });
     notify([{ target: card.element, isIntersecting: true, intersectionRatio: 0.5 }]);
     vi.advanceTimersByTime(999);
     expect(send).not.toHaveBeenCalled();
@@ -72,6 +77,7 @@ it('ignores an older source response and still renders lists without a tracking 
     await flushPromises();
     expect(wrapper.text()).toContain('Current source article');
     expect(wrapper.text()).not.toContain('Stale source article');
+    expect(wrapper.getComponent(RouterLinkStub).props('to').state).toBeUndefined();
     await wrapper.get('.row-title a').trigger('click');
     expect(send).not.toHaveBeenCalled();
 });

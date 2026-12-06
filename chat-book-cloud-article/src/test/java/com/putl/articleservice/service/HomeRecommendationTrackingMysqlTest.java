@@ -101,14 +101,17 @@ class HomeRecommendationTrackingMysqlTest {
                 WHERE recommendation_id = ? AND article_id = ?
                 """, Timestamp.valueOf(lookback.minusDays(1)), otherBatch.toString(), 17);
             tracking.recordEvent(relatedBatch, 17, IMPRESSION);
+            tracking.recordEvent(relatedBatch, 42, QUALIFIED_READ);
             tracking.recordEvent(relatedBatch, 42, CLICK);
             tracking.recordEvent(relatedBatch, 99, IMPRESSION);
             tracking.recordEvent(relatedBatch, 99, CLICK);
             tracking.recordEvent(relatedBatch, 99, QUALIFIED_READ);
-            assertThat(item(db, relatedBatch, 99)).containsEntry("surface", "RELATED_ARTICLE")
+            var relatedRead = item(db, relatedBatch, 99);
+            assertThat(relatedRead).containsEntry("surface", "RELATED_ARTICLE")
                     .containsEntry("source_article_id", 50).containsEntry("explanation", "TOPIC_AND_TASK")
-                    .containsEntry("page_no", 1).containsEntry("page_position", 3)
-                    .containsEntry("qualified_read_at", null);
+                    .containsEntry("page_no", 1).containsEntry("page_position", 3);
+            assertThat(relatedRead.get("qualified_read_at")).isNotNull();
+            assertThat(item(db, batch, 42).get("qualified_read_at")).isNull();
             assertThat(mapper.countVisibleImpressions(List.of(17, 42, 99), lookback))
                     .containsExactly(new ArticleImpressions(17, 1L));
 
@@ -119,6 +122,11 @@ class HomeRecommendationTrackingMysqlTest {
                     .containsExactly("NONE", "TOPIC", "TOPIC_AND_TASK");
             assertThat(explanations).extracting(row -> row.get("visible_items")).containsExactly(1L, 0L, 1L);
             assertThat(explanations).extracting(row -> row.get("visible_and_clicked")).containsExactly(0L, 0L, 1L);
+            assertThat(explanations).extracting(row -> row.get("clicked_and_read")).containsExactly(0L, 1L, 1L);
+            assertThat(explanations).extracting(row -> row.get("click_to_read_pct"))
+                    .containsExactly(null, new java.math.BigDecimal("100.00"), new java.math.BigDecimal("100.00"));
+            assertThat(explanations).extracting(row -> row.get("visible_to_read_pct"))
+                    .containsExactly(new java.math.BigDecimal("0.00"), null, new java.math.BigDecimal("100.00"));
 
             var firstEvent = Timestamp.valueOf("2026-01-01 12:00:00");
             db.update("""
@@ -131,7 +139,9 @@ class HomeRecommendationTrackingMysqlTest {
             tracking.recordEvent(batch, 99, CLICK);
             tracking.recordEvent(batch, 17, QUALIFIED_READ);
             tracking.recordEvent(batch, 99, QUALIFIED_READ);
+            tracking.recordEvent(relatedBatch, 99, QUALIFIED_READ);
             assertThat(item(db, batch, 17)).isEqualTo(beforeRetry);
+            assertThat(item(db, relatedBatch, 99)).isEqualTo(relatedRead);
             assertThat(item(db, otherBatch, 17).get("clicked_at")).isNull();
             assertThat(item(db, otherBatch, 17).get("qualified_read_at")).isNull();
             assertThat(db.queryForObject("""

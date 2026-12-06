@@ -62,6 +62,7 @@ const props = defineProps({
     post: { type: Object, required: true },
     to: [String, Object],
     recommendationId: String,
+    recommendationSurface: { type: String, default: 'home' },
     titleLinkOnly: Boolean,
     heading: { type: String, default: 'h2' },
     detailed: Boolean,
@@ -76,7 +77,13 @@ const destination = computed(() => props.to ?? (props.post.id != null
     ? {
         name: 'Article',
         params: { id: props.post.id },
-        state: props.recommendationId ? { homeRecommendationId: props.recommendationId } : undefined
+        state: props.recommendationId ? {
+            articleRecommendation: {
+                batchId: props.recommendationId,
+                articleId: String(props.post.id),
+                surface: props.recommendationSurface
+            }
+        } : undefined
     }
     : null));
 const postBoard = computed(() => boardForCategory(props.post.category));

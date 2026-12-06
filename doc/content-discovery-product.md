@@ -77,3 +77,9 @@ Reddit 在推荐内容旁提供匹配依据，TikTok 把技术信号转换为读
 详情页单独统计相关推荐的已返回、实际曝光和点击，按「无说明」「共同主题」「主题和用途」分组。快速点击单独留痕。用曝光后的点击率观察用户选择，并同时检查各组的曝光规模。说明分组随内容和位置变化，组间差异只能作为观察线索，因果验证需要后续实验。
 
 YouTube 在首页和接下来播放位置使用可见性门槛，Google Analytics 分开记录列表展示与选择，同时保留列表及位置。ChatBook 沿用首页的可见性口径，给详情页的每个批次增加来源文章和说明级别。 [YouTube 曝光](https://support.google.com/youtube/answer/9314486) · [Google Analytics 列表与选择](https://developers.google.com/analytics/devguides/collection/ga4/ecommerce#select_list_items)
+
+## 第 11 轮 · 相关推荐的有效阅读
+
+读者在同一标签页从相关推荐打开文章后，正文在前台视口内累计达到 10 秒且进度达到 50% 时，记为一次有效阅读。按说明级别同时查看每百次点击和每百次曝光带来的有效阅读。前者观察点击后的阅读，后者需要同一次推荐同时有曝光、点击和有效阅读。快速点击后认真阅读可以进入点击口径。
+
+YouTube 把建议视频列为单独来源，并追踪曝光如何转化为观看时长。Google Analytics 在页面处于前台时统计参与时长。ChatBook 保留首页与相关推荐各自的归因，沿用图文的时长和进度门槛。说明级别只用于观察转化差异，调整排序前还需要比较相同位置和相近内容的样本。 [YouTube 覆盖与来源报告](https://support.google.com/youtube/answer/9314355) · [Google Analytics 参与时长](https://support.google.com/analytics/answer/11109416)

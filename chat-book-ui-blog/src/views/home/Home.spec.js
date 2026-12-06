@@ -143,7 +143,11 @@ it('reports foreground visibility and title clicks against the returned recommen
     await wrapper.get('[data-recommended-article-id="42"] a[href="/article/42"]').trigger('click');
     await flushPromises();
     expect(router.currentRoute.value.name).toBe('Article');
-    expect(router.options.history.state.homeRecommendationId).toBe('dfe351dc-340f-47fc-8ef1-b159b0ac9424');
+    expect(router.options.history.state.articleRecommendation).toEqual({
+        batchId: 'dfe351dc-340f-47fc-8ef1-b159b0ac9424',
+        articleId: '42',
+        surface: 'home'
+    });
     expect(send).toHaveBeenCalledTimes(2);
     expect(send.mock.calls.map(([, options]) => Object.fromEntries(options.body))).toEqual([
         { recommendationId: 'dfe351dc-340f-47fc-8ef1-b159b0ac9424', articleId: '17', event: 'IMPRESSION' },

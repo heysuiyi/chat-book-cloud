@@ -170,7 +170,13 @@ useQualifiedRecommendationRead({
     articleId,
     content: readableContent,
     readingProgress,
-    getRecommendationId: () => router.options.history.state.homeRecommendationId
+    getRecommendation: (id) => {
+        const { articleRecommendation, homeRecommendationId } = router.options.history.state;
+        if (articleRecommendation) {
+            return articleRecommendation.articleId === id ? articleRecommendation : null;
+        }
+        return homeRecommendationId ? { batchId: homeRecommendationId, surface: 'home' } : null;
+    }
 });
 let layoutObserver;
 

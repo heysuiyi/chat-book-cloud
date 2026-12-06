@@ -4,10 +4,12 @@ import { reportRecommendationEvent } from '../_domain/homeRecommendation.js';
 const REQUIRED_PROGRESS = 50;
 const REQUIRED_VISIBLE_MS = 10_000;
 
-export function useQualifiedRecommendationRead({ articleId, content, readingProgress, getRecommendationId }) {
+export function useQualifiedRecommendationRead({ articleId, content, readingProgress, getRecommendation }) {
     watch([articleId, content], ([id, body], _, onCleanup) => {
-        const batchId = getRecommendationId();
-        if (!id || !body || !batchId || typeof IntersectionObserver === 'undefined') return;
+        if (!id || !body || typeof IntersectionObserver === 'undefined') return;
+        const recommendation = getRecommendation(id);
+        if (!recommendation?.batchId) return;
+        const { batchId, surface } = recommendation;
 
         let bodyVisible = false;
         let visibleSince = null;
@@ -23,7 +25,7 @@ export function useQualifiedRecommendationRead({ articleId, content, readingProg
                 || foregroundTime() < REQUIRED_VISIBLE_MS) return;
 
             stopTracking();
-            reportRecommendationEvent(batchId, id, 'QUALIFIED_READ');
+            reportRecommendationEvent(batchId, id, 'QUALIFIED_READ', surface);
         }
 
         function updateForegroundTiming() {

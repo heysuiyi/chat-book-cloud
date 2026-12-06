@@ -110,6 +110,10 @@ class HomeRecommendationControllerTest {
                         .param("articleId", "44").param("event", "CLICK"))
                 .andExpect(status().isOk());
         verify(trackingRows).recordClick(batchId.getValue(), 44);
+        mvc.perform(post("/article/relatedRecommendationEvent").param("recommendationId", batchId.getValue())
+                        .param("articleId", "44").param("event", "QUALIFIED_READ"))
+                .andExpect(status().isOk());
+        verify(trackingRows).recordQualifiedRead(batchId.getValue(), 44);
     }
 
     private void recordEvent(String batchId, String event) throws Exception {
