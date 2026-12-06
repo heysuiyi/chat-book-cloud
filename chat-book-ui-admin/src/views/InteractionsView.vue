@@ -42,7 +42,7 @@
     </WorkspaceFilters>
 
     <p v-if="message" class="form-message success" role="status">{{ message }}</p>
-    <p v-if="reviewPage && errorMessage" class="form-message error" role="alert">{{ errorMessage }}</p>
+    <p v-if="actionError" class="form-message error" role="alert">{{ actionError }}</p>
 
     <section v-if="reviewPage" class="panel" aria-labelledby="comment-results">
       <div class="moderation-results">
@@ -130,10 +130,10 @@
       />
     </section>
     <RequestStatePanel
-      v-else-if="errorMessage"
+      v-else-if="loadError"
       state="error"
       title="评论列表加载失败"
-      :description="errorMessage"
+      :description="loadError"
       @retry="loadReviews"
     />
     <RequestStatePanel v-else state="loading" title="正在读取评论…" />
@@ -141,7 +141,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { onScopeDispose, ref, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import PaginationControls from "@/components/shared/PaginationControls.vue";
 import WorkspaceFilters from "@/components/shared/WorkspaceFilters.vue";
@@ -177,17 +177,18 @@ const reviewPage = ref<PaginatedResult<InteractionReview> | null>(null);
 const stats = ref<InteractionReviewStats | null>(null);
 const submitting = ref(false);
 const message = ref("");
-const errorMessage = ref("");
+const actionError = ref("");
+const loadError = ref("");
 const filter = ref({
   keyword: "",
-  status: null as number | null,
   articleIdInput: "",
   userIdInput: "",
 });
 
-function parsePositiveInt(value: unknown, fallback: number) {
+function parsePage(value: unknown) {
+  if (typeof value !== "string" || !/^\d+$/.test(value)) return 1;
   const parsed = Number(value);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+  return Number.isSafeInteger(parsed) && parsed > 0 && parsed <= 2_147_483_647 ? parsed : 1;
 }
 
 function parseStatus(value: unknown) {
@@ -196,53 +197,61 @@ function parseStatus(value: unknown) {
   return parsed === 0 || parsed === 1 || parsed === 2 ? parsed : null;
 }
 
-function syncFilterFromRoute() {
-  filter.value = {
-    keyword: typeof route.query.keyword === "string" ? route.query.keyword : "",
-    status: parseStatus(route.query.status),
-    articleIdInput: typeof route.query.articleId === "string" ? route.query.articleId : "",
-    userIdInput: typeof route.query.userId === "string" ? route.query.userId : "",
-  };
+function queryText(value: unknown) {
+  return typeof value === "string" ? value : "";
 }
 
-const page = computed(() => parsePositiveInt(route.query.page, 1));
-
-function buildQuery(nextPage = page.value) {
+function pageLocation(nextPage: number) {
   return {
-    ...(nextPage > 1 ? { page: String(nextPage) } : {}),
-    ...(filter.value.keyword ? { keyword: filter.value.keyword } : {}),
-    ...(filter.value.status != null ? { status: String(filter.value.status) } : {}),
-    ...(filter.value.articleIdInput ? { articleId: filter.value.articleIdInput } : {}),
-    ...(filter.value.userIdInput ? { userId: filter.value.userIdInput } : {}),
+    path: "/interactions",
+    query: { ...route.query, page: nextPage > 1 ? String(nextPage) : undefined },
   };
 }
 
-let requestId = 0;
+let activeRead: AbortController | undefined;
+let disposed = false;
+onScopeDispose(() => {
+  disposed = true;
+  activeRead?.abort();
+});
 
 async function loadReviews() {
-  const request = ++requestId;
+  activeRead?.abort();
+  const controller = new AbortController();
+  activeRead = controller;
+  const { signal } = controller;
+  const query = route.query;
+  const page = parsePage(query.page);
+  reviewPage.value = null;
+  loadError.value = "";
+  stats.value = null;
+
+  void getInteractionReviewStats(signal).then(
+    (result) => {
+      if (!signal.aborted) stats.value = result;
+    },
+    () => {},
+  );
+
   try {
-    errorMessage.value = "";
-    const statsRequest = getInteractionReviewStats().catch(() => null);
     const pageResult = await getInteractionReviewsPage({
-      page: page.value,
+      page,
       size: 10,
-      keyword: filter.value.keyword || undefined,
-      status: filter.value.status,
-      articleId: filter.value.articleIdInput ? Number(filter.value.articleIdInput) : undefined,
-      userId: filter.value.userIdInput ? Number(filter.value.userIdInput) : undefined,
-    });
+      keyword: queryText(query.keyword),
+      status: parseStatus(query.status),
+      articleId: queryText(query.articleId) ? Number(query.articleId) : undefined,
+      userId: queryText(query.userId) ? Number(query.userId) : undefined,
+    }, signal);
 
-    if (request !== requestId) return;
-    reviewPage.value = pageResult;
-    void statsRequest.then((result) => { if (request === requestId) stats.value = result; });
-
-    if (reviewPage.value.list.length === 0 && reviewPage.value.total > 0 && page.value > 1) {
-      router.replace({ path: "/interactions", query: buildQuery(page.value - 1) });
+    if (signal.aborted) return;
+    if (page > pageResult.totalPages) {
+      await router.replace(pageLocation(pageResult.totalPages));
+      return;
     }
+    reviewPage.value = pageResult;
   } catch (error) {
-    if (request !== requestId) return;
-    errorMessage.value =
+    if (signal.aborted) return;
+    loadError.value =
       error instanceof BrowserApiError
         ? error.message
         : "评论列表读取失败，请确认网关地址和管理员接口是否可访问。";
@@ -250,32 +259,43 @@ async function loadReviews() {
 }
 
 function applyFilters() {
-  router.push({ path: "/interactions", query: buildQuery(1) });
+  const { keyword, articleIdInput, userIdInput } = filter.value;
+  void router.push({
+    path: "/interactions",
+    query: {
+      status: route.query.status,
+      keyword: keyword.trim() || undefined,
+      articleId: articleIdInput || undefined,
+      userId: userIdInput || undefined,
+    },
+  });
 }
 
 function resetFilters() {
-  filter.value = { keyword: "", status: null, articleIdInput: "", userIdInput: "" };
+  filter.value = { keyword: "", articleIdInput: "", userIdInput: "" };
   router.push({ path: "/interactions", query: {} });
 }
 
 function handlePageChange(nextPage: number) {
-  router.push({ path: "/interactions", query: buildQuery(nextPage) });
+  void router.push(pageLocation(nextPage));
 }
 
 async function runAction(fn: (id: number) => Promise<void>, id: number, label: string) {
+  if (submitting.value || disposed || !reviewPage.value?.list.some((review) => review.id === id)) return;
+  submitting.value = true;
+  actionError.value = "";
+  message.value = "";
   try {
-    submitting.value = true;
-    errorMessage.value = "";
     await fn(id);
+    if (disposed || route.path !== "/interactions") return;
     message.value = `评论 #${id}${label}成功。`;
     await loadReviews();
   } catch (error) {
-    errorMessage.value = error instanceof BrowserApiError ? error.message : "评论治理操作失败，请稍后重试。";
+    if (!disposed) {
+      actionError.value = error instanceof BrowserApiError ? error.message : "评论治理操作失败，请稍后重试。";
+    }
   } finally {
     submitting.value = false;
-    setTimeout(() => {
-      message.value = "";
-    }, 3000);
   }
 }
 
@@ -319,10 +339,15 @@ async function handleDelete(id: number) {
 }
 
 watch(
-  () => route.fullPath,
+  () => route.query,
   () => {
-    reviewPage.value = null;
-    syncFilterFromRoute();
+    if (route.path !== "/interactions") return;
+    actionError.value = "";
+    filter.value = {
+      keyword: queryText(route.query.keyword),
+      articleIdInput: queryText(route.query.articleId),
+      userIdInput: queryText(route.query.userId),
+    };
     void loadReviews();
   },
   { immediate: true }

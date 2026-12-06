@@ -409,8 +409,8 @@ export function getSitePageViewStats(days: 7 | 30, signal: AbortSignal) {
   return requestBrowser<SitePageViewStats>(`/interaction/admin/page-view/stats?days=${days}`, { signal });
 }
 
-export async function getInteractionReviewStats(): Promise<InteractionReviewStats> {
-  const result = await requestBrowser<BackendInteractionReviewStats>("/interaction/admin/review/stats", { method: "GET" });
+export async function getInteractionReviewStats(signal?: AbortSignal): Promise<InteractionReviewStats> {
+  const result = await requestBrowser<BackendInteractionReviewStats>("/interaction/admin/review/stats", { method: "GET", signal });
   return mapInteractionReviewStats(result);
 }
 
@@ -705,7 +705,7 @@ export async function getInteractionReviewsPage(params?: {
   status?: number | null;
   startTime?: string | null;
   endTime?: string | null;
-}): Promise<PaginatedResult<InteractionReview>> {
+}, signal?: AbortSignal): Promise<PaginatedResult<InteractionReview>> {
   const page = params?.page ?? 1;
   const size = params?.size ?? 10;
   const searchParams = new URLSearchParams();
@@ -720,7 +720,7 @@ export async function getInteractionReviewsPage(params?: {
 
   const result = await requestBrowser<InteractionReviewPage>(
     `/interaction/admin/review/page?${searchParams.toString()}`,
-    { method: "GET" }
+    { method: "GET", signal }
   );
 
   const pageNo = toNumber(result.current) || 1;
