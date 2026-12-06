@@ -1,52 +1,54 @@
 <template>
   <section class="page-shell">
-    <WorkspaceFilters aria-label="操作记录筛选">
+    <WorkspaceFilters aria-label="操作记录查询">
       <div class="panel-header">
         <div>
           <h2>筛选记录</h2>
         </div>
       </div>
-      <div class="toolbar-grid">
-        <label class="field">
-          <span>动作</span>
-          <select v-model="filter.action">
-            <option :value="null">全部动作</option>
-            <option value="USER_ROLE_CHANGE">角色调整</option>
-            <option value="USER_DISABLE">禁用账号</option>
-            <option value="USER_ENABLE">恢复账号</option>
-          </select>
-        </label>
-        <label class="field">
-          <span>对象类型</span>
-          <select v-model="filter.targetType">
-            <option :value="null">全部对象</option>
-            <option value="USER">用户</option>
-            <option value="ARTICLE">文章</option>
-            <option value="REVIEW">评论</option>
-            <option value="TAG">标签</option>
-          </select>
-        </label>
-        <label class="field">
-          <span>对象 ID</span>
-          <input v-model="filter.targetIdInput" placeholder="输入对象 ID" type="number" @keydown.enter="applyFilters" />
-        </label>
-        <label class="field">
-          <span>操作人 ID</span>
-          <input v-model="filter.operatorIdInput" placeholder="输入操作人 ID" type="number" @keydown.enter="applyFilters" />
-        </label>
-        <label class="field">
-          <span>开始时间</span>
-          <input v-model="filter.startTime" type="datetime-local" />
-        </label>
-        <label class="field">
-          <span>结束时间</span>
-          <input v-model="filter.endTime" type="datetime-local" />
-        </label>
-      </div>
-      <div class="inline-actions">
-        <button class="panel-action-button primary" type="button" @click="applyFilters">搜索</button>
-        <button class="panel-action-button" type="button" @click="resetFilters">重置</button>
-      </div>
+      <form class="workspace-filter-form" role="search" aria-label="筛选操作记录" @submit.prevent="applyFilters">
+        <div class="toolbar-grid">
+          <label class="field">
+            <span>动作</span>
+            <select v-model="filter.action">
+              <option :value="null">全部动作</option>
+              <option value="USER_ROLE_CHANGE">角色调整</option>
+              <option value="USER_DISABLE">禁用账号</option>
+              <option value="USER_ENABLE">恢复账号</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>对象类型</span>
+            <select v-model="filter.targetType">
+              <option :value="null">全部对象</option>
+              <option value="USER">用户</option>
+              <option value="ARTICLE">文章</option>
+              <option value="REVIEW">评论</option>
+              <option value="TAG">标签</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>对象 ID</span>
+            <input v-model="filter.targetIdInput" placeholder="输入对象 ID" type="number" />
+          </label>
+          <label class="field">
+            <span>操作人 ID</span>
+            <input v-model="filter.operatorIdInput" placeholder="输入操作人 ID" type="number" />
+          </label>
+          <label class="field">
+            <span>开始时间</span>
+            <input v-model="filter.startTime" type="datetime-local" />
+          </label>
+          <label class="field">
+            <span>结束时间</span>
+            <input v-model="filter.endTime" type="datetime-local" />
+          </label>
+        </div>
+        <div class="inline-actions">
+          <button class="panel-action-button primary" type="submit">搜索</button>
+          <button class="panel-action-button" type="button" @click="resetFilters">重置</button>
+        </div>
+      </form>
     </WorkspaceFilters>
 
     <template v-if="logPage">
@@ -124,7 +126,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import AdminTableRegion from "@/components/shared/AdminTableRegion.vue";
 import PaginationControls from "@/components/shared/PaginationControls.vue";
@@ -205,11 +207,16 @@ function buildQuery(nextPage = page.value) {
   };
 }
 
+let requestId = 0;
+onBeforeUnmount(() => { requestId++; });
+
 async function loadLogs() {
+  const request = ++requestId;
+  const requestedPage = page.value;
   try {
     errorMessage.value = "";
-    logPage.value = await getAdminOperationLogsPage({
-      page: page.value,
+    const result = await getAdminOperationLogsPage({
+      page: requestedPage,
       size: 20,
       action: filter.value.action,
       targetType: filter.value.targetType,
@@ -219,10 +226,16 @@ async function loadLogs() {
       endTime: toApiDateTime(filter.value.endTime),
     });
 
-    if (logPage.value.list.length === 0 && logPage.value.total > 0 && page.value > 1) {
-      router.replace({ path: "/users/audit", query: buildQuery(page.value - 1) });
+    if (request !== requestId) return;
+    logPage.value = result;
+    if (result.list.length === 0 && result.total > 0 && requestedPage > 1) {
+      void router.replace({
+        path: "/users/audit",
+        query: { ...route.query, page: requestedPage === 2 ? undefined : String(requestedPage - 1) },
+      });
     }
   } catch (error) {
+    if (request !== requestId) return;
     errorMessage.value =
       error instanceof BrowserApiError
         ? error.message
@@ -231,7 +244,9 @@ async function loadLogs() {
 }
 
 function applyFilters() {
-  router.push({ path: "/users/audit", query: buildQuery(1) });
+  const location = { path: "/users/audit", query: buildQuery(1) };
+  if (router.resolve(location).fullPath === route.fullPath) void loadLogs();
+  else void router.push(location);
 }
 
 function resetFilters() {

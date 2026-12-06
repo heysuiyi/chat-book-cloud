@@ -1,40 +1,42 @@
 <template>
   <section class="page-shell">
-    <WorkspaceFilters aria-label="账号筛选">
+    <WorkspaceFilters aria-label="账号查询">
       <div class="panel-header">
         <div>
           <h2>筛选账号</h2>
         </div>
         <div class="inline-actions">
-          <button class="panel-action-button" type="button" @click="goToAuditView">查看操作审计</button>
+          <RouterLink class="panel-action-button" to="/users/audit">查看操作审计</RouterLink>
         </div>
       </div>
-      <div class="toolbar-grid">
-        <label class="field">
-          <span>关键词</span>
-          <input v-model="filter.keyword" placeholder="搜索用户名或邮箱" @keydown.enter="applyFilters" />
-        </label>
-        <label class="field">
-          <span>角色</span>
-          <select v-model="filter.role">
-            <option :value="null">全部角色</option>
-            <option value="USER">普通用户</option>
-            <option value="ADMIN">管理员</option>
-          </select>
-        </label>
-        <label class="field">
-          <span>账号状态</span>
-          <select v-model="filter.status">
-            <option :value="null">全部状态</option>
-            <option :value="0">正常</option>
-            <option :value="1">已禁用</option>
-          </select>
-        </label>
-      </div>
-      <div class="inline-actions">
-        <button class="panel-action-button primary" type="button" @click="applyFilters">搜索</button>
-        <button class="panel-action-button" type="button" @click="resetFilters">重置</button>
-      </div>
+      <form class="workspace-filter-form" role="search" aria-label="筛选账号" @submit.prevent="applyFilters">
+        <div class="toolbar-grid">
+          <label class="field">
+            <span>关键词</span>
+            <input v-model="filter.keyword" placeholder="搜索用户名或邮箱" />
+          </label>
+          <label class="field">
+            <span>角色</span>
+            <select v-model="filter.role">
+              <option :value="null">全部角色</option>
+              <option value="USER">普通用户</option>
+              <option value="ADMIN">管理员</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>账号状态</span>
+            <select v-model="filter.status">
+              <option :value="null">全部状态</option>
+              <option :value="0">正常</option>
+              <option :value="1">已禁用</option>
+            </select>
+          </label>
+        </div>
+        <div class="inline-actions">
+          <button class="panel-action-button primary" type="submit">搜索</button>
+          <button class="panel-action-button" type="button" @click="resetFilters">重置</button>
+        </div>
+      </form>
     </WorkspaceFilters>
 
     <template v-if="userPage">
@@ -173,7 +175,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import AdminFormDialog from "@/components/shared/AdminFormDialog.vue";
 import AdminTableRegion from "@/components/shared/AdminTableRegion.vue";
@@ -242,21 +244,32 @@ function buildQuery(nextPage = page.value) {
   };
 }
 
+let requestId = 0;
+onBeforeUnmount(() => { requestId++; });
+
 async function loadUsers() {
+  const request = ++requestId;
+  const requestedPage = page.value;
   try {
     errorMessage.value = "";
-    userPage.value = await getUsersPage({
-      page: page.value,
+    const result = await getUsersPage({
+      page: requestedPage,
       size: 20,
       keyword: filter.value.keyword.trim() || undefined,
       role: filter.value.role,
       status: filter.value.status,
     });
 
-    if (userPage.value.list.length === 0 && userPage.value.total > 0 && page.value > 1) {
-      router.replace({ path: "/users", query: buildQuery(page.value - 1) });
+    if (request !== requestId) return;
+    userPage.value = result;
+    if (result.list.length === 0 && result.total > 0 && requestedPage > 1) {
+      void router.replace({
+        path: "/users",
+        query: { ...route.query, page: requestedPage === 2 ? undefined : String(requestedPage - 1) },
+      });
     }
   } catch (error) {
+    if (request !== requestId) return;
     errorMessage.value =
       error instanceof BrowserApiError
         ? error.message
@@ -265,7 +278,9 @@ async function loadUsers() {
 }
 
 function applyFilters() {
-  router.push({ path: "/users", query: buildQuery(1) });
+  const location = { path: "/users", query: buildQuery(1) };
+  if (router.resolve(location).fullPath === route.fullPath) void loadUsers();
+  else void router.push(location);
 }
 
 function resetFilters() {
@@ -275,10 +290,6 @@ function resetFilters() {
 
 function handlePageChange(nextPage: number) {
   router.push({ path: "/users", query: buildQuery(nextPage) });
-}
-
-function goToAuditView() {
-  router.push("/users/audit");
 }
 
 async function runUserAction(fn: (userId: number) => Promise<void>, user: AdminUser, label: string) {

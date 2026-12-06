@@ -19,6 +19,8 @@
 
 后台的文章、用户、操作记录、模型用量及模型目录表格共用 [AdminTableRegion](../chat-book-ui-admin/src/components/shared/AdminTableRegion.vue)。页面传入表格名称并保留原生表格标签和列标题。当表格在横向或纵向溢出时，滚动容器进入 Tab 顺序，并向屏幕阅读器提供对应的方向键操作说明。模型目录表头、交替行、悬停和选中行沿用工作区色阶。
 
+后台列表的[筛选面板](../chat-book-ui-admin/src/components/shared/WorkspaceFilters.vue)负责把筛选区放在工作区顶部。页内搜索使用带名称的原生表单，Enter 和搜索按钮走同一提交事件。账号及操作记录用路由查询参数保存已提交的条件，重复提交会刷新当前结果，连续筛选时以最近一次请求为准。
+
 [评论巡查](../chat-book-ui-admin/src/views/InteractionsView.vue)将评论正文与作者、时间和来源放在一起，状态和处理动作相邻。[模型路由总览](../chat-book-ui-admin/src/views/model-directory/ModelRouteOverview.vue)每行对照一个对外模型、默认任务和上游渠道。窄屏按同一顺序堆叠，并显示各组标签。总览沿用模型目录的可用性判定。
 
 用户端的[基础组件](../chat-book-ui-blog/src/components/ui)提供按钮、输入、弹层等原语。管理端的[共享组件](../chat-book-ui-admin/src/components/shared)提供分页、确认框和请求状态。复用时统一语义和交互，保留页面自身的文案、业务状态和事件处理。只有单一页面引用的业务组件与页面放在一起。

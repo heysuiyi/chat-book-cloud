@@ -804,7 +804,8 @@
   font-size: 0.875rem;
 }
 
-.workspace-filters {
+.workspace-filters,
+.workspace-filter-form {
   display: grid;
   gap: 12px;
 }
