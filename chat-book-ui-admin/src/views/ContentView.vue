@@ -260,7 +260,13 @@ import PaginationControls from "@/components/shared/PaginationControls.vue";
 import WorkspaceFilters from "@/components/shared/WorkspaceFilters.vue";
 import { confirmAction, confirmWithReason } from "@/composables/useConfirmDialog";
 import RequestStatePanel from "@/components/shared/RequestStatePanel.vue";
-import { articleCategoryMap, articleStatusMap, contentTypeMap } from "@/data/admin-config";
+import {
+  articleCategoryMap,
+  articleStatusMap,
+  articleVisibilityFilters,
+  articleVisibilityQuery,
+  contentTypeMap,
+} from "@/data/admin-config";
 import { parseArticleId } from "@/router/article-id";
 import {
   batchUnpublish,
@@ -286,11 +292,11 @@ const reviewing = ref<{ article: ContentArticle & { moderationId: number }; revi
 type StatusOption = { label: string; status?: string; moderated?: string; reviewPending?: string; revisionPending?: string };
 const statusOptions: StatusOption[] = [
   { label: "全部", status: undefined },
-  { label: "公开中", status: "2", moderated: "false" },
-  { label: "治理下架", moderated: "true" },
+  { label: articleVisibilityFilters.public.label, ...articleVisibilityQuery(articleVisibilityFilters.public) },
+  { label: articleVisibilityFilters.moderated.label, ...articleVisibilityQuery(articleVisibilityFilters.moderated) },
   { label: "待处理申诉", reviewPending: "true" },
   { label: "待审核修订稿", revisionPending: "true" },
-  { label: "作者已撤回", status: "3", moderated: "false" },
+  { label: articleVisibilityFilters.withdrawn.label, ...articleVisibilityQuery(articleVisibilityFilters.withdrawn) },
   { label: "待审核", status: "1" },
   { label: "草稿", status: "0" },
   { label: "已删除", status: "-1" },

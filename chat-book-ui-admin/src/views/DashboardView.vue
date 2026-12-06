@@ -138,21 +138,21 @@
 
       <section class="panel dashboard-articles" aria-labelledby="dashboard-recent">
         <div class="dashboard-panel-heading">
-          <h2 id="dashboard-recent">近期文章</h2>
-          <RouterLink class="inline-link" :to="{ path: '/articles/content', query: { status: 2 } }">
-            查看已发布 <span aria-hidden="true">→</span>
+          <h2 id="dashboard-recent">近期公开文章</h2>
+          <RouterLink class="inline-link" :to="publicArticlesLink">
+            查看公开文章 <span aria-hidden="true">→</span>
           </RouterLink>
         </div>
-        <p v-if="publishedState === 'error'" class="form-message error" role="alert">
-          暂时无法读取已发布文章。
+        <p v-if="publicState === 'error'" class="form-message error" role="alert">
+          暂时无法读取公开文章。
         </p>
-        <p v-else-if="!publishedPage" class="meta-line" role="status">正在读取已发布文章…</p>
-        <p v-else-if="!publishedPage.list.length" class="dashboard-activity-empty">
-          暂无已发布文章。
+        <p v-else-if="!publicPage" class="meta-line" role="status">正在读取公开文章…</p>
+        <p v-else-if="!publicPage.list.length" class="dashboard-activity-empty">
+          暂无公开文章。
         </p>
         <div v-else class="workspace-rows">
           <RouterLink
-            v-for="article in publishedPage.list"
+            v-for="article in publicPage.list"
             :key="article.id"
             class="workspace-row"
             :to="{ path: '/articles/content', query: { articleId: article.id } }"
@@ -202,7 +202,12 @@ import AgentRuntimePanel from "@/components/dashboard/AgentRuntimePanel.vue";
 import ModelUsagePanel from "@/components/dashboard/ModelUsagePanel.vue";
 import SitePageViewsPanel from "@/components/dashboard/SitePageViewsPanel.vue";
 import { useDashboardRequest } from "@/components/dashboard/useDashboardRequest";
-import { articleStatusMap, auditActionLabels } from "@/data/admin-config";
+import {
+  articleStatusMap,
+  articleVisibilityFilters,
+  articleVisibilityQuery,
+  auditActionLabels,
+} from "@/data/admin-config";
 import {
   getAdminOperationLogsPage,
   getAgentRuntime,
@@ -229,7 +234,19 @@ const usageDays = computed({
   },
 });
 
-const publishedRequest = useDashboardRequest(() => getContentArticlesPage({ pageSize: 3, status: 2 }));
+const publicArticlesLink = {
+  path: "/articles/content",
+  query: articleVisibilityQuery(articleVisibilityFilters.public),
+};
+const publicRequest = useDashboardRequest((signal) =>
+  getContentArticlesPage({ ...articleVisibilityFilters.public, pageSize: 3 }, signal)
+);
+const moderatedRequest = useDashboardRequest((signal) =>
+  getContentArticlesPage({ ...articleVisibilityFilters.moderated, pageSize: 1 }, signal)
+);
+const withdrawnRequest = useDashboardRequest((signal) =>
+  getContentArticlesPage({ ...articleVisibilityFilters.withdrawn, pageSize: 1 }, signal)
+);
 const draftRequest = useDashboardRequest(() => getContentArticlesPage({ pageSize: 1, status: 0 }));
 const deletedRequest = useDashboardRequest(() => getContentArticlesPage({ pageSize: 1, status: -1 }));
 const commentRequest = useDashboardRequest(getInteractionReviewStats);
@@ -242,7 +259,7 @@ const modelRequest = useDashboardRequest(() => requestModelDirectory<ModelDirect
 const trafficRequest = useDashboardRequest((signal) => getSitePageViewStats(trafficDays.value, signal));
 const usageRequest = useDashboardRequest((signal) => getModelUsage(usageDays.value, signal));
 const runtimeRequest = useDashboardRequest(getAgentRuntime);
-const { data: publishedPage, state: publishedState } = publishedRequest;
+const { data: publicPage, state: publicState } = publicRequest;
 const { data: commentStats, state: commentState } = commentRequest;
 const { data: reviewPage, state: reviewState } = reviewRequest;
 const { data: auditPage, state: auditState } = auditRequest;
@@ -251,12 +268,17 @@ const { data: modelDirectory, state: modelState } = modelRequest;
 const { data: trafficStats, state: trafficState } = trafficRequest;
 const { data: usageStats, state: usageState } = usageRequest;
 const { data: runtimeSnapshot, state: runtimeState } = runtimeRequest;
-const requests = [
-  publishedRequest,
+const articleRequests = [
+  publicRequest,
+  moderatedRequest,
+  withdrawnRequest,
   draftRequest,
   deletedRequest,
-  commentRequest,
   reviewRequest,
+];
+const requests = [
+  ...articleRequests,
+  commentRequest,
   auditRequest,
   accountRequest,
   modelRequest,
@@ -281,10 +303,10 @@ const refreshMessage = computed(() => {
 
 const metrics = computed(() => [
   {
-    label: "已发布文章",
-    count: publishedPage.value?.total,
-    failed: publishedState.value === "error",
-    to: { path: "/articles/content", query: { status: 2 } },
+    label: "公开文章",
+    count: publicPage.value?.total,
+    failed: publicState.value === "error",
+    to: publicArticlesLink,
   },
   {
     label: "待审核文章",
@@ -313,24 +335,33 @@ const modelStats = computed(() => {
 });
 
 const articleRows = computed(() => {
-  const published = publishedPage.value?.total;
+  const visible = publicPage.value?.total;
+  const moderated = moderatedRequest.data.value?.total;
+  const withdrawn = withdrawnRequest.data.value?.total;
   const draft = draftRequest.data.value?.total;
   const deleted = deletedRequest.data.value?.total;
   const pending = reviewPage.value?.total;
-  if (published == null || draft == null || deleted == null || pending == null) return [];
+  if (visible == null || moderated == null || withdrawn == null || draft == null || deleted == null || pending == null) {
+    return [];
+  }
   return [
-    { status: 2, count: published, tone: "is-primary" },
-    { status: 1, count: pending, tone: "is-warn" },
-    { status: 0, count: draft, tone: "is-muted" },
-    { status: -1, count: deleted, tone: "is-removed" },
-  ].map((row) => ({
-    ...row,
-    label: articleStatusMap[row.status],
-    to:
-      row.status === 1
-        ? { path: "/articles/review" }
-        : { path: "/articles/content", query: { status: row.status } },
-  }));
+    { label: articleVisibilityFilters.public.label, count: visible, tone: "is-primary", to: publicArticlesLink },
+    {
+      label: articleVisibilityFilters.moderated.label,
+      count: moderated,
+      tone: "is-warn",
+      to: { path: "/articles/content", query: articleVisibilityQuery(articleVisibilityFilters.moderated) },
+    },
+    {
+      label: articleVisibilityFilters.withdrawn.label,
+      count: withdrawn,
+      tone: "is-muted",
+      to: { path: "/articles/content", query: articleVisibilityQuery(articleVisibilityFilters.withdrawn) },
+    },
+    { label: articleStatusMap[1], count: pending, tone: "is-warn", to: "/articles/review" },
+    { label: articleStatusMap[0], count: draft, tone: "is-muted", to: { path: "/articles/content", query: { status: 0 } } },
+    { label: articleStatusMap[-1], count: deleted, tone: "is-removed", to: { path: "/articles/content", query: { status: -1 } } },
+  ];
 });
 const articleTotal = computed(() => articleRows.value.reduce((total, row) => total + row.count, 0));
 
@@ -352,9 +383,7 @@ const distributions = computed(() => [
     to: "/articles/content",
     rows: articleRows.value,
     total: articleTotal.value,
-    failed: [publishedRequest, draftRequest, deletedRequest, reviewRequest].some(
-      ({ state }) => state.value === "error"
-    ),
+    failed: articleRequests.some(({ state }) => state.value === "error"),
   },
   {
     label: "评论",

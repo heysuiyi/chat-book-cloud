@@ -47,6 +47,21 @@ export const articleStatusMap: Record<number, string> = {
   3: "作者已撤回",
 };
 
+type ArticleVisibilityFilter = { label: string; status?: number; moderated: boolean };
+
+export const articleVisibilityFilters = {
+  public: { label: "公开中", status: 2, moderated: false },
+  moderated: { label: "治理下架", moderated: true },
+  withdrawn: { label: articleStatusMap[3], status: 3, moderated: false },
+} satisfies Record<string, ArticleVisibilityFilter>;
+
+export function articleVisibilityQuery({ status, moderated }: ArticleVisibilityFilter) {
+  return {
+    status: status == null ? undefined : String(status),
+    moderated: String(moderated),
+  };
+}
+
 export const articleCategoryMap: Record<number, string> = {
   0: "后端",
   1: "前端",
