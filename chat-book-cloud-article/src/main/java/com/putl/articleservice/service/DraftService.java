@@ -39,6 +39,9 @@ public interface DraftService {
 
     DraftRepairRunResult finishDraftRepair(FinishDraftRepairRequest request);
 
+    DraftRepairRunResult findCompletedDraftRepair(Integer draftId, Integer userId, Integer baseVersionNo,
+                                                String operationId);
+
     DraftDetailDTO getDraftDetail(Integer draftId);
 
     /**

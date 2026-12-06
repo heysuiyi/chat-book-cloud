@@ -116,7 +116,7 @@ public class ToolApprovalService {
     }
 
     static boolean supportsReceiptRecovery(String tool) {
-        return DraftTools.PRECISE_EDIT_DRAFT.equals(tool) || PlanTools.writesPlan(tool);
+        return DraftTools.PRECISE_EDIT_DRAFT.equals(tool) || DraftTools.REPAIR_FINDING.equals(tool) || PlanTools.writesPlan(tool);
     }
 
     JsonNode recoverRunningReceipt(String userId, Integer sessionId, String id, Function<Approval, Object> lookup) {

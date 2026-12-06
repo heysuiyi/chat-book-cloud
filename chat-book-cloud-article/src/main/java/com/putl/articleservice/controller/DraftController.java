@@ -67,6 +67,13 @@ public class DraftController {
         return CommonResult.success(draftService.finishDraftRepair(request));
     }
 
+    @GetMapping("/internal/repair/completed")
+    public CommonResult<DraftRepairRunResult> findCompletedDraftRepair(@RequestParam("draftId") Integer draftId,
+            @RequestParam("userId") Integer userId, @RequestParam("baseVersionNo") Integer baseVersionNo,
+            @RequestParam("operationId") String operationId) {
+        return CommonResult.success(draftService.findCompletedDraftRepair(draftId, userId, baseVersionNo, operationId));
+    }
+
     @PostMapping("/internal/review/archive")
     public CommonResult<String> saveReview(@RequestBody SaveDraftReviewRequest request) {
         return CommonResult.success(reviewArchive.save(request));

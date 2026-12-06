@@ -38,6 +38,8 @@ public interface DraftRevisionService {
     /** 复验作者的定点修复，通过后保存待采用候选。 */
     DraftRepairResponse repairDraft(RepairDraftRequest request);
 
+    DraftRepairResponse recoverCompletedRepair(Integer draftId, Integer userId, Integer baseVersionNo, String approvalId);
+
     ArticleSummaryResponse extractSummary(ExtractSummaryRequest request);
 
     /**

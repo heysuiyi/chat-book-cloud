@@ -202,6 +202,18 @@ public class DefaultDraftRevisionService implements DraftRevisionService {
         return completedRepair(finished);
     }
 
+    @Override
+    public DraftRepairResponse recoverCompletedRepair(Integer draftId, Integer userId, Integer baseVersionNo, String approvalId) {
+        var result = articleClient.findCompletedDraftRepair(draftId, userId, baseVersionNo, UUID.fromString(approvalId).toString());
+        if (result == null || !result.isSuccess()) {
+            throw new IllegalStateException("暂时无法核对定点修复结果，请重试");
+        }
+        if (result.getData() == null) {
+            throw new IllegalArgumentException("暂未确认定点修复已完成，或候选已不是当前版本");
+        }
+        return completedRepair(result.getData());
+    }
+
     private String operationId(String suppliedId, String inputJson) {
         if (suppliedId == null) {
             return UUID.nameUUIDFromBytes(inputJson.getBytes(StandardCharsets.UTF_8)).toString();

@@ -57,6 +57,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -124,12 +125,26 @@ class WritingPersistenceMysqlTest {
                 workers.shutdownNow();
             }
             assertEquals(1, candidateCount(sql, draftId));
+            assertNull(service.findCompletedDraftRepair(draftId, 7, 2, operation));
             var adopted = new DraftVersionAdoptRequest();
             adopted.setDraftId(draftId);
             adopted.setBaseVersionNo(2);
             adopted.setVersionNo(3);
             service.adoptVersion(adopted);
-            assertEquals(new DraftRepairRunResult(finish.resultJson(), 3), service.startDraftRepair(start));
+            var completed = new DraftRepairRunResult(finish.resultJson(), 3);
+            assertEquals(completed, service.startDraftRepair(start));
+            assertEquals(completed, service.findCompletedDraftRepair(draftId, 7, 2, operation));
+            assertNull(service.findCompletedDraftRepair(draftId, 8, 2, operation));
+            assertNull(service.findCompletedDraftRepair(draftId, 7, 3, operation));
+            assertNull(service.findCompletedDraftRepair(draftId, 7, 2, UUID.randomUUID().toString()));
+
+            String unresolvedId = UUID.randomUUID().toString();
+            service.startDraftRepair(new StartDraftRepairRequest(draftId, 3, unresolvedId, "{}"));
+            var unresolved = service.finishDraftRepair(new FinishDraftRepairRequest(draftId, unresolvedId,
+                    "{\"status\":\"UNRESOLVED\"}", null));
+            service.saveEditorVersion(draftId, 7, 3, "作者另存", "", "作者编辑");
+            assertNull(service.findCompletedDraftRepair(draftId, 7, 2, operation));
+            assertEquals(unresolved, service.findCompletedDraftRepair(draftId, 7, 3, unresolvedId));
         }
     }
 

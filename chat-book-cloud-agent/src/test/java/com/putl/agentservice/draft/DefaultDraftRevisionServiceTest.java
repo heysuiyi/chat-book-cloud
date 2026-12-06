@@ -435,6 +435,8 @@ class DefaultDraftRevisionServiceTest {
         var replay = new RepairDraftRequest(11, 24, 4, request.target(), request.replacement(), request.evidence(),
                 request.evidenceFingerprint(), completed.operationId());
         assertEquals(completed, service.repairDraft(replay));
+        when(articles.findCompletedDraftRepair(24, 7, 4, completed.operationId())).thenReturn(committed);
+        assertEquals(completed, service.recoverCompletedRepair(24, 7, 4, completed.operationId()));
 
         var starts = ArgumentCaptor.forClass(StartDraftRepairRequest.class);
         verify(articles, times(3)).startDraftRepair(starts.capture());

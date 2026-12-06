@@ -78,6 +78,9 @@ public class WorkspaceToolActions {
             if (DraftTools.PRECISE_EDIT_DRAFT.equals(tool)) {
                 return recoverPreciseEdit(draft, args.draftVersion(), approvalId);
             }
+            if (DraftTools.REPAIR_FINDING.equals(tool)) {
+                return new Result(draftTools.recoverRepair(draft, args.draftVersion(), approvalId), null);
+            }
             throw new IllegalArgumentException("草稿版本已变化，请重新发起操作");
         }
 
@@ -93,7 +96,10 @@ public class WorkspaceToolActions {
         if (PlanTools.writesPlan(tool)) {
             return planTools.recoverApprovedSave(userId, sessionId, args, approvalId);
         }
-        var draft = requireApprovalDraft(DraftTools.PRECISE_EDIT_DRAFT, userId, sessionId, args);
+        var draft = requireApprovalDraft(tool, userId, sessionId, args);
+        if (DraftTools.REPAIR_FINDING.equals(tool)) {
+            return new Result(draftTools.recoverRepair(draft, args.draftVersion(), approvalId), null);
+        }
         return recoverPreciseEdit(draft, args.draftVersion(), approvalId);
     }
 

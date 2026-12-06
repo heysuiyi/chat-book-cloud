@@ -96,6 +96,11 @@ public interface ArticleClient {
     @PostMapping("/draft/internal/repair/finish")
     CommonResult<DraftRepairRunResult> finishDraftRepair(@RequestBody FinishDraftRepairRequest request);
 
+    @GetMapping("/draft/internal/repair/completed")
+    CommonResult<DraftRepairRunResult> findCompletedDraftRepair(@RequestParam("draftId") Integer draftId,
+            @RequestParam("userId") Integer userId, @RequestParam("baseVersionNo") Integer baseVersionNo,
+            @RequestParam("operationId") String operationId);
+
     @PostMapping("/draft/internal/review/archive")
     CommonResult<String> saveDraftReview(@RequestBody SaveDraftReviewRequest request);
 

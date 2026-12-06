@@ -209,6 +209,23 @@ public class DraftServiceImpl implements DraftService {
         return repairResult(run);
     }
 
+    @Override
+    @Transactional
+    public DraftRepairRunResult findCompletedDraftRepair(Integer draftId, Integer userId, Integer baseVersionNo,
+                                                        String operationId) {
+        var draft = lockDraft(draftId);
+        if (!Objects.equals(draft.getUserId(), userId)) {
+            return null;
+        }
+        var run = lockRepairRun(draftId, operationId);
+        if (run == null || run.getResultJson() == null || !Objects.equals(run.getBaseVersionNo(), baseVersionNo)) {
+            return null;
+        }
+        // 保存候选与采用是分开的。共用草稿行锁，核对候选仍是当前版本。
+        var candidate = run.getCandidateVersionNo();
+        return candidate == null || candidate.equals(draft.getCurrentVersionNo()) ? repairResult(run) : null;
+    }
+
     private ArticleDraftRepairRunDO lockRepairRun(Integer draftId, String operationId) {
         return repairRuns.selectOne(Wrappers.<ArticleDraftRepairRunDO>lambdaQuery()
                 .eq(ArticleDraftRepairRunDO::getDraftId, draftId)

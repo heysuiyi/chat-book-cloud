@@ -4,9 +4,11 @@ import com.putl.agentservice.draft.DraftRevisionService;
 import com.putl.agentservice.draft.ProjectCandidateConfirmation;
 import com.putl.agentservice.model.dto.AdoptDraftVersionRequest;
 import com.putl.agentservice.model.dto.PreciseDraftEdit;
+import com.putl.agentservice.model.dto.RepairDraftRequest;
 import com.putl.agentservice.mapper.entity.AgentSessionDO;
 import com.putl.agentservice.model.vo.AgentAssistantMessage.DraftToolCall;
 import com.putl.agentservice.model.vo.DraftOptimizeResponse;
+import com.putl.agentservice.model.vo.DraftRepairResponse;
 import com.putl.agentservice.model.vo.WritingNotebook;
 import com.putl.agentservice.enums.NotebookMode;
 import com.putl.agentservice.notebook.PlanDocumentService;
@@ -289,6 +291,32 @@ class WorkspaceToolActionsTest {
                 actions.execute(tool, "8", 12, args, null, APPROVAL_ID).modelResult());
         verify(articles).changeWorkspaceArticle(command);
         verifyNoInteractions(drafts);
+    }
+
+    @Test
+    void repairRunsUseTheApprovalIdAndRecoveryReadsWithoutRepairingOrAdoptingAgain() {
+        ownedSession();
+        when(articles.getDraftDetail(24)).thenReturn(CommonResult.success(draft(4)), CommonResult.success(draft(5)));
+        var args = JsonUtil.parseObject("""
+                {"draftId":24,"draftVersion":4,"repair":{"sessionId":12,"draftId":24,"baseVersionNo":4,"replacement":"新正文"}}
+                """, WorkspaceToolActions.Arguments.class);
+        var request = new RepairDraftRequest(12, 24, 4, null, "新正文", null, null, APPROVAL_ID);
+        var result = new DraftRepairResponse(APPROVAL_ID, 24, 4, 5, "新正文", null,
+                DraftRepairResponse.Verification.VERIFIED, null);
+        when(drafts.repairDraft(request)).thenReturn(result);
+        when(drafts.recoverCompletedRepair(24, 8, 4, APPROVAL_ID)).thenReturn(result);
+
+        var tool = DraftTools.REPAIR_FINDING;
+        assertEquals(result, actions.execute(tool, "8", 12, args, null, APPROVAL_ID).modelResult());
+        assertEquals(result, actions.recoverReceipt(tool, "8", 12, args, APPROVAL_ID).modelResult());
+        var adopt = new AdoptDraftVersionRequest();
+        adopt.setSessionId(12);
+        adopt.setDraftId(24);
+        adopt.setBaseVersionNo(4);
+        adopt.setVersionNo(5);
+        verify(drafts).repairDraft(request);
+        verify(drafts).adoptVersion(adopt);
+        verify(drafts).recoverCompletedRepair(24, 8, 4, APPROVAL_ID);
     }
 
     private AgentSessionDO ownedSession() {
