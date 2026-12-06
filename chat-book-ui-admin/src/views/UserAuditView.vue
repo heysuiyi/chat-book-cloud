@@ -11,37 +11,25 @@
           <label class="field">
             <span>动作</span>
             <select v-model="filter.action">
-              <option :value="null">全部动作</option>
-              <option value="USER_ROLE_CHANGE">角色调整</option>
-              <option value="USER_DISABLE">禁用账号</option>
-              <option value="USER_ENABLE">恢复账号</option>
+              <option value="">全部动作</option>
+              <option v-for="(label, action) in auditActionLabels" :key="action" :value="action">{{ label }}</option>
             </select>
           </label>
           <label class="field">
-            <span>对象类型</span>
-            <select v-model="filter.targetType">
-              <option :value="null">全部对象</option>
-              <option value="USER">用户</option>
-              <option value="ARTICLE">文章</option>
-              <option value="REVIEW">评论</option>
-              <option value="TAG">标签</option>
-            </select>
-          </label>
-          <label class="field">
-            <span>对象 ID</span>
-            <input v-model="filter.targetIdInput" placeholder="输入对象 ID" type="number" />
+            <span>账号 ID</span>
+            <input v-model.trim="filter.targetId" inputmode="numeric" />
           </label>
           <label class="field">
             <span>操作人 ID</span>
-            <input v-model="filter.operatorIdInput" placeholder="输入操作人 ID" type="number" />
+            <input v-model.trim="filter.operatorId" inputmode="numeric" />
           </label>
           <label class="field">
             <span>开始时间</span>
-            <input v-model="filter.startTime" type="datetime-local" />
+            <input v-model="filter.startTime" type="datetime-local" step="any" />
           </label>
           <label class="field">
             <span>结束时间</span>
-            <input v-model="filter.endTime" type="datetime-local" />
+            <input v-model="filter.endTime" type="datetime-local" step="any" />
           </label>
         </div>
         <div class="inline-actions">
@@ -49,6 +37,7 @@
           <button class="panel-action-button" type="button" @click="resetFilters">重置</button>
         </div>
       </form>
+      <p v-if="filterError" class="form-message error" role="alert">{{ filterError }}</p>
     </WorkspaceFilters>
 
     <template v-if="logPage">
@@ -58,8 +47,6 @@
             <h2>操作记录 <span class="meta-line">· {{ logPage.total }} 条</span></h2>
           </div>
         </div>
-
-        <p v-if="errorMessage" class="form-message error">{{ errorMessage }}</p>
 
         <RequestStatePanel
           v-if="logPage.list.length === 0"
@@ -74,7 +61,7 @@
                 <th scope="col">时间</th>
                 <th scope="col">操作人</th>
                 <th scope="col">动作</th>
-                <th scope="col">对象</th>
+                <th scope="col">账号</th>
                 <th scope="col">详情</th>
                 <th scope="col">IP</th>
               </tr>
@@ -92,10 +79,7 @@
                   <span class="pill pill-neutral">{{ auditActionLabels[log.action] || log.action }}</span>
                 </td>
                 <td>
-                  <div class="title-cell">
-                    <strong>{{ targetTypeMap[log.targetType] || log.targetType }}</strong>
-                    <span class="mono">ID {{ log.targetId ?? "--" }}</span>
-                  </div>
+                  <span class="mono">UID {{ log.targetId ?? "--" }}</span>
                 </td>
                 <td class="mono">{{ log.detail || "-" }}</td>
                 <td class="mono">{{ log.ip || "-" }}</td>
@@ -121,13 +105,13 @@
       state="error"
       @retry="loadLogs"
     />
-    <RequestStatePanel v-else state="loading" title="正在读取审计日志…" />
+    <RequestStatePanel v-else-if="!routeFilterError" state="loading" title="正在读取审计日志…" />
   </section>
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from "vue";
-import { useRoute, useRouter } from "vue-router";
+import { onScopeDispose, ref, watch } from "vue";
+import { useRoute, useRouter, type LocationQuery } from "vue-router";
 import AdminTableRegion from "@/components/shared/AdminTableRegion.vue";
 import PaginationControls from "@/components/shared/PaginationControls.vue";
 import WorkspaceFilters from "@/components/shared/WorkspaceFilters.vue";
@@ -136,106 +120,112 @@ import { auditActionLabels } from "@/data/admin-config";
 import { BrowserApiError, getAdminOperationLogsPage } from "@/services/admin-api";
 import type { AdminOperationLog, PaginatedResult } from "@/types/admin";
 
-const targetTypeMap: Record<string, string> = {
-  USER: "用户",
-  ARTICLE: "文章",
-  REVIEW: "评论",
-  TAG: "标签",
-};
-
-type AuditActionFilter = "USER_ROLE_CHANGE" | "USER_DISABLE" | "USER_ENABLE" | null;
-type AuditTargetTypeFilter = "USER" | "ARTICLE" | "REVIEW" | "TAG" | null;
-
 const route = useRoute();
 const router = useRouter();
 
 const logPage = ref<PaginatedResult<AdminOperationLog> | null>(null);
 const errorMessage = ref("");
-const filter = ref({
-  action: null as AuditActionFilter,
-  targetType: null as AuditTargetTypeFilter,
-  targetIdInput: "",
-  operatorIdInput: "",
-  startTime: "",
-  endTime: "",
-});
+const filterError = ref("");
+const routeFilterError = ref(false);
+const filter = ref(filtersFromQuery(route.query));
+type AuditFilters = ReturnType<typeof filtersFromQuery>;
 
-function parsePositiveInt(value: unknown, fallback: number) {
+function parsePositiveInt(value: unknown) {
+  if (typeof value !== "string" || !/^\d+$/.test(value)) return undefined;
   const parsed = Number(value);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+  return parsed > 0 && parsed <= 2_147_483_647 ? parsed : undefined;
 }
 
-function parseAction(value: unknown): AuditActionFilter {
-  return value === "USER_ROLE_CHANGE" || value === "USER_DISABLE" || value === "USER_ENABLE" ? value : null;
-}
-
-function parseTargetType(value: unknown): AuditTargetTypeFilter {
-  return value === "USER" || value === "ARTICLE" || value === "REVIEW" || value === "TAG" ? value : null;
-}
-
-function normalizeDateTime(value: unknown) {
-  return typeof value === "string" ? value : "";
-}
-
-function toApiDateTime(value: string) {
-  if (!value) return undefined;
-  return value.length === 16 ? `${value.replace("T", " ")}:00` : value.replace("T", " ");
-}
-
-function syncFilterFromRoute() {
-  filter.value = {
-    action: parseAction(route.query.action),
-    targetType: parseTargetType(route.query.targetType),
-    targetIdInput: typeof route.query.targetId === "string" ? route.query.targetId : "",
-    operatorIdInput: typeof route.query.operatorId === "string" ? route.query.operatorId : "",
-    startTime: normalizeDateTime(route.query.startTime),
-    endTime: normalizeDateTime(route.query.endTime),
-  };
-}
-
-const page = computed(() => parsePositiveInt(route.query.page, 1));
-
-function buildQuery(nextPage = page.value) {
+function filtersFromQuery(query: LocationQuery) {
+  const text = (value: unknown) => typeof value === "string" ? value : "";
   return {
-    ...(nextPage > 1 ? { page: String(nextPage) } : {}),
-    ...(filter.value.action ? { action: filter.value.action } : {}),
-    ...(filter.value.targetType ? { targetType: filter.value.targetType } : {}),
-    ...(filter.value.targetIdInput ? { targetId: filter.value.targetIdInput } : {}),
-    ...(filter.value.operatorIdInput ? { operatorId: filter.value.operatorIdInput } : {}),
-    ...(filter.value.startTime ? { startTime: filter.value.startTime } : {}),
-    ...(filter.value.endTime ? { endTime: filter.value.endTime } : {}),
+    action: text(query.action),
+    targetId: text(query.targetId),
+    operatorId: text(query.operatorId),
+    startTime: text(query.startTime),
+    endTime: text(query.endTime),
   };
 }
 
-let requestId = 0;
-onBeforeUnmount(() => { requestId++; });
+function validDateTime(value: string) {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(value)) return false;
+  const date = new Date(value + "Z");
+  return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(value);
+}
+
+function toApiDateTime(value: string, endOfMinute = false) {
+  if (!value) return "";
+  const time = value.replace("T", " ");
+  return value.length === 16 ? time + (endOfMinute ? ":59" : ":00") : time;
+}
+
+function validateFilters({ action, targetId, operatorId, startTime, endTime }: AuditFilters) {
+  if (action && !Object.prototype.hasOwnProperty.call(auditActionLabels, action)) return "请选择可查询的账号操作。";
+  if (targetId && !parsePositiveInt(targetId)) return "请输入有效的账号 ID。";
+  if (operatorId && !parsePositiveInt(operatorId)) return "请输入有效的操作人 ID。";
+  if ((startTime && !validDateTime(startTime)) || (endTime && !validDateTime(endTime))) {
+    return "请输入有效的开始时间和结束时间。";
+  }
+  if (startTime && endTime && toApiDateTime(startTime) > toApiDateTime(endTime, true)) {
+    return "结束时间应晚于或等于开始时间。";
+  }
+  return "";
+}
+
+function pageLocation(page: number) {
+  return {
+    path: "/users/audit",
+    query: { ...route.query, page: page > 1 ? String(page) : undefined },
+  };
+}
+
+let activeRead: AbortController | undefined;
+onScopeDispose(() => activeRead?.abort());
+
+function validateQuery(query: LocationQuery, filters: AuditFilters) {
+  if (query.targetType && query.targetType !== "USER") {
+    return "此页面查询账号操作记录。请重新选择筛选条件。";
+  }
+  if (Object.keys(filters).some((key) => Array.isArray(query[key]))) {
+    return "筛选地址包含重复条件，请重新搜索。";
+  }
+  return validateFilters(filters);
+}
 
 async function loadLogs() {
-  const request = ++requestId;
-  const requestedPage = page.value;
+  activeRead?.abort();
+  const controller = new AbortController();
+  activeRead = controller;
+  const { signal } = controller;
+  const query = route.query;
+  const filters = filtersFromQuery(query);
+  const requestedPage = parsePositiveInt(query.page) ?? 1;
+  logPage.value = null;
+  errorMessage.value = "";
+  filterError.value = validateQuery(query, filters);
+  routeFilterError.value = Boolean(filterError.value);
+  if (routeFilterError.value) return;
+
   try {
-    errorMessage.value = "";
     const result = await getAdminOperationLogsPage({
       page: requestedPage,
       size: 20,
-      action: filter.value.action,
-      targetType: filter.value.targetType,
-      targetId: filter.value.targetIdInput ? Number(filter.value.targetIdInput) : undefined,
-      operatorId: filter.value.operatorIdInput ? Number(filter.value.operatorIdInput) : undefined,
-      startTime: toApiDateTime(filter.value.startTime),
-      endTime: toApiDateTime(filter.value.endTime),
-    });
+      action: filters.action,
+      targetType: "USER",
+      targetId: parsePositiveInt(filters.targetId),
+      operatorId: parsePositiveInt(filters.operatorId),
+      startTime: toApiDateTime(filters.startTime),
+      endTime: toApiDateTime(filters.endTime, true),
+    }, signal);
 
-    if (request !== requestId) return;
-    logPage.value = result;
-    if (result.list.length === 0 && result.total > 0 && requestedPage > 1) {
-      void router.replace({
-        path: "/users/audit",
-        query: { ...route.query, page: requestedPage === 2 ? undefined : String(requestedPage - 1) },
-      });
+    if (signal.aborted) return;
+    if (requestedPage > result.totalPages) {
+      await router.replace(pageLocation(result.totalPages));
+      return;
     }
+    logPage.value = result;
   } catch (error) {
-    if (request !== requestId) return;
+    if (signal.aborted) return;
     errorMessage.value =
       error instanceof BrowserApiError
         ? error.message
@@ -244,31 +234,38 @@ async function loadLogs() {
 }
 
 function applyFilters() {
-  const location = { path: "/users/audit", query: buildQuery(1) };
+  filterError.value = validateFilters(filter.value);
+  if (filterError.value) return;
+  const { action, targetId, operatorId, startTime, endTime } = filter.value;
+  const location = {
+    path: "/users/audit",
+    query: {
+      action: action || undefined,
+      targetId: targetId || undefined,
+      operatorId: operatorId || undefined,
+      startTime: startTime || undefined,
+      endTime: endTime || undefined,
+    },
+  };
   if (router.resolve(location).fullPath === route.fullPath) void loadLogs();
   else void router.push(location);
 }
 
 function resetFilters() {
-  filter.value = {
-    action: null,
-    targetType: null,
-    targetIdInput: "",
-    operatorIdInput: "",
-    startTime: "",
-    endTime: "",
-  };
-  router.push({ path: "/users/audit", query: {} });
+  filter.value = filtersFromQuery({});
+  applyFilters();
 }
 
 function handlePageChange(nextPage: number) {
-  router.push({ path: "/users/audit", query: buildQuery(nextPage) });
+  void router.push(pageLocation(nextPage));
 }
 
 watch(
-  () => route.fullPath,
+  () => route.query,
   () => {
-    syncFilterFromRoute();
+    if (route.path !== "/users/audit") return;
+    filter.value = filtersFromQuery(route.query);
+    if (route.query.targetType && route.query.targetType !== "USER") filter.value.targetId = "";
     void loadLogs();
   },
   { immediate: true }

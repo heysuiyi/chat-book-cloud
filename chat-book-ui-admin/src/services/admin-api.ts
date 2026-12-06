@@ -447,7 +447,7 @@ export async function getAdminOperationLogsPage(params?: {
   operatorId?: number | null;
   startTime?: string | null;
   endTime?: string | null;
-}): Promise<PaginatedResult<AdminOperationLog>> {
+}, signal?: AbortSignal): Promise<PaginatedResult<AdminOperationLog>> {
   const page = params?.page ?? 1;
   const size = params?.size ?? 20;
   const searchParams = new URLSearchParams();
@@ -462,7 +462,7 @@ export async function getAdminOperationLogsPage(params?: {
 
   const result = await requestBrowser<BackendUserPage<BackendAdminOperationLog>>(
     `/user/admin/operation-log/page?${searchParams.toString()}`,
-    { method: "GET" }
+    { method: "GET", signal }
   );
 
   return mapAdminOperationLog(result);
