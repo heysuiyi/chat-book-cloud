@@ -113,6 +113,12 @@ const routes = [
                 meta: { requiresAuth: true, section: 'account' }
             },
             {
+                path: 'profile/topics',
+                name: 'ReaderTopics',
+                component: () => import('@/views/user/ReaderTopicSettings.vue'),
+                meta: { requiresAuth: true, section: 'account' }
+            },
+            {
                 path: 'chat',
                 name: 'Chat',
                 component: () => import('@/views/chat/Chat.vue'),

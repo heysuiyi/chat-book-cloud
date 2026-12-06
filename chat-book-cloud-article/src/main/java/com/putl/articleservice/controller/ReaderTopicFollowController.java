@@ -1,6 +1,7 @@
 package com.putl.articleservice.controller;
 
 import com.putl.articleservice.controller.vo.FollowedTopicVO;
+import com.putl.articleservice.controller.vo.ReaderTopicOptionVO;
 import com.putl.articleservice.service.ReaderTopicFollowService;
 import fun.amireux.chat.book.framework.common.context.UserContext;
 import fun.amireux.chat.book.framework.common.exceptions.AuthenticationException;
@@ -25,6 +26,11 @@ public class ReaderTopicFollowController {
     @GetMapping
     public CommonResult<List<FollowedTopicVO>> list() {
         return CommonResult.success(readerTopics.listFollowedTopics(currentReaderId()));
+    }
+
+    @GetMapping("/catalog")
+    public CommonResult<List<ReaderTopicOptionVO>> catalog() {
+        return CommonResult.success(readerTopics.listTopicOptions(currentReaderId()));
     }
 
     @PutMapping("/{topicId}")

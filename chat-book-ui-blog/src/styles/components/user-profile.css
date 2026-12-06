@@ -148,11 +148,18 @@
 }
 
 .c-user-profile__articles .ui-tabs__list [aria-selected="true"] { font-weight: 650; }
+.c-user-profile__actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0 12px;
+    margin-inline-start: auto;
+}
+
 .c-user-profile__manage {
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    margin-inline-start: auto;
     padding: 6px 0;
     color: var(--color-primary-active);
     font-size: 13px;

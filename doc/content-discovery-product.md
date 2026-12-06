@@ -113,3 +113,9 @@ YouTube 的发布接口将公开时间与上传时间区分开，Hype 在作品�
 登录读者可以关注、取消关注和查看自己已关注的系统主题。关系按目录 ID 保存，主题改名后仍保留关注。被停用或改为其他维度的主题暂时从有效关注中隐藏，恢复为启用主题后重新出现。删除主题时同步删除对应关系。
 
 Medium 允许读者管理主动关注的主题、作者和出版物。Reddit 的首页同时使用用户订阅与其他推荐信号。ChatBook 将主题关注作为读者主动声明的兴趣，复用内容模型的主题目录 ID。先提供关系与接口，读者界面和首页匹配随后接入。 [Medium 推荐偏好](https://help.medium.com/hc/en-us/articles/224488047-Refine-recommendations) · [Reddit 推荐信号](https://support.reddithelp.com/hc/en-us/articles/23511859482388-Reddit-s-Approach-to-Content-Recommendations)
+
+## 第 17 轮 · 在博客端管理主题关注
+
+登录读者可从个人主页打开「主题关注」，在一张列表中查看启用的主题、主题说明和自己的关注状态。每个主题都能直接关注或取消关注，刷新后按服务端保存的状态显示。
+
+Medium 将发现可关注主题与管理已有关注放在同一入口，Reddit 允许读者从社区页面主动加入和退出。ChatBook 的主题目录由平台统一管理，当前在个人主页提供集中入口，便于读者随时调整选择。后续首页推荐可使用同一个主题目录 ID 匹配作品。 [Medium 推荐偏好](https://help.medium.com/hc/en-us/articles/224488047-Refine-recommendations) · [Reddit 加入和退出社区](https://support.reddithelp.com/hc/en-us/articles/28621027395220-How-to-join-or-leave-a-community)

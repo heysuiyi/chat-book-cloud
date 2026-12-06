@@ -37,10 +37,13 @@
 
         <UiTabs v-model="activeTab" :tabs="tabs" class="c-user-page__container c-user-profile__container c-user-profile__articles">
             <template #actions>
-                <RouterLink v-if="activeTab === 'articles'" :to="{ name: 'Content' }" class="c-user-profile__manage">
-                    管理文章
-                    <ArrowUpRight aria-hidden="true" />
-                </RouterLink>
+                <div class="c-user-profile__actions">
+                    <RouterLink :to="{ name: 'ReaderTopics' }" class="c-user-profile__manage">主题关注</RouterLink>
+                    <RouterLink v-if="activeTab === 'articles'" :to="{ name: 'Content' }" class="c-user-profile__manage">
+                        管理文章
+                        <ArrowUpRight aria-hidden="true" />
+                    </RouterLink>
+                </div>
             </template>
             <template #articles>
                 <UiRequestState v-if="loading" state="loading" message="正在加载文章…" />

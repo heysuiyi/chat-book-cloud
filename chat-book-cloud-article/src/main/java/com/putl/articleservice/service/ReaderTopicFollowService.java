@@ -1,6 +1,7 @@
 package com.putl.articleservice.service;
 
 import com.putl.articleservice.controller.vo.FollowedTopicVO;
+import com.putl.articleservice.controller.vo.ReaderTopicOptionVO;
 import com.putl.articleservice.exception.BusinessException;
 import com.putl.articleservice.mapper.ReaderTopicFollowMapper;
 import lombok.RequiredArgsConstructor;
@@ -17,6 +18,10 @@ public class ReaderTopicFollowService {
 
     public List<FollowedTopicVO> listFollowedTopics(int userId) {
         return follows.listActive(userId);
+    }
+
+    public List<ReaderTopicOptionVO> listTopicOptions(int userId) {
+        return follows.listOptions(userId);
     }
 
     @Transactional

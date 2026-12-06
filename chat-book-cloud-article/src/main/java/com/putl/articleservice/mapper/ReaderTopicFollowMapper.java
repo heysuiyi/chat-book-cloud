@@ -1,6 +1,7 @@
 package com.putl.articleservice.mapper;
 
 import com.putl.articleservice.controller.vo.FollowedTopicVO;
+import com.putl.articleservice.controller.vo.ReaderTopicOptionVO;
 import org.apache.ibatis.annotations.Delete;
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
@@ -40,4 +41,14 @@ public interface ReaderTopicFollowMapper {
             ORDER BY follow.create_time DESC, follow.system_tag_id DESC
             """)
     List<FollowedTopicVO> listActive(@Param("userId") int userId);
+
+    @Select("""
+            SELECT topic.id, topic.name, topic.description, relation.user_id IS NOT NULL AS followed
+            FROM system_tag topic
+            LEFT JOIN article_reader_topic_follow relation
+                ON relation.system_tag_id = topic.id AND relation.user_id = #{userId}
+            WHERE topic.dimension = 'topic' AND topic.status = 'ACTIVE'
+            ORDER BY topic.sort, topic.id
+            """)
+    List<ReaderTopicOptionVO> listOptions(@Param("userId") int userId);
 }

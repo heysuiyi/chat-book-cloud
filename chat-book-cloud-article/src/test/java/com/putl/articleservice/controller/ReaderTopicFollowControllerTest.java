@@ -1,6 +1,7 @@
 package com.putl.articleservice.controller;
 
 import com.putl.articleservice.controller.vo.FollowedTopicVO;
+import com.putl.articleservice.controller.vo.ReaderTopicOptionVO;
 import com.putl.articleservice.mapper.ReaderTopicFollowMapper;
 import com.putl.articleservice.service.ReaderTopicFollowService;
 import fun.amireux.chat.book.framework.common.context.UserContext;
@@ -40,6 +41,7 @@ class ReaderTopicFollowControllerTest {
     @Test
     void requires_sign_in_to_list_follow_or_unfollow() throws Exception {
         mvc.perform(get(PATH).param("userId", "19")).andExpect(status().isUnauthorized());
+        mvc.perform(get(PATH + "/catalog").param("userId", "19")).andExpect(status().isUnauthorized());
         mvc.perform(put(PATH + "/7").param("userId", "19")).andExpect(status().isUnauthorized());
         mvc.perform(delete(PATH + "/7").param("userId", "19")).andExpect(status().isUnauthorized());
         verifyNoInteractions(follows);
@@ -50,12 +52,17 @@ class ReaderTopicFollowControllerTest {
         UserContext.setUser(UserInfo.builder().userId("23").build());
         when(follows.lockFollowableTopic(7)).thenReturn(7);
         when(follows.listActive(23)).thenReturn(List.of(new FollowedTopicVO(7, "TOPIC_REDIS", "Redis")));
+        when(follows.listOptions(23)).thenReturn(List.of(new ReaderTopicOptionVO(7, "Redis", "缓存与存储", true)));
 
         mvc.perform(put(PATH + "/7").param("userId", "19")).andExpect(status().isOk());
         mvc.perform(get(PATH).param("userId", "19"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data[0].id").value(7))
                 .andExpect(jsonPath("$.data[0].code").value("TOPIC_REDIS"));
+        mvc.perform(get(PATH + "/catalog").param("userId", "19"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].id").value(7))
+                .andExpect(jsonPath("$.data[0].followed").value(true));
         mvc.perform(delete(PATH + "/7").param("userId", "19")).andExpect(status().isOk());
         verify(follows).add(23, 7);
         verify(follows).remove(23, 7);

@@ -3,6 +3,7 @@ package com.putl.articleservice.service.impl;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.extension.spring.MybatisSqlSessionFactoryBean;
 import com.putl.articleservice.controller.vo.FollowedTopicVO;
+import com.putl.articleservice.controller.vo.ReaderTopicOptionVO;
 import com.putl.articleservice.exception.BusinessException;
 import com.putl.articleservice.mapper.ReaderTopicFollowMapper;
 import com.putl.articleservice.service.ReaderTopicFollowService;
@@ -72,9 +73,14 @@ class ReaderTopicFollowMysqlTest {
             assertThatThrownBy(() -> follows.followTopic(31, 8004)).isInstanceOf(BusinessException.class);
             assertThat(follows.listFollowedTopics(31))
                     .containsExactly(new FollowedTopicVO(8001, "TEST_FOLLOW_TOPIC", "Example topic"));
+            assertThat(follows.listTopicOptions(31)).filteredOn(topic -> topic.id() >= 8001)
+                    .containsExactly(new ReaderTopicOptionVO(8001, "Example topic", "", true));
+            assertThat(follows.listTopicOptions(33)).filteredOn(topic -> topic.id() >= 8001)
+                    .containsExactly(new ReaderTopicOptionVO(8001, "Example topic", "", false));
 
             db.update("UPDATE system_tag SET status = 'DISABLED' WHERE id = 8001");
             assertThat(follows.listFollowedTopics(31)).isEmpty();
+            assertThat(follows.listTopicOptions(31)).noneMatch(topic -> topic.id() >= 8001);
             follows.unfollowTopic(31, 8001);
             follows.unfollowTopic(31, 8001);
             db.update("UPDATE system_tag SET status = 'ACTIVE', name = 'Renamed topic' WHERE id = 8001");
