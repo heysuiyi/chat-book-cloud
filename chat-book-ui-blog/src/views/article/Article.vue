@@ -33,6 +33,7 @@
 
         <UiOverlay v-if="isCompact" v-model="showRightPanel" :title="activePanelTitle" direction="btt" size="70dvh"
             class="mobile-panel-drawer" :lock-scroll="activePanel !== PANEL_TYPE.DEFAULT"
+            :body-class="activePanel === PANEL_TYPE.COMMENT ? 'mobile-discussion-drawer-body' : undefined"
             destroy-on-close>
             <component :is="activePanelComponent" :key="activePanelKey" v-bind="activePanelProps"
                 @select="showRightPanel = false" />

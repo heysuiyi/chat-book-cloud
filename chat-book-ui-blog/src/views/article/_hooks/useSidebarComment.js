@@ -29,7 +29,7 @@ export function useSidebarComment(articleIdRef) {
             const expanded = new Map(comments.value.map(item => [item.id, item.expanded]));
             comments.value = result.map(item => ({
                 ...item,
-                expanded: expanded.get(item.id) ?? true,
+                expanded: expanded.get(item.id) ?? false,
                 children: flattenCommentChildren(item.children, item.username)
             }));
         } catch {

@@ -6,11 +6,13 @@
         <div class="entry-copy">
             <header>
                 <strong>{{ comment.username || '读者' }}</strong>
-                <time v-if="date" :datetime="date.toISOString()" :title="fullDate">{{ fullDate }}</time>
             </header>
             <p v-if="compact && comment.replyToUser" class="reply-to">回复 {{ comment.replyToUser }}</p>
             <p class="entry-text">{{ comment.content }}</p>
-            <div class="entry-actions"><slot /></div>
+            <footer class="entry-actions">
+                <time v-if="date" :datetime="date.toISOString()">{{ fullDate }}</time>
+                <slot />
+            </footer>
         </div>
     </article>
 </template>
@@ -32,7 +34,7 @@ const fullDate = computed(() => date.value ? dateFormatter.format(date.value) : 
 <style scoped>
 .discussion-entry { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-2); }
 .entry-copy { min-width: 0; overflow-wrap: anywhere; }
-header, .entry-actions { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px var(--space-2); }
+.entry-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 3px var(--space-3); }
 header strong, .entry-text { font-size: var(--font-size-base); }
 time, .reply-to { color: var(--text-color-secondary); font-size: var(--font-size-small); }
 .entry-text { margin-block: var(--space-1); white-space: pre-wrap; line-height: 1.6; }

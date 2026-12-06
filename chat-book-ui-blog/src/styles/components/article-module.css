@@ -336,6 +336,11 @@
   min-height: 0;
 }
 
+.mobile-panel-drawer .mobile-discussion-drawer-body {
+  padding: 0;
+  overflow: hidden;
+}
+
 .mobile-panel-drawer .viewer-toc {
   flex: 1;
 }

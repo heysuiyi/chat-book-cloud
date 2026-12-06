@@ -51,7 +51,7 @@
 
 ## 验证与历史清理
 
-- 用户端[评论侧栏](../chat-book-ui-blog/src/views/article/article-sidebar/SidebarComment.vue)复用评论输入和条目组件，支持失败重试、回复定位和输入法确认。书稿检查支持粘贴清单或从本地 JSON 文件载入，载入后由用户主动发起检查。
+- 用户端[评论侧栏](../chat-book-ui-blog/src/views/article/article-sidebar/SidebarComment.vue)由独立滚动的评论列表和底部输入栏组成。楼中楼默认折叠，回复复用底部输入栏并保留未发表的主评论草稿。书稿检查支持粘贴清单或从本地 JSON 文件载入，载入后由用户主动发起检查。
 
 - 用户端在 `chat-book-ui-blog` 运行 `npm run build` 和 `npm exec -- vitest run`。
 - 管理后台在 `chat-book-ui-admin` 运行 `npm run build`，该命令包含 TypeScript 类型检查。

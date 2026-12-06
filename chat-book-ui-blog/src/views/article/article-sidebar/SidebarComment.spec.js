@@ -25,9 +25,15 @@ it('offers retry, publishes a nested reply, and ignores Enter during IME composi
     await flushPromises();
     expect(wrapper.text()).toContain('2 条');
     expect(flattenCommentChildren(example.children, example.username)[0].replyToUser).toBe('小林');
+    const threadToggle = wrapper.get('.thread-toggle');
+    expect(threadToggle.attributes('aria-expanded')).toBe('false');
+    expect(wrapper.get('.discussion-replies').isVisible()).toBe(false);
+    await wrapper.get('.discussion-dock textarea').setValue('未发表的评论');
+    await threadToggle.trigger('click');
     const replyButton = wrapper.get('.discussion-replies button');
     await replyButton.trigger('click');
-    const replyForm = wrapper.get('.discussion-replies form');
+    expect(wrapper.findAll('form')).toHaveLength(1);
+    const replyForm = wrapper.get('.discussion-dock form');
     const input = replyForm.get('textarea');
     expect(document.activeElement).toBe(input.element);
     await input.setValue('  谢谢补充  ');
@@ -37,6 +43,8 @@ it('offers retry, publishes a nested reply, and ignores Enter during IME composi
     await flushPromises();
     expect(saveReview).toHaveBeenCalledExactlyOnceWith({ articleId: 24, parentId: 2, content: '谢谢补充' });
     expect(wrapper.text()).toContain('回复已发布');
+    expect(wrapper.get('.discussion-dock textarea').element.value).toBe('未发表的评论');
+    expect(threadToggle.attributes('aria-expanded')).toBe('true');
     expect(document.activeElement).toBe(replyButton.element);
 });
 
