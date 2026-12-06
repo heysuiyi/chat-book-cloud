@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.extension.spring.MybatisSqlSessionFactoryBean;
 import com.putl.articleservice.controller.vo.ArticleListVO;
 import com.putl.articleservice.mapper.HomeRecommendationMapper;
+import com.putl.articleservice.mapper.HomeRecommendationMapper.ArticleImpressions;
 import com.putl.articleservice.utils.PageResult;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
@@ -14,6 +15,7 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 
 import java.sql.Timestamp;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -61,6 +63,8 @@ class HomeRecommendationTrackingMysqlTest {
             assertThat(returned.get("returned_at")).isNotNull();
             assertThat(returned.get("impression_at")).isNull();
             assertThat(returned.get("clicked_at")).isNull();
+            var lookback = LocalDateTime.now().minusDays(7);
+            assertThat(mapper.countVisibleImpressions(List.of(17, 42), lookback)).isEmpty();
 
             tracking.recordEvent(batch, 42, CLICK);
             var quickClick = item(db, batch, 42);
@@ -76,6 +80,13 @@ class HomeRecommendationTrackingMysqlTest {
             assertThat(seenAndClicked.get("impression_at")).isNotNull();
             assertThat(seenAndClicked.get("clicked_at")).isNotNull();
             assertThat(seenAndClicked.get("qualified_read_at")).isNotNull();
+            tracking.recordEvent(otherBatch, 17, IMPRESSION);
+            db.update("""
+                UPDATE article_home_recommendation_item SET returned_at = ?
+                WHERE recommendation_id = ? AND article_id = ?
+                """, Timestamp.valueOf(lookback.minusDays(1)), otherBatch.toString(), 17);
+            assertThat(mapper.countVisibleImpressions(List.of(17, 42, 99), lookback))
+                    .containsExactly(new ArticleImpressions(17, 1L));
 
             var firstEvent = Timestamp.valueOf("2026-01-01 12:00:00");
             db.update("""

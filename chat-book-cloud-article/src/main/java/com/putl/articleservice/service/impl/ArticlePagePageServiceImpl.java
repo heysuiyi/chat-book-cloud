@@ -13,6 +13,7 @@ import com.putl.articleservice.exception.BusinessException;
 import com.putl.articleservice.mapper.entity.ArticleDO;
 import com.putl.articleservice.service.ArticlePageService;
 import com.putl.articleservice.service.AuthorTagService;
+import com.putl.articleservice.service.HomeRecommendationDiscovery;
 import com.putl.articleservice.service.SystemTagService;
 import com.putl.articleservice.utils.PageResult;
 import com.putl.articleservice.utils.TagNameUtils;
@@ -79,6 +80,9 @@ public class ArticlePagePageServiceImpl extends BaseAbstractArticle implements A
 
     @Resource
     private InteractionClient interactionClient;
+
+    @Resource
+    private HomeRecommendationDiscovery homeRecommendationDiscovery;
 
     @Value("${spring.profiles.active:local}")
     private String env;
@@ -445,7 +449,8 @@ public class ArticlePagePageServiceImpl extends BaseAbstractArticle implements A
                 .skip(offset)
                 .limit(pageSize)
                 .toList();
-        return new PageResult<>(toBean(currentPage), (long) recentArticles.size());
+        return new PageResult<>(toBean(homeRecommendationDiscovery.prioritizeUnderexposed(
+                currentPage, LocalDateTime.now())), (long) recentArticles.size());
     }
 
     private List<ArticleDO> interleaveCategories(List<ArticleDO> recentArticles) {

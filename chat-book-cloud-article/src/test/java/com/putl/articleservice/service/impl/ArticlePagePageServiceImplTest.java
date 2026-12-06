@@ -8,8 +8,11 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.putl.articleservice.controller.vo.ArticleListVO;
 import com.putl.articleservice.enums.ArticleStatus;
 import com.putl.articleservice.mapper.ArticleMapper;
+import com.putl.articleservice.mapper.HomeRecommendationMapper;
+import com.putl.articleservice.mapper.HomeRecommendationMapper.ArticleImpressions;
 import com.putl.articleservice.mapper.entity.ArticleDO;
 import com.putl.articleservice.service.AuthorTagService;
+import com.putl.articleservice.service.HomeRecommendationDiscovery;
 import com.putl.articleservice.service.SystemTagService;
 import com.putl.articleservice.utils.PageResult;
 import com.putl.interactionservice.api.InteractionClient;
@@ -56,6 +59,9 @@ class ArticlePagePageServiceImplTest {
     private ArticleMapper articleMapper;
 
     @Mock
+    private HomeRecommendationMapper homeRecommendationMapper;
+
+    @Mock
     private RedisTemplate<String, Object> redisTemplate;
 
     @Mock
@@ -70,6 +76,8 @@ class ArticlePagePageServiceImplTest {
     void setUp() {
         service = spy(new ArticlePagePageServiceImpl());
         ReflectionTestUtils.setField(service, "articleMapper", articleMapper);
+        ReflectionTestUtils.setField(service, "homeRecommendationDiscovery",
+                new HomeRecommendationDiscovery(homeRecommendationMapper));
         ReflectionTestUtils.setField(service, "redisTemplate", redisTemplate);
         ReflectionTestUtils.setField(service, "interactionClient", interactionClient);
         ReflectionTestUtils.setField(service, "env", ENV);
@@ -120,6 +128,28 @@ class ArticlePagePageServiceImplTest {
         assertThat(secondPage.getTotal()).isEqualTo(5L);
         assertThat(outOfRange.getList()).isEmpty();
         assertThat(outOfRange.getTotal()).isEqualTo(5L);
+    }
+
+    @Test
+    void fits_discovery_into_the_requested_page_without_changing_its_membership() {
+        TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), "test"), ArticleDO.class);
+        stubRankedArticleMapping();
+        LocalDateTime recent = LocalDateTime.now().minusHours(2);
+        when(articleMapper.selectPage(any(Page.class), any(Wrapper.class))).thenAnswer(call -> {
+            Page<ArticleDO> selected = call.getArgument(0);
+            selected.setRecords(List.of(8, 7, 6, 5, 4, 3, 2, 1).stream()
+                    .map(id -> ArticleDO.builder().id(id).category(1).status(ArticleStatus.PUBLISHED)
+                            .createTime(recent).build())
+                    .toList());
+            return selected;
+        });
+        when(homeRecommendationMapper.countVisibleImpressions(eq(List.of(3, 2, 1)), any()))
+                .thenReturn(List.of(new ArticleImpressions(3, 12), new ArticleImpressions(2, 10)));
+
+        var page = service.getSystemRecommendPage(2, 4);
+
+        assertThat(page.getTotal()).isEqualTo(8L);
+        assertThat(page.getList()).extracting(ArticleListVO::getId).containsExactly(4, 1, 3, 2);
     }
 
     @Test

@@ -11,6 +11,7 @@ import com.putl.articleservice.mapper.ArticleInfoMapper;
 import com.putl.articleservice.mapper.ArticleMapper;
 import com.putl.articleservice.mapper.ArticleModerationMapper;
 import com.putl.articleservice.mapper.ArticleReviewLogMapper;
+import com.putl.articleservice.mapper.HomeRecommendationMapper;
 import com.putl.articleservice.mapper.entity.ArticleDO;
 import com.putl.articleservice.service.ArticleListCacheService;
 import com.putl.articleservice.service.ArticleModerationService;
@@ -18,6 +19,7 @@ import com.putl.articleservice.service.ArticlePageService;
 import com.putl.articleservice.service.ArticleTagService;
 import com.putl.articleservice.service.AuthorTagService;
 import com.putl.articleservice.service.DraftService;
+import com.putl.articleservice.service.HomeRecommendationDiscovery;
 import com.putl.articleservice.service.SystemTagService;
 import com.putl.articleservice.utils.PageResult;
 import com.putl.interactionservice.api.InteractionClient;
@@ -74,6 +76,8 @@ class ArticleModerationMysqlTest {
         var invalidation = mock(ArticleListCacheService.class);
         var moderation = new ArticleModerationService(articles, records, invalidation);
         var pages = new ArticlePagePageServiceImpl();
+        ReflectionTestUtils.setField(pages, "homeRecommendationDiscovery",
+                new HomeRecommendationDiscovery(mock(HomeRecommendationMapper.class)));
         ReflectionTestUtils.setField(pages, "articleMapper", articles);
         ReflectionTestUtils.setField(pages, BaseAbstractArticle.class, "interactionClient", mock(InteractionClient.class), InteractionClient.class);
         ReflectionTestUtils.setField(pages, BaseAbstractArticle.class, "userClient", mock(UserClient.class), UserClient.class);

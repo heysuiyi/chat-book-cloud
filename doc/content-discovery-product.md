@@ -27,3 +27,9 @@ YouTube 对缩略图设置了可视面积和停留门槛，并排除了后台标
 首版把有效阅读定义为正文在前台视口内累计至少 10 秒，同时正文阅读进度达到 50%。短文章若完整出现在视口，仍需满足停留门槛。点击后很快退出、只在后台打开以及很快滚过正文都不会单独满足条件。这是推荐效果的代理指标，先用于观察每百次曝光带来的有效阅读。
 
 Google Analytics 把前台参与时长与滚动深度分别采集。YouTube 用视频观看时长和留存观察点击之后的消费。ChatBook 将时间和进度同时作为图文首版门槛，视频后续采用独立口径。 [Google Analytics 参与度](https://support.google.com/analytics/answer/11109416) · [Google Analytics 滚动深度](https://support.google.com/analytics/answer/9216061) · [YouTube 观看留存](https://support.google.com/youtube/answer/9314415)
+
+## 第 4 轮 · 新作发现
+
+首页推荐给少曝光文章留出页内发现位置，默认每页 15 篇时使用第 2、7、12 位。候选来自该页现有的公开文章，须在最近七天创建且首页实际曝光少于 10 次。曝光越少越优先，曝光数相同时延用分类交错顺序。达门槛的文章仍可按常规顺序展示。
+
+Instagram Trial Reels 允许先给非关注者展示，YouTube Hype 给符合条件的新作品限时入口，推荐系统研究还把初始曝光作为独立额度分配。ChatBook 先试固定位置和实际曝光门槛，首版额度是本地规则。上线后观测新作零曝光占比、首次曝光时间和每百次曝光的有效阅读，再判断是否扩大发现范围。 [Instagram Trial Reels](https://about.fb.com/news/2024/12/trial-reels-try-content-non-followers-first-see-what-perfoms-best/) · [YouTube Hype](https://support.google.com/youtube/answer/15509925) · [新内容探索额度研究](https://arxiv.org/abs/2505.09033)
