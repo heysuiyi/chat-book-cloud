@@ -15,6 +15,8 @@
 
 页面优先使用各端主题已有的语义变量，例如主色、文字、背景、边框和圆角。用户端文章正文另有[阅读主题](../chat-book-ui-blog/src/styles/content-theme.css)。修改全局样式时，同时检查站点主题和文章主题下的可读性。
 
+后台工作区用侧栏底色、内容底色、面板底色和间距交代层级。表头、交替行、悬停和选中状态由[工作区色阶](../chat-book-ui-admin/src/styles/workspace-surfaces.css)及[主题变量](../chat-book-ui-admin/src/theme/styles/tokens/component-aliases.css)维护。输入框边缘和键盘焦点轮廓用于提示可操作区域，强制配色模式保留表格行线。
+
 用户端的[基础组件](../chat-book-ui-blog/src/components/ui)提供按钮、输入、弹层等原语。管理端的[共享组件](../chat-book-ui-admin/src/components/shared)提供分页、确认框和请求状态。复用时统一语义和交互，保留页面自身的文案、业务状态和事件处理。只有单一页面引用的业务组件与页面放在一起。
 
 [用户端分页](../chat-book-ui-blog/src/components/ui/UiPagination.vue)和[后台分页](../chat-book-ui-admin/src/components/shared/PaginationControls.vue)都接收用于导航区域命名的 `label`，用「列表名称 + 分页」区分同页的分页区域。两端都用状态区域向屏幕阅读器播报页码与总条数，上一页和下一页在对应边界禁用。用户端支持直接选择页码，管理后台使用后端返回的页数与总量。

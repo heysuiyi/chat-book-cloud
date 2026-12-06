@@ -1,5 +1,5 @@
 :root {
-  --cb-nav-active-bg: #f1f5f9;
+  --cb-nav-active-bg: rgb(241 245 249);
   --cb-nav-active-text: var(--cb-primary);
   --cb-nav-icon: var(--cb-icon-color);
   --cb-menu-item-transition: all 0.2s ease;
@@ -9,10 +9,15 @@
     linear-gradient(135deg, rgb(255 255 255 / 96%), rgb(248 250 252 / 92%));
   --cb-panel-surface: color-mix(in srgb, var(--cb-bg-card) 90%, transparent);
   --cb-control-surface: rgb(255 255 255 / 72%);
-  --cb-control-hover-surface: rgb(15 23 42 / 0.06);
+  --cb-control-hover-surface: rgb(15 23 42 / 6%);
   --cb-section-surface: color-mix(in srgb, var(--cb-bg-main) 55%, transparent);
   --cb-field-surface: color-mix(in srgb, var(--cb-bg-card) 92%, transparent);
   --cb-table-head-surface: color-mix(in srgb, var(--cb-bg-main) 88%, transparent);
+  --cb-workspace-table-head: color-mix(in srgb, var(--cb-bg-card) 90%, var(--cb-text-primary));
+  --cb-workspace-table-stripe: color-mix(in srgb, var(--cb-bg-card) 96%, var(--cb-text-primary));
+  --cb-workspace-table-hover: color-mix(in srgb, var(--cb-bg-card) 92%, var(--cb-primary));
+  --cb-workspace-action-surface: color-mix(in srgb, var(--cb-bg-card) 93%, var(--cb-text-primary));
+  --cb-workspace-action-hover: color-mix(in srgb, var(--cb-bg-card) 87%, var(--cb-text-primary));
   --cb-chip-surface: color-mix(in srgb, var(--cb-bg-card) 72%, transparent);
   --cb-subtle-surface: color-mix(in srgb, var(--cb-bg-main) 82%, transparent);
   --cb-state-neutral-surface: color-mix(in srgb, var(--cb-bg-card) 88%, transparent);
@@ -24,5 +29,5 @@
   --cb-showcase-badge-surface: color-mix(in srgb, var(--cb-bg-card) 84%, transparent);
   --cb-showcase-card-surface: color-mix(in srgb, var(--cb-bg-card) 82%, transparent);
   --cb-dialog-surface: color-mix(in srgb, var(--cb-bg-card) 94%, transparent);
-  --cb-dialog-backdrop: rgb(0 0 0 / 0.35);
+  --cb-dialog-backdrop: rgb(0 0 0 / 35%);
 }
