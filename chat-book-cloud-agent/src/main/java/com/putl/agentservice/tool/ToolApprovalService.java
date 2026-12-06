@@ -115,12 +115,16 @@ public class ToolApprovalService {
         return saveReceipt(key, runningJson, running, output);
     }
 
-    JsonNode recoverRunningPreciseEdit(String userId, Integer sessionId, String id, Function<Approval, Object> lookup) {
+    static boolean supportsReceiptRecovery(String tool) {
+        return DraftTools.PRECISE_EDIT_DRAFT.equals(tool) || PlanTools.writesPlan(tool);
+    }
+
+    JsonNode recoverRunningReceipt(String userId, Integer sessionId, String id, Function<Approval, Object> lookup) {
         String key = key(userId, id);
         String saved = redis.opsForValue().get(key);
         var approval = requireRecord(saved, sessionId);
-        if (!DraftTools.PRECISE_EDIT_DRAFT.equals(approval.tool())) {
-            throw new IllegalArgumentException("该工具不支持核对精确改稿回执");
+        if (!supportsReceiptRecovery(approval.tool())) {
+            throw new IllegalArgumentException("该工具不支持核对执行回执");
         }
         if (approval.status() == Status.COMPLETED) return approval.result();
         if (approval.status() != Status.RUNNING) {

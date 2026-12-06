@@ -70,7 +70,7 @@ public class WorkspaceToolActions {
                           String approvalId) {
         var resource = registry.resourceOf(tool);
         if (resource == Resource.PLAN_DOCUMENT) {
-            return planTools.execute(tool, userId, sessionId, args);
+            return planTools.execute(tool, userId, sessionId, args, approvalId);
         }
 
         var draft = requireApprovalDraft(tool, userId, sessionId, args);
@@ -89,7 +89,10 @@ public class WorkspaceToolActions {
         };
     }
 
-    Result recoverPreciseEdit(String userId, Integer sessionId, Arguments args, String approvalId) {
+    Result recoverReceipt(String tool, String userId, Integer sessionId, Arguments args, String approvalId) {
+        if (PlanTools.writesPlan(tool)) {
+            return planTools.recoverApprovedSave(userId, sessionId, args, approvalId);
+        }
         var draft = requireApprovalDraft(DraftTools.PRECISE_EDIT_DRAFT, userId, sessionId, args);
         return recoverPreciseEdit(draft, args.draftVersion(), approvalId);
     }

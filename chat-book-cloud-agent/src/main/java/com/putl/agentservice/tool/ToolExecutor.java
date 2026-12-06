@@ -92,9 +92,9 @@ public class ToolExecutor {
         if (DraftTools.START_ARTICLE_DRAFT.equals(record.tool())) return decideDraft(userId, sessionId, id, approved);
         if (approved && record.status() == ToolApprovalService.Status.COMPLETED) return record.result();
         if (approved && record.status() == ToolApprovalService.Status.RUNNING
-                && DraftTools.PRECISE_EDIT_DRAFT.equals(record.tool())) {
-            return approvals.recoverRunningPreciseEdit(userId, sessionId, id,
-                    approval -> workspace.recoverPreciseEdit(userId, sessionId, workspaceArguments(approval), id));
+                && ToolApprovalService.supportsReceiptRecovery(record.tool())) {
+            return approvals.recoverRunningReceipt(userId, sessionId, id,
+                    approval -> workspace.recoverReceipt(approval.tool(), userId, sessionId, workspaceArguments(approval), id));
         }
         if (approved && DraftTools.DELETE_DRAFT.equals(record.tool())) {
             if (!approvals.confirmDeletion(userId, sessionId, id, finalConfirmation)) {

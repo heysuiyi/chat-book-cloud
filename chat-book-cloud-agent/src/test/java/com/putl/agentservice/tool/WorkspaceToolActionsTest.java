@@ -231,16 +231,16 @@ class WorkspaceToolActionsTest {
         var current = new PlanDocumentService.Document(2, "# 原计划");
         var updated = new PlanDocumentService.Document(3, "# 修改后的计划");
         when(documents.currentInSession(12, "8")).thenReturn(new PlanDocumentService.SessionPlan(current, false));
-        when(documents.save(12, "8", 2, updated.markdown())).thenReturn(updated);
+        when(documents.save(12, "8", 2, updated.markdown(), APPROVAL_ID)).thenReturn(updated);
         var call = JsonUtil.parseObject("""
                 {"name":"update_writing_plan","basePlanVersion":2,"markdown":"# 修改后的计划"}
                 """, DraftToolCall.class);
 
         var args = actions.bind("8", 12, call, ignored -> {});
-        verify(documents, never()).save(12, "8", 2, updated.markdown());
+        verify(documents, never()).save(12, "8", 2, updated.markdown(), APPROVAL_ID);
 
         assertEquals(updated, actions.execute(call.name(), "8", 12, args, null, APPROVAL_ID).modelResult());
-        verify(documents).save(12, "8", 2, updated.markdown());
+        verify(documents).save(12, "8", 2, updated.markdown(), APPROVAL_ID);
     }
 
     @Test
@@ -257,7 +257,7 @@ class WorkspaceToolActionsTest {
 
         assertThrows(IllegalArgumentException.class, () -> actions.execute(call.name(), "8", 12, args, null, APPROVAL_ID));
         assertThrows(IllegalArgumentException.class, () -> actions.bind("8", 12, call, ignored -> {}));
-        verify(documents, never()).save(12, "8", 2, call.markdown());
+        verify(documents, never()).save(12, "8", 2, call.markdown(), APPROVAL_ID);
     }
 
     @Test
@@ -271,7 +271,7 @@ class WorkspaceToolActionsTest {
         var args = actions.bind("8", 12, call, ignored -> {});
 
         assertThrows(IllegalArgumentException.class, () -> actions.execute(call.name(), "8", 12, args, null, APPROVAL_ID));
-        verify(documents, never()).save(12, "8", 2, call.markdown());
+        verify(documents, never()).save(12, "8", 2, call.markdown(), APPROVAL_ID);
     }
 
     @Test

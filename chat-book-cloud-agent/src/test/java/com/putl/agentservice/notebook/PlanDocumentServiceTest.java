@@ -18,6 +18,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class PlanDocumentServiceTest {
+    private static final String APPROVAL_ID = "8970b8ab-95b8-47a1-88d8-f18fb2314ccd";
     private final PlanDocuments documents = mock(PlanDocuments.class);
     private final WritingPlanService plans = mock(WritingPlanService.class);
     private final PlanDocumentService service = new PlanDocumentService(plans, documents);
@@ -31,20 +32,21 @@ class PlanDocumentServiceTest {
         assertEquals(new PlanDocumentService.Document(0, ""), service.current(12, "8"));
         when(documents.lockSession(12, "8")).thenReturn(new LockedSession(12, null));
         String markdown = "# 新计划\n\n- 先整理证据\n- 再写正文";
-        var saved = service.save(12, "8", 0, markdown);
+        var saved = service.save(12, "8", 0, markdown, APPROVAL_ID);
         when(documents.current(12)).thenReturn(saved);
 
         assertEquals(1, saved.version());
         assertEquals(markdown, service.current(12, "8").markdown());
         verify(documents).insert(12, 1, markdown);
-        assertThrows(IllegalArgumentException.class, () -> service.save(12, "8", 0, "# 过期修改"));
+        verify(documents).insertApproval(12, APPROVAL_ID, 0, 1);
+        assertThrows(IllegalArgumentException.class, () -> service.save(12, "8", 0, "# 过期修改", APPROVAL_ID));
     }
 
     @Test
     void refusesToWriteWhenTheLockedSessionAlreadyHasADraft() {
         when(documents.lockSession(12, "8")).thenReturn(new LockedSession(12, 24));
 
-        assertThrows(IllegalArgumentException.class, () -> service.save(12, "8", 2, "# 拟修改"));
+        assertThrows(IllegalArgumentException.class, () -> service.save(12, "8", 2, "# 拟修改", APPROVAL_ID));
 
         verify(documents, never()).insert(12, 3, "# 拟修改");
     }

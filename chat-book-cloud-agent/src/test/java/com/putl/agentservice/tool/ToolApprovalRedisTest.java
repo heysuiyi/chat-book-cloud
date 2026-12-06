@@ -3,6 +3,7 @@ package com.putl.agentservice.tool;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.putl.agentservice.draft.DraftRevisionService;
 import com.putl.agentservice.draft.ProjectCandidateConfirmation;
+import com.putl.agentservice.mapper.PlanDocuments;
 import com.putl.agentservice.mapper.entity.AgentSessionDO;
 import com.putl.agentservice.notebook.PlanDocumentService;
 import com.putl.agentservice.notebook.WritingPlanService;
@@ -11,27 +12,43 @@ import com.putl.articleservice.api.ArticleClient;
 import com.putl.articleservice.api.dto.DraftDetailDTO;
 import fun.amireux.chat.book.framework.common.pojo.CommonResult;
 import fun.amireux.chat.book.framework.common.utils.JsonUtil;
+import org.apache.ibatis.mapping.Environment;
+import org.apache.ibatis.session.Configuration;
+import org.apache.ibatis.session.SqlSessionFactoryBuilder;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.mybatis.spring.SqlSessionTemplate;
+import org.mybatis.spring.transaction.SpringManagedTransactionFactory;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
+import org.springframework.transaction.annotation.EnableTransactionManagement;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorCompletionService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
@@ -110,8 +127,8 @@ class ToolApprovalRedisTest {
             var error = assertThrows(ExecutionException.class, rejected::get);
             assertInstanceOf(IllegalArgumentException.class, error.getCause());
             assertEquals(Status.RUNNING, second.read(USER, SESSION, approvalId).status());
-            assertThrows(IllegalArgumentException.class, () -> second.recoverRunningPreciseEdit(USER, SESSION, approvalId,
-                    approval -> { throw new AssertionError("Recovery is limited to precise edits"); }));
+            assertThrows(IllegalArgumentException.class, () -> second.recoverRunningReceipt(USER, SESSION, approvalId,
+                    approval -> { throw new AssertionError("Recovery requires a supported tool"); }));
             releaseAction.countDown();
 
             var completed = outcomes.poll(5, TimeUnit.SECONDS);
@@ -208,14 +225,95 @@ class ToolApprovalRedisTest {
         createApproval(DraftTools.PRECISE_EDIT_DRAFT, null);
         first.decide(USER, SESSION, approvalId, true);
         var receipt = first.executeOnce(USER, SESSION, approvalId, approval -> {
-            var recovered = second.recoverRunningPreciseEdit(USER, SESSION, approvalId, saved -> Map.of("version", 5));
+            var recovered = second.recoverRunningReceipt(USER, SESSION, approvalId, saved -> Map.of("version", 5));
             assertEquals(5, recovered.path("version").asInt());
             return Map.of("version", 5);
         });
         assertEquals(receipt, second.read(USER, SESSION, approvalId).result());
         redis.expire(key, Duration.ZERO);
-        assertThrows(IllegalArgumentException.class, () -> second.recoverRunningPreciseEdit(USER, SESSION, approvalId,
+        assertThrows(IllegalArgumentException.class, () -> second.recoverRunningReceipt(USER, SESSION, approvalId,
                 approval -> { throw new AssertionError("Expired approvals cannot be recovered"); }));
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "WRITING_CHECKPOINT_MYSQL_URL", matches = ".+")
+    void planApprovalRecoveryUsesOnlyTheCommittedReceiptAndReturnsItsHistoricalVersion() {
+        var datasource = new DriverManagerDataSource(System.getenv("WRITING_CHECKPOINT_MYSQL_URL"),
+                System.getenv("WRITING_CHECKPOINT_MYSQL_USER"), System.getenv("WRITING_CHECKPOINT_MYSQL_PASSWORD"));
+        var migration = new ResourceDatabasePopulator(new ClassPathResource("db/migrate-agent-plan-document.sql"));
+        migration.execute(datasource);
+        migration.execute(datasource);
+        var sql = new JdbcTemplate(datasource);
+        int sessionId = ThreadLocalRandom.current().nextInt(100_000, Integer.MAX_VALUE);
+        sql.update("INSERT INTO agent_session(id, user_id, scene_type) VALUES (?, ?, 'DRAFT')", sessionId, 8);
+        var plans = mock(WritingPlanService.class);
+        when(plans.requireOwnedSession(sessionId, USER)).thenReturn(
+                AgentSessionDO.builder().id(sessionId).userId(8).build());
+        try (var context = new AnnotationConfigApplicationContext()) {
+            var config = new Configuration(new Environment("plan-approval-test", new SpringManagedTransactionFactory(), datasource));
+            config.addMapper(PlanDocuments.class);
+            var template = new SqlSessionTemplate(new SqlSessionFactoryBuilder().build(config));
+            var transactions = new DataSourceTransactionManager(datasource);
+            context.register(PlanTransactions.class);
+            context.registerBean(DataSourceTransactionManager.class, () -> transactions);
+            context.registerBean(PlanDocumentService.class, () -> new PlanDocumentService(plans, template.getMapper(PlanDocuments.class)));
+            context.refresh();
+            var documents = context.getBean(PlanDocumentService.class);
+
+            var registry = new ToolRegistry();
+            var articles = mock(ArticleClient.class);
+            var drafts = mock(DraftRevisionService.class);
+            var planTools = new PlanTools(documents, registry);
+            var articleTools = new ArticleTools(articles);
+            var workspace = new WorkspaceToolActions(registry, plans, articles, planTools,
+                    new DraftTools(drafts, mock(ProjectCandidateConfirmation.class), second, planTools, articleTools),
+                    new EditorTools(), articleTools);
+            var retryingInstance = new ToolExecutor(registry, mock(ToolAuthorizationService.class), second, plans, workspace);
+
+            String initial = "# 原计划";
+            String createApprovalId = UUID.randomUUID().toString();
+            var created = documents.save(sessionId, USER, 0, initial, createApprovalId);
+            assertEquals(created, documents.recoverApprovedSave(sessionId, USER, 0, initial, createApprovalId));
+            assertThrows(IllegalArgumentException.class,
+                    () -> documents.recoverApprovedSave(sessionId, USER, 0, initial, UUID.randomUUID().toString()));
+            var args = WorkspaceToolActions.Arguments.forPlan(1, initial);
+            var tool = PlanTools.UPDATE_WRITING_PLAN;
+            approvalId = first.request(USER, tool, sessionId, 1, JsonUtil.getObjectMapper().valueToTree(args));
+            key = "chatbook:tool-approval:v1:" + USER + ":" + approvalId;
+            first.decide(USER, sessionId, approvalId, true);
+
+            var interruption = new AssertionError("Worker stopped after the plan transaction committed");
+            assertSame(interruption, assertThrows(AssertionError.class, () -> first.executeOnce(USER, sessionId, approvalId, approval -> {
+                new TransactionTemplate(transactions).executeWithoutResult(status -> {
+                    documents.save(sessionId, USER, 1, "# 回滚的修改", approvalId);
+                    status.setRollbackOnly();
+                });
+                assertThrows(IllegalArgumentException.class,
+                        () -> retryingInstance.decide(USER, sessionId, approvalId, true, false, List.of()));
+                assertEquals(1, documents.current(sessionId, USER).version());
+                workspace.execute(tool, USER, sessionId, args, null, approvalId);
+                throw interruption;
+            })));
+            assertEquals(Status.RUNNING, second.read(USER, sessionId, approvalId).status());
+            assertThrows(IllegalArgumentException.class,
+                    () -> documents.recoverApprovedSave(sessionId, USER, 0, initial, approvalId));
+            documents.save(sessionId, USER, 1, "# 新版计划", UUID.randomUUID().toString());
+            sql.update("UPDATE agent_session SET target_draft_id = 24 WHERE id = ?", sessionId);
+
+            var receipt = (JsonNode) retryingInstance.decide(USER, sessionId, approvalId, true, false, List.of());
+            assertEquals(1, receipt.path("modelResult").path("version").asInt());
+            assertEquals(initial, receipt.path("modelResult").path("markdown").asText());
+            assertEquals(2, documents.current(sessionId, USER).version());
+            assertEquals(receipt, retryingInstance.decide(USER, sessionId, approvalId, true, false, List.of()));
+            verifyNoInteractions(articles, drafts);
+        } finally {
+            sql.update("DELETE FROM agent_plan_document WHERE session_id = ?", sessionId);
+            sql.update("DELETE FROM agent_session WHERE id = ?", sessionId);
+        }
+    }
+
+    @EnableTransactionManagement
+    static class PlanTransactions {
     }
 
     private static LettuceConnectionFactory connect(int port) {

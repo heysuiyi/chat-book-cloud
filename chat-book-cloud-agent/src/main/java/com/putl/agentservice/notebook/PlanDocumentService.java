@@ -6,6 +6,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.UUID;
 
 @Service
 public class PlanDocumentService {
@@ -36,8 +37,17 @@ public class PlanDocumentService {
         return documents.findVersion(sessionId, version);
     }
 
+    public Document recoverApprovedSave(Integer sessionId, String userId, int baseVersion, String markdown, String approvalId) {
+        plans.requireOwnedSession(sessionId, userId);
+        var saved = documents.findApprovedResult(sessionId, UUID.fromString(approvalId).toString(), baseVersion);
+        if (saved == null || markdown == null || !saved.markdown().equals(markdown.strip())) {
+            throw new IllegalArgumentException("暂未确认该审批已保存写作计划，请稍后重试");
+        }
+        return saved;
+    }
+
     @Transactional
-    public Document save(Integer sessionId, String userId, int expectedVersion, String markdown) {
+    public Document save(Integer sessionId, String userId, int expectedVersion, String markdown, String approvalId) {
         // 首稿绑定也锁定这行会话。拿到锁后再判断绑定，覆盖用户确认与落稿并发的情况。
         var session = documents.lockSession(sessionId, userId);
         if (session == null) {
@@ -52,10 +62,15 @@ public class PlanDocumentService {
             throw new IllegalArgumentException("请提供有效的 Markdown 写作计划");
         }
         String text = markdown.strip();
-        if (current.version() > 0 && current.markdown().equals(text)) return current;
-        int version = expectedVersion + 1;
-        documents.insert(sessionId, version, text);
-        return new Document(version, text);
+        var result = current;
+        if (current.version() == 0 || !current.markdown().equals(text)) {
+            int version = expectedVersion + 1;
+            documents.insert(sessionId, version, text);
+            result = new Document(version, text);
+        }
+        // 版本和审批凭据随同一事务提交，正文相同时仍记录实际返回的版本。
+        documents.insertApproval(sessionId, UUID.fromString(approvalId).toString(), expectedVersion, result.version());
+        return result;
     }
 
     public static WritingPlan forWriting(String markdown) {

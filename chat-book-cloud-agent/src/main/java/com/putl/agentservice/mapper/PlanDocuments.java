@@ -13,6 +13,15 @@ public interface PlanDocuments {
     Document findVersion(@Param("sessionId") Integer sessionId, @Param("version") Integer version);
 
     @Select("""
+            SELECT d.version, d.markdown
+            FROM agent_plan_approval a JOIN agent_plan_document d
+                ON d.session_id = a.session_id AND d.version = a.result_version
+            WHERE a.session_id = #{sessionId} AND a.approval_id = #{approvalId} AND a.base_version = #{baseVersion}
+            """)
+    Document findApprovedResult(@Param("sessionId") Integer sessionId, @Param("approvalId") String approvalId,
+                                @Param("baseVersion") int baseVersion);
+
+    @Select("""
             SELECT id, target_draft_id AS targetDraftId
             FROM agent_session
             WHERE id = #{sessionId} AND user_id = #{userId} AND status <> 'DELETED'
@@ -22,6 +31,13 @@ public interface PlanDocuments {
 
     @Insert("INSERT INTO agent_plan_document(session_id, version, markdown) VALUES (#{sessionId}, #{version}, #{markdown})")
     void insert(@Param("sessionId") Integer sessionId, @Param("version") int version, @Param("markdown") String markdown);
+
+    @Insert("""
+            INSERT INTO agent_plan_approval(session_id, approval_id, base_version, result_version)
+            VALUES (#{sessionId}, #{approvalId}, #{baseVersion}, #{resultVersion})
+            """)
+    void insertApproval(@Param("sessionId") Integer sessionId, @Param("approvalId") String approvalId,
+                        @Param("baseVersion") int baseVersion, @Param("resultVersion") int resultVersion);
 
     record LockedSession(Integer id, Integer targetDraftId) {
     }
