@@ -135,7 +135,17 @@ Article 的 `article.first_published_at` 与首次转为公开的状态在同一
 
 2026-12-06 本地 29 项定向测试通过，含 MySQL 8.0.46 实库验证旧库迁移、新库建表、历史回填、驳回、审核事务回滚、旧草稿首次发表与撤回重发。尚未部署。
 
+## 第 15 轮 · 首页新作窗口切换到首发时间
+
+MySQL 通过生成列 `discovery_published_at = COALESCE(first_published_at, create_time)` 统一首页公共候选与诊断的时间口径。公开且未被治理下架的文章按该列与 ID 倒序取最多 150 篇，使用覆盖公开条件、排序和 ID 的组合索引。分类交错和分页后，页内新作位按同一时间判断七天窗口。探索位与首页实际曝光门槛沿用原规则。
+
+[曝光汇总](../chat-book-cloud-article/src/main/resources/db/diagnostics/article-home-new-work-exposure.sql)和[首日零曝光样本](../chat-book-cloud-article/src/main/resources/db/diagnostics/article-home-new-work-exposure-gaps.sql)从首发口径时间计算首曝耗时和 24 小时窗口，忽略该时间之前的归因记录。样本保留创建时间、已记录的首发时间与实际采用的时间。主题覆盖报表的首页公共基线同步更新。
+
+旧库先执行[首发时间迁移](../chat-book-cloud-article/src/main/resources/db/migrate-article-first-publication.sql)，再执行[新作窗口迁移](../chat-book-cloud-article/src/main/resources/db/migrate-article-discovery-publication.sql)。两份迁移均可重复执行。新库由 `create.sql` 初始化。
+
+2026-12-06 本地 27 项定向测试通过。MySQL 8.0.46 实库验证旧库可重复迁移、新库索引、旧草稿按首发进入候选，以及首发前的记录不会计入首曝报表。未部署或查询生产数据。
+
 ## 下一轮候选
 
 - 在可访问的生产只读库复跑主题覆盖统计。按缺口来源评估标签规则或目录关系是否需要修正。
-- 将首页新作发现窗口和首曝诊断改用已记录的首发时间，兼容缺少首发时间的历史记录。验证旧草稿首次发表与已发文章撤回重发的分流。
+- 在用户模型中增加登录读者主动关注系统主题的关系，先验收关注、取消关注和停用主题之后的读取行为。后续按相同主题目录 ID 接入推荐。

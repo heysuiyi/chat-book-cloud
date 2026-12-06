@@ -4,7 +4,6 @@ import com.baomidou.mybatisplus.core.conditions.Wrapper;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
-import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.putl.articleservice.controller.vo.ArticleListVO;
 import com.putl.articleservice.enums.ArticleStatus;
 import com.putl.articleservice.mapper.ArticleMapper;
@@ -109,22 +108,10 @@ class ArticlePagePageServiceImplTest {
 
     @Test
     void systemRecommendationsInterleavePublicCategoriesBeforePaging() {
-        TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), "test"), ArticleDO.class);
         stubRankedArticleMapping();
-        when(articleMapper.selectPage(any(Page.class), any(Wrapper.class))).thenAnswer(call -> {
-            Page<ArticleDO> candidates = call.getArgument(0);
-            LambdaQueryWrapper<?> query = call.getArgument(1);
-            assertThat(candidates.getCurrent()).isEqualTo(1L);
-            assertThat(candidates.getSize()).isEqualTo(150L);
-            assertThat(candidates.searchCount()).isFalse();
-            assertThat(query.getSqlSegment())
-                    .contains("status =", "moderation_id IS NULL", "create_time DESC", "id DESC");
-            assertThat(query.getParamNameValuePairs().values()).contains(ArticleStatus.PUBLISHED);
-            candidates.setRecords(List.of(
-                    recommendedArticle(5, 1), recommendedArticle(4, 1), recommendedArticle(3, 2),
-                    recommendedArticle(2, null), recommendedArticle(1, 2)));
-            return candidates;
-        });
+        when(articleMapper.selectHomeRecommendationCandidates(150)).thenReturn(List.of(
+                recommendedArticle(5, 1), recommendedArticle(4, 1), recommendedArticle(3, 2),
+                recommendedArticle(2, null), recommendedArticle(1, 2)));
 
         var firstPage = service.getSystemRecommendPage(1, 3);
         var secondPage = service.getSystemRecommendPage(2, 3);
@@ -146,11 +133,7 @@ class ArticlePagePageServiceImplTest {
         var baseline = List.of(recommendedArticle(8, 1));
         var followedCandidate = recommendedArticle(42, 1);
         var underexposedCandidate = ArticleDO.builder().id(23).createTime(recent).build();
-        when(articleMapper.selectPage(any(Page.class), any(Wrapper.class))).thenAnswer(call -> {
-            Page<ArticleDO> selected = call.getArgument(0);
-            selected.setRecords(baseline);
-            return selected;
-        });
+        when(articleMapper.selectHomeRecommendationCandidates(150)).thenReturn(baseline);
         when(homeRecommendationFollowing.includeFollowedAuthors(eq(baseline), eq("7"), eq(150), any()))
                 .thenReturn(List.of(followedCandidate, baseline.get(0), underexposedCandidate));
         when(homeRecommendationMapper.countVisibleImpressions(eq(List.of(23)), any())).thenReturn(List.of());
@@ -165,17 +148,13 @@ class ArticlePagePageServiceImplTest {
 
     @Test
     void fits_discovery_into_the_requested_page_without_changing_its_membership() {
-        TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), "test"), ArticleDO.class);
         stubRankedArticleMapping();
         LocalDateTime recent = LocalDateTime.now().minusHours(2);
-        when(articleMapper.selectPage(any(Page.class), any(Wrapper.class))).thenAnswer(call -> {
-            Page<ArticleDO> selected = call.getArgument(0);
-            selected.setRecords(List.of(8, 7, 6, 5, 4, 3, 2, 1).stream()
-                    .map(id -> ArticleDO.builder().id(id).category(1).status(ArticleStatus.PUBLISHED)
-                            .createTime(recent).build())
-                    .toList());
-            return selected;
-        });
+        when(articleMapper.selectHomeRecommendationCandidates(150))
+                .thenReturn(List.of(8, 7, 6, 5, 4, 3, 2, 1).stream()
+                        .map(id -> ArticleDO.builder().id(id).category(1).status(ArticleStatus.PUBLISHED)
+                                .createTime(recent).build())
+                        .toList());
         when(homeRecommendationMapper.countVisibleImpressions(eq(List.of(3, 2, 1)), any()))
                 .thenReturn(List.of(new ArticleImpressions(3, 12), new ArticleImpressions(2, 10)));
 

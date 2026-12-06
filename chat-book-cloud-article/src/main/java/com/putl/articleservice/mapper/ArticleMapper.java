@@ -23,6 +23,14 @@ import java.util.List;
 public interface ArticleMapper extends BaseMapper<ArticleDO> {
 
     @Select("""
+            SELECT * FROM article
+            WHERE status = 2 AND moderation_id IS NULL
+            ORDER BY discovery_published_at DESC, id DESC
+            LIMIT #{limit}
+            """)
+    List<ArticleDO> selectHomeRecommendationCandidates(@Param("limit") int limit);
+
+    @Select("""
             SELECT p.result_status FROM article_publication_approval p
             JOIN article a ON a.id = p.article_id AND a.workspace_draft_id = p.draft_id AND a.user_id = p.user_id
             WHERE p.article_id = #{articleId} AND p.draft_id = #{draftId} AND p.user_id = #{userId}

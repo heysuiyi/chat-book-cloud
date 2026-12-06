@@ -1,7 +1,12 @@
 package com.putl.articleservice.service.impl;
 
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.extension.spring.MybatisSqlSessionFactoryBean;
+import com.putl.articleservice.mapper.ArticleMapper;
+import com.putl.articleservice.mapper.entity.ArticleDO;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.mybatis.spring.SqlSessionTemplate;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
@@ -9,7 +14,6 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import java.io.IOException;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.util.stream.IntStream;
@@ -20,7 +24,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class ArticleHomeNewWorkExposureMysqlTest {
 
     @Test
-    void measures_home_visibility_by_article_and_separates_unreturned_works() throws IOException {
+    void measures_home_visibility_by_article_and_separates_unreturned_works() throws Exception {
         var dataSource = new DriverManagerDataSource(System.getenv("ARTICLE_NEW_WORK_MYSQL_URL"),
                 System.getenv("ARTICLE_NEW_WORK_MYSQL_USER"), System.getenv("ARTICLE_NEW_WORK_MYSQL_PASSWORD"));
         var db = new JdbcTemplate(dataSource);
@@ -34,6 +38,12 @@ class ArticleHomeNewWorkExposureMysqlTest {
                 .getContentAsString(StandardCharsets.UTF_8);
         String gaps = new ClassPathResource("db/diagnostics/article-home-new-work-exposure-gaps.sql")
                 .getContentAsString(StandardCharsets.UTF_8);
+        var configuration = new MybatisConfiguration();
+        configuration.addMapper(ArticleMapper.class);
+        var factory = new MybatisSqlSessionFactoryBean();
+        factory.setDataSource(dataSource);
+        factory.setConfiguration(configuration);
+        var articles = new SqlSessionTemplate(factory.getObject()).getMapper(ArticleMapper.class);
 
         assertThat(db.queryForMap(report))
                 .containsEntry("recent_public_articles", 0L)
@@ -58,13 +68,21 @@ class ArticleHomeNewWorkExposureMysqlTest {
                     (9, 1, 2, NULL, CURRENT_TIMESTAMP - INTERVAL 3 DAY)
                 """);
             db.update("""
+                UPDATE article SET first_published_at = create_time, create_time = create_time - INTERVAL 30 DAY
+                WHERE id = 2
+                """);
+            db.update("UPDATE article SET first_published_at = create_time, update_time = CURRENT_TIMESTAMP WHERE id = 6");
+            var candidates = articles.selectHomeRecommendationCandidates(4);
+            assertThat(candidates).extracting(ArticleDO::getId).containsExactly(5, 3, 2, 1);
+            assertThat(candidates.get(2).getFirstPublishedAt()).isAfter(candidates.get(2).getCreateTime());
+            db.update("""
                 INSERT INTO article_home_recommendation_item
                     (recommendation_id, article_id, surface, page_no, page_position,
                      returned_at, impression_at, clicked_at)
                 SELECT event.batch_id, article.id, event.surface, event.page_no, event.page_position,
-                       article.create_time + INTERVAL event.return_minute MINUTE,
-                       article.create_time + INTERVAL event.impression_minute MINUTE,
-                       article.create_time + INTERVAL event.click_minute MINUTE
+                       article.discovery_published_at + INTERVAL event.return_minute MINUTE,
+                       article.discovery_published_at + INTERVAL event.impression_minute MINUTE,
+                       article.discovery_published_at + INTERVAL event.click_minute MINUTE
                 FROM article
                 JOIN (
                     SELECT 'related' AS batch_id, 1 AS article_id, 'RELATED_ARTICLE' AS surface,
@@ -72,6 +90,7 @@ class ArticleHomeNewWorkExposureMysqlTest {
                            1 AS page_no, 1 AS page_position
                     UNION ALL SELECT 'click-only', 2, 'HOME', 0, NULL, 2, 2, 6
                     UNION ALL SELECT 'second-return', 2, 'HOME', 15, NULL, NULL, 1, 2
+                    UNION ALL SELECT 'before-publication', 2, 'HOME', -10, -5, NULL, 1, 1
                     UNION ALL SELECT 'earliest-return', 3, 'HOME', 0, 120, NULL, 1, 1
                     UNION ALL SELECT 'earliest-impression', 3, 'HOME', 10, 60, NULL, 1, 1
                     UNION ALL SELECT 'exactly-24-hours', 4, 'HOME', 1440, 1440, NULL, 1, 1
@@ -111,8 +130,8 @@ class ArticleHomeNewWorkExposureMysqlTest {
             var sample = db.queryForList(gaps);
             assertThat(sample).hasSize(50);
             assertThat(sample.subList(0, 4)).extracting(row -> row.get("id")).containsExactly(2, 1, 9, 354);
-            assertThat(sample.get(0).get("in_current_public_baseline")).isEqualTo(1);
-            assertThat(sample.get(1).get("in_current_public_baseline")).isEqualTo(0);
+            assertThat(((Number) sample.get(0).get("in_current_public_baseline")).intValue()).isEqualTo(1);
+            assertThat(((Number) sample.get(1).get("in_current_public_baseline")).intValue()).isZero();
             assertThat(sample.get(49)).containsEntry("id", 308);
         });
     }

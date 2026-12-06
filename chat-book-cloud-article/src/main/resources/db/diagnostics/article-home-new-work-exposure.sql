@@ -1,21 +1,21 @@
--- Coverage of currently public articles created in the last seven days, measured on home recommendations.
+-- Coverage of currently public articles first published in the last seven days, measured on home recommendations.
 WITH report_clock AS (
     SELECT CURRENT_TIMESTAMP(3) AS observed_at
 ),
 article_exposure AS (
     SELECT article.id,
-           article.create_time,
+           article.discovery_published_at AS published_at,
            clock.observed_at,
            COUNT(item.article_id) AS returned_items,
            MIN(CASE WHEN item.impression_at BETWEEN item.returned_at AND clock.observed_at
                     THEN item.impression_at END) AS first_impression_at
     FROM report_clock clock
-    JOIN article ON article.create_time BETWEEN clock.observed_at - INTERVAL 7 DAY AND clock.observed_at
+    JOIN article ON article.discovery_published_at BETWEEN clock.observed_at - INTERVAL 7 DAY AND clock.observed_at
                 AND article.status = 2 AND article.moderation_id IS NULL
     LEFT JOIN article_home_recommendation_item item
            ON item.article_id = article.id AND item.surface = 'HOME'
-          AND item.returned_at BETWEEN article.create_time AND clock.observed_at
-    GROUP BY article.id, article.create_time, clock.observed_at
+          AND item.returned_at BETWEEN article.discovery_published_at AND clock.observed_at
+    GROUP BY article.id, article.discovery_published_at, clock.observed_at
 ),
 article_counts AS (
     SELECT COUNT(*) AS recent_public_articles,
@@ -23,12 +23,12 @@ article_counts AS (
            COUNT(CASE WHEN returned_items > 0 AND first_impression_at IS NULL THEN 1 END)
                AS returned_without_impression_articles,
            COUNT(first_impression_at) AS exposed_articles,
-           ROUND(AVG(TIMESTAMPDIFF(MICROSECOND, create_time, first_impression_at) / 60000000.0), 2)
+           ROUND(AVG(TIMESTAMPDIFF(MICROSECOND, published_at, first_impression_at) / 60000000.0), 2)
                AS avg_minutes_to_first_impression,
-           COUNT(CASE WHEN create_time + INTERVAL 24 HOUR <= observed_at THEN 1 END)
+           COUNT(CASE WHEN published_at + INTERVAL 24 HOUR <= observed_at THEN 1 END)
                AS articles_with_24h_observation,
-           COUNT(CASE WHEN create_time + INTERVAL 24 HOUR <= observed_at
-                           AND first_impression_at <= create_time + INTERVAL 24 HOUR THEN 1 END)
+           COUNT(CASE WHEN published_at + INTERVAL 24 HOUR <= observed_at
+                           AND first_impression_at <= published_at + INTERVAL 24 HOUR THEN 1 END)
                AS exposed_within_24h_articles
     FROM article_exposure
 )

@@ -32,7 +32,11 @@ public class HomeRecommendationDiscovery {
         LocalDateTime since = now.minusDays(DISCOVERY_WINDOW_DAYS);
         List<ArticleDO> eligible = page.stream()
                 .skip(1)
-                .filter(article -> article.getCreateTime() != null && !article.getCreateTime().isBefore(since))
+                .filter(article -> {
+                    LocalDateTime publishedAt = article.getFirstPublishedAt() != null
+                            ? article.getFirstPublishedAt() : article.getCreateTime();
+                    return publishedAt != null && !publishedAt.isBefore(since) && !publishedAt.isAfter(now);
+                })
                 .toList();
         if (eligible.isEmpty()) {
             return page;

@@ -50,6 +50,19 @@ class HomeRecommendationDiscoveryTest {
     }
 
     @Test
+    void uses_first_publication_for_old_drafts_and_keeps_republished_works_outside_the_window() {
+        var firstPublication = ArticleDO.builder().id(3).createTime(NOW.minusDays(30))
+                .firstPublishedAt(NOW.minusDays(1)).build();
+        var republished = ArticleDO.builder().id(2).createTime(NOW.minusDays(30)).updateTime(NOW)
+                .firstPublishedAt(NOW.minusDays(8)).build();
+        var page = List.of(article(1, 0), republished, firstPublication, article(4, 1));
+        when(recommendations.countVisibleImpressions(List.of(3, 4), NOW.minusDays(7))).thenReturn(List.of());
+
+        assertThat(discovery.prioritizeUnderexposed(page, NOW)).extracting(ArticleDO::getId)
+                .containsExactly(1, 3, 2, 4);
+    }
+
+    @Test
     void falls_back_to_the_existing_order_when_impressions_are_unavailable() {
         var page = List.of(article(1, 0), article(2, 1));
         when(recommendations.countVisibleImpressions(List.of(2), NOW.minusDays(7)))

@@ -437,12 +437,7 @@ public class ArticlePagePageServiceImpl extends BaseAbstractArticle implements A
 
     @Override
     public PageResult<ArticleListVO> getSystemRecommendPage(Integer pageNo, Integer pageSize) {
-        List<ArticleDO> recentArticles = articleMapper.selectPage(
-                new Page<ArticleDO>(1, HOME_RECOMMENDATION_CANDIDATE_LIMIT, false),
-                Wrappers.<ArticleDO>lambdaQuery()
-                        .eq(ArticleDO::getStatus, ArticleStatus.PUBLISHED)
-                        .isNull(ArticleDO::getModerationId)
-                        .orderByDesc(ArticleDO::getCreateTime, ArticleDO::getId)).getRecords();
+        List<ArticleDO> recentArticles = articleMapper.selectHomeRecommendationCandidates(HOME_RECOMMENDATION_CANDIDATE_LIMIT);
 
         long offset = (pageNo - 1L) * pageSize;
         LocalDateTime now = LocalDateTime.now();

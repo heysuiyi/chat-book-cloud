@@ -1,13 +1,13 @@
 -- Read-only coverage for all public articles, the latest 150 baseline candidates, and each category.
 WITH public_articles AS (
-    SELECT id, category, create_time
+    SELECT id, category, discovery_published_at
     FROM article
     WHERE status = 2 AND moderation_id IS NULL
 ),
 recent_baseline AS (
     SELECT id
     FROM public_articles
-    ORDER BY create_time DESC, id DESC
+    ORDER BY discovery_published_at DESC, id DESC
     LIMIT 150
 ),
 active_article_topics AS (

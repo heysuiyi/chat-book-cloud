@@ -101,3 +101,9 @@ Google Search Console 将站点汇总与单页排查结合，Google Analytics �
 首发时间记录作品第一次对读者公开的时刻。需要审核的文章在通过审核并公开时开始计时。作者撤回、编辑后重发或再次审核通过时，沿用已有首发时间。这样，长期未公开的旧草稿在首次发布后仍可成为新作，重发也不会重复获得新作资格。历史作品优先使用最早的通过审核记录，确认曾公开但缺少审核记录的作品以创建时间估算。
 
 Google 的文章结构化数据将首次发布时间和最近修改时间分别建模。YouTube 的视频数据接口也区分素材上传和公开发布，Hype 从发布开始计算新作窗口。ChatBook 先存储文章首发时间，下一轮再将它接入首页新作发现和首曝诊断。 [Google 文章结构化数据](https://developers.google.com/search/docs/appearance/structured-data/article) · [YouTube 发布字段](https://developers.google.com/youtube/data/reference/rest/v3/videos#snippet.publishedAt) · [YouTube Hype](https://support.google.com/youtube/answer/15509925)
+
+## 第 15 轮 · 首页按首发识别新作
+
+首页推荐按首次公开时间召回公共候选，并用同一时间判断作品是否处于七天新作窗口。旧草稿首次公开后可以进入候选，撤回重发沿用原首发时间。首曝耗时与首日零曝光也从首发开始计算。缺少首发记录的历史文章继续使用创建时间。
+
+YouTube 的发布接口将公开时间与上传时间区分开，Hype 在作品发布后的短期窗口提供发现机会。ChatBook 将时间口径用于首页公共候选和现有探索位，保留每页的位置和曝光门槛。 [YouTube Data API 修订记录](https://developers.google.com/youtube/data/revision_history) · [YouTube Hype](https://support.google.com/youtube/answer/15509925)
