@@ -18,14 +18,13 @@ export type Model = {
   displayName: string;
   preferredChannelId: number | null;
   enabled: boolean;
-  contextWindowTokens: number | null;
 };
 export type Binding = {
   channelId: number;
   modelId: number;
   upstreamModelId: string;
   enabled: boolean;
-  metadata?: object | null;
+  metadata?: { contextWindowTokens?: number | null } | null;
   verification: "CALL" | "CATALOG" | null;
   verifiedConnectionVersion: number | null;
   verifiedAt: string | null;
@@ -35,13 +34,14 @@ export type ModelDirectory = {
   providers: Provider[];
   channels: Channel[];
   models: Model[];
-  automaticContextWindows: Record<number, number>;
+  modelContextWindows: Record<number, number>;
+  upstreamContextWindows: { channelId: number; upstreamModelId: string; contextWindowTokens: number }[];
   bindings: Binding[];
   defaults: { providerId: string; taskCode: string; modelId: number }[];
 };
 export type Discovery = {
   connectionVersion: number;
-  models: { id: string; label: string }[];
+  models: { id: string; label: string; contextWindowTokens: number }[];
   lastSuccessAt: string | null;
   lastAttemptAt: string;
   lastError: string | null;

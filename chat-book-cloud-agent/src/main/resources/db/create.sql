@@ -148,6 +148,14 @@ CREATE TABLE IF NOT EXISTS agent_model_channel_binding (
     FOREIGN KEY (model_id) REFERENCES agent_model(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+CREATE TABLE IF NOT EXISTS agent_upstream_context_window (
+    channel_id BIGINT NOT NULL,
+    upstream_model_id VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    context_window_tokens INT NULL,
+    PRIMARY KEY (channel_id, upstream_model_id),
+    FOREIGN KEY (channel_id) REFERENCES agent_model_channel(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 CREATE TABLE IF NOT EXISTS agent_model_channel_discovery (
     channel_id BIGINT PRIMARY KEY,
     connection_version BIGINT NOT NULL,

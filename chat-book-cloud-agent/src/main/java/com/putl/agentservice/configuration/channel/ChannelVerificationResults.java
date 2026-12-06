@@ -7,6 +7,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -67,7 +68,15 @@ class ChannelVerificationResults {
                 repository.saveBinding(new Binding(binding.channelId(), binding.modelId(), binding.upstreamModelId(),
                         binding.enabled(), binding.metadata(), null, null, null));
                 changed = true;
-            } else if (metadata != null && !("CALL".equals(binding.verification()) && binding.verified(channel, now))) {
+            } else if (metadata != null && "CALL".equals(binding.verification()) && binding.verified(channel, now)) {
+                var current = binding.metadata();
+                if (current != null && !Objects.equals(current.contextWindowTokens(), metadata.contextWindowTokens())) {
+                    var updated = new ModelCatalogService.Model(current.id(), current.label(), current.efforts(),
+                            current.thinkingMode(), current.maxOutputTokens(), metadata.contextWindowTokens());
+                    repository.saveBinding(verified(binding, channel, updated, "CALL", binding.verifiedAt()));
+                    changed = true;
+                }
+            } else if (metadata != null) {
                 repository.saveBinding(verified(binding, channel, metadata, "CATALOG", now));
                 changed = true;
             }

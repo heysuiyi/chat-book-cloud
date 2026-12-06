@@ -13,7 +13,8 @@ import java.util.Optional;
 
 /** Non-secret configuration loaded together from a single database snapshot. */
 public record ModelDirectory(State state, List<Provider> providers, List<Channel> channels,
-                             List<Model> models, List<Binding> bindings, List<TaskDefault> defaults) {
+                             List<Model> models, List<Binding> bindings, List<TaskDefault> defaults,
+                             List<UpstreamContextWindow> upstreamContextWindows) {
     static final String COMMENT_READING = "comment_reading";
 
     public record State(long revision, boolean managed, String defaultProviderId) {}
@@ -21,7 +22,7 @@ public record ModelDirectory(State state, List<Provider> providers, List<Channel
     public record Channel(long id, String providerId, String code, String name, String endpointRef, String baseUrl,
                           boolean enabled, long connectionVersion, boolean configured, Long legacySourceVersion) {}
     public record Model(long id, String providerId, String modelKey, String displayName,
-                        Long preferredChannelId, boolean enabled, Integer contextWindowTokens) {}
+                        Long preferredChannelId, boolean enabled) {}
     public record Binding(long channelId, long modelId, String upstreamModelId, boolean enabled,
                           ModelCatalogService.Model metadata, String verification,
                           Long verifiedConnectionVersion, Instant verifiedAt) {
@@ -32,16 +33,15 @@ public record ModelDirectory(State state, List<Provider> providers, List<Channel
                     && verifiedAt.plus(7, ChronoUnit.DAYS).isAfter(now)));
         }
     }
+    public record UpstreamContextWindow(long channelId, String upstreamModelId, int contextWindowTokens) {}
     public record TaskDefault(String providerId, String taskCode, long modelId) {}
     public record Discovery(long connectionVersion, List<ModelCatalogService.Model> models,
                             Instant lastSuccessAt, Instant lastAttemptAt, String lastError) {}
-    public record Route(Provider provider, Channel channel, Model model, Binding binding) {
+    public record Route(Provider provider, Channel channel, Model model, Binding binding, int contextWindowTokens) {
         public ModelCatalogService.Model publicModel() {
             var metadata = binding.metadata();
-            int contextWindow = model.contextWindowTokens() != null ? model.contextWindowTokens()
-                    : automaticContextWindow(provider, model, binding);
             return new ModelCatalogService.Model(model.modelKey(), model.displayName(),
-                    metadata.efforts(), metadata.thinkingMode(), metadata.maxOutputTokens(), contextWindow);
+                    metadata.efforts(), metadata.thinkingMode(), metadata.maxOutputTokens(), contextWindowTokens);
         }
     }
 
@@ -57,22 +57,25 @@ public record ModelDirectory(State state, List<Provider> providers, List<Channel
         return selection.flatMap(value -> models.stream().filter(model -> model.id() == value.modelId()).findFirst());
     }
 
-    @JsonProperty("automaticContextWindows")
-    public Map<Long, Integer> automaticContextWindows() {
+    @JsonProperty("modelContextWindows")
+    public Map<Long, Integer> modelContextWindows() {
         Map<Long, Integer> windows = new HashMap<>();
         for (Model model : models) {
             var provider = providers.stream().filter(value -> value.id().equals(model.providerId())).findFirst().orElseThrow();
             var binding = bindings.stream().filter(value -> value.modelId() == model.id()
                     && Objects.equals(value.channelId(), model.preferredChannelId())).findFirst().orElse(null);
-            windows.put(model.id(), automaticContextWindow(provider, model, binding));
+            if (binding != null) windows.put(model.id(), contextWindow(provider, binding));
         }
         return windows;
     }
 
-    private static int automaticContextWindow(Provider provider, Model model, Binding binding) {
-        return ModelCatalogService.contextWindowOrDefault(provider.adapterCode(),
-                binding == null ? model.modelKey() : binding.upstreamModelId(),
-                binding == null || binding.metadata() == null ? null : binding.metadata().contextWindowTokens());
+    private int contextWindow(Provider provider, Binding binding) {
+        return upstreamContextWindows.stream()
+                .filter(value -> value.channelId() == binding.channelId()
+                        && value.upstreamModelId().equals(binding.upstreamModelId()))
+                .map(UpstreamContextWindow::contextWindowTokens).findFirst()
+                .orElseGet(() -> ModelCatalogService.contextWindowOrDefault(provider.adapterCode(), binding.upstreamModelId(),
+                        binding.metadata() == null ? null : binding.metadata().contextWindowTokens()));
     }
 
     public Optional<Route> route(Model model, Instant now) {
@@ -83,6 +86,7 @@ public record ModelDirectory(State state, List<Provider> providers, List<Channel
         if (provider.isEmpty() || channel.isEmpty()) return Optional.empty();
         return bindings.stream().filter(value -> value.channelId() == channel.get().id() && value.modelId() == model.id()
                         && value.enabled() && value.metadata() != null && value.verified(channel.get(), now))
-                .findFirst().map(binding -> new Route(provider.get(), channel.get(), model, binding));
+                .findFirst().map(binding -> new Route(provider.get(), channel.get(), model, binding,
+                        contextWindow(provider.get(), binding)));
     }
 }

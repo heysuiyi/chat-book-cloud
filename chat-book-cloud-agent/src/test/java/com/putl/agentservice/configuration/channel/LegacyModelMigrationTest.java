@@ -32,7 +32,7 @@ class LegacyModelMigrationTest {
         var modelIds = new AtomicLong(100);
         when(repository.lockState()).thenAnswer(call -> state.get());
         when(repository.load()).thenAnswer(call ->
-                new ModelDirectory(state.get(), List.of(), List.copyOf(channels), List.of(), List.of(), List.of()));
+                new ModelDirectory(state.get(), List.of(), List.copyOf(channels), List.of(), List.of(), List.of(), List.of()));
         when(repository.insertModel(anyString(), anyString(), anyString(), anyLong(), anyBoolean()))
                 .thenAnswer(call -> modelIds.incrementAndGet());
         doAnswer(call -> {

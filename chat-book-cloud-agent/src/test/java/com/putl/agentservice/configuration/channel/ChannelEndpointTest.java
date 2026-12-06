@@ -89,7 +89,7 @@ class ChannelEndpointTest {
         var state = new State(3, true, "deepseek");
         when(repository.lockState()).thenReturn(state);
         when(repository.load()).thenReturn(new ModelDirectory(state, List.of(new Provider("deepseek", "deepseek", "DeepSeek", true)),
-                List.of(channel), List.of(), List.of(), List.of()));
+                List.of(channel), List.of(), List.of(), List.of(), List.of()));
         return new ChannelAdministration(repository, credentials, new ModelManagementRevisions(repository, systemConfig));
     }
 

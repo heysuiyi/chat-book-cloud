@@ -60,16 +60,18 @@ public class ModelDirectoryRepository {
                 rs.getLong("connection_version"), rs.getBoolean("configured"), rs.getObject("legacy_source_version", Long.class)));
         var models = jdbc.query("SELECT * FROM agent_model ORDER BY id", (rs, row) ->
                 new Model(rs.getLong("id"), rs.getString("provider_id"), rs.getString("model_key"),
-                        rs.getString("display_name"), rs.getObject("preferred_channel_id", Long.class), rs.getBoolean("enabled"),
-                        rs.getObject("context_window_tokens", Integer.class)));
+                        rs.getString("display_name"), rs.getObject("preferred_channel_id", Long.class), rs.getBoolean("enabled")));
         var bindings = jdbc.query("SELECT * FROM agent_model_channel_binding ORDER BY channel_id, model_id", (rs, row) ->
                 new Binding(rs.getLong("channel_id"), rs.getLong("model_id"), rs.getString("upstream_model_id"),
                         rs.getBoolean("enabled"), metadata(rs.getString("metadata")), rs.getString("verification"),
                         rs.getObject("verified_connection_version", Long.class), timestamp(rs, "verified_at")));
         var defaults = jdbc.query("SELECT * FROM agent_model_task_default ORDER BY provider_id, task_code", (rs, row) ->
                 new TaskDefault(rs.getString("provider_id"), rs.getString("task_code"), rs.getLong("model_id")));
+        var windows = jdbc.query("SELECT * FROM agent_upstream_context_window WHERE context_window_tokens IS NOT NULL",
+                (rs, row) -> new UpstreamContextWindow(rs.getLong("channel_id"), rs.getString("upstream_model_id"),
+                        rs.getInt("context_window_tokens")));
         return new ModelDirectory(state, List.copyOf(providers), List.copyOf(channels), List.copyOf(models),
-                List.copyOf(bindings), List.copyOf(defaults));
+                List.copyOf(bindings), List.copyOf(defaults), List.copyOf(windows));
     }
 
     Optional<Discovery> discovery(long channelId) {
@@ -125,8 +127,12 @@ public class ModelDirectoryRepository {
                 """, label, channel, enabled, id);
     }
 
-    void updateContextWindow(long id, Integer tokens) {
-        jdbc.update("UPDATE agent_model SET context_window_tokens=?, version=version+1 WHERE id=?", tokens, id);
+    void saveUpstreamContextWindow(long channelId, String upstreamId, Integer tokens) {
+        jdbc.update("""
+                INSERT INTO agent_upstream_context_window (channel_id, upstream_model_id, context_window_tokens)
+                VALUES (?, ?, ?)
+                ON DUPLICATE KEY UPDATE context_window_tokens=VALUES(context_window_tokens)
+                """, channelId, upstreamId, tokens);
     }
 
     void saveBinding(Binding binding) {

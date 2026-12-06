@@ -108,7 +108,6 @@
             模型绑定
           </button>
           <button
-            v-if="supportsDiscovery"
             type="button"
             :aria-pressed="tab === 'discovery'"
             :disabled="busy"
@@ -129,6 +128,7 @@
           </button>
           <template v-else>
             <button
+              v-if="supportsDiscovery"
               class="directory-button"
               type="button"
               :disabled="busy || discovering || !selected.configured"
@@ -261,7 +261,7 @@
         <p v-if="missingIds.length" class="directory-feedback" data-tone="warning">
           当前目录缺少已绑定的上游模型 {{ missingIds.join("、") }}
         </p>
-        <template v-if="discovery?.models.length">
+        <template v-if="upstreamModels.length">
           <div class="workspace-sticky-filter">
             <label class="directory-search"
               >搜索上游模型<input v-model.trim="query" type="search" placeholder="输入名称或模型 ID"
@@ -272,6 +272,7 @@
               <thead>
                 <tr>
                   <th scope="col">上游模型</th>
+                  <th scope="col">上下文大小（tokens）</th>
                   <th scope="col">操作</th>
                 </tr>
               </thead>
@@ -280,6 +281,26 @@
                   <td>
                     <strong>{{ item.label }}</strong
                     ><code v-if="item.label !== item.id">{{ item.id }}</code>
+                  </td>
+                  <td>
+                    <form class="directory-inline upstream-context" @submit.prevent="saveContextWindow(item.id)">
+                      <input
+                        :value="contextValue(item.id) ?? ''"
+                        type="number"
+                        min="1"
+                        max="2147483647"
+                        step="1"
+                        :placeholder="item.contextWindowTokens?.toString() ?? '自动'"
+                        :aria-label="item.label + '上下文大小（tokens）'"
+                        title="留空恢复自动值"
+                        :disabled="busy || discovering"
+                        @input="editContextWindow(item.id, $event)"
+                      />
+                      <button class="directory-link" type="submit"
+                        :disabled="busy || discovering || contextValue(item.id) === (contextOverrides.get(item.id) ?? null)">
+                        保存
+                      </button>
+                    </form>
                   </td>
                   <td>
                     <span v-if="item.bound" class="directory-badge" data-tone="neutral"
@@ -620,10 +641,26 @@ const bindingError = ref("");
 const bindingOptions = computed(() =>
   bindingForm.value?.editing ? models.value : unboundModels.value
 );
+const contextDraft = ref(new Map<string, number | null>());
+const contextOverrides = computed(() => new Map(
+  (props.directory.upstreamContextWindows ?? [])
+    .filter((item) => item.channelId === selected.value?.id)
+    .map((item) => [item.upstreamModelId, item.contextWindowTokens])
+));
+const upstreamModels = computed(() => {
+  const items = new Map<string, { id: string; label: string; contextWindowTokens?: number | null }>(
+    (discovery.value?.models ?? []).map((item) => [item.id, item])
+  );
+  for (const binding of bindings.value) {
+    const id = binding.upstreamModelId;
+    if (!items.has(id)) items.set(id, { id, label: id, contextWindowTokens: binding.metadata?.contextWindowTokens });
+  }
+  return [...items.values()];
+});
 const discoveredRows = computed(() => {
   const matches = query.value.toLowerCase();
   const boundIds = new Set(bindings.value.map((binding) => binding.upstreamModelId));
-  return (discovery.value?.models ?? [])
+  return upstreamModels.value
     .filter(
       ({ id, label }) => id.toLowerCase().includes(matches) || label.toLowerCase().includes(matches)
     )
@@ -649,8 +686,30 @@ watch(
 watch([tab, () => selected.value?.id, () => selected.value?.connectionVersion], () => {
   discovery.value = null;
   discoveryError.value = "";
-  if (tab.value === "discovery") void loadDiscovery(false);
+  contextDraft.value.clear();
+  if (tab.value === "discovery" && supportsDiscovery.value) void loadDiscovery(false);
 });
+
+function contextValue(id: string) {
+  return contextDraft.value.has(id) ? (contextDraft.value.get(id) ?? null) : (contextOverrides.value.get(id) ?? null);
+}
+
+function editContextWindow(id: string, event: Event) {
+  const input = event.target as HTMLInputElement;
+  contextDraft.value.set(id, input.value === "" ? null : input.valueAsNumber);
+}
+
+async function saveContextWindow(upstreamModelId: string) {
+  const channel = selected.value;
+  if (!channel || !contextDraft.value.has(upstreamModelId)) return;
+  if (await props.submit(
+    `/channels/${channel.id}/upstream-context-window`, "PUT",
+    { upstreamModelId, contextWindowTokens: contextValue(upstreamModelId) },
+    "已保存上游模型的上下文大小"
+  ) && selected.value?.id === channel.id) {
+    contextDraft.value.delete(upstreamModelId);
+  }
+}
 
 function channelBindings(id?: number) {
   return props.directory.bindings.filter((binding) => binding.channelId === id);
@@ -871,3 +930,7 @@ async function publish(model: Model, channelId: number) {
   await props.submit(`/models/${model.id}/status`, "PUT", { enabled: true }, "模型已上架");
 }
 </script>
+
+<style scoped>
+.upstream-context input { width: 9rem; }
+</style>

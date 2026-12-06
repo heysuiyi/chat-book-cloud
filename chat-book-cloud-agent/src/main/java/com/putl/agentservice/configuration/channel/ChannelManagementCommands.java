@@ -26,7 +26,7 @@ public final class ChannelManagementCommands {
     }
     public record ModelEdit(long revision, String providerId, String modelKey, String displayName,
                             Long preferredChannelId) {}
-    public record ContextWindowEdit(long revision, Integer contextWindowTokens) {}
+    public record ContextWindowEdit(long revision, String upstreamModelId, Integer contextWindowTokens) {}
     public record BindingEdit(long revision, long modelId, String upstreamModelId, Boolean enabled) {
         public BindingEdit {
             if (enabled == null) throw new IllegalArgumentException("请提供绑定启用状态");

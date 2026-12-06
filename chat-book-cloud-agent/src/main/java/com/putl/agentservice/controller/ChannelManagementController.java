@@ -107,10 +107,10 @@ public class ChannelManagementController {
         return CommonResult.success(administration.editModel(id, request, actor(caller)));
     }
 
-    @PutMapping("/models/{id}/context-window")
+    @PutMapping("/channels/{id}/upstream-context-window")
     public CommonResult<Long> contextWindow(@PathVariable long id, @RequestBody ContextWindowEdit request,
                                             HttpServletRequest caller) {
-        return CommonResult.success(administration.setContextWindow(id, request, actor(caller)));
+        return CommonResult.success(administration.setUpstreamContextWindow(id, request, actor(caller)));
     }
 
     @PutMapping("/models/{id}/status")

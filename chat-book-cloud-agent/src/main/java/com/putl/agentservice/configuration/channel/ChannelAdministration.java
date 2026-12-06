@@ -132,15 +132,24 @@ public class ChannelAdministration {
     }
 
     @Transactional
-    public long setContextWindow(long id, ContextWindowEdit request, String actor) {
+    public long setUpstreamContextWindow(long channelId, ContextWindowEdit request, String actor) {
+        String upstreamId = request.upstreamModelId();
+        checkModelId(upstreamId);
         Integer tokens = request.contextWindowTokens();
         if (tokens != null && tokens <= 0) {
             throw new IllegalArgumentException("上下文大小须为正整数");
         }
         var state = revisions.lock(request.revision());
-        model(repository.load(), id);
-        repository.updateContextWindow(id, tokens);
-        return revisions.publish(state, "MODEL_CONTEXT_WINDOW_UPDATED", actor);
+        var directory = repository.load();
+        var selected = channel(directory, channelId);
+        boolean bound = directory.bindings().stream().anyMatch(binding -> binding.channelId() == channelId
+                && binding.upstreamModelId().equals(upstreamId));
+        boolean discovered = !bound && repository.discovery(channelId)
+                .filter(result -> result.connectionVersion() == selected.connectionVersion())
+                .stream().flatMap(result -> result.models().stream()).anyMatch(model -> model.id().equals(upstreamId));
+        if (!bound && !discovered) throw missing("当前渠道未找到该上游模型");
+        repository.saveUpstreamContextWindow(channelId, upstreamId, tokens);
+        return revisions.publish(state, "UPSTREAM_CONTEXT_WINDOW_UPDATED", actor);
     }
 
     @Transactional

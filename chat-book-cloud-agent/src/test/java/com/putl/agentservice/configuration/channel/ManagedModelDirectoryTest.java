@@ -80,17 +80,20 @@ class ManagedModelDirectoryTest {
         var directory = new ManagedModelDirectory(repository, credentials);
         assertEquals(List.of(new ModelTarget("openai", "writer")), directory.targets(null, "article_reading"));
 
-        var explicit = new Model(3, "openai", "comment-model", "Comment model", 1L, true, 123_000);
+        var explicit = new Model(3, "openai", "comment-model", "Comment model", 1L, true);
         var binding = new Binding(1, 3, "comment-upstream", true,
                 new ModelCatalogService.Model("comment-upstream", "Comment", List.of(), null, null, 400_000),
                 "CALL", 1L, Instant.now());
         published.set(new ModelDirectory(new State(2L, true, "openai"), initial.providers(), initial.channels(),
                 List.of(initial.models().get(0), explicit), List.of(initial.bindings().get(0), binding),
-                List.of(initial.defaults().get(0), new TaskDefault("openai", COMMENT_READING, 3))));
+                List.of(initial.defaults().get(0), new TaskDefault("openai", COMMENT_READING, 3)),
+                List.of(new UpstreamContextWindow(1, "comment-upstream", 123_000),
+                        new UpstreamContextWindow(2, "writer-v2", 42_000))));
         assertEquals(List.of(new ModelTarget("openai", "comment-model")), directory.targets(null, "article_reading"));
         assertEquals(List.of(new ModelTarget("openai", "writer")), directory.targets(null, "discussion_chat"));
         assertEquals(123_000, directory.resolveTarget(new ModelTarget("openai", "comment-model")).metadata().contextWindowTokens());
-        assertEquals(400_000, published.get().automaticContextWindows().get(3L));
+        assertEquals(123_000, published.get().modelContextWindows().get(3L));
+        assertEquals(262_144, directory.resolveTarget(new ModelTarget("openai", "writer")).metadata().contextWindowTokens());
     }
 
     @Test
@@ -142,11 +145,11 @@ class ManagedModelDirectoryTest {
                 List.of(new Provider("openai", "openai", "OpenAI", true)),
                 List.of(new Channel(1, "openai", "primary", "Primary", "provider-default", null,
                         enabled, connectionVersion, true, null)),
-                List.of(new Model(2, "openai", "writer", "Writer", 1L, true, null)),
+                List.of(new Model(2, "openai", "writer", "Writer", 1L, true)),
                 List.of(new Binding(1, 2, "writer-v2", true,
                         new ModelCatalogService.Model("writer-v2", "Writer", List.of("low"), null, 512),
                         "CATALOG", 1L, Instant.now())),
-                List.of(new TaskDefault("openai", "chat", 2)));
+                List.of(new TaskDefault("openai", "chat", 2)), List.of());
     }
 
     private ModelTask<String> task() {

@@ -59,22 +59,7 @@
               {{ channel?.name ?? "未设置" }}
             </td>
             <td>
-              <form class="directory-inline context-window-form" @submit.prevent="saveContextWindow(model)">
-                <input
-                  v-model.number="contextWindows[model.id]"
-                  type="number"
-                  min="1"
-                  max="2147483647"
-                  step="1"
-                  :placeholder="directory.automaticContextWindows?.[model.id]?.toString()"
-                  :aria-label="model.displayName + '上下文大小（tokens）'"
-                  title="留空时使用自动值"
-                  :disabled="busy"
-                />
-                <button class="directory-link" type="submit" :disabled="busy || !contextChanged(model)">
-                  保存
-                </button>
-              </form>
+              {{ directory.modelContextWindows?.[model.id]?.toLocaleString() ?? "—" }}
             </td>
             <td>
               <div class="directory-inline directory-row-actions">
@@ -341,17 +326,6 @@ const replacements = computed(() =>
 );
 const form = ref<{ id?: number; key: string; name: string; preferred: number | null } | null>(null);
 const replacementId = ref<number | null>(null);
-const contextWindows = ref<Record<number, number | "">>({});
-
-watch(models, (list, previous) => {
-  const previousValues = new Map(previous?.map((model) => [model.id, model.contextWindowTokens]));
-  contextWindows.value = Object.fromEntries(list.map((model) => [
-    model.id,
-    previousValues.get(model.id) === model.contextWindowTokens
-      ? (contextWindows.value[model.id] ?? "")
-      : (model.contextWindowTokens ?? ""),
-  ]));
-}, { immediate: true });
 
 watch(modelToUnpublishId, () => {
   replacementId.value = null;
@@ -409,20 +383,6 @@ async function save() {
   form.value = null;
 }
 
-function contextChanged(model: Model) {
-  return (contextWindows.value[model.id] ?? "") !== (model.contextWindowTokens ?? "");
-}
-
-function saveContextWindow(model: Model) {
-  const value = contextWindows.value[model.id];
-  return props.submit(
-    `/models/${model.id}/context-window`,
-    "PUT",
-    { contextWindowTokens: typeof value === "number" ? value : null },
-    "已保存上下文大小"
-  );
-}
-
 function setPreferred(channelId: number) {
   const model = selected.value;
   if (!model) return;
@@ -455,7 +415,3 @@ async function setModelPublished(modelId: number, enabled: boolean) {
     modelToUnpublishId.value = null;
 }
 </script>
-
-<style scoped>
-.context-window-form input { width: 9rem; }
-</style>
