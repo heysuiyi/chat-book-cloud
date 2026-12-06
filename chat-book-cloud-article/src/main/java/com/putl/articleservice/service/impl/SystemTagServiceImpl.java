@@ -84,20 +84,25 @@ public class SystemTagServiceImpl implements SystemTagService {
     @Transactional
     public void update(SystemTagSaveRequestDTO request) {
         validateSaveRequest(request, true);
-        SystemTagDO existing = systemTagMapper.selectById(request.getId());
+        SystemTagDO existing = systemTagMapper.selectOne(new LambdaQueryWrapper<SystemTagDO>()
+                .eq(SystemTagDO::getId, request.getId()).last("FOR UPDATE"));
         if (existing == null) {
             throw new BusinessException(404, "系统标签不存在");
         }
+        String status = normalizeStatus(request.getStatus());
         systemTagMapper.updateById(SystemTagDO.builder()
                 .id(existing.getId())
                 .name(request.getName().trim())
                 .code(request.getCode().trim())
                 .dimension(request.getDimension().trim())
                 .description(defaultString(request.getDescription()))
-                .status(normalizeStatus(request.getStatus()))
+                .status(status)
                 .sort(request.getSort() == null ? 0 : request.getSort())
                 .recommendWeight(request.getRecommendWeight() == null ? BigDecimal.ONE : request.getRecommendWeight())
                 .build());
+        if (TagStatus.ACTIVE.name().equals(status) && !TagStatus.ACTIVE.name().equals(existing.getStatus())) {
+            articleSystemTagRelMapper.restoreAutoBySystemTagId(existing.getId());
+        }
     }
 
     @Override

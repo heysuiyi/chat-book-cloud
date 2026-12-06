@@ -49,6 +49,16 @@ public interface ArticleSystemTagRelMapper extends BaseMapper<ArticleSystemTagRe
             """)
     int insertAutoByMappedAuthorTagIds(@Param("authorTagIds") List<Integer> authorTagIds);
 
+    @Insert("""
+            INSERT IGNORE INTO article_system_tag_rel (article_id, system_tag_id, source, confidence)
+            SELECT DISTINCT relation.article_id, mapping.system_tag_id, 'RULE', 1.00
+            FROM author_tag_system_tag_map mapping
+            JOIN article_author_tag_rel relation ON relation.author_tag_id = mapping.author_tag_id
+            WHERE mapping.system_tag_id = #{systemTagId} AND mapping.status = 'ACTIVE'
+            ORDER BY relation.article_id
+            """)
+    void restoreAutoBySystemTagId(@Param("systemTagId") int systemTagId);
+
     @Select("""
             <script>
             SELECT r.article_id, t.name AS tag_name

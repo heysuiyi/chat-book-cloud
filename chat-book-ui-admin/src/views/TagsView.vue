@@ -144,6 +144,9 @@
             </select>
           </label>
         </div>
+        <p v-if="form.id !== undefined && form.status === 'DISABLED'" class="meta-line">
+          停用后，标签会从文章展示和可选归类中隐藏，已有归类和读者关注记录会保留。
+        </p>
         <label class="field">
           <span>使用说明</span>
           <textarea
@@ -250,6 +253,7 @@ const initialForm: AdminSystemTagFormValues = {
   recommendWeight: 1,
 };
 const form = ref<AdminSystemTagFormValues>({ ...initialForm });
+const savedTag = ref<AdminSystemTag>();
 const formKinds = computed(() =>
   tagKinds.some((kind) => kind.value === form.value.dimension)
     ? tagKinds
@@ -329,12 +333,14 @@ async function loadSystemTags() {
 }
 
 function openCreateDialog() {
+  savedTag.value = undefined;
   form.value = { ...initialForm };
   dialogError.value = "";
   dialogOpen.value = true;
 }
 
 function openEditDialog(tag: AdminSystemTag) {
+  savedTag.value = tag;
   form.value = {
     id: tag.id,
     name: tag.name,
@@ -359,8 +365,11 @@ async function saveTag() {
   dialogError.value = "";
   try {
     const creating = form.value.id === undefined;
+    const reactivating = savedTag.value?.status === "DISABLED" && form.value.status === "ACTIVE";
     await (creating ? createSystemTag(form.value) : updateSystemTag(form.value));
-    message.value = creating ? "平台标签已创建。" : "平台标签已更新。";
+    message.value = reactivating
+      ? "平台标签已重新启用。"
+      : creating ? "平台标签已创建。" : "平台标签已更新。";
     dialogOpen.value = false;
     await loadSystemTags();
   } catch (error) {
@@ -371,19 +380,20 @@ async function saveTag() {
 }
 
 async function deleteTag() {
-  const { id, name } = form.value;
-  if (id === undefined || saving.value) return;
+  const tag = savedTag.value;
+  if (!tag || saving.value) return;
   const confirmed = await confirmAction({
-    title: `删除平台标签「${name}」`,
-    description: "删除标签会同时移除它与已有文章和作者标签的关联。",
+    title: `删除平台标签「${tag.name}」`,
+    description: "删除会永久移除文章关联、作者标签归类及读者对该主题的关注记录。",
     confirmText: "删除标签",
+    badge: "标签管理",
     tone: "danger",
   });
   if (!confirmed) return;
   saving.value = true;
   dialogError.value = "";
   try {
-    await deleteSystemTag(id);
+    await deleteSystemTag(tag.id);
     dialogOpen.value = false;
     message.value = "平台标签已删除。";
     await loadSystemTags();
