@@ -13,7 +13,6 @@ export function useSidebarComment(articleIdRef) {
     const loadError = ref(false);
     const submitting = ref(null);
     const submissionError = ref(null);
-    const message = ref('');
     const retrying = ref(null);
     const retryError = ref(null);
     let requestId = 0;
@@ -68,14 +67,12 @@ export function useSidebarComment(articleIdRef) {
         const context = articleContext;
         submitting.value = parentId;
         submissionError.value = null;
-        message.value = '';
         try {
             await saveReview({ articleId, parentId, content, ...(mention.value ? { mention: 'AI' } : {}) });
             if (articleContext !== context) return false;
             draft.value = '';
             mention.value = false;
             if (parentId !== 0) activeReplyId.value = null;
-            message.value = parentId === 0 ? '评论已发布。' : '回复已发布。';
             await loadComments();
             return articleContext === context;
         } catch (error) {
@@ -131,13 +128,12 @@ export function useSidebarComment(articleIdRef) {
         activeReplyId.value = null;
         submitting.value = null;
         submissionError.value = null;
-        message.value = '';
         void loadComments();
     }, { immediate: true, flush: 'sync' });
 
     return {
         mainCommentContent, replyContent, activeReplyId, comments, totalComments, loading,
-        loadError, submitting, submissionError, message, loadComments, setReply, submitComment,
+        loadError, submitting, submissionError, loadComments, setReply, submitComment,
         mainMention, replyMention, retrying, retryError, retryAnswer
     };
 }

@@ -27,7 +27,6 @@
         </div>
         <small v-if="mention" :id="`${inputId}-public`" class="composer-assist" role="status">{{ publicNotice }} · 最多 2000 字</small>
         <p v-if="error" :id="`${inputId}-error`" class="composer-error" role="alert">{{ error }}</p>
-        <small :id="`${inputId}-hint`" class="composer-hint">Enter 发送 · Shift+Enter 换行</small>
     </form>
 </template>
 
@@ -53,8 +52,8 @@ const placeholder = computed(() => {
     return props.reply ? '写下你的回复…' : '说说你的看法…';
 });
 const canSend = computed(() => Boolean(content.value.trim()) && (!mention.value || content.value.trim().length <= 2000));
-const description = computed(() => [props.error && `${inputId}-error`, `${inputId}-hint`, mention.value && `${inputId}-public`]
-    .filter(Boolean).join(' '));
+const description = computed(() => [props.error && `${inputId}-error`, mention.value && `${inputId}-public`]
+    .filter(Boolean).join(' ') || undefined);
 
 function focus() {
     form.value?.querySelector('textarea')?.focus({ preventScroll: true });
@@ -150,10 +149,7 @@ function handleKeydown(event) {
 .composer-heading button { min-block-size: var(--control-height-small); }
 .composer-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: var(--space-2); }
 .composer-row :deep(.ui-button) { min-block-size: var(--control-height-large); }
-.composer-hint, .composer-assist { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-@media (hover: hover) and (pointer: fine) {
-    .discussion-composer:focus-within .composer-hint { position: static; width: auto; height: auto; clip-path: none; color: var(--text-color-secondary); font-size: var(--font-size-small); }
-}
+.composer-assist { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .composer-field { position: relative; display: flex; min-width: 0; align-items: flex-start; border: 1px solid var(--border-color-light); border-radius: var(--border-radius-large); background: var(--bg-color-white); }
 .composer-field:focus-within { border-color: var(--color-primary); }
 .composer-field :deep(.ui-textarea) { flex: 1; min-width: 0; }

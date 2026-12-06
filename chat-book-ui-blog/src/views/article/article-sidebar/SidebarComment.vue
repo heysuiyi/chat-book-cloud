@@ -37,7 +37,7 @@
             </ul>
         </div>
         <footer class="discussion-dock">
-            <p class="discussion-status" role="status">{{ citationMessage || message }}</p>
+            <p v-if="citationMessage" class="discussion-status" role="status">{{ citationMessage }}</p>
             <CommentComposer :key="activeReplyId ?? 0" ref="composer" v-model="draft" v-model:mention="mention" :label="activeReplyId !== null ? `回复 ${replyName}` : '发表评论'"
                 :reply="activeReplyId !== null" :locked="submitting !== null" :busy="submitting !== null"
                 :error="errorFor(activeReplyId ?? 0)" @submit="publish" @cancel="cancelReply" />
@@ -60,7 +60,7 @@ const props = defineProps({
 const headingId = useId();
 const {
     mainCommentContent, replyContent, activeReplyId, comments, totalComments, loading, loadError,
-    submitting, submissionError, message, loadComments, setReply, submitComment,
+    submitting, submissionError, loadComments, setReply, submitComment,
     mainMention, replyMention, retrying, retryError, retryAnswer
 } = useSidebarComment(toRef(props, 'articleId'));
 let replyTrigger;
@@ -131,8 +131,7 @@ async function publish() {
 .discussion-count { padding: 2px var(--space-2); border-radius: var(--border-radius-round); background: var(--bg-color-secondary); color: var(--text-color-secondary); font-size: var(--font-size-small); }
 .discussion-body { display: grid; align-content: start; gap: var(--space-3); padding: 0 var(--space-4) var(--space-3); overscroll-behavior: contain; }
 .discussion-dock { flex: none; padding: var(--space-3) var(--space-4); background: color-mix(in srgb, var(--bg-color-base) 75%, var(--bg-color-white)); }
-.discussion-status { color: var(--text-color-secondary); font-size: var(--font-size-small); }
-.discussion-status:not(:empty) { margin-bottom: var(--space-2); }
+.discussion-status { margin-bottom: var(--space-2); color: var(--text-color-secondary); font-size: var(--font-size-small); }
 .discussion-list, .discussion-replies { display: grid; gap: var(--space-3); list-style: none; }
 .discussion-thread { display: grid; min-width: 0; gap: var(--space-2); padding-block: var(--space-2); }
 .discussion-thread + .discussion-thread { border-block-start: 1px solid var(--border-color-light); }

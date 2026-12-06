@@ -37,13 +37,15 @@ it('offers retry, publishes a nested reply, and ignores Enter during IME composi
     const replyForm = wrapper.get('.discussion-dock form');
     const input = replyForm.get('textarea');
     expect(document.activeElement).toBe(input.element);
+    expect(replyForm.text()).not.toContain('Shift+Enter');
     await input.setValue('  谢谢补充  ');
     await input.trigger('keydown', { key: 'Enter', isComposing: true });
+    await input.trigger('keydown', { key: 'Enter', shiftKey: true });
     expect(saveReview).not.toHaveBeenCalled();
     await input.trigger('keydown', { key: 'Enter' });
     await flushPromises();
     expect(saveReview).toHaveBeenCalledExactlyOnceWith({ articleId: 24, parentId: 2, content: '谢谢补充' });
-    expect(wrapper.text()).toContain('回复已发布');
+    expect(wrapper.get('.discussion-dock').text()).not.toContain('已发布');
     expect(wrapper.get('.discussion-dock textarea').element.value).toBe('未发表的评论');
     expect(threadToggle.attributes('aria-expanded')).toBe('true');
     expect(document.activeElement).toBe(replyButton.element);
