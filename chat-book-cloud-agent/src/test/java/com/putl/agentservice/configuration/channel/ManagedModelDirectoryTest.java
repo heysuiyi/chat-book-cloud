@@ -103,7 +103,7 @@ class ManagedModelDirectoryTest {
                 .thenThrow(new ModelDispatchException(ModelDispatchException.Code.MODEL_ROUTE_UNAVAILABLE));
         var metadata = new ModelCatalogService.Model("writer", "Writer", List.of(), null, null);
         when(directory.resolveTarget(available))
-                .thenReturn(new ManagedModelDirectory.ResolvedModel("deepseek", "writer-alias", metadata, settings));
+                .thenReturn(new ManagedModelDirectory.ResolvedModel("deepseek", "writer-alias", metadata, settings, 12L));
         var provider = mock(ModelProvider.class);
         when(provider.id()).thenReturn("deepseek");
         when(provider.execute(any(), eq(settings))).thenReturn(new AiInvocationResult<>("ok", 1, 1, 1, "writer-alias"));

@@ -65,18 +65,20 @@
                         <h2 id="creator-ranking-title">文章阅读排行</h2>
                         <p>按累计阅读量取前 5 篇</p>
                     </div>
-                    <ChartNoAxesCombined class="ranking-icon" aria-hidden="true" />
                 </header>
-                <ol v-if="dashboard.topArticles.length" class="activity-list ranking-list">
-                    <ArticleListCard v-for="(article, index) in dashboard.topArticles" :key="article.articleId"
-                        :post="{ id: article.articleId, title: article.title, viewCount: article.viewCount }" heading="h3">
-                        <template #meta>
-                            <span class="rank">第 {{ index + 1 }} 名</span>
+                <ol v-if="dashboard.topArticles.length" class="ranking-list" role="list">
+                    <li v-for="(article, index) in dashboard.topArticles" :key="article.articleId">
+                        <RouterLink class="ranking-row" :to="{ name: 'Article', params: { id: article.articleId } }">
+                            <span class="rank" aria-hidden="true">{{ index + 1 }}</span>
+                            <span class="ranking-title" :title="article.title">{{ article.title || '无标题' }}</span>
                             <span class="rank-track" aria-hidden="true">
                                 <span :style="{ width: (article.viewCount / Math.max(1, dashboard.topArticles[0].viewCount) * 100) + '%' }" />
                             </span>
-                        </template>
-                    </ArticleListCard>
+                            <span class="ranking-count" :aria-label="`${formatNumber(article.viewCount)} 次阅读`">
+                                {{ formatNumber(article.viewCount) }}
+                            </span>
+                        </RouterLink>
+                    </li>
                 </ol>
                 <p v-else class="ranking-empty">暂无有阅读记录的文章</p>
             </section>
@@ -86,8 +88,7 @@
 
 <script setup>
 import { computed, ref } from 'vue';
-import { Bookmark, ChartNoAxesCombined, Eye, FileCheck, MessageSquareMore, ThumbsUp } from '@/components/ui/icons.js';
-import ArticleListCard from '@/views/article/components/ArticleListCard.vue';
+import { Bookmark, Eye, FileCheck, MessageSquareMore, ThumbsUp } from '@/components/ui/icons.js';
 
 const props = defineProps({
     dashboard: { type: Object, required: true }
@@ -155,7 +156,7 @@ function moveFocus(event, index) {
 <style scoped>
 .creator-dashboard {
     display: grid;
-    gap: 14px;
+    gap: var(--creator-gap);
     --chart-color: var(--color-primary);
     --chart-line: color-mix(in srgb, var(--text-color-primary) 12%, transparent);
 }
@@ -163,21 +164,22 @@ function moveFocus(event, index) {
 .overview,
 .charts {
     display: grid;
-    gap: 14px;
+    gap: var(--creator-gap);
     margin: 0;
 }
 
 .overview { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-.charts { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); }
+.charts { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); }
 
 .metric,
 .panel {
     min-width: 0;
-    padding: 17px 20px;
-    border: 1px solid var(--chart-line);
-    border-radius: 12px;
+    padding: 12px clamp(12px, 1.2vw, 16px);
+    border-radius: var(--creator-panel-radius);
     background: var(--activity-card);
 }
+
+.metric:first-child { background: var(--activity-tint); }
 
 .metric dt {
     display: flex;
@@ -187,8 +189,7 @@ function moveFocus(event, index) {
     font-size: 13px;
 }
 
-.metric svg,
-.ranking-icon {
+.metric svg {
     flex: none;
     width: 16px;
     height: 16px;
@@ -196,8 +197,9 @@ function moveFocus(event, index) {
 }
 
 .metric dd {
-    margin: 9px 0 0;
-    font-size: clamp(20px, 2.25vw, 30px);
+    margin: 4px 0 0;
+    font-size: clamp(20px, 2vw, 26px);
+    line-height: 1.2;
     font-weight: 700;
     overflow-wrap: anywhere;
 }
@@ -210,14 +212,16 @@ function moveFocus(event, index) {
 }
 
 .panel h2 { margin: 0; font-size: 16px; font-weight: 650; }
-.panel-header p { margin: 4px 0 0; font-size: 12px; color: var(--text-color-secondary); }
+.panel-header p { margin: 2px 0 0; font-size: 12px; color: var(--text-color-secondary); }
 .metric dd, .chart-summary, .chart { font-variant-numeric: tabular-nums; }
+
+.trend { display: flex; flex-direction: column; }
 
 .range {
     display: flex;
     padding: 3px;
     border-radius: 8px;
-    background: var(--activity-hover);
+    background: var(--creator-row-surface);
 }
 
 .range button {
@@ -242,7 +246,7 @@ function moveFocus(event, index) {
     display: flex;
     align-items: baseline;
     gap: 6px;
-    margin: 10px 0 13px;
+    margin: 8px 0 11px;
     color: var(--text-color-secondary);
     font-size: 12px;
 }
@@ -251,9 +255,10 @@ function moveFocus(event, index) {
 .point-detail { margin-inline-start: auto; }
 
 .chart {
+    flex: 1;
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
-    grid-template-rows: 132px auto;
+    grid-template-rows: minmax(132px, 1fr) auto;
     column-gap: 8px;
     color: var(--text-color-secondary);
     font-size: 11px;
@@ -292,29 +297,42 @@ function moveFocus(event, index) {
 .days span:first-child { transform: translateX(-20%); }
 .days span:last-child { transform: translateX(-70%); }
 
-.ranking-list { gap: 8px; margin-top: 15px; }
-.ranking-list > li { background: var(--bg-color-base); }
-.rank { color: var(--color-primary-active); }
-.rank-track { flex: 1 1 40px; height: 4px; border-radius: 4px; background: var(--activity-tint); }
+.ranking-list { display: grid; gap: 3px; margin: 8px 0 0; padding: 0; list-style: none; }
+
+.ranking-row {
+    display: grid;
+    grid-template-columns: 2ch minmax(0, 1fr) clamp(28px, 14%, 72px) auto;
+    align-items: center;
+    gap: 8px;
+    min-height: 36px;
+    padding: 6px 8px;
+    border-radius: 5px;
+    color: var(--text-color-primary);
+    font-size: 13px;
+    text-decoration: none;
+}
+
+.ranking-list li:nth-child(even) .ranking-row { background: var(--creator-row-surface); }
+.ranking-list li:first-child .ranking-row,
+.ranking-list .ranking-row:is(:hover, :focus-visible) { background: var(--activity-tint); }
+.ranking-title { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.rank, .ranking-count { color: var(--text-color-secondary); font-variant-numeric: tabular-nums; }
+.ranking-count { min-width: 3ch; text-align: end; }
+.rank-track { height: 4px; border-radius: 4px; background: var(--activity-tint); }
 .rank-track span { display: block; height: 100%; border-radius: inherit; background: var(--chart-color); }
-.ranking-empty { margin: 36px 0; text-align: center; font-size: 13px; color: var(--text-color-secondary); }
-.range button:focus-visible, .column:focus-visible {
+.ranking-empty { margin: 12px 0 0; padding: 12px; border-radius: 5px; background: var(--creator-row-surface); font-size: 13px; color: var(--text-color-secondary); }
+.range button:focus-visible, .column:focus-visible, .ranking-row:focus-visible {
     outline: 2px solid var(--chart-color);
     outline-offset: 2px;
     z-index: 1;
 }
 
-@media (max-width: 1000px) {
-    .overview, .charts { gap: 10px; }
-    .metric, .panel { padding: 14px; }
-}
-
-@media (max-width: 760px) {
+@container (max-width: 740px) {
     .overview { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .charts { grid-template-columns: minmax(0, 1fr); }
 }
 
-@media (max-width: 410px) {
+@container (max-width: 410px) {
     .overview { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .trend .panel-header { flex-wrap: wrap; }
 }

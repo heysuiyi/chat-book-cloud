@@ -5,8 +5,7 @@ import { getUserArticlePage } from "@/views/article/_domain/article.js";
 export function useProfileLogic() {
   const user = ref({});
   const posts = ref([]);
-  const activeTab = ref('articles');
-  const loading = ref(false);
+  const loading = ref(true);
 
   const fetchUserData = async () => {
     try {
@@ -36,7 +35,6 @@ export function useProfileLogic() {
   return {
     user,
     posts,
-    activeTab,
     loading,
     fetchUserData,
     fetchUserPosts

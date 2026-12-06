@@ -109,7 +109,7 @@ public class DefaultModelTaskExecutor implements ModelTaskExecutor {
             throw new IllegalStateException("模型调用失败，请稍后重试", ex);
         }
         Integer inputTokens = result.getTokenInput();
-        usage.record(inputTokens, result.getTokenOutput());
+        usage.record(target.providerId(), target.modelId(), route.channelId(), result);
         if (inputTokens != null && inputTokens > 0) {
             result.setContextUsage(new AiInvocationResult.ContextUsage(
                     StringUtils.hasText(result.getModel()) ? result.getModel() : route.upstreamModelId(),

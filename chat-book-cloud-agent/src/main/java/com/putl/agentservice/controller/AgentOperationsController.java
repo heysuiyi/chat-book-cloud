@@ -47,6 +47,14 @@ public class AgentOperationsController {
         return CommonResult.success(usage.stats(days));
     }
 
+    @GetMapping("/model-usage/breakdown")
+    public CommonResult<ModelUsageMetrics.Breakdown> modelUsageBreakdown(
+            @RequestParam(defaultValue = "7") @Min(1) @Max(30) int days,
+            @RequestParam(defaultValue = "false") boolean hourly, HttpServletRequest caller) {
+        AgentAdminAccess.requireActor(caller, jwt);
+        return CommonResult.success(usage.breakdown(days, hourly));
+    }
+
     public record Snapshot(Instant sampledAt, long uptimeSeconds, Double processCpuLoad, long heapUsedBytes,
                            Long heapMaxBytes, ModelCallScheduler.Capacity dispatch) {}
 }

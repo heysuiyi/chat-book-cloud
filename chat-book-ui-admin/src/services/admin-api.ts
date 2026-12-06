@@ -23,6 +23,7 @@ import type {
   InteractionReviewPage,
   InteractionReviewStats,
   ModelUsageStats,
+  ModelUsageBreakdown,
   SitePageViewStats,
   PaginatedResult,
   ReviewAction,
@@ -362,6 +363,13 @@ export function getAgentRuntime(signal: AbortSignal) {
 
 export function getModelUsage(days: 7 | 30, signal: AbortSignal) {
   return requestBrowser<ModelUsageStats>(`/agent/admin/operations/model-usage?days=${days}`, { signal });
+}
+
+export function getModelUsageBreakdown(days: 1 | 7 | 30, signal: AbortSignal) {
+  return requestBrowser<ModelUsageBreakdown>(
+    `/agent/admin/operations/model-usage/breakdown?days=${days}&hourly=${days === 1}`,
+    { signal }
+  );
 }
 
 export function loginAdmin(username: string, password: string) {

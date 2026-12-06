@@ -1,6 +1,6 @@
 .article-page {
   --reader-gap: clamp(14px, 1.5vw, 24px);
-  --reader-top: calc(var(--workspace-frame-gap, 0px) + 16px);
+  --reader-top: 16px;
   --reader-inset: clamp(24px, 3vw, 44px);
   --reader-header-inset: clamp(28px, 3vw, 42px);
   --reader-card-radius: var(--border-radius-xl);

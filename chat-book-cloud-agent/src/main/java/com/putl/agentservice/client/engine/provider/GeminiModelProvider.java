@@ -152,6 +152,7 @@ public class GeminiModelProvider implements ModelProvider {
         private String model;
         private int promptTokens;
         private int completionTokens;
+        private AiInvocationResult.CacheUsage cacheUsage;
         private boolean finished;
 
         private Generation(String model) {
@@ -181,13 +182,17 @@ public class GeminiModelProvider implements ModelProvider {
             JsonNode usage = event.path("usageMetadata");
             promptTokens = usage.path("promptTokenCount").asInt(promptTokens);
             completionTokens = usage.path("candidatesTokenCount").asInt(completionTokens);
+            if (usage.hasNonNull("cachedContentTokenCount")) {
+                cacheUsage = AiInvocationResult.CacheUsage.fromJson(
+                        usage.path("cachedContentTokenCount"), null);
+            }
             model = event.path("modelVersion").asText(model);
         }
 
         private AiInvocationResult<String> result(Instant start) {
             if (!StringUtils.hasText(text)) throw new IllegalStateException("Gemini 未返回可见正文");
             return new AiInvocationResult<>(text.toString(), promptTokens, completionTokens,
-                    (int) Duration.between(start, Instant.now()).toMillis(), model);
+                    (int) Duration.between(start, Instant.now()).toMillis(), model, null, cacheUsage);
         }
     }
 }

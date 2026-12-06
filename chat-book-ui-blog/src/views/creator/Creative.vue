@@ -1,14 +1,12 @@
 <template>
-    <div class="workspace-page">
-        <h1 class="activity-title">数据统计</h1>
+    <section class="workspace-page creator-statistics-page" aria-label="数据统计">
         <div class="creator-statistics">
             <UiRequestState v-if="dashboardLoading" state="loading" message="正在加载数据统计…" />
             <UiRequestState v-else-if="dashboardFailed" state="error" message="数据统计暂不可用" @retry="fetchDashboard" />
             <CreatorDashboard v-else-if="dashboard" :dashboard="dashboard" />
         </div>
 
-        <!-- 文章列表卡片 -->
-        <section aria-labelledby="recent-articles-title">
+        <section class="recent-articles" aria-labelledby="recent-articles-title">
             <h2 id="recent-articles-title" class="recent-articles-title">近期文章</h2>
 
             <UiRequestState v-if="loading" state="loading" message="正在加载文章…" />
@@ -30,7 +28,7 @@
                     :current-page="currentPage" :disabled="loading" @update:current-page="handlePageChange" />
             </div>
         </section>
-    </div>
+    </section>
 </template>
 
 <script setup>
@@ -60,13 +58,40 @@ const {
 </script>
 
 <style scoped>
+.creator-statistics-page {
+    --creator-gap: 12px;
+    --creator-panel-radius: 8px;
+    --creator-row-surface: color-mix(in srgb, var(--text-color-primary) 5%, var(--activity-card));
+    width: 100%;
+    gap: var(--creator-gap);
+    padding: clamp(12px, 1.3vw, 20px);
+}
+
 .creator-statistics {
-    margin-bottom: 24px;
+    container-type: inline-size;
+}
+
+.recent-articles {
+    padding: 12px 14px;
+    border-radius: var(--creator-panel-radius);
+    background: var(--activity-card);
 }
 
 .recent-articles-title {
-    margin: 0 0 12px;
-    font-size: 17px;
+    margin: 0 0 8px;
+    font-size: 16px;
     font-weight: 650;
 }
+
+.recent-articles .activity-list { gap: 4px; }
+
+.recent-articles .article-row {
+    padding: 10px 12px;
+    border-radius: 6px;
+    background: var(--creator-row-surface);
+}
+
+.recent-articles .article-row:is(:hover, :focus-within) { background: var(--activity-tint); }
+.recent-articles :deep(.row-cover) { width: clamp(56px, 16cqi, 88px); }
+.recent-articles .activity-page-control { margin-top: 10px; }
 </style>

@@ -88,7 +88,9 @@ abstract class MessagesModelClient implements AutoCloseable {
                         + response.usage().cacheReadInputTokens().orElse(0L)),
                 toInt(response.usage().outputTokens()),
                 latencyMs,
-                response.model().asString());
+                response.model().asString(), null, new AiInvocationResult.CacheUsage(
+                        response.usage().cacheReadInputTokens().orElse(null),
+                        response.usage().cacheCreationInputTokens().orElse(null)));
     }
 
     public AiInvocationResult<String> executeStream(ModelRequest request,
@@ -177,8 +179,8 @@ abstract class MessagesModelClient implements AutoCloseable {
         Instant startedAt = Instant.now();
         StringBuilder content = new StringBuilder();
         long tokenInput = 0;
-        long cacheCreationInput = 0;
-        long cacheReadInput = 0;
+        Long cacheCreationInput = null;
+        Long cacheReadInput = null;
         AtomicInteger tokenOutput = new AtomicInteger(0);
         AtomicReference<String> model = new AtomicReference<>(params.model().asString());
         Consumer<String> safeChunkConsumer = chunkConsumer == null ? ignored -> { } : chunkConsumer;
@@ -194,8 +196,8 @@ abstract class MessagesModelClient implements AutoCloseable {
                 if (event.isMessageStart()) {
                     Message message = event.asMessageStart().message();
                     tokenInput = message.usage().inputTokens();
-                    cacheCreationInput = message.usage().cacheCreationInputTokens().orElse(0L);
-                    cacheReadInput = message.usage().cacheReadInputTokens().orElse(0L);
+                    cacheCreationInput = message.usage().cacheCreationInputTokens().orElse(null);
+                    cacheReadInput = message.usage().cacheReadInputTokens().orElse(null);
                     tokenOutput.set(toInt(message.usage().outputTokens()));
                     model.set(message.model().asString());
                     continue;
@@ -238,8 +240,11 @@ abstract class MessagesModelClient implements AutoCloseable {
         if (!StringUtils.hasText(content.toString())) {
             throw new IllegalStateException(vendor.displayName() + " 流式响应未返回可解析的文本内容");
         }
-        return new AiInvocationResult<>(content.toString(), toInt(tokenInput + cacheCreationInput + cacheReadInput),
-                tokenOutput.get(), latencyMs, model.get());
+        long totalInput = tokenInput + (cacheCreationInput == null ? 0 : cacheCreationInput)
+                + (cacheReadInput == null ? 0 : cacheReadInput);
+        return new AiInvocationResult<>(content.toString(), toInt(totalInput),
+                tokenOutput.get(), latencyMs, model.get(), null,
+                new AiInvocationResult.CacheUsage(cacheReadInput, cacheCreationInput));
     }
 
     private IllegalStateException providerError(AnthropicServiceException ex) {

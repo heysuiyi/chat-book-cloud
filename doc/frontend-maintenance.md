@@ -37,6 +37,10 @@
 
 工作台的 Token 用量按北京时间聚合同一 Redis 调度域中完成的模型调用，展示厂商回传的输入与输出 Token，并单独显示有用量回传的调用数。每日计数保留 32 天，统计起点是首次采集到的模型调用。Agent 资源区显示响应请求的单个 Agent 实例，包括进程 CPU、JVM 堆内存、模型并发和队列容量。
 
+「模型用量」按调用实际使用的厂商、模型键和渠道 ID 记录明细，支持近 7 天、近 30 天和厂商、渠道筛选。旧汇总保留在工作台，明细从新版采集起开始积累。缓存读取与写入按厂商回传字段分别统计，明确回传的零计入覆盖率，缺失字段显示「—」。[DeepSeek](https://api-docs.deepseek.com/guides/kv_cache/) · [OpenAI](https://developers.openai.com/api/docs/guides/prompt-caching) · [Claude](https://platform.claude.com/docs/en/build-with-claude/prompt-caching) · [Gemini](https://ai.google.dev/api/generate-content)
+
+用量趋势支持今天按小时、近 7 天和近 30 天按日查看。小时数据从开启小时采集后积累并保留两天。Token 趋势按可核对的缓存读取字段拆分输入命中和未命中，其余输入列为「输入未拆分」。厂商、渠道筛选联动概况、趋势和明细。
+
 ## 验证与历史清理
 
 - 用户端在 `chat-book-ui-blog` 运行 `npm run build` 和 `npm exec -- vitest run`。

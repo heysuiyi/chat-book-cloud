@@ -224,3 +224,24 @@ export type ModelUsageStats = {
   collectedSince: string | null;
   daily: ModelUsageDay[];
 };
+
+export type ModelUsageTotals = {
+  calls: number;
+  callsWithUsage: number;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  callsWithCacheRead: number;
+  callsWithCacheWrite: number;
+  inputHitTokens: number;
+  inputMissTokens: number;
+};
+
+export type ModelUsageRoute = ModelUsageTotals & { providerId: string; modelKey: string; channelId: number };
+
+export type ModelUsageBreakdown = {
+  collectedSince: string | null;
+  rows: ModelUsageRoute[];
+  buckets: { period: string; rows: ModelUsageRoute[] }[];
+};

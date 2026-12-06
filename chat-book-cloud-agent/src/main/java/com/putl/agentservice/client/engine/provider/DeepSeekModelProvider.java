@@ -169,7 +169,9 @@ public class DeepSeekModelProvider implements ModelProvider {
         return new AiInvocationResult<>(text, usage == null ? 0 : usage.path("prompt_tokens").asInt(),
                 usage == null ? 0 : usage.path("completion_tokens").asInt(),
                 (int) Duration.between(start, Instant.now()).toMillis(),
-                StringUtils.hasText(model) ? model : request.getModel());
+                StringUtils.hasText(model) ? model : request.getModel(), null,
+                usage == null ? null : AiInvocationResult.CacheUsage.fromJson(
+                        usage.path("prompt_cache_hit_tokens"), null));
     }
 
     private void requireSuccess(int status) {

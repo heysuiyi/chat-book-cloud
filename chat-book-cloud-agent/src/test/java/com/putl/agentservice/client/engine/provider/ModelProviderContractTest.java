@@ -98,6 +98,7 @@ class ModelProviderContractTest {
         assertEquals("visible text", result.getData());
         assertEquals(2, result.getTokenInput());
         assertEquals(3, result.getTokenOutput());
+        assertEquals(1L, result.getCacheUsage().readTokens());
         assertEquals("/gemini/v1beta/models/gemini-4-carbon:generateContent?key=channel%2Bkey", seen.get(0).path());
         JsonNode body = seen.get(0).body();
         assertEquals("system notes", body.at("/systemInstruction/parts/0/text").asText());
@@ -110,6 +111,7 @@ class ModelProviderContractTest {
         assertEquals(List.of("visible", " text"), chunks);
         assertEquals("visible text", streamed.getData());
         assertEquals(3, streamed.getTokenOutput());
+        assertEquals(1L, streamed.getCacheUsage().readTokens());
         assertEquals("/gemini/v1beta/models/gemini-4-carbon:streamGenerateContent?key=channel%2Bkey&alt=sse", seen.get(1).path());
     }
 
@@ -144,7 +146,7 @@ class ModelProviderContractTest {
             org.mockito.Mockito.when(directory.resolveTarget(org.mockito.ArgumentMatchers.any())).thenAnswer(invocation -> {
                 ModelTarget target = invocation.getArgument(0);
                 return new ManagedModelDirectory.ResolvedModel(target.providerId(), target.modelId(),
-                        catalog.describeModel(target.providerId(), target.modelId()), properties.settings(target.providerId()));
+                        catalog.describeModel(target.providerId(), target.modelId()), properties.settings(target.providerId()), 12L);
             });
             var engine = new DefaultModelTaskExecutor(factory, directory, scheduler, org.mockito.Mockito.mock(ModelUsageMetrics.class));
 
@@ -220,6 +222,7 @@ class ModelProviderContractTest {
         assertEquals("visible text", response.getData());
         assertEquals(2, response.getTokenInput());
         assertEquals(3, response.getTokenOutput());
+        assertEquals(1L, response.getCacheUsage().readTokens());
     }
 
     @Test
@@ -237,6 +240,8 @@ class ModelProviderContractTest {
                 assertEquals(List.of("visible", " ", "text"), chunks, provider.id());
                 assertEquals("visible text", result.getData(), provider.id());
                 assertEquals("openai".equals(provider.id()) ? 2 : 11, result.getTokenInput(), provider.id());
+                assertEquals("openai".equals(provider.id()) ? 0L : 5L, result.getCacheUsage().readTokens(), provider.id());
+                assertEquals("openai".equals(provider.id()) ? 1L : 4L, result.getCacheUsage().writeTokens(), provider.id());
             }
         } finally {
             anthropic.close();
@@ -354,13 +359,13 @@ class ModelProviderContractTest {
                 data: {"candidates":[{"content":{"parts":[{"thought":true,"text":"hidden"},{"text":"visible"}]}}]}
 
                 data: {"candidates":[{"content":{"parts":[{"text":" text"}]},"finishReason":"STOP"}],
-                data:  "usageMetadata":{"promptTokenCount":2,"candidatesTokenCount":3}}
+                data:  "usageMetadata":{"promptTokenCount":2,"candidatesTokenCount":3,"cachedContentTokenCount":1}}
 
                 """;
         } else if (path.startsWith("/gemini/v1beta/models/gemini-4-carbon:generateContent?")) {
             result = """
                 {"candidates":[{"content":{"parts":[{"thought":true,"text":"hidden"},{"text":"visible text"}]},"finishReason":"STOP"}],
-                 "usageMetadata":{"promptTokenCount":2,"candidatesTokenCount":3}}
+                 "usageMetadata":{"promptTokenCount":2,"candidatesTokenCount":3,"cachedContentTokenCount":1}}
                 """;
         } else if (path.equals("/openai/v1/models")) {
             result = "{\"data\":[{\"id\":\"gpt-5.4\"},{\"id\":\"text-embedding-3-small\"}]}";
@@ -399,7 +404,7 @@ class ModelProviderContractTest {
 
                 data: {"type":"response.output_text.delta","delta":"text"}
 
-                data: {"type":"response.completed","response":{"model":"fixture-model","usage":{"input_tokens":2,"output_tokens":3}}}
+                data: {"type":"response.completed","response":{"model":"fixture-model","usage":{"input_tokens":2,"output_tokens":3,"input_tokens_details":{"cached_tokens":0,"cache_write_tokens":1}}}}
 
                 """;
         } else if (path.equals("/openai/v1/responses")) {
@@ -414,7 +419,7 @@ class ModelProviderContractTest {
 
                 data: {"choices":[{"delta":{"content":" "}}]}
 
-                data: {"choices":[{"delta":{"content":"text"}}],"usage":{"prompt_tokens":2,"completion_tokens":3}}
+                data: {"choices":[{"delta":{"content":"text"}}],"usage":{"prompt_tokens":2,"completion_tokens":3,"prompt_cache_hit_tokens":1}}
 
                 data: [DONE]
 

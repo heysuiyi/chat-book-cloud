@@ -96,7 +96,8 @@ class DefaultModelTaskExecutorTest {
         assertEquals(200, result.getLatencyMs());
         assertEquals("configured-model", result.getModel());
         assertEquals(new AiInvocationResult.ContextUsage("configured-model", 10, null), result.getContextUsage());
-        verify(usage).record(10, 2);
+        verify(usage).record(eq("openai"), eq("configured-model"), eq(12L),
+                org.mockito.ArgumentMatchers.argThat(raw -> raw.getTokenInput() == 10 && raw.getTokenOutput() == 2));
         verifyNoInteractions(anthropic);
     }
 
@@ -148,7 +149,7 @@ class DefaultModelTaskExecutorTest {
         var target = new ModelTarget(vendor, model);
         when(directory.targets(null, "number-test")).thenReturn(List.of(target));
         when(directory.resolveTarget(target)).thenReturn(new ManagedModelDirectory.ResolvedModel(
-                vendor, model, new ModelCatalogService.Model(model, model, List.of(), null, null), settings));
+                vendor, model, new ModelCatalogService.Model(model, model, List.of(), null, null), settings, 12L));
         return target;
     }
 

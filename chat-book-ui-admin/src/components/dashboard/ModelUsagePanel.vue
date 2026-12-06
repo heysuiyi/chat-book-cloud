@@ -5,7 +5,7 @@
         <h2 id="model-usage-heading">模型 Token 用量</h2>
         <p class="meta-line">北京时间 · 按模型接口回传统计</p>
       </div>
-      <div class="site-view-periods" role="group" aria-label="Token 统计周期">
+      <div class="site-view-periods usage-actions" role="group" aria-label="Token 用量操作">
         <button
           v-for="period in periods"
           :key="period"
@@ -14,6 +14,7 @@
           :aria-pressed="days === period"
           @click="days = period"
         >近 {{ period }} 天</button>
+        <RouterLink class="inline-link" to="/model-usage">查看明细 →</RouterLink>
       </div>
     </div>
 
@@ -63,6 +64,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
+import { RouterLink } from "vue-router";
 import { getModelUsage } from "@/services/admin-api";
 import type { ModelUsageDay, ModelUsageStats } from "@/types/admin";
 
@@ -124,3 +126,11 @@ watch([days, () => props.refreshKey], async ([period], _, onCleanup) => {
   }
 }, { immediate: true });
 </script>
+
+<style scoped>
+.usage-actions {
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+</style>

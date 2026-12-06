@@ -51,6 +51,7 @@ const router = createRouter({
         { path: "interactions", component: InteractionsView },
         { path: "system", component: SystemView },
         { path: "agent-models", component: ModelDirectoryPanel },
+        { path: "model-usage", component: () => import("@/views/ModelUsageView.vue") },
         { path: "theme", component: ThemeView },
       ],
     },

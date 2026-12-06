@@ -219,8 +219,8 @@ onUnmounted(destroyChat);
     color: var(--text-color-secondary);
 }
 .conversation-search__field:focus-within { border-color: var(--color-primary); }
-.conversation-search input {
-    width: 100%;
+.conversation-search__field input {
+    flex: 1;
     min-width: 0;
     padding: 0;
     border: 0;
@@ -230,7 +230,7 @@ onUnmounted(destroyChat);
     font: inherit;
     font-size: 13px;
 }
-.conversation-search input::placeholder { color: var(--text-color-secondary); }
+.conversation-search__field input::placeholder { color: var(--text-color-secondary); }
 .chat-friends { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
 .sidebar-status { display: grid; gap: 8px; justify-items: center; padding: 16px 4px; color: var(--text-color-secondary); }
 
