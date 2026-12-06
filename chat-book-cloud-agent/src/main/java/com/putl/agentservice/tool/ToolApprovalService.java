@@ -161,7 +161,13 @@ public class ToolApprovalService {
     }
 
     static boolean supportsReceiptRecovery(String tool) {
-        return DraftTools.PRECISE_EDIT_DRAFT.equals(tool) || DraftTools.REPAIR_FINDING.equals(tool) || PlanTools.writesPlan(tool);
+        return canRepeatRead(tool) || DraftTools.PRECISE_EDIT_DRAFT.equals(tool)
+                || DraftTools.REPAIR_FINDING.equals(tool) || PlanTools.writesPlan(tool);
+    }
+
+    static boolean canRepeatRead(String tool) {
+        // 只允许纯读取。审稿等工具可能有归档写入，不能直接重放。
+        return PlanTools.READ_WRITING_PLAN.equals(tool) || DraftTools.READ_DRAFT.equals(tool);
     }
 
     JsonNode recoverRunningReceipt(String userId, Integer sessionId, String id, Function<Approval, Object> lookup) {

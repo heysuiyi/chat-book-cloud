@@ -24,7 +24,7 @@
 
 审批集成测试通过 `AGENT_TEST_REDIS_PORT` 连接本机 Redis。两个独立连接竞争同一审批，检查执行次数、回执和原有过期时间。动作执行期间审批过期时，迟到的完成回执无法重建该记录。
 
-工作台可通过 `GET /api/agent/tools/status` 读取同一会话的 `sessionId` 与 `approvalId` 对应的审批。结果包含保存的 `status`、是否支持发送停止信号的 `canRequestStop`，以及是否支持核对回执的 `canCheckReceipt`。`RUNNING` 只表示曾取得执行权，实例退出且没有写下结果时也会保留。查询不会续做工具；后续核对仍要通过原审批入口，按业务证据决定是否恢复。
+工作台可通过 `GET /api/agent/tools/status` 读取同一会话的 `sessionId` 与 `approvalId` 对应的审批。结果包含保存的 `status`、是否支持发送停止信号的 `canRequestStop`，以及是否支持核对回执的 `canCheckReceipt`。`RUNNING` 只表示曾取得执行权，实例退出且没有写下结果时也会保留。查询不会续做工具。通过原审批入口明确重试时，计划和稿件两个只读工具可重新读取同一有效版本，写工具依旧按业务证据恢复。
 
 ### Markdown 计划与首稿
 

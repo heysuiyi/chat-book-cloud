@@ -99,6 +99,9 @@ public class WorkspaceToolActions {
     }
 
     Result recoverReceipt(String tool, String userId, Integer sessionId, Arguments args, String approvalId) {
+        if (ToolApprovalService.canRepeatRead(tool)) {
+            return execute(tool, userId, sessionId, args, null, approvalId);
+        }
         if (PlanTools.writesPlan(tool)) {
             return planTools.recoverApprovedSave(userId, sessionId, args, approvalId);
         }
