@@ -153,9 +153,11 @@ public class ArticleServiceImpl extends BaseAbstractArticle implements ArticleSe
         }
 
         ArticleVO articleVO = BeanUtil.toBean(articleDO, ArticleVO.class);
-        articleVO.setUpdatedAt(articleDO.getUpdateTime());
-        if (articleDO.getWorkspaceDraftId() != null) {
-            articleVO.setCurrentVersionNo(workspaceDrafts.currentVersion(articleDO.getWorkspaceDraftId()));
+        if (isOwner(articleDO)) {
+            articleVO.setUpdatedAt(articleDO.getUpdateTime());
+            if (articleDO.getWorkspaceDraftId() != null) {
+                articleVO.setCurrentVersionNo(workspaceDrafts.currentVersion(articleDO.getWorkspaceDraftId()));
+            }
         }
         articleVO.setCreationStatements(parseCreationStatements(articleDO.getCreationStatement()));
 
@@ -219,7 +221,8 @@ public class ArticleServiceImpl extends BaseAbstractArticle implements ArticleSe
     public PageResult<ArticleVO> queryPage(Integer pageNum, Integer pageSize) {
         Page<ArticleDO> page = new Page<>(pageNum, pageSize);
         Page<ArticleDO> articleDOPage = articleMapper.selectPage(page, Wrappers.<ArticleDO>lambdaQuery()
-                .ne(ArticleDO::getStatus, ArticleStatus.DELETED));
+                .eq(ArticleDO::getStatus, ArticleStatus.PUBLISHED)
+                .orderByDesc(ArticleDO::getCreateTime, ArticleDO::getId));
         List<ArticleVO> articleVOS = BeanUtil.toBean(articleDOPage.getRecords(), ArticleVO.class);
         Map<Integer, List<String>> authorTagMap = authorTagService.getArticleAuthorTagMap(
                 articleDOPage.getRecords().stream().map(ArticleDO::getId).toList()
@@ -229,7 +232,6 @@ public class ArticleServiceImpl extends BaseAbstractArticle implements ArticleSe
         );
         for (int i = 0; i < articleVOS.size(); i++) {
             Integer articleId = articleDOPage.getRecords().get(i).getId();
-            articleVOS.get(i).setUpdatedAt(articleDOPage.getRecords().get(i).getUpdateTime());
             articleVOS.get(i).setCreationStatements(parseCreationStatements(articleDOPage.getRecords().get(i).getCreationStatement()));
             articleVOS.get(i).setAuthorTags(authorTagMap.get(articleId));
             articleVOS.get(i).setSystemTags(systemTagMap.get(articleId));
@@ -561,9 +563,10 @@ public class ArticleServiceImpl extends BaseAbstractArticle implements ArticleSe
     }
 
     private boolean canAccess(ArticleDO articleDO) {
-        if (articleDO.getStatus() == ArticleStatus.PUBLISHED) {
-            return true;
-        }
+        return articleDO.getStatus() == ArticleStatus.PUBLISHED || isOwner(articleDO);
+    }
+
+    private boolean isOwner(ArticleDO articleDO) {
         String currentUserId = UserContext.getUserId();
         return currentUserId != null && Integer.valueOf(currentUserId).equals(articleDO.getUserId());
     }

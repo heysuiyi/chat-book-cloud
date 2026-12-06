@@ -3,7 +3,7 @@
     <div class="dashboard-panel-heading">
       <div>
         <h2 id="site-views-heading">网站流量</h2>
-        <p class="meta-line">PV 统计页面打开次数，UV 按浏览器去重。日期以北京时间为准。</p>
+        <p class="meta-line">北京时间</p>
       </div>
       <div class="site-view-periods" role="group" aria-label="流量统计周期">
         <button
@@ -43,6 +43,8 @@
               type="button"
               class="panel-action-button"
               :aria-pressed="trendMetric === metric.id"
+              :aria-label="metric.description"
+              :title="metric.description"
               @click="trendMetric = metric.id"
             >{{ metric.label }}</button>
           </div>
@@ -67,7 +69,7 @@
       </div>
 
       <div class="site-view-ranking">
-        <h3>浏览最多的页面类型</h3>
+        <h3>页面排行</h3>
         <p v-if="!stats.pages.length" class="dashboard-activity-empty">这个周期还没有采集到浏览记录。</p>
         <ol v-else>
           <li v-for="page in stats.pages" :key="page.page">
@@ -93,8 +95,8 @@ const periods = [7, 30] as const;
 const days = ref<(typeof periods)[number]>(7);
 const stats = ref<SitePageViewStats>();
 const trendMetrics = [
-  { id: "views", label: "PV" },
-  { id: "uniqueVisitors", label: "UV" },
+  { id: "views", label: "PV", description: "PV · 页面打开次数" },
+  { id: "uniqueVisitors", label: "UV", description: "UV · 按浏览器去重的访客数" },
 ] as const;
 const trendMetric = ref<(typeof trendMetrics)[number]["id"]>("views");
 const selectedDate = ref("");

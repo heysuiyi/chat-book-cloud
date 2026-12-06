@@ -1,5 +1,6 @@
 package com.putl.userservice.controller;
 
+import com.putl.userservice.controller.vo.PublicUserProfile;
 import com.putl.userservice.controller.vo.UserVO;
 import com.putl.userservice.service.UserService;
 import fun.amireux.chat.book.framework.common.context.UserContext;
@@ -21,9 +22,8 @@ public class UserController {
 
     @Operation(summary = "根据id查询用户")
     @GetMapping("/byId")
-    public CommonResult<UserVO> getUserById(@RequestParam Integer id){
-        UserVO user = userService.selectById(id);
-        return CommonResult.success(user);
+    public CommonResult<PublicUserProfile> getUserById(@RequestParam Integer id) {
+        return CommonResult.success(toPublicProfile(userService.selectById(id)));
     }
 
     @Operation(summary = "查询自己")
@@ -50,8 +50,13 @@ public class UserController {
 
     @Operation(summary = "根据ids批量查询用户")
     @PostMapping("/byIds")
-    public CommonResult<List<UserVO>> getUsersByIds(@RequestBody List<Integer> ids) {
-        List<UserVO> users = userService.selectByIds(ids);
-        return CommonResult.success(users);
+    public CommonResult<List<PublicUserProfile>> getUsersByIds(@RequestBody List<Integer> ids) {
+        return CommonResult.success(userService.selectByIds(ids).stream()
+                .map(UserController::toPublicProfile)
+                .toList());
+    }
+
+    private static PublicUserProfile toPublicProfile(UserVO user) {
+        return new PublicUserProfile(user.getUserId(), user.getUsername(), user.getPhoto(), user.getProfile());
     }
 }

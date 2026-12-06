@@ -1,5 +1,12 @@
+import { z } from "zod";
 import type { AppConfig } from "../config.js";
 import type { CommonResult, CreateArticleDraftInput, CreateArticleDraftResult } from "../types.js";
+
+const draftResult = z.object({
+  draftId: z.number().int().positive(),
+  versionNo: z.number().int().positive(),
+  status: z.string()
+});
 
 export class ChatBookClient {
   private readonly apiBaseUrl: string;
@@ -20,8 +27,13 @@ export class ChatBookClient {
       body: JSON.stringify(input)
     });
 
-    const text = await response.text();
-    const result = parseCommonResult<CreateArticleDraftResult>(text);
+    if (response.status >= 500) {
+      throw new Error("Chat Book API is temporarily unavailable");
+    }
+    const result = parseCommonResult<unknown>(await response.text());
+    if (result && result.code >= 500) {
+      throw new Error("Chat Book API is temporarily unavailable");
+    }
     if (!response.ok) {
       throw new Error(result?.msg || `Chat Book API request failed with HTTP ${response.status}`);
     }
@@ -31,7 +43,11 @@ export class ChatBookClient {
     if (result.code !== 200 || !result.data) {
       throw new Error(result.msg || `Chat Book API returned code ${result.code}`);
     }
-    return result.data;
+    const draft = draftResult.safeParse(result.data);
+    if (!draft.success) {
+      throw new Error("Chat Book API returned an invalid draft receipt");
+    }
+    return draft.data;
   }
 }
 

@@ -1,6 +1,9 @@
 package com.putl.articleservice.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.Wrapper;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.putl.articleservice.controller.vo.ArticleListVO;
 import com.putl.articleservice.enums.ArticleStatus;
 import com.putl.articleservice.mapper.ArticleMapper;
@@ -11,6 +14,7 @@ import com.putl.articleservice.utils.PageResult;
 import com.putl.interactionservice.api.InteractionClient;
 import com.putl.userservice.api.UserClient;
 import fun.amireux.chat.book.framework.common.pojo.CommonResult;
+import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -70,6 +74,20 @@ class ArticlePagePageServiceImplTest {
         ReflectionTestUtils.setField(service, "env", ENV);
 
         lenient().when(redisTemplate.opsForZSet()).thenReturn(zSetOperations);
+    }
+
+    @Test
+    void selectIdsQueriesOnlyPublishedArticles() {
+        TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), "test"), ArticleDO.class);
+        when(articleMapper.selectList(any(Wrapper.class))).thenAnswer(call -> {
+            LambdaQueryWrapper<?> query = call.getArgument(0);
+            assertThat(query.getSqlSegment()).contains("status =");
+            assertThat(query.getParamNameValuePairs().values()).contains(ArticleStatus.PUBLISHED);
+            return List.of();
+        });
+
+        assertThat(service.selectIds(List.of(13, 17))).isEmpty();
+        verify(articleMapper).selectList(any(Wrapper.class));
     }
 
     @Test

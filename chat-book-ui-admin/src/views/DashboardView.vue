@@ -1,9 +1,8 @@
 <template>
   <section class="page-shell dashboard">
-    <header class="dashboard-header">
+    <header class="workspace-page-heading">
       <div class="workspace-intro">
-        <h1>管理工作台</h1>
-        <p>查看内容与社区的整体状态，处理待办事项。</p>
+        <h1>工作台</h1>
       </div>
       <div class="dashboard-refresh">
         <span v-if="updatedAt" class="meta-line" role="status">{{ updatedAt }} {{ hasErrors ? "部分数据已更新" : "已更新" }}</span>
@@ -13,73 +12,19 @@
       </div>
     </header>
 
-    <div class="dashboard-metrics" aria-label="关键指标">
-      <RouterLink v-for="metric in metrics" :key="metric.label" class="panel dashboard-metric" :to="metric.to">
+    <div class="dashboard-metrics" role="group" aria-label="关键指标">
+      <RouterLink v-for="metric in metrics" :key="metric.label" class="dashboard-metric" :to="metric.to">
         <span class="dashboard-metric-label">{{ metric.label }}<span aria-hidden="true">↗</span></span>
         <strong>{{ metric.value == null ? "—" : formatCount(metric.value) }}</strong>
-        <small>{{ metric.failed ? "读取失败" : metric.detail }}</small>
+        <small v-if="metric.failed">读取失败</small>
       </RouterLink>
     </div>
 
-    <SitePageViewsPanel :refresh-key="pageViewRefreshKey" />
-
-    <div class="dashboard-grid dashboard-charts">
-      <section class="panel" aria-labelledby="dashboard-articles">
-        <div class="dashboard-panel-heading">
-          <div>
-            <h2 id="dashboard-articles">文章状态分布</h2>
-            <p class="meta-line">各状态的文章数量与占比</p>
-          </div>
-          <RouterLink class="inline-link" to="/articles/content">查看文章 <span aria-hidden="true">→</span></RouterLink>
-        </div>
-        <p v-if="errors.articles || errors.queue" class="form-message error" role="alert">暂时无法读取文章分布。</p>
-        <p v-else-if="!articleRows.length" class="dashboard-chart-empty" role="status">正在读取文章分布…</p>
-        <ul v-else class="dashboard-bars">
-          <li v-for="row in articleRows" :key="row.label">
-            <RouterLink :to="row.to" class="dashboard-bar-row" :class="row.tone">
-              <span class="dashboard-status"><span class="dashboard-dot" aria-hidden="true"></span>{{ row.label }}</span>
-              <span class="dashboard-bar-track" aria-hidden="true"><span :style="{ width: ratio(row.count, articleTotal) + '%' }"></span></span>
-              <strong>{{ formatCount(row.count) }}</strong>
-              <small>{{ formatShare(row.count, articleTotal) }}</small>
-            </RouterLink>
-          </li>
-        </ul>
-      </section>
-
-      <section class="panel" aria-labelledby="dashboard-comments">
-        <div class="dashboard-panel-heading">
-          <div>
-            <h2 id="dashboard-comments">评论状态分布</h2>
-            <p class="meta-line">按当前可见状态统计</p>
-          </div>
-          <RouterLink class="inline-link" to="/interactions">巡查评论 <span aria-hidden="true">→</span></RouterLink>
-        </div>
-        <p v-if="errors.comments" class="form-message error" role="alert">暂时无法读取评论分布。</p>
-        <p v-else-if="!commentStats" class="dashboard-chart-empty" role="status">正在读取评论分布…</p>
-        <div v-else class="dashboard-comment-chart">
-          <div class="dashboard-ring" :style="{ background: commentGradient }">
-            <div class="dashboard-ring-center">
-              <strong>{{ formatCount(commentStats.totalCount) }}</strong>
-              <span>评论总数</span>
-            </div>
-          </div>
-          <ul class="dashboard-legend">
-            <li v-for="row in commentRows" :key="row.label">
-              <RouterLink :to="row.to" class="dashboard-legend-row" :class="row.tone">
-                <span class="dashboard-status"><span class="dashboard-dot" aria-hidden="true"></span>{{ row.label }}</span>
-                <strong>{{ formatCount(row.count) }}</strong>
-                <small>{{ formatShare(row.count, commentTotal) }}</small>
-              </RouterLink>
-            </li>
-          </ul>
-        </div>
-      </section>
-    </div>
-
-    <div class="dashboard-grid dashboard-activity">
+    <div class="dashboard-grid">
+      <SitePageViewsPanel :refresh-key="pageViewRefreshKey" />
       <section class="panel" aria-labelledby="dashboard-review">
         <div class="dashboard-panel-heading">
-          <h2 id="dashboard-review">待审队列</h2>
+          <h2 id="dashboard-review">待审核</h2>
           <RouterLink class="inline-link" to="/articles/review">进入审核 <span aria-hidden="true">→</span></RouterLink>
         </div>
         <p v-if="errors.queue" class="form-message error" role="alert">暂时无法读取待审文章。</p>
@@ -97,7 +42,34 @@
           </RouterLink>
         </div>
       </section>
+    </div>
 
+    <div class="dashboard-grid">
+      <section class="panel" aria-labelledby="dashboard-status">
+        <div class="dashboard-panel-heading">
+          <h2 id="dashboard-status">内容状态</h2>
+        </div>
+        <div class="dashboard-distributions">
+          <section v-for="group in distributions" :key="group.label">
+            <h3>{{ group.label }}</h3>
+            <p v-if="group.failed" class="meta-line" role="alert">读取失败</p>
+            <p v-else-if="!group.rows.length" class="meta-line" role="status">正在读取…</p>
+            <p v-else-if="!group.total" class="meta-line">暂无{{ group.label }}</p>
+            <ul v-else class="dashboard-bars">
+              <li v-for="row in group.rows" :key="row.label">
+                <RouterLink :to="row.to" class="dashboard-bar-row" :class="row.tone">
+                  <span>{{ row.label }}</span>
+                  <span class="dashboard-bar-track" aria-hidden="true">
+                    <span :style="{ width: ratio(row.count, group.total) + '%' }"></span>
+                  </span>
+                  <strong>{{ formatCount(row.count) }}</strong>
+                  <small>{{ formatShare(row.count, group.total) }}</small>
+                </RouterLink>
+              </li>
+            </ul>
+          </section>
+        </div>
+      </section>
       <section class="panel" aria-labelledby="dashboard-audit">
         <div class="dashboard-panel-heading">
           <h2 id="dashboard-audit">最近的账号操作</h2>
@@ -175,19 +147,16 @@ const commentRows = computed(() => {
 });
 const commentTotal = computed(() => commentRows.value.reduce((total, row) => total + row.count, 0));
 
-const commentGradient = computed(() => {
-  if (!commentTotal.value) return "var(--dashboard-track)";
-  const [normal, hidden] = commentRows.value;
-  const normalEnd = ratio(normal.count, commentTotal.value);
-  const hiddenEnd = ratio(normal.count + hidden.count, commentTotal.value);
-  return `conic-gradient(var(--dashboard-primary) 0% ${normalEnd}%, var(--dashboard-warn) ${normalEnd}% ${hiddenEnd}%, var(--dashboard-removed) ${hiddenEnd}% 100%)`;
-});
+const distributions = computed(() => [
+  { label: "文章", rows: articleRows.value, total: articleTotal.value, failed: errors.articles || errors.queue },
+  { label: "评论", rows: commentRows.value, total: commentTotal.value, failed: errors.comments },
+]);
 
 const metrics = computed(() => [
-  { label: "已发布文章", value: articleCounts.value?.published, detail: "当前公开的文章", failed: errors.articles, to: { path: "/articles/content", query: { status: 2 } } },
-  { label: "待审核文章", value: reviewPage.value?.total, detail: "等待处理的投稿", failed: errors.queue, to: { path: "/articles/review" } },
-  { label: "评论总数", value: commentStats.value?.totalCount, detail: "包含已屏蔽和已删除", failed: errors.comments, to: { path: "/interactions" } },
-  { label: "平台账号", value: accountCount.value, detail: "全部已注册账号", failed: errors.accounts, to: { path: "/users" } },
+  { label: "已发布文章", value: articleCounts.value?.published, failed: errors.articles, to: { path: "/articles/content", query: { status: 2 } } },
+  { label: "待审核文章", value: reviewPage.value?.total, failed: errors.queue, to: { path: "/articles/review" } },
+  { label: "评论总数", value: commentStats.value?.totalCount, failed: errors.comments, to: { path: "/interactions" } },
+  { label: "平台账号", value: accountCount.value, failed: errors.accounts, to: { path: "/users" } },
 ]);
 
 function ratio(count: number, total: number) {

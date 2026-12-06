@@ -9,11 +9,14 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.cloud.gateway.filter.GatewayFilterChain;
 import org.springframework.cloud.gateway.filter.GlobalFilter;
 import org.springframework.core.Ordered;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.server.reactive.ServerHttpRequest;
 import org.springframework.stereotype.Component;
 import org.springframework.util.AntPathMatcher;
 import org.springframework.util.CollectionUtils;
 import org.springframework.web.server.ServerWebExchange;
+import org.springframework.web.util.pattern.PathPattern;
+import org.springframework.web.util.pattern.PathPatternParser;
 import reactor.core.publisher.Mono;
 
 import java.util.List;
@@ -23,6 +26,12 @@ import java.util.List;
 @Component
 @RequiredArgsConstructor
 public class AuthenticationFilter implements GlobalFilter, Ordered {
+
+    private static final List<PathPattern> INTERNAL_API_PATHS = List.of(
+            PathPatternParser.defaultInstance.parse("/api/interaction/internal/**"),
+            PathPatternParser.defaultInstance.parse("/api/article/queryCount"),
+            PathPatternParser.defaultInstance.parse("/api/article/queryPendingReviewCount")
+    );
 
     private static final List<String> PUBLIC_AUTH_PATH_PATTERNS = List.of(
             "/api/user/account/login",
@@ -43,6 +52,11 @@ public class AuthenticationFilter implements GlobalFilter, Ordered {
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
         ServerHttpRequest request = exchange.getRequest();
+        var requestPath = request.getPath().pathWithinApplication();
+        if (INTERNAL_API_PATHS.stream().anyMatch(pattern -> pattern.matches(requestPath))) {
+            exchange.getResponse().setStatusCode(HttpStatus.NOT_FOUND);
+            return exchange.getResponse().setComplete();
+        }
         String path = request.getURI().getPath();
         boolean skipTokenVerification = isPublicAuthPath(path);
 
@@ -101,7 +115,8 @@ public class AuthenticationFilter implements GlobalFilter, Ordered {
         }
 
         // Reject refresh tokens on protected routes — treat as unauthenticated
-        if (JwtUtil.TOKEN_TYPE_REFRESH.equals(tokenType) && isMandatory) {
+        boolean refreshToken = JwtUtil.TOKEN_TYPE_REFRESH.equals(tokenType);
+        if (refreshToken && isMandatory) {
             log.warn("Refresh token used on protected route: {}", path);
             throw new AuthenticationException("Refresh token cannot be used to access protected resources");
         }
@@ -116,28 +131,30 @@ public class AuthenticationFilter implements GlobalFilter, Ordered {
         log.info("[ 身份认证 ]: 用户 {}，设备 {}", userId, deviceInfo);
 
         // 无论是否必选，只要有身份信息，就传递给下游
-        if (userId != null) {
+        ServerHttpRequest.Builder builder = request.mutate().headers(headers -> {
+            headers.remove("X-User-Id");
+            headers.remove("X-User-Name");
+            headers.remove("X-User-Roles");
+            headers.remove("X-Internal-Token");
+            headers.set("X-Device-Info", deviceInfo);
+        });
+
+        if (userId != null && !refreshToken) {
             // 生成内部签名，防止篡改
             // 数据拼接：userId + "::" + roles (roles 可能为 null)
             String rawData = userId + "::" + roles;
             String internalToken = InternalTokenUtil.generateSignature(rawData, authenticationProperties.getInternalSecret());
 
-            ServerHttpRequest.Builder builder = exchange.getRequest().mutate()
-                    .header("X-User-Id", userId)
-                    .header("X-User-Name", username)
-                    .header("X-Internal-Token", internalToken)
-                    .header("X-Device-Info", deviceInfo);
+            builder.header("X-User-Id", userId)
+                    .header("X-Internal-Token", internalToken);
 
+            if (username != null) {
+                builder.header("X-User-Name", username);
+            }
             if (roles != null) {
                 builder.header("X-User-Roles", roles);
             }
-
-            return chain.filter(exchange.mutate().request(builder.build()).build());
         }
-
-        // 即使没有身份信息，也传递设备信息
-        ServerHttpRequest.Builder builder = exchange.getRequest().mutate()
-                .header("X-Device-Info", deviceInfo);
 
         return chain.filter(exchange.mutate().request(builder.build()).build());
     }

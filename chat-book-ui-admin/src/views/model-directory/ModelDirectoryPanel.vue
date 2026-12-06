@@ -1,13 +1,18 @@
 <template>
-  <section class="directory-panel" aria-label="模型管理">
+  <section class="page-shell directory-panel" aria-labelledby="directory-heading">
+    <header class="workspace-page-heading">
+      <div class="workspace-intro">
+        <h1 id="directory-heading">模型管理</h1>
+      </div>
+      <button class="panel-action-button" type="button" :disabled="busy" @click="refresh">
+        {{ loading ? "读取中…" : "刷新目录" }}
+      </button>
+    </header>
     <div v-if="error" class="directory-feedback" data-tone="danger" role="alert">{{ error }}</div>
     <div v-else-if="notice" class="directory-feedback" data-tone="success" role="status">
       {{ notice }}
     </div>
     <div v-if="loading && !directory" class="directory-empty" role="status">正在读取模型目录…</div>
-    <div v-else-if="!directory" class="directory-toolbar">
-      <button class="directory-button" type="button" @click="refresh">重新读取</button>
-    </div>
 
     <template v-if="directory">
       <div
@@ -40,7 +45,7 @@
         </div>
       </div>
 
-      <div class="directory-workspace">
+      <div v-if="directory.providers.length" class="directory-workspace">
         <nav class="directory-providers" aria-label="厂商">
           <h3>厂商</h3>
           <button
@@ -79,11 +84,18 @@
                 {{ item.label }}
               </button>
             </nav>
-            <button class="directory-button" type="button" :disabled="busy" @click="refresh">
-              刷新目录
-            </button>
           </div>
 
+          <ModelRouteOverview
+            v-if="view === 'overview'"
+            :key="providerId"
+            :directory="directory"
+            :provider="selectedProvider"
+            :busy="busy"
+            @open-model="openModel"
+            @open-channel="openChannel"
+            @open-defaults="view = 'defaults'"
+          />
           <ChannelSettings
             v-if="view === 'channels'"
             :key="providerId"
@@ -116,15 +128,8 @@
             :submit="submit"
           />
         </div>
-        <div v-else class="directory-content">
-          <div class="directory-bar">
-            <p class="directory-muted">暂无厂商。</p>
-            <button class="directory-button" type="button" :disabled="busy" @click="refresh">
-              刷新目录
-            </button>
-          </div>
-        </div>
       </div>
+      <p v-else class="directory-empty">暂无厂商。</p>
     </template>
   </section>
 </template>
@@ -133,16 +138,18 @@
 import { computed, nextTick, onMounted, ref } from "vue";
 import { BrowserApiError, requestModelDirectory } from "@/services/admin-api";
 import ChannelSettings from "./ChannelSettings.vue";
+import ModelRouteOverview from "./ModelRouteOverview.vue";
 import ModelSettings from "./ModelSettings.vue";
 import ProviderSettings from "./ProviderSettings.vue";
 import { defaultsReady, type ModelDirectory, type SubmitChange } from "./model-directory";
 
 const views = [
+  { id: "overview", label: "路由总览" },
   { id: "channels", label: "渠道" },
   { id: "models", label: "模型" },
   { id: "defaults", label: "任务默认项" },
 ];
-const view = ref("channels");
+const view = ref("overview");
 const directory = ref<ModelDirectory>();
 const providerId = ref("");
 const channelId = ref<number | null>(null);
@@ -183,7 +190,10 @@ async function refresh() {
     const next = await requestModelDirectory<ModelDirectory>();
     directory.value = next;
     if (!next.providers.some((provider) => provider.id === providerId.value)) {
-      selectProvider(next.state.defaultProviderId || next.providers[0]?.id || "");
+      const defaultProvider = next.providers.find(
+        (provider) => provider.id === next.state.defaultProviderId
+      );
+      selectProvider(defaultProvider?.id ?? next.providers[0]?.id ?? "");
     }
     return true;
   } catch (cause) {

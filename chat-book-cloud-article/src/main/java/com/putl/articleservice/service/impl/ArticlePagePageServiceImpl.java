@@ -596,7 +596,9 @@ public class ArticlePagePageServiceImpl extends BaseAbstractArticle implements A
         if (ids == null || ids.isEmpty()) {
             return Collections.emptyList();
         }
-        List<ArticleDO> articleDOS = articleMapper.selectBatchIds(ids);
+        List<ArticleDO> articleDOS = articleMapper.selectList(Wrappers.<ArticleDO>lambdaQuery()
+                .in(ArticleDO::getId, ids)
+                .eq(ArticleDO::getStatus, ArticleStatus.PUBLISHED));
         return toBean(articleDOS);
     }
 
