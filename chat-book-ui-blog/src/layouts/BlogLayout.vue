@@ -83,8 +83,24 @@ provide('workspaceAccountProfile', computed(() => navigation.value?.profile));
 
 @media (max-width: 820px) {
     .app-layout {
-        --workspace-bottom-inset: calc(56px + env(safe-area-inset-bottom));
+        --workspace-dock-height: 58px;
+        --workspace-dock-bottom: max(64px, calc(env(safe-area-inset-bottom) + 14px));
+        --workspace-bottom-inset: calc(var(--workspace-dock-height) + var(--workspace-dock-bottom) + 8px);
         padding-bottom: var(--workspace-bottom-inset);
     }
+
+    @supports (height: 100svh) {
+        .app-layout {
+            /* Reserve space for browser controls that do not resize the viewport. */
+            --workspace-dock-bottom: max(
+                calc(env(safe-area-inset-bottom) + 14px),
+                calc(64px - (100lvh - 100svh))
+            );
+        }
+    }
+}
+
+@media (max-width: 820px) and (display-mode: standalone), (max-width: 820px) and (display-mode: fullscreen) {
+    .app-layout { --workspace-dock-bottom: calc(env(safe-area-inset-bottom) + 14px); }
 }
 </style>

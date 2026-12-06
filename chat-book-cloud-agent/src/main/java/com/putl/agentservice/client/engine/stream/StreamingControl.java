@@ -32,6 +32,10 @@ public interface StreamingControl {
 
     default void onModelDispatch(ModelDispatchStatus status) {}
 
+    default boolean wantsReasoningSummary() { return false; }
+
+    default void onReasoningSummary(String itemId, String delta) {}
+
     default String dispatchOwner() {
         return null;
     }

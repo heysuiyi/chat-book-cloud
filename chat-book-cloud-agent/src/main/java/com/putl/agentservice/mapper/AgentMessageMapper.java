@@ -5,6 +5,7 @@ import com.putl.agentservice.mapper.entity.AgentMessageDO;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
+import org.apache.ibatis.annotations.Update;
 
 import java.util.List;
 
@@ -25,4 +26,17 @@ public interface AgentMessageMapper extends BaseMapper<AgentMessageDO> {
             </script>
             """)
     List<AgentMessageDO> selectRecentMessages(@Param("sessionId") Integer sessionId, @Param("limit") int limit);
+
+    @Select("""
+            SELECT m.id, m.payload FROM agent_message m JOIN agent_session s ON s.id = m.session_id
+            WHERE m.session_id = #{sessionId} AND s.user_id = #{userId}
+              AND m.message_type = 'tool_approval'
+              AND JSON_UNQUOTE(JSON_EXTRACT(IF(JSON_VALID(m.payload), m.payload, NULL), '$.approvalId')) = #{approvalId}
+            ORDER BY m.id DESC LIMIT 1
+            """)
+    AgentMessageDO selectApprovalMessage(@Param("userId") String userId, @Param("sessionId") Integer sessionId,
+                                         @Param("approvalId") String approvalId);
+
+    @Update("UPDATE agent_message SET payload = #{payload} WHERE id = #{id} AND BINARY payload = BINARY #{previous}")
+    int replaceActivityPayload(@Param("id") Integer id, @Param("previous") String previous, @Param("payload") String payload);
 }

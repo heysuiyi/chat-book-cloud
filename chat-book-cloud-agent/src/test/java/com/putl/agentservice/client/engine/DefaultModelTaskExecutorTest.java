@@ -92,6 +92,7 @@ class DefaultModelTaskExecutorTest {
         assertEquals(2, result.getTokenOutput());
         assertEquals(200, result.getLatencyMs());
         assertEquals("configured-model", result.getModel());
+        assertEquals(new AiInvocationResult.ContextUsage("configured-model", 10, null), result.getContextUsage());
         verifyNoInteractions(anthropic);
     }
 

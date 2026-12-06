@@ -453,18 +453,27 @@ async function accountAction(command) {
 @media (max-width: 820px) {
     .workspace-navigation {
         position: fixed;
-        inset: auto 0 0;
-        height: var(--workspace-bottom-inset);
+        inset: auto 0 var(--workspace-dock-bottom);
+        justify-content: center;
+        height: var(--workspace-dock-height);
+        padding-inline: max(12px, env(safe-area-inset-left)) max(12px, env(safe-area-inset-right));
+        pointer-events: none;
+    }
+
+    .workspace-rail, .workspace-section-nav, .workspace-backdrop {
+        pointer-events: auto;
     }
 
     .workspace-rail {
         flex-direction: row;
         gap: 0;
         width: 100%;
-        padding: 3px max(4px, env(safe-area-inset-right)) calc(3px + env(safe-area-inset-bottom))
-            max(4px, env(safe-area-inset-left));
-        border-top: 1px solid var(--border-color-base);
+        max-width: 480px;
+        padding: 4px;
+        border: 1px solid var(--border-color-base);
+        border-radius: 999px;
         background: var(--bg-color-white);
+        box-shadow: var(--box-shadow-hover);
     }
 
     .rail-brand { display: none; }
@@ -480,6 +489,7 @@ async function accountAction(command) {
         flex-direction: column;
         gap: 1px;
         height: 48px;
+        border-radius: 999px;
     }
 
     .rail-tab-label {
@@ -489,18 +499,12 @@ async function accountAction(command) {
         white-space: nowrap;
     }
 
-    .rail-link.is-selected { background: transparent; }
-    .rail-link.is-selected .rail-tab-icon,
-    .rail-panel-toggle[aria-expanded="true"] .rail-tab-icon {
+    .rail-panel-toggle[aria-expanded="true"] {
         background: var(--workspace-selection);
         color: var(--color-primary-active);
     }
 
-    .rail-tab-icon {
-        width: min(56px, 100%);
-        height: 29px;
-        border-radius: 999px;
-    }
+    .rail-tab-icon { height: 25px; }
 
     .workspace-section-nav {
         position: fixed;
@@ -535,7 +539,7 @@ async function accountAction(command) {
     .workspace-backdrop {
         display: block;
         position: fixed;
-        inset: 0 0 var(--workspace-bottom-inset);
+        inset: 0;
         border: 0;
         background: color-mix(in srgb, var(--text-color-primary) 19%, transparent);
     }

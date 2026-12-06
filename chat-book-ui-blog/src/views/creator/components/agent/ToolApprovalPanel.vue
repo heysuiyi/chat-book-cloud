@@ -1,5 +1,5 @@
 <template>
-    <section v-if="!checking && !dismissed" v-show="!store.generatingDraft"
+    <section v-if="!checking && !dismissed" v-show="!store.generatingDraft" ref="panel" tabindex="-1"
         class="tool-approval" aria-labelledby="tool-approval-title">
         <h2 id="tool-approval-title">{{ confirmDeletion ? '再次确认删除草稿' : proposal.title }}</h2>
         <p v-if="confirmDeletion">删除后，这篇文章将从草稿箱移除。</p>
@@ -70,7 +70,8 @@ import { isAgentToolAvailable } from '@/views/creator/_domain/agent.js';
 const props = defineProps({ proposal: { type: Object, required: true } });
 const store = useAgentStudioStore();
 const busy = ref(false);
-defineExpose({ busy });
+const panel = ref(null);
+defineExpose({ busy, focus: () => panel.value?.focus() });
 const checking = ref(true);
 const dismissed = ref(false);
 const error = ref('');

@@ -16,6 +16,7 @@ export const AGENT_RUNTIME_EVENT = Object.freeze({
     MESSAGE_STARTED: 'message.started',
     MESSAGE_STATUS: 'message.status',
     MESSAGE_DELTA: 'message.delta',
+    MESSAGE_ACTIVITY: 'message.activity',
     MESSAGE_COMPLETED: 'message.completed',
     MESSAGE_FAILED: 'message.failed',
     MESSAGE_STOPPED: 'message.stopped',

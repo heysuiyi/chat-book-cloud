@@ -1,5 +1,6 @@
 package com.putl.agentservice.tool;
 
+import com.putl.agentservice.chat.ToolActivityUpdates;
 import com.putl.agentservice.model.dto.GenerateDraftRequest;
 import com.putl.agentservice.model.dto.PreciseDraftEdit;
 import com.putl.agentservice.model.dto.ReviewDraftRequest;
@@ -25,14 +26,17 @@ public class ToolExecutor {
     private final ToolApprovalService approvals;
     private final WritingPlanService plans;
     private final WorkspaceToolActions workspace;
+    private final ToolActivityUpdates activity;
 
     public ToolExecutor(ToolRegistry registry, ToolAuthorizationService authorization,
-                        ToolApprovalService approvals, WritingPlanService plans, WorkspaceToolActions workspace) {
+                        ToolApprovalService approvals, WritingPlanService plans, WorkspaceToolActions workspace,
+                        ToolActivityUpdates activity) {
         this.registry = registry;
         this.authorization = authorization;
         this.approvals = approvals;
         this.plans = plans;
         this.workspace = workspace;
+        this.activity = activity;
     }
 
     public DraftProposal propose(DraftToolCall call, String userId, Integer sessionId) {
@@ -68,9 +72,11 @@ public class ToolExecutor {
         plans.requireOwnedSession(sessionId, userId);
         var approval = approvals.decide(userId, sessionId, id, approved);
         if (!approved) {
+            activity.update(userId, sessionId, id, "rejected", null);
             return null;
         }
         requireDraftTool(approval.tool());
+        activity.update(userId, sessionId, id, "approved", null);
         return new AuthorizedDraftRun(sessionId, id);
     }
 
@@ -87,7 +93,10 @@ public class ToolExecutor {
         plans.requireOwnedSession(sessionId, userId);
         var record = approvals.read(userId, sessionId, id);
         if (DraftTools.START_ARTICLE_DRAFT.equals(record.tool())) return decideDraft(userId, sessionId, id, approved);
-        if (approved && record.status() == ToolApprovalService.Status.COMPLETED) return record.result();
+        if (approved && record.status() == ToolApprovalService.Status.COMPLETED) {
+            activity.update(userId, sessionId, id, "completed", null);
+            return record.result();
+        }
         if (approved && DraftTools.DELETE_DRAFT.equals(record.tool())) {
             if (!approvals.confirmDeletion(userId, sessionId, id, finalConfirmation)) {
                 return Map.of("requiresSecondConfirmation", true);
@@ -95,9 +104,29 @@ public class ToolExecutor {
         } else {
             approvals.decide(userId, sessionId, id, approved);
         }
-        if (!approved) return null;
-        return approvals.executeOnce(userId, sessionId, id, approval -> workspace.execute(approval.tool(), userId, sessionId,
-                JsonUtil.getObjectMapper().convertValue(approval.arguments(), WorkspaceToolActions.Arguments.class), files));
+        if (!approved) {
+            activity.update(userId, sessionId, id, "rejected", null);
+            return null;
+        }
+        activity.update(userId, sessionId, id, "approved", null);
+        var result = approvals.executeOnce(userId, sessionId, id, approval -> {
+            activity.update(userId, sessionId, id, "running", null);
+            try {
+                return workspace.execute(approval.tool(), userId, sessionId,
+                        JsonUtil.getObjectMapper().convertValue(approval.arguments(), WorkspaceToolActions.Arguments.class), files);
+            } catch (RuntimeException ex) {
+                activity.update(userId, sessionId, id, "failed", "执行失败，可重新确认后重试");
+                throw ex;
+            }
+        });
+        activity.update(userId, sessionId, id, "completed", null);
+        return result;
+    }
+
+    public void updateDraftActivity(String userId, GenerateDraftRequest request, String status, String detail) {
+        if (request != null && request.getApprovalId() != null) {
+            activity.update(userId, request.getSessionId(), request.getApprovalId(), status, detail);
+        }
     }
 
     public String resultForModel(String userId, Integer sessionId, String id) {

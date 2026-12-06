@@ -10,6 +10,7 @@ import com.putl.agentservice.config.ModelDispatchProperties;
 import com.putl.agentservice.configuration.channel.ManagedModelDirectory;
 import com.putl.agentservice.client.engine.DefaultModelTaskExecutor;
 import com.putl.agentservice.client.engine.request.ModelRequest;
+import com.putl.agentservice.client.engine.stream.AgentRunControl;
 import com.putl.agentservice.client.engine.stream.StreamingControl;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -115,6 +116,7 @@ class ModelProviderContractTest {
         assertEquals(List.of("gemini-4-carbon", "gemini-other"), catalog.models().stream()
                 .map(ModelCatalogService.Model::id).toList());
         assertEquals(8192, catalog.models().get(0).maxOutputTokens());
+        assertEquals(1_048_576, catalog.models().get(0).contextWindowTokens());
         assertEquals("Gemini Carbon", catalog.models().get(0).label());
         assertEquals("/gemini/v1beta/models?key=fixture-credential-gemini&pageToken=next%2Bpage", seen.get(1).path());
     }
@@ -224,11 +226,43 @@ class ModelProviderContractTest {
                 var result = provider.executeStream(request, chunks::add, StreamingControl.noop());
                 assertEquals(List.of("visible", " ", "text"), chunks, provider.id());
                 assertEquals("visible text", result.getData(), provider.id());
+                assertEquals("openai".equals(provider.id()) ? 2 : 11, result.getTokenInput(), provider.id());
             }
         } finally {
             anthropic.close();
             minimax.close();
         }
+    }
+
+    @Test
+    void openAiStreamsPublicSummarySeparatelyFromAnswer() {
+        var chunks = new ArrayList<String>();
+        var summaries = new ArrayList<String>();
+        var control = new AgentRunControl("user", 1, "request");
+        control.observeReasoningSummary((id, delta) -> summaries.add(id + "=" + delta));
+        var request = ModelRequest.builder().model("gpt-5.4").maxOutputTokens(100).addUserMessage("write").build();
+
+        var response = new OpenAiModelProvider(properties, json).executeStream(request, chunks::add, control);
+
+        assertEquals(List.of("rs_1:0=visible summary"), summaries);
+        assertEquals(List.of("visible", " ", "text"), chunks);
+        assertEquals("visible text", response.getData());
+        assertEquals("auto", seen.get(0).body().path("reasoning").path("summary").asText());
+    }
+
+    @Test
+    void openAiRetriesWithoutSummaryWhenAnEndpointRejectsTheOption() {
+        var control = new AgentRunControl("user", 1, "request");
+        control.observeReasoningSummary((id, delta) -> {});
+        var request = ModelRequest.builder().model("gpt-5-summary-unsupported")
+                .maxOutputTokens(100).addUserMessage("write").build();
+
+        var response = new OpenAiModelProvider(properties, json).executeStream(request, ignored -> {}, control);
+
+        assertEquals("visible text", response.getData());
+        assertEquals(2, seen.size());
+        assertEquals("auto", seen.get(0).body().path("reasoning").path("summary").asText());
+        assertFalse(seen.get(1).body().path("reasoning").has("summary"));
     }
 
     @Test
@@ -297,7 +331,7 @@ class ModelProviderContractTest {
         String result;
         if (path.equals("/gemini/v1beta/models?key=fixture-credential-gemini")) {
             result = """
-                {"models":[{"name":"models/gemini-4-carbon","displayName":"Gemini Carbon","outputTokenLimit":8192,
+                {"models":[{"name":"models/gemini-4-carbon","displayName":"Gemini Carbon","outputTokenLimit":8192,"inputTokenLimit":1048576,
                  "supportedGenerationMethods":["generateContent"]},
                  {"name":"models/embedding","supportedGenerationMethods":["embedContent"]}],"nextPageToken":"next+page"}
                 """;
@@ -335,8 +369,19 @@ class ModelProviderContractTest {
         } else if (path.equals("/anthropic/v1/models?after_id=claude-sonnet-4-6")) {
             result = "{\"has_more\":false,\"data\":[{\"id\":\"claude-opus-4-6\"}]}";
         } else if (path.equals("/openai/v1/responses") && stream) {
+            if ("gpt-5-summary-unsupported".equals(model) && body.path("reasoning").has("summary")) {
+                byte[] error = "{\"error\":{\"param\":\"reasoning.summary\",\"message\":\"Unsupported parameter\"}}"
+                        .getBytes(StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders(400, error.length);
+                try (var output = exchange.getResponseBody()) {
+                    output.write(error);
+                }
+                return;
+            }
             result = """
                 data: {"type":"response.reasoning_text.delta","delta":"hidden"}
+
+                data: {"type":"response.reasoning_summary_text.delta","item_id":"rs_1","summary_index":0,"delta":"visible summary"}
 
                 data: {"type":"response.output_text.delta","delta":"visible"}
 
@@ -365,7 +410,7 @@ class ModelProviderContractTest {
         } else if (path.endsWith("/v1/messages") && stream) {
             result = """
                 event: message_start
-                data: {"type":"message_start","message":{"id":"m1","type":"message","role":"assistant","model":"fixture-model","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":2,"output_tokens":0}}}
+                data: {"type":"message_start","message":{"id":"m1","type":"message","role":"assistant","model":"fixture-model","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":2,"output_tokens":0,"cache_creation_input_tokens":4,"cache_read_input_tokens":5}}}
 
                 event: content_block_delta
                 data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"hidden"}}

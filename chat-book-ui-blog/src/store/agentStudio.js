@@ -36,6 +36,9 @@ import {
     isInteractionResponseMessage
 } from '@/views/creator/_domain/agent-interaction.js';
 import {
+    applyActivityChange,
+    mergeMessageActivity,
+    normalizeContextUsage,
     normalizeMessage,
     resolveCompletedStreamingMessage
 } from '@/views/creator/_domain/agent-message.js';
@@ -156,6 +159,7 @@ function createConversation(id = null) {
         session: ref(null),
         sessionTitle: ref(DEFAULT_SESSION_TITLE),
         messages: ref([]),
+        pendingActivities: new Map(),
         notebook: ref(null),
         writingNotebook: ref(null),
         currentScene: ref(AGENT_SCENE_TYPE.DISCUSS),
@@ -165,6 +169,7 @@ function createConversation(id = null) {
         switchReason: ref(''),
         draft: ref(null),
         chatRun: ref(createRunRuntime({ runKind: AGENT_RUN_KIND.CHAT })),
+        contextUsage: ref(null),
         draftRun: ref(createRunRuntime({ runKind: AGENT_RUN_KIND.DRAFT })),
         chatPreviewSettled: ref(false),
         interruptingChat: ref(false),
@@ -248,6 +253,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
     const revisingDraft = computed(() => optimizingDraft.value || adoptingCandidate.value || !!draftReviewPhase.value
         || draftFactProposalLoading.value || !!projectCandidatePhase.value);
     const chatRun = activeField('chatRun');
+    const contextUsage = activeField('contextUsage');
     const draftRun = activeField('draftRun');
     const chatPreviewSettled = activeField('chatPreviewSettled');
 
@@ -612,7 +618,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             runId: messageId,
             messageId,
             sessionId: conversation.id,
-            statusText: '正在思考...'
+            statusText: '正在准备回复...'
         });
     };
 
@@ -644,8 +650,13 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             conversation.messages.value[messageIndex] = {
                 ...current,
                 ...normalized,
+                activity: mergeMessageActivity(
+                    mergeMessageActivity(current.activity, normalized.activity),
+                    conversation.pendingActivities.get(normalized.serverId)
+                ),
                 streaming: false
             };
+            conversation.pendingActivities.delete(normalized.serverId);
         }
         conversation.chatRun.value = completeMessageRun(conversation.chatRun.value, {
             sessionId: conversation.id,
@@ -674,6 +685,11 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
                 conversation.messages.value[messageIndex] = {
                     ...current,
                     content: current.content || previewText,
+                    activity: current.activity && {
+                        ...current.activity,
+                        items: current.activity.items.map(item =>
+                            item.status === 'running' ? { ...item, status: 'failed' } : item)
+                    },
                     streaming: false
                 };
             }
@@ -743,13 +759,35 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
                 runId: conversation.chatRun.value.runId ?? getStreamingAssistantMessageId(conversation),
                 messageId: getStreamingAssistantMessageId(conversation),
                 sessionId: payload.sessionId ?? conversation.id,
-                statusText: payload.statusText || '正在思考...'
+                statusText: payload.statusText || '正在准备回复...'
             });
         });
 
         onRunEvent(AGENT_RUNTIME_EVENT.MESSAGE_STATUS, AGENT_RUN_KIND.CHAT, (payload, conversation) => {
             if (conversation.interruptingChat.value) return;
             conversation.chatRun.value = applyModelDispatch(conversation.chatRun.value, payload, providerLabel(payload));
+        });
+
+        socketService.on(AGENT_RUNTIME_EVENT.MESSAGE_ACTIVITY, (payload = {}) => {
+            if (payload.messageId != null && payload.activity) {
+                const conversation = conversations.get(Number(payload.sessionId));
+                if (!conversation) return;
+                const messageId = Number(payload.messageId);
+                const message = conversation.messages.value.find(item => item.serverId === messageId);
+                if (message) {
+                    message.activity = mergeMessageActivity(message.activity, payload.activity);
+                } else if (!conversation.loaded || isActiveRun(conversation.chatRun.value)
+                    || (conversation === activeConversation.value && loadingSession.value)) {
+                    const previous = conversation.pendingActivities.get(messageId);
+                    conversation.pendingActivities.set(messageId, mergeMessageActivity(previous, payload.activity));
+                }
+                return;
+            }
+            const conversation = conversationForEvent(payload, AGENT_RUN_KIND.CHAT);
+            if (!conversation) return;
+            const index = findMessageIndex(getStreamingAssistantMessageId(conversation), conversation);
+            const message = conversation.messages.value[index];
+            if (message) message.activity = applyActivityChange(message.activity, payload.change);
         });
 
         onRunEvent(AGENT_RUNTIME_EVENT.MESSAGE_DELTA, AGENT_RUN_KIND.CHAT, (payload, conversation) => {
@@ -763,6 +801,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
 
         onRunEvent(AGENT_RUNTIME_EVENT.MESSAGE_COMPLETED, AGENT_RUN_KIND.CHAT, (payload, conversation) => {
             conversation.interruptingChat.value = false;
+            conversation.contextUsage.value = normalizeContextUsage(payload.contextUsage);
             applyWritingNotebook(payload.writingNotebook, conversation);
             if (!payload.directReply) applyScenePayload(payload, null, conversation);
             if (hasPendingPreviewPlayback(conversation)) {
@@ -1135,9 +1174,19 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             if (request !== sessionRequest) return;
             session.value = detail.session || null;
             sessionTitle.value = detail.session?.title || DEFAULT_SESSION_TITLE;
+            const knownActivities = new Map(messages.value.map(message => [message.serverId, message.activity]));
             messages.value = Array.isArray(detail.messages)
-                ? detail.messages.map(normalizeMessage)
+                ? detail.messages.map(raw => {
+                    const message = normalizeMessage(raw);
+                    message.activity = mergeMessageActivity(
+                        mergeMessageActivity(message.activity, knownActivities.get(message.serverId)),
+                        conversation.pendingActivities.get(message.serverId)
+                    );
+                    return message;
+                })
                 : [];
+            conversation.contextUsage.value = messages.value.findLast(message => message.role === 'assistant')?.contextUsage ?? null;
+            conversation.pendingActivities.clear();
             notebook.value = detail.notebook ? normalizeNotebook(detail.notebook) : null;
             writingNotebook.value = detail.writingNotebook ?? null;
             draft.value = detail.draft ? normalizeAgentDraft(detail.draft) : null;
@@ -1791,6 +1840,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         interruptDraft,
         interruptingDraft,
         chatStreamingStatusText,
+        contextUsage,
         generatingDraft,
         optimizingDraft,
         adoptingCandidate,

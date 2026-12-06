@@ -10,6 +10,7 @@ public final class AgentStreamEventConstants {
     public static final String MESSAGE_STARTED = "message.started";
     public static final String MESSAGE_STATUS = "message.status";
     public static final String MESSAGE_DELTA = "message.delta";
+    public static final String MESSAGE_ACTIVITY = "message.activity";
     public static final String MESSAGE_COMPLETED = "message.completed";
     public static final String MESSAGE_FAILED = "message.failed";
     public static final String MESSAGE_STOPPED = "message.stopped";

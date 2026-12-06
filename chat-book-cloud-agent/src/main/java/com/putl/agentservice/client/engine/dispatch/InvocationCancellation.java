@@ -10,6 +10,21 @@ final class InvocationCancellation implements StreamingControl {
     private final List<Runnable> hooks = new ArrayList<>();
     private boolean cancelled;
     private Thread worker;
+    private final StreamingControl parent;
+
+    InvocationCancellation(StreamingControl parent) {
+        this.parent = parent;
+    }
+
+    @Override
+    public boolean wantsReasoningSummary() {
+        return parent.wantsReasoningSummary();
+    }
+
+    @Override
+    public void onReasoningSummary(String itemId, String delta) {
+        if (!isCancelled()) parent.onReasoningSummary(itemId, delta);
+    }
 
     synchronized void attachWorker() {
         worker = Thread.currentThread();

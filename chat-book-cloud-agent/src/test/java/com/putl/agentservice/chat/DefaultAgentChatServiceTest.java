@@ -218,10 +218,11 @@ class DefaultAgentChatServiceTest {
         service.chatByWebSocket("u-1", request);
 
         ArgumentCaptor<Object> events = ArgumentCaptor.forClass(Object.class);
-        verify(messagePublisher, times(2)).sendToUser(anyString(), events.capture());
+        verify(messagePublisher, times(3)).sendToUser(anyString(), events.capture());
         String completed = String.valueOf(events.getValue());
         assertTrue(completed.contains("\"tool_approval\""));
         assertTrue(completed.contains("\"approvalId\":\"server-approval\""));
+        assertTrue(completed.contains("\"status\":\"awaiting_approval\""));
         verify(notebookSummaryStore, never()).saveNotebook(anyInt(), any());
     }
 
@@ -248,7 +249,7 @@ class DefaultAgentChatServiceTest {
         service.chatByWebSocket("u-1", request);
 
         ArgumentCaptor<Object> events = ArgumentCaptor.forClass(Object.class);
-        verify(messagePublisher, times(2)).sendToUser(anyString(), events.capture());
+        verify(messagePublisher, times(3)).sendToUser(anyString(), events.capture());
         assertTrue(String.valueOf(events.getValue()).contains("\"approvalId\":\"editor-approval\""));
         assertFalse(events.getAllValues().stream().map(String::valueOf).anyMatch(event -> event.contains("DSML")));
     }
@@ -334,7 +335,8 @@ class DefaultAgentChatServiceTest {
                     "原稿结论。", 0, 5), observation);
             chunks.accept("这句省略了适用条件。");
             return new AiInvocationResult<>(AgentAssistantMessage.builder()
-                    .messageType(AgentMessageTypeConstants.TEXT).content("这句省略了适用条件。").build(), 2, 3, 4, "test");
+                    .messageType(AgentMessageTypeConstants.TEXT).content("这句省略了适用条件。").build(), 2, 3, 4, "test",
+                    new AiInvocationResult.ContextUsage("test", 2, 200_000));
         });
         AgentChatRequest request = new AgentChatRequest();
         request.setSessionId(101);
@@ -352,15 +354,24 @@ class DefaultAgentChatServiceTest {
         assertEquals(3, reply.getTokenInput());
         assertEquals(4, reply.getTokenOutput());
         ArgumentCaptor<Object> events = ArgumentCaptor.forClass(Object.class);
-        verify(messagePublisher, times(3)).sendToUser(anyString(), events.capture());
-        assertTrue(String.valueOf(events.getAllValues().get(1)).contains("\"delta\":\"这句省略了适用条件。\""));
+        verify(messagePublisher, times(5)).sendToUser(anyString(), events.capture());
+        assertTrue(String.valueOf(events.getAllValues().get(3)).contains("\"delta\":\"这句省略了适用条件。\""));
         assertTrue(String.valueOf(events.getValue()).contains("\"directReply\":true"));
         assertFalse(events.getAllValues().toString().contains("read_current_draft"));
         assertTelemetry(events.getValue(), 2, 0, 1);
-        var usage = JsonUtil.parseTree(String.valueOf(events.getValue())).path("data").path("usage");
+        var completion = JsonUtil.parseTree(String.valueOf(events.getValue())).path("data");
+        var usage = completion.path("usage");
+        var storedPayload = JsonUtil.parseTree(reply.getPayload());
+        var activity = storedPayload.path("activity");
+        assertEquals("completed", activity.path("items").path(0).path("status").asText());
+        assertEquals(activity, JsonUtil.parseTree(String.valueOf(events.getValue()))
+                .path("data").path("finalMessage").path("payload").path("activity"));
         assertEquals(3, usage.path("tokenInput").asInt());
         assertEquals(4, usage.path("tokenOutput").asInt());
         assertEquals(5, usage.path("latencyMs").asInt());
+        assertEquals(2, completion.path("contextUsage").path("inputTokens").asInt());
+        assertEquals(200_000, completion.path("contextUsage").path("windowTokens").asInt());
+        assertEquals(completion.path("contextUsage"), storedPayload.path("contextUsage"));
     }
 
     private void assertTelemetry(Object event, int chatCalls, int summaryCalls, int readCalls) {
@@ -429,7 +440,7 @@ class DefaultAgentChatServiceTest {
         service.chatByWebSocket("u-1", request);
 
         ArgumentCaptor<Object> events = ArgumentCaptor.forClass(Object.class);
-        verify(messagePublisher, times(3)).sendToUser(anyString(), events.capture());
+        verify(messagePublisher, times(5)).sendToUser(anyString(), events.capture());
         assertTrue(String.valueOf(events.getValue()).contains("无法继续读取"));
         assertTelemetry(events.getValue(), 2, 0, 1);
         verify(articleClient).getDraftDetail(24);
@@ -475,7 +486,7 @@ class DefaultAgentChatServiceTest {
         assertEquals(4, proposal.path("draftVersion").asInt());
         assertEquals(request.getContent(), proposal.path("instruction").asText());
         ArgumentCaptor<Object> events = ArgumentCaptor.forClass(Object.class);
-        verify(messagePublisher, times(2)).sendToUser(anyString(), events.capture());
+        verify(messagePublisher, times(requestedRead ? 5 : 3)).sendToUser(anyString(), events.capture());
         String completion = String.valueOf(events.getValue());
         assertTrue(completion.contains("\"finalMessage\""));
         assertTrue(completion.contains("\"tool_approval\""));
@@ -597,7 +608,7 @@ class DefaultAgentChatServiceTest {
 
         assertEquals(5, payloads.size());
         Assertions.assertTrue(payloads.get(0).contains(AgentStreamEventConstants.MESSAGE_STARTED));
-        Assertions.assertTrue(payloads.get(0).contains("\"statusText\":\"正在思考...\""));
+        Assertions.assertTrue(payloads.get(0).contains("\"statusText\":\"正在准备回复...\""));
         Assertions.assertTrue(payloads.get(1).contains(AgentStreamEventConstants.MESSAGE_DELTA));
         Assertions.assertTrue(payloads.get(1).contains("\"delta\":\"先\""));
         Assertions.assertTrue(payloads.get(2).contains(AgentStreamEventConstants.MESSAGE_DELTA));

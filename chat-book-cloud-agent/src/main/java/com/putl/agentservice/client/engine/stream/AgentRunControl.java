@@ -4,6 +4,7 @@ import com.putl.agentservice.client.engine.dispatch.ModelDispatchStatus;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
 public class AgentRunControl implements StreamingControl {
@@ -14,6 +15,7 @@ public class AgentRunControl implements StreamingControl {
     private volatile String cancelReason;
     private volatile String remoteCancellationKey;
     private volatile Consumer<ModelDispatchStatus> observer = ignored -> {};
+    private volatile BiConsumer<String, String> summaryObserver;
 
     public AgentRunControl(String userId, Integer sessionId, String requestId) {
         this.userId = userId;
@@ -32,6 +34,21 @@ public class AgentRunControl implements StreamingControl {
 
     public void observeDispatch(Consumer<ModelDispatchStatus> observer) {
         this.observer = observer;
+    }
+
+    public void observeReasoningSummary(BiConsumer<String, String> observer) {
+        summaryObserver = observer;
+    }
+
+    @Override
+    public boolean wantsReasoningSummary() {
+        return summaryObserver != null;
+    }
+
+    @Override
+    public void onReasoningSummary(String itemId, String delta) {
+        var observer = summaryObserver;
+        if (observer != null && !isCancelled()) observer.accept(itemId, delta);
     }
 
     @Override

@@ -24,6 +24,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -60,7 +61,7 @@ public class OpenAiModelProvider implements ModelProvider {
         Instant startedAt = Instant.now();
         try {
             HttpResponse<String> response = httpClient.send(
-                    httpRequest(request, false, snapshot),
+                    httpRequest(request, false, snapshot, false),
                     HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
             ensureSuccess(response.statusCode());
             JsonNode root = objectMapper.readTree(response.body());
@@ -98,9 +99,7 @@ public class OpenAiModelProvider implements ModelProvider {
         StreamingControl safeStreamingControl = streamingControl == null ? StreamingControl.noop() : streamingControl;
         safeStreamingControl.throwIfCancelled();
         try {
-            HttpResponse<InputStream> response = httpClient.send(
-                    httpRequest(request, true, snapshot),
-                    HttpResponse.BodyHandlers.ofInputStream());
+            HttpResponse<InputStream> response = openStream(request, snapshot, safeStreamingControl);
             try (InputStream body = response.body();
                  BufferedReader reader = new BufferedReader(new InputStreamReader(body, StandardCharsets.UTF_8))) {
                 ensureSuccess(response.statusCode());
@@ -117,6 +116,11 @@ public class OpenAiModelProvider implements ModelProvider {
                     }
                     JsonNode event = objectMapper.readTree(data);
                     String type = event.path("type").asText();
+                    if ("response.reasoning_summary_text.delta".equals(type)) {
+                        String itemId = event.path("item_id").asText() + ":" + event.path("summary_index").asInt();
+                        safeStreamingControl.onReasoningSummary(itemId, event.path("delta").asText(""));
+                        continue;
+                    }
                     if ("response.output_text.delta".equals(type)) {
                         String delta = event.path("delta").asText("");
                         if (!delta.isEmpty()) {
@@ -156,10 +160,35 @@ public class OpenAiModelProvider implements ModelProvider {
         }
     }
 
-    private HttpRequest httpRequest(ModelRequest request, boolean stream, AgentModelProperties.Provider settings) throws Exception {
+    private HttpResponse<InputStream> openStream(ModelRequest request, AgentModelProperties.Provider settings,
+                                                 StreamingControl control) throws Exception {
+        boolean summary = control.wantsReasoningSummary()
+                && request.getModel().matches("(gpt-5|o[34]).*")
+                && !request.getModel().matches(".*(chat|search).*")
+                && !"none".equals(reasoningEffort(request, settings));
+        HttpResponse<InputStream> response = httpClient.send(httpRequest(request, true, settings, summary),
+                HttpResponse.BodyHandlers.ofInputStream());
+        if (!summary || (response.statusCode() != 400 && response.statusCode() != 403 && response.statusCode() != 422)) {
+            return response;
+        }
+
+        try (InputStream body = response.body();
+             var registration = control.subscribeCancellation(() -> closeQuietly(body))) {
+            String error = new String(body.readNBytes(4096), StandardCharsets.UTF_8).toLowerCase(Locale.ROOT);
+            if (!error.contains("reasoning.summary") && !error.contains("reasoning summar")) {
+                ensureSuccess(response.statusCode());
+            }
+        }
+        control.throwIfCancelled();
+        return httpClient.send(httpRequest(request, true, settings, false), HttpResponse.BodyHandlers.ofInputStream());
+    }
+
+    private HttpRequest httpRequest(ModelRequest request, boolean stream, AgentModelProperties.Provider settings,
+                                    boolean summary) throws Exception {
         validateApiKeyConfigured(settings);
-        String body = objectMapper.writeValueAsString(buildPayload(request, stream, settings));
-        return HttpRequest.newBuilder(responsesUri(settings))
+        URI uri = responsesUri(settings);
+        String body = objectMapper.writeValueAsString(buildPayload(request, stream, settings, summary));
+        return HttpRequest.newBuilder(uri)
                 .timeout(Duration.ofMillis(timeoutMs(settings)))
                 .header("Authorization", "Bearer " + settings.getApiKey())
                 .header("Content-Type", "application/json")
@@ -168,7 +197,8 @@ public class OpenAiModelProvider implements ModelProvider {
                 .build();
     }
 
-    private Map<String, Object> buildPayload(ModelRequest request, boolean stream, AgentModelProperties.Provider settings) {
+    private Map<String, Object> buildPayload(ModelRequest request, boolean stream, AgentModelProperties.Provider settings,
+                                             boolean summary) {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("model", request.getModel());
         payload.put("instructions", request.getSystemPrompt());
@@ -180,9 +210,16 @@ public class OpenAiModelProvider implements ModelProvider {
         if (stream) {
             payload.put("stream_options", Map.of("include_obfuscation", false));
         }
-        String effort = request.getThinkingMode() == null ? settings.getReasoningEffort() : request.getEffort();
-        if (StringUtils.hasText(effort)) payload.put("reasoning", Map.of("effort", effort));
+        String effort = reasoningEffort(request, settings);
+        Map<String, String> reasoning = new LinkedHashMap<>();
+        if (StringUtils.hasText(effort)) reasoning.put("effort", effort);
+        if (summary) reasoning.put("summary", "auto");
+        if (!reasoning.isEmpty()) payload.put("reasoning", reasoning);
         return payload;
+    }
+
+    private String reasoningEffort(ModelRequest request, AgentModelProperties.Provider settings) {
+        return request.getThinkingMode() == null ? settings.getReasoningEffort() : request.getEffort();
     }
 
     private List<Map<String, String>> buildInput(ModelRequest request) {

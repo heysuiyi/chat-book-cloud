@@ -1,5 +1,6 @@
 package com.putl.agentservice.chat;
 
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.putl.agentservice.client.engine.dispatch.ModelDispatchException;
 import com.putl.agentservice.client.engine.dispatch.ModelDispatchPayloads;
 import com.putl.agentservice.client.engine.stream.AgentRunControl;
@@ -209,12 +210,20 @@ public class DefaultAgentChatService implements AgentChatService {
                 0,
                 0);
         List<AgentMessageDO> messages = agentConversationWindowService.appendMessage(request.getSessionId(), recentMessages, userMessage);
+        ChatActivity activity = previewState.activity;
         WritingAgentRuntime.ChatTurn turn = runtime.chat(session, messages, currentNotebook, writingNotebook,
-                () -> loadDraftDetail(session, measurements), request.getModelSelection(), () -> {
+                () -> readDraftForChat(session, measurements, activity), request.getModelSelection(), () -> {
                     // 第一段可能是内部读取动作，续轮的可见增量独立解析。
                     previewState.rawBuffer.setLength(0);
+                    if (streamingControl instanceof AgentRunControl run) {
+                        int callNumber = ++previewState.modelCallNumber;
+                        run.observeReasoningSummary((id, delta) -> activity.appendSummary(
+                                "summary:" + callNumber + ":" + id, delta));
+                    }
                     return chunk -> handleStreamingChunk(chunk, previewConsumer, previewState);
                 }, tools.resources(userId, session), streamingControl);
+        if (streamingControl instanceof AgentRunControl run) run.observeReasoningSummary(null);
+        activity.finishSummaries();
         measurements.chatModelCalls = turn.draftRead() ? 2 : 1;
         SceneDecision routedScene = turn.scene();
         AiInvocationResult<AgentAssistantMessage> aiReply = turn.reply();
@@ -242,6 +251,8 @@ public class DefaultAgentChatService implements AgentChatService {
                     throw new IllegalArgumentException("工具请求缺少必要参数");
                 }
                 toolProposal = tools.propose(call, userId, session.getId());
+                activity.update(new ChatActivity.Item(toolProposal.approvalId(), "tool", toolProposal.title(),
+                        "awaiting_approval", null, toolProposal.approvalId()));
                 reply = AgentAssistantMessage.builder().messageType(AgentMessageTypeConstants.TOOL_APPROVAL)
                         .content(reply.getContent()).build();
             } catch (IllegalArgumentException ex) {
@@ -263,7 +274,8 @@ public class DefaultAgentChatService implements AgentChatService {
                 AgentMessageRole.ASSISTANT,
                 assistant.getMessageType(),
                 assistant.getContent(),
-                JsonUtil.toJsonString(assistantPayload),
+                JsonUtil.toJsonString(attachContextUsage(
+                        activity.attachTo(assistantPayload, elapsedMillis(previewState.startedAtNanos)), aiReply.getContextUsage())),
                 aiReply.getTokenInput(),
                 aiReply.getTokenOutput(),
                 aiReply.getLatencyMs());
@@ -314,6 +326,8 @@ public class DefaultAgentChatService implements AgentChatService {
             sendEvent(emitter, AgentStreamEventConstants.MESSAGE_STARTED,
                     ModelDispatchPayloads.correlate(startPayload(control.getSessionId()), control.getRequestId()));
             StreamingChatPreviewState previewState = new StreamingChatPreviewState();
+            previewState.activity.observe(change -> sendEvent(emitter, AgentStreamEventConstants.MESSAGE_ACTIVITY,
+                    ModelDispatchPayloads.correlate(payload(control.getSessionId(), "change", change), control.getRequestId())));
             ChatExecutionResult result = executeChat(userId, request, preview ->
                     sendEvent(emitter, AgentStreamEventConstants.MESSAGE_DELTA, ModelDispatchPayloads.correlate(
                             payload(control.getSessionId(), "delta", preview), control.getRequestId())),
@@ -338,6 +352,8 @@ public class DefaultAgentChatService implements AgentChatService {
             handle.throwIfCancelled();
             sendActive(handle, AgentStreamEventConstants.MESSAGE_STARTED, startPayload(sessionId));
             StreamingChatPreviewState previewState = new StreamingChatPreviewState();
+            previewState.activity.observe(change -> sendActive(handle, AgentStreamEventConstants.MESSAGE_ACTIVITY,
+                    payload(sessionId, "change", change)));
             ChatExecutionResult result = executeChat(userId, request, preview ->
                     sendActive(handle, AgentStreamEventConstants.MESSAGE_DELTA, payload(sessionId, "delta", preview)),
                     handle, previewState);
@@ -548,6 +564,7 @@ public class DefaultAgentChatService implements AgentChatService {
         payload.put("writingNotebook", result.writingNotebook());
         payload.put("directReply", result.directReply());
         payload.put("usage", usagePayload(result.aiReply()));
+        payload.put("contextUsage", result.aiReply().getContextUsage());
         payload.put("telemetry", telemetryPayload(result.streamSummary(), result.measurements()));
         return ModelDispatchPayloads.correlate(payload, request.getRequestId());
     }
@@ -577,7 +594,7 @@ public class DefaultAgentChatService implements AgentChatService {
     }
 
     private Map<String, Object> startPayload(Integer sessionId) {
-        return payload(sessionId, "statusText", "正在思考...", "renderHint", "text_preview");
+        return payload(sessionId, "statusText", "正在准备回复...", "renderHint", "text_preview");
     }
 
     private Map<String, Object> payload(Integer sessionId, Object... values) {
@@ -598,6 +615,15 @@ public class DefaultAgentChatService implements AgentChatService {
 
     private String defaultText(String value, String fallback) {
         return StringUtils.hasText(value) ? value : defaultText(fallback);
+    }
+
+    private DraftDetailDTO readDraftForChat(AgentSessionDO session, ChatMeasurements measurements, ChatActivity activity) {
+        activity.finishSummaries();
+        activity.update(new ChatActivity.Item("read-draft", "tool", "读取当前稿件", "running", null, null));
+        DraftDetailDTO draft = loadDraftDetail(session, measurements);
+        activity.update(new ChatActivity.Item("read-draft", "tool", "读取当前稿件",
+                draft == null ? "failed" : "completed", draft == null ? "未能读取关联稿件" : draft.getTitle(), null));
+        return draft;
     }
 
     private DraftDetailDTO loadDraftDetail(AgentSessionDO session, ChatMeasurements measurements) {
@@ -790,6 +816,16 @@ public class DefaultAgentChatService implements AgentChatService {
         return payload;
     }
 
+    private Object attachContextUsage(Object payload, AiInvocationResult.ContextUsage usage) {
+        if (usage == null) return payload;
+        var mapper = JsonUtil.getObjectMapper();
+        var result = payload == null ? mapper.createObjectNode() : mapper.valueToTree(payload);
+        if (result instanceof ObjectNode object) {
+            object.set("contextUsage", mapper.valueToTree(usage));
+        }
+        return result;
+    }
+
     private Map<String, Object> telemetryPayload(StreamingChatSummary streamSummary, ChatMeasurements measurements) {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("previewMode", defaultText(streamSummary.previewMode()));
@@ -975,6 +1011,8 @@ public class DefaultAgentChatService implements AgentChatService {
     }
 
     private static final class StreamingChatPreviewState {
+        private final ChatActivity activity = new ChatActivity();
+        private int modelCallNumber;
 
         private final long startedAtNanos = System.nanoTime();
         private final StringBuilder rawBuffer = new StringBuilder();

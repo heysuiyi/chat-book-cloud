@@ -110,6 +110,76 @@ describe('Agent Studio conversation state', () => {
         expect(store.chatting).toBe(false);
     });
 
+    it('keeps context usage with its chat and restores it from the saved assistant message', async () => {
+        const contextUsage = { inputTokens: 84_000, windowTokens: 475_000, model: 'fixture-model' };
+        await store.hydrateSession(11);
+        send.mockReturnValue(true);
+        await store.sendMessage('记录上下文');
+        const { requestId } = send.mock.lastCall[1];
+        await store.hydrateSession(12);
+
+        socketEvents.get('message.completed')({
+            sessionId: 11, requestId, contextUsage,
+            finalMessage: { id: 101, role: 'ASSISTANT', content: '回复' }
+        });
+        expect(store.contextUsage).toBeNull();
+        await store.hydrateSession(11);
+        expect(store.contextUsage).toEqual(contextUsage);
+
+        store.resetStudioState();
+        request.get.mockResolvedValueOnce({
+            session: { id: 11 },
+            messages: [{ id: 101, role: 'ASSISTANT', payload: JSON.stringify({ contextUsage }) }]
+        });
+        await store.hydrateSession(11);
+        expect(store.contextUsage).toEqual(contextUsage);
+    });
+
+    it('keeps the same activity when the live reply completes and its history is loaded', async () => {
+        await store.hydrateSession(11);
+        send.mockReturnValue(true);
+        await store.sendMessage('读一下当前稿件');
+        const correlation = { sessionId: 11, requestId: send.mock.lastCall[1].requestId };
+        const summary = { id: 'summary:1', kind: 'reasoning', title: '思考摘要', status: 'running' };
+        const reading = { id: 'read-draft', kind: 'tool', title: '读取当前稿件', status: 'running' };
+        const finished = { ...reading, status: 'completed', detail: '重试机制' };
+        const updatedSummary = { ...summary, detail: '先读取当前稿件。' };
+        socketEvents.get('message.activity')({ ...correlation, change: { revision: 1, item: summary, delta: '先读取' } });
+        socketEvents.get('message.activity')({ ...correlation, change: { revision: 2, item: summary, delta: '当前稿件。' } });
+        socketEvents.get('message.activity')({ ...correlation, change: { revision: 3, item: reading } });
+        socketEvents.get('message.activity')({ ...correlation, change: { revision: 4, item: finished } });
+        socketEvents.get('message.activity')({ ...correlation, change: { revision: 3, item: reading } });
+        expect(store.visibleMessages.at(-1).activity.items).toEqual([updatedSummary, finished]);
+
+        const activity = { revision: 5, items: [{ ...updatedSummary, status: 'completed' }, finished], durationMs: 120 };
+        const finalMessage = { id: 106, role: 'ASSISTANT', content: '读完了', payload: { activity } };
+        socketEvents.get('message.completed')({ ...correlation, finalMessage });
+        expect(store.visibleMessages.at(-1).activity).toEqual(activity);
+
+        request.get.mockResolvedValueOnce({
+            session: { id: 11 },
+            messages: [{ ...finalMessage, payload: JSON.stringify(finalMessage.payload) }]
+        });
+        await store.hydrateSession(11);
+        expect(store.visibleMessages.at(-1).activity).toEqual(activity);
+    });
+
+    it('retains a newer approval update when a slower history response arrives', async () => {
+        const approval = { id: 'a1', kind: 'tool', title: '保存写作计划', approvalId: 'a1', status: 'awaiting_approval' };
+        const waiting = { revision: 1, items: [approval] };
+        const completed = { revision: 4, items: [{ ...approval, status: 'completed' }] };
+        const original = { id: 107, role: 'ASSISTANT', messageType: 'tool_approval', payload: { activity: waiting } };
+        await store.hydrateSession(11);
+        store.connectWebSocket();
+        let resolveHistory;
+        request.get.mockReturnValueOnce(new Promise(resolve => { resolveHistory = resolve; }));
+        const loading = store.hydrateSession(11);
+        socketEvents.get('message.activity')({ sessionId: 11, messageId: 107, activity: completed });
+        resolveHistory({ session: { id: 11 }, messages: [original] });
+        await loading;
+        expect(store.visibleMessages.at(-1).activity).toEqual(completed);
+    });
+
     it('can stop queued first-draft generation from the same request', async () => {
         await store.hydrateSession(11);
         send.mockReturnValue(true);

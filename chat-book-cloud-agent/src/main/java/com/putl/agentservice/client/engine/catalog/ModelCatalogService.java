@@ -93,7 +93,7 @@ public class ModelCatalogService {
                 if (id == null || !supportsGeminiText(item)) continue;
                 int limit = item.path("outputTokenLimit").asInt();
                 models.putIfAbsent(id, new Model(id, item.path("displayName").asText(id), List.of(), "native",
-                        limit > 0 ? limit : null));
+                        limit > 0 ? limit : null, positiveLimit(item.path("inputTokenLimit"))));
             }
             String next = payload.path("nextPageToken").asText();
             if (next.isBlank() || next.equals(pageToken)) break;
@@ -166,8 +166,10 @@ public class ModelCatalogService {
         }
         int limit = object.path("max_output_tokens").asInt(object.path("max_tokens").asInt(0));
         String label = object.path("display_name").asText(object.path("name").asText(id));
+        Integer contextWindow = positiveLimit(object.path("context_window"));
+        if (contextWindow == null) contextWindow = positiveLimit(object.path("max_input_tokens"));
         return new Model(id, label, LEVELS.stream().filter(levels::contains).toList(),
-                mode, limit > 0 ? limit : null);
+                mode, limit > 0 ? limit : null, contextWindow == null ? fallback.contextWindowTokens() : contextWindow);
     }
 
     private boolean isWritingModel(String provider, String id) {
@@ -193,7 +195,37 @@ public class ModelCatalogService {
             levels = List.of("none", "low", "medium", "high");
             mode = "budget";
         }
-        return new Model(id, id, levels, mode, null);
+        return new Model(id, id, levels, mode, null, publishedContextWindow(provider, id));
+    }
+
+    private static Integer positiveLimit(JsonNode value) {
+        int limit = value.asInt();
+        return limit > 0 ? limit : null;
+    }
+
+    /** Backfill verified model IDs when an existing binding predates context metadata. */
+    public static Integer publishedContextWindow(String provider, String modelId) {
+        return switch (provider) {
+            case "deepseek" -> switch (modelId) {
+                case "deepseek-flash", "deepseek-v4-pro" -> 1_048_576;
+                default -> null;
+            };
+            case "openai" -> switch (modelId) {
+                case "gpt-5.4", "gpt-5.4-2026-03-05", "gpt-5.4-pro" -> 1_050_000;
+                default -> null;
+            };
+            case "anthropic" -> switch (modelId) {
+                case "claude-sonnet-4-6", "claude-opus-4-6" -> 1_000_000;
+                case "claude-sonnet-4-5", "claude-sonnet-4-5-20250929",
+                     "claude-haiku-4-5", "claude-haiku-4-5-20251001" -> 200_000;
+                default -> null;
+            };
+            case "minimax" -> switch (modelId) {
+                case "MiniMax-M4", "MiniMax-M3.1-Flash" -> 1_000_000;
+                default -> null;
+            };
+            default -> null;
+        };
     }
 
     /**
@@ -231,7 +263,13 @@ public class ModelCatalogService {
      * @param efforts 由低到高的可选档位。空列表只允许厂商默认行为
      * @param thinkingMode 适配器使用的思考参数形式
      * @param maxOutputTokens 厂商公布的输出限额，未知时为空
+     * @param contextWindowTokens 厂商报告的上下文容量或输入上限，未知时为空
      */
-    public record Model(String id, String label, List<String> efforts, String thinkingMode, Integer maxOutputTokens) {}
+    public record Model(String id, String label, List<String> efforts, String thinkingMode,
+                        Integer maxOutputTokens, Integer contextWindowTokens) {
+        public Model(String id, String label, List<String> efforts, String thinkingMode, Integer maxOutputTokens) {
+            this(id, label, efforts, thinkingMode, maxOutputTokens, null);
+        }
+    }
 
 }
