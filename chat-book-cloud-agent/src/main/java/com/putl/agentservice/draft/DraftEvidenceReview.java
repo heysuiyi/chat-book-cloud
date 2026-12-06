@@ -1,5 +1,6 @@
 package com.putl.agentservice.draft;
 
+import com.putl.agentservice.client.engine.stream.StreamingControl;
 import com.putl.agentservice.client.engine.ModelTaskContext;
 import com.putl.agentservice.client.engine.ModelTaskExecutor;
 import com.putl.agentservice.client.task.DraftEvidenceReviewTask;
@@ -37,20 +38,21 @@ public class DraftEvidenceReview {
     }
 
     public DraftReviewReport review(DraftDetailDTO draft, List<Evidence> evidence) {
-        return assess(draft, draft.getContent(), evidence, null, null, false);
+        return assess(draft, draft.getContent(), evidence, null, null, false, StreamingControl.noop());
     }
 
     public DraftReviewReport reviewChapterDependencies(DraftDetailDTO draft, List<Evidence> excerpts) {
-        return assess(draft, draft.getContent(), excerpts, null, null, true);
+        return assess(draft, draft.getContent(), excerpts, null, null, true, StreamingControl.noop());
     }
 
     public DraftReviewReport recheck(DraftDetailDTO draft, String content, List<Evidence> evidence,
-                                     String expectedFingerprint, ReviewFocus focus) {
-        return assess(draft, content, evidence, expectedFingerprint, focus, false);
+                                     String expectedFingerprint, ReviewFocus focus, StreamingControl control) {
+        return assess(draft, content, evidence, expectedFingerprint, focus, false, control);
     }
 
     private DraftReviewReport assess(DraftDetailDTO draft, String content, List<Evidence> evidence,
-                                     String expectedFingerprint, ReviewFocus focus, boolean chapterDependencyReview) {
+                                     String expectedFingerprint, ReviewFocus focus, boolean chapterDependencyReview,
+                                     StreamingControl control) {
         if (!StringUtils.hasText(content)) {
             throw new IllegalArgumentException("草稿正文为空，无法审稿");
         }
@@ -62,7 +64,7 @@ public class DraftEvidenceReview {
         }
         var invocation = engine.execute(task, ModelTaskContext.builder().currentTitle(draft.getTitle()).currentSummary(draft.getSummary())
                 .currentContent(content).reviewEvidence(ordered).reviewFocus(focus)
-                .chapterDependencyReview(chapterDependencyReview).build());
+                .chapterDependencyReview(chapterDependencyReview).build(), null, control);
         var assessment = invocation == null ? null : invocation.getData();
         if (assessment == null || assessment.findings() == null) {
             throw new IllegalStateException("模型未返回完整的审稿结果");

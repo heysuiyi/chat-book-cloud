@@ -631,7 +631,7 @@ class DefaultFirstDraftServiceTest {
             return new ClaimAssessment(fixture.sections().get(position).claim(), SupportStatus.SUPPORTED,
                     "规范原文支持限定范围内的断言", List.of(new Quote(source.sourceId(), source.excerpt())));
         }).toList();
-        when(sectionEngine.execute(eq(articleEvidenceTask), any(ModelTaskContext.class))).thenAnswer(call -> {
+        when(sectionEngine.execute(eq(articleEvidenceTask), any(ModelTaskContext.class), isNull(), any())).thenAnswer(call -> {
             ModelTaskContext context = call.getArgument(1);
             assertEquals(content, context.getCurrentContent());
             assertEquals(fixture.evidence(), context.getReviewEvidence());

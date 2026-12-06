@@ -44,9 +44,13 @@ public class ToolRegistry {
     }
 
     public void requireAvailable(String name, Resources resources) {
-        if (!registration(name).available().test(resources)) {
+        if (!isAvailable(name, resources)) {
             throw new IllegalArgumentException("当前会话的资源状态不支持此工具");
         }
+    }
+
+    boolean isAvailable(String name, Resources resources) {
+        return registration(name).available().test(resources);
     }
 
     private static Registration registration(String name) {

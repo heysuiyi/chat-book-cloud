@@ -1,5 +1,6 @@
 package com.putl.agentservice.tool;
 
+import com.putl.agentservice.client.engine.stream.StreamingControl;
 import com.putl.agentservice.draft.DraftRevisionService;
 import com.putl.agentservice.draft.ProjectCandidateConfirmation;
 import com.putl.agentservice.model.dto.AdoptDraftVersionRequest;
@@ -46,7 +47,7 @@ class WorkspaceToolActionsTest {
     private final PlanTools planTools = new PlanTools(documents, registry);
     private final ArticleTools articleTools = new ArticleTools(articles);
     private final WorkspaceToolActions actions = new WorkspaceToolActions(registry, plans, articles, planTools,
-            new DraftTools(drafts, mock(ProjectCandidateConfirmation.class), mock(ToolApprovalService.class), planTools, articleTools),
+            new DraftTools(drafts, mock(ProjectCandidateConfirmation.class), mock(ToolApprovalService.class), planTools),
             new EditorTools(), articleTools);
 
     @Test
@@ -209,11 +210,14 @@ class WorkspaceToolActionsTest {
         pending.setStatus("PENDING_REVIEW");
         when(articles.getDraftDetail(24)).thenReturn(CommonResult.success(draft(4)), CommonResult.success(pending));
 
-        var args = actions.bind("8", 12, new DraftToolCall(DraftTools.DELETE_DRAFT, null), ignored -> {});
+        var args = actions.bind("8", 12, new DraftToolCall(ArticleTools.DELETE_DRAFT, null), ignored -> {});
+        var deletion = new WorkspaceArticleCommand(42, 24, 8, 4, WorkspaceArticleCommand.Action.DELETE_DRAFT, APPROVAL_ID);
+        when(articles.changeWorkspaceArticle(deletion)).thenReturn(CommonResult.error(409, "文章状态已变化"));
 
-        assertThrows(IllegalArgumentException.class, () -> actions.execute(DraftTools.DELETE_DRAFT, "8", 12, args, null, APPROVAL_ID));
+        assertThrows(IllegalArgumentException.class, () -> actions.execute(ArticleTools.DELETE_DRAFT, "8", 12, args, null, APPROVAL_ID));
         assertThrows(IllegalArgumentException.class,
-                () -> actions.bind("8", 12, new DraftToolCall(DraftTools.DELETE_DRAFT, null), ignored -> {}));
+                () -> actions.bind("8", 12, new DraftToolCall(ArticleTools.DELETE_DRAFT, null), ignored -> {}));
+        verify(articles).changeWorkspaceArticle(deletion);
     }
 
     @Test
@@ -280,15 +284,46 @@ class WorkspaceToolActionsTest {
     void articleToolsPublishTheVersionFrozenAtApproval() {
         var session = ownedSession();
         when(plans.snapshot(session)).thenReturn(new WritingNotebook(NotebookMode.WRITING, 1, null));
-        when(articles.getDraftDetail(24)).thenReturn(CommonResult.success(draft(4)));
-        var command = new WorkspaceArticleCommand(42, 24, 8, 4, WorkspaceArticleCommand.Action.PUBLISH);
+        var published = draft(5);
+        published.setStatus("PUBLISHED");
+        when(articles.getDraftDetail(24)).thenReturn(CommonResult.success(draft(4)), CommonResult.success(draft(4)),
+                CommonResult.success(published), CommonResult.success(published));
+        var command = new WorkspaceArticleCommand(42, 24, 8, 4, WorkspaceArticleCommand.Action.PUBLISH, APPROVAL_ID);
         when(articles.changeWorkspaceArticle(command)).thenReturn(CommonResult.success("PENDING_REVIEW"));
+        when(articles.findPublicationReceipt(42, 24, 8, 4, APPROVAL_ID, WorkspaceArticleCommand.Action.PUBLISH)).thenReturn(CommonResult.success("PENDING_REVIEW"));
         var tool = ArticleTools.PUBLISH_DRAFT;
 
         var args = actions.bind("8", 12, new DraftToolCall(tool, null), ignored -> {});
 
-        assertEquals(Map.of("articleId", 42, "status", "PENDING_REVIEW"),
-                actions.execute(tool, "8", 12, args, null, APPROVAL_ID).modelResult());
+        var receipt = Map.of("articleId", 42, "status", "PENDING_REVIEW");
+        assertEquals(receipt, actions.execute(tool, "8", 12, args, null, APPROVAL_ID).modelResult());
+        assertEquals(receipt, actions.recoverReceipt(tool, "8", 12, args, APPROVAL_ID).modelResult());
+        assertEquals(receipt, actions.execute(tool, "8", 12, args, null, APPROVAL_ID).modelResult());
+        verify(articles).changeWorkspaceArticle(command);
+        verifyNoInteractions(drafts);
+    }
+
+    @Test
+    void articleToolsRecoverUnpublishWithoutRepeatingTheTransition() {
+        var session = ownedSession();
+        when(plans.snapshot(session)).thenReturn(new WritingNotebook(NotebookMode.WRITING, 1, null));
+        var published = draft(4);
+        published.setStatus("PUBLISHED");
+        var unpublished = draft(4);
+        unpublished.setStatus("UNPUBLISHED");
+        when(articles.getDraftDetail(24)).thenReturn(CommonResult.success(published), CommonResult.success(published),
+                CommonResult.success(unpublished), CommonResult.success(unpublished));
+        var action = WorkspaceArticleCommand.Action.UNPUBLISH;
+        var command = new WorkspaceArticleCommand(42, 24, 8, 4, action, APPROVAL_ID);
+        when(articles.changeWorkspaceArticle(command)).thenReturn(CommonResult.success("UNPUBLISHED"));
+        when(articles.findPublicationReceipt(42, 24, 8, 4, APPROVAL_ID, action)).thenReturn(CommonResult.success("UNPUBLISHED"));
+        var tool = ArticleTools.UNPUBLISH_ARTICLE;
+        var args = actions.bind("8", 12, new DraftToolCall(tool, null), ignored -> {});
+
+        var receipt = Map.of("articleId", 42, "status", "UNPUBLISHED");
+        assertEquals(receipt, actions.execute(tool, "8", 12, args, null, APPROVAL_ID).modelResult());
+        assertEquals(receipt, actions.recoverReceipt(tool, "8", 12, args, APPROVAL_ID).modelResult());
+        assertEquals(receipt, actions.execute(tool, "8", 12, args, null, APPROVAL_ID).modelResult());
         verify(articles).changeWorkspaceArticle(command);
         verifyNoInteractions(drafts);
     }
@@ -304,7 +339,7 @@ class WorkspaceToolActionsTest {
         var request = new RepairDraftRequest(12, 24, 4, null, "新正文", null, null, APPROVAL_ID);
         var result = new DraftRepairResponse(APPROVAL_ID, 24, 4, 5, "新正文", null,
                 DraftRepairResponse.Verification.VERIFIED, null);
-        when(drafts.repairDraft(request)).thenReturn(result);
+        when(drafts.repairDraft(request, StreamingControl.noop())).thenReturn(result);
         when(drafts.recoverCompletedRepair(24, 8, 4, APPROVAL_ID)).thenReturn(result);
         when(drafts.resumeRepairAdoption(24, 8, 4, APPROVAL_ID)).thenReturn(result);
 
@@ -317,7 +352,7 @@ class WorkspaceToolActionsTest {
         adopt.setDraftId(24);
         adopt.setBaseVersionNo(4);
         adopt.setVersionNo(5);
-        verify(drafts).repairDraft(request);
+        verify(drafts).repairDraft(request, StreamingControl.noop());
         verify(drafts).adoptVersion(adopt);
         verify(drafts).recoverCompletedRepair(24, 8, 4, APPROVAL_ID);
         verify(drafts).resumeRepairAdoption(24, 8, 4, APPROVAL_ID);

@@ -36,6 +36,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -179,7 +180,7 @@ class BookDraftServiceTest {
     @Test
     void reviewsTheDownstreamClaimAgainstARealExcerptFromTheNewPrerequisiteVersion() {
         var scenario = dependencyScenario();
-        when(reviewEngine.execute(eq(reviewTask), any(ModelTaskContext.class))).thenAnswer(call -> {
+        when(reviewEngine.execute(eq(reviewTask), any(ModelTaskContext.class), isNull(), any())).thenAnswer(call -> {
             ModelTaskContext context = call.getArgument(1);
             assertTrue(context.isChapterDependencyReview());
             assertEquals("本例沿用旧定义，活跃用户按登录统计。", context.getCurrentContent());
@@ -249,7 +250,7 @@ class BookDraftServiceTest {
     @Test
     void rejectsFabricatedQuotesAndReportsThatRaceWithAdoption() {
         var scenario = dependencyScenario();
-        when(reviewEngine.execute(eq(reviewTask), any(ModelTaskContext.class)))
+        when(reviewEngine.execute(eq(reviewTask), any(ModelTaskContext.class), isNull(), any()))
                 .thenReturn(new AiInvocationResult<>(conflict("活跃用户以阅读为准。"), 1, 2, 3, "test"))
                 .thenAnswer(call -> {
                     scenario.source().setCurrentVersionNo(5);

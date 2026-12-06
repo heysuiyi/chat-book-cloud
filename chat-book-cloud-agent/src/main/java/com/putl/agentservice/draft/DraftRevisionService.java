@@ -1,5 +1,6 @@
 package com.putl.agentservice.draft;
 
+import com.putl.agentservice.client.engine.stream.StreamingControl;
 import com.putl.agentservice.model.dto.AdoptDraftVersionRequest;
 import com.putl.agentservice.model.dto.ExtractSummaryRequest;
 import com.putl.agentservice.model.dto.OptimizeDraftRequest;
@@ -32,11 +33,17 @@ public interface DraftRevisionService {
     /** 对作者指定的当前草稿快照进行只读证据审查。 */
     DraftReviewReport reviewDraft(ReviewDraftRequest request);
 
+    DraftReviewReport reviewDraft(ReviewDraftRequest request, String approvalId);
+
+    DraftReviewReport recoverArchivedReview(Integer draftId, Integer userId, Integer versionNo, String approvalId);
+
     /** 为当前已采用稿件提议待作者确认的书稿数值标注。 */
     DraftFactProposalReport proposeFacts(ProposeDraftFactsRequest request);
 
     /** 复验作者的定点修复，通过后保存待采用候选。 */
     DraftRepairResponse repairDraft(RepairDraftRequest request);
+
+    DraftRepairResponse repairDraft(RepairDraftRequest request, StreamingControl control);
 
     DraftRepairResponse recoverCompletedRepair(Integer draftId, Integer userId, Integer baseVersionNo, String approvalId);
 

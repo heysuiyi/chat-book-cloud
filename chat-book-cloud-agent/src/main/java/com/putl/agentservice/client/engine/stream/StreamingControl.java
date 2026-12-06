@@ -65,6 +65,13 @@ public interface StreamingControl {
         }
     }
 
+    /** 同步任务在进入持久化步骤前检查调用线程，保留中断标志供外层处理。 */
+    static void throwIfInterrupted() {
+        if (Thread.currentThread().isInterrupted()) {
+            throw new StreamingCancelledException();
+        }
+    }
+
     /**
      * 创建一个无操作的流式控制实例
      *

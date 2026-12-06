@@ -24,6 +24,10 @@
 
 审批集成测试通过 `AGENT_TEST_REDIS_PORT` 连接本机 Redis。两个独立连接竞争同一审批，检查执行次数、回执和原有过期时间。动作执行期间审批过期时，迟到的完成回执无法重建该记录。
 
+每次进入 `RUNNING` 都生成新的执行 ID。写回或回退审批时，Redis 比较包含该 ID 的原记录，旧执行的回执无法覆盖同一审批的新执行。
+
+工作台可通过 `GET /api/agent/tools/status` 读取同一会话的 `sessionId` 与 `approvalId` 对应的审批。结果包含保存的 `status`、是否支持发送停止信号的 `canRequestStop`，以及是否支持核对回执的 `canCheckReceipt`。`RUNNING` 只表示曾取得执行权，实例退出且没有写下结果时也会保留。查询不会续做工具。通过原审批入口明确重试时，计划和稿件两个只读工具可重新读取同一有效版本，写工具依旧按业务证据恢复。
+
 ### Markdown 计划与首稿
 
 - `read_writing_plan` 读取当前计划，包含版本和完整 Markdown。`save_writing_plan` 创建计划，`update_writing_plan` 以模型实际读到的版本更新完整文档。作者批准后，`PlanDocumentService` 在会话行锁内核对版本并追加文档。首稿关联后锁定计划。
@@ -35,11 +39,17 @@
 
 工作台工具覆盖整篇改写、精确句段替换、审稿、事实标注、定点修复、项目资料改稿和打开编辑器。精确修改绑定唯一匹配的原文和作者批准的替换文本。会话中的改稿工具经审批后可保存并采用候选，Article 负责核对基准版本。编辑器内的 AI 助手另外提供针对正文或选区的对话和候选修改，作者决定是否应用。发布工具把当前保存版本提交审核，发布与下架由 Article 按文章状态处理。删除草稿需要二次确认。 [草稿工具](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/tool/DraftTools.java) · [编辑器助手](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/editor/DefaultEditorAssistService.java)
 
+工作台选择归档审稿时，Article 在同一事务记录审批 ID 和实际采用的审稿归档 ID。只要同一报告仍登记在当前稿件版本上，就可用原审批恢复报告。后续归档替换报告时，旧审批无法恢复。已有数据库需在部署 Article 前重新执行审稿依据迁移，再更新 Agent。 [审稿依据迁移](../chat-book-cloud-article/src/main/resources/db/migrate-draft-review.sql)
+
+工作台提交发布、下架或两次确认后删除草稿时，Article 在同一事务保存状态变更与审批回执。回执绑定作者、文章、稿件和提交版本，恢复时还核对审批所绑定的动作。同一审批可查询原操作结果，文章后来通过审核或重新发布时也不会重复执行。删除草稿后，Agent 用审批绑定的作者、稿件与版本核对原结果。仍在执行态时只核对回执。已有数据库需在部署 Article 前执行状态回执迁移。 [状态回执迁移](../chat-book-cloud-article/src/main/resources/db/migrate-workspace-publication-approval.sql)
+
 精确改稿用审批 ID 保存候选。采用失败且基准仍有效时，重试复用该候选。若采用已经生效但响应丢失，Article 核对当前版本、作者、审批 ID 和基准后，Agent 可恢复该版本的回执。作者另存新版后，旧审批仍受版本检查约束。
 
 实例退出后，仍有效且处于执行态的精确改稿也可通过原审批接口核对。Article 能确认采用时，Agent 原子保存回执并保留原过期时间。若暂时无法确认，审批继续保留执行状态，用户可以在有效期内再次核对。
 
 工作台定点修复以审批 ID 关联 Article 的修复记录。复验已完成且没有候选时，可恢复原报告。候选已经采用且仍是当前版本时，可恢复原回执。若候选已保存但还未采用，重试同一有效审批可在原基准仍为当前版本时续做采用。Article 在草稿行锁内核对并采用，避免并发重试重复更新。旧修复运行若没有关联审批 ID，无法凭该审批恢复。 [修复运行服务](../chat-book-cloud-article/src/main/java/com/putl/articleservice/service/impl/DraftServiceImpl.java)
+
+同步定点修复在发起复验、提交结果和采用候选前检查取消信号。工作台可用 `POST /api/agent/tools/stop` 提交 `sessionId` 和 `approvalId`。返回 `true` 表示已发出当前执行的停止信号。已完成、未在执行态和其他工具返回 `false`。Redis 信号按单次执行隔离，取消后可在审批有效期内重试，旧信号不会取消新执行。若请求已进入 Article 的事务，以持久化结果为准。工作台按钮与实例突然退出且没有提交凭据的恢复仍待验证。
 
 ## 工具反馈与效率
 

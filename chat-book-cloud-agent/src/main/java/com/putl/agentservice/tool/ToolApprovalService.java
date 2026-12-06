@@ -1,6 +1,10 @@
 package com.putl.agentservice.tool;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.putl.agentservice.client.engine.stream.AgentRunControl;
+import com.putl.agentservice.client.engine.stream.DistributedRunCancellation;
+import com.putl.agentservice.client.engine.stream.StreamingCancelledException;
+import com.putl.agentservice.client.engine.stream.StreamingControl;
 import fun.amireux.chat.book.framework.common.utils.JsonUtil;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
@@ -10,6 +14,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 
 @Service
@@ -24,9 +29,11 @@ public class ToolApprovalService {
             """, Long.class);
 
     private final StringRedisTemplate redis;
+    private final DistributedRunCancellation cancellation;
 
-    public ToolApprovalService(StringRedisTemplate redis) {
+    public ToolApprovalService(StringRedisTemplate redis, DistributedRunCancellation cancellation) {
         this.redis = redis;
+        this.cancellation = cancellation;
     }
 
     public String request(String userId, String tool, Integer sessionId, int baseVersion, JsonNode arguments) {
@@ -74,7 +81,7 @@ public class ToolApprovalService {
         String key = key(userId, id);
         String saved = redis.opsForValue().get(key);
         var approval = requireRecord(saved, sessionId);
-        if (!DraftTools.DELETE_DRAFT.equals(approval.tool())) throw new IllegalArgumentException("授权与删除操作不一致");
+        if (!ArticleTools.DELETE_DRAFT.equals(approval.tool())) throw new IllegalArgumentException("授权与删除操作不一致");
         if (!finalConfirmation && approval.status() == Status.CONFIRM_DELETION) return false;
         if (finalConfirmation && approval.status() == Status.APPROVED) return true;
         Status expected = finalConfirmation ? Status.CONFIRM_DELETION : Status.PENDING;
@@ -88,6 +95,10 @@ public class ToolApprovalService {
     }
 
     public JsonNode executeOnce(String userId, Integer sessionId, String id, Function<Approval, Object> action) {
+        return executeOnce(userId, sessionId, id, (approval, control) -> action.apply(approval));
+    }
+
+    JsonNode executeOnce(String userId, Integer sessionId, String id, BiFunction<Approval, StreamingControl, Object> action) {
         String key = key(userId, id);
         String saved = redis.opsForValue().get(key);
         var approval = requireRecord(saved, sessionId);
@@ -95,19 +106,34 @@ public class ToolApprovalService {
         if (approval.status() != Status.APPROVED) {
             throw new IllegalArgumentException("请先确认工具请求，或等待执行完成");
         }
-        var running = new Approval(approval.tool(), sessionId, approval.baseVersion(), approval.arguments(), Status.RUNNING);
+        // 重试会再次进入 RUNNING，执行 ID 让迟到的回执不能通过新一轮的状态比较。
+        String attemptId = UUID.randomUUID().toString();
+        var running = new Approval(approval.tool(), sessionId, approval.baseVersion(), approval.arguments(),
+                Status.RUNNING, null, attemptId);
         String runningJson = JsonUtil.toJsonString(running);
         if (!Long.valueOf(1).equals(redis.execute(DECIDE, List.of(key), saved, runningJson))) {
             throw new IllegalArgumentException("工具请求正在处理，请稍后重试");
         }
         Object output;
         try {
-            output = action.apply(approval);
+            if (!DraftTools.REPAIR_FINDING.equals(approval.tool())) {
+                output = action.apply(approval, StreamingControl.noop());
+            } else {
+                var run = new AgentRunControl(userId, sessionId, attemptId);
+                try (var watched = cancellation.watch(DistributedRunCancellation.Kind.TOOL, run)) {
+                    run.throwIfCancelled();
+                    output = action.apply(approval, run);
+                }
+            }
         } catch (RuntimeException error) {
+            // Redis 同步客户端等待回退时需要可用线程，清理后把中断交回调用方。
+            boolean restoreInterrupt = error instanceof StreamingCancelledException && Thread.interrupted();
             try {
                 redis.execute(DECIDE, List.of(key), runningJson, saved);
             } catch (RuntimeException rollbackError) {
                 error.addSuppressed(rollbackError);
+            } finally {
+                if (restoreInterrupt) Thread.currentThread().interrupt();
             }
             throw error;
         }
@@ -115,15 +141,44 @@ public class ToolApprovalService {
         return saveReceipt(key, runningJson, running, output);
     }
 
-    static boolean supportsReceiptRecovery(String tool) {
-        return DraftTools.PRECISE_EDIT_DRAFT.equals(tool) || DraftTools.REPAIR_FINDING.equals(tool) || PlanTools.writesPlan(tool);
+    boolean stopRepair(String userId, Integer sessionId, String id) {
+        var approval = read(userId, sessionId, id);
+        if (!canRequestStop(approval)) return false;
+        // 停止标记只属于此执行，审批回退后同一个审批 ID 可以开始新的执行。
+        cancellation.stop(DistributedRunCancellation.Kind.TOOL, userId, sessionId, approval.attemptId());
+        return true;
+    }
+
+    ApprovalState status(String userId, Integer sessionId, String id) {
+        var approval = read(userId, sessionId, id);
+        return new ApprovalState(approval.status(), canRequestStop(approval),
+                approval.status() == Status.RUNNING && supportsReceiptRecovery(approval));
+    }
+
+    private boolean canRequestStop(Approval approval) {
+        // RUNNING 表示已取得执行权，不能证明对应实例仍在线。
+        return approval.status() == Status.RUNNING && DraftTools.REPAIR_FINDING.equals(approval.tool())
+                && approval.attemptId() != null;
+    }
+
+    static boolean supportsReceiptRecovery(Approval approval) {
+        String tool = approval.tool();
+        return canRepeatRead(tool) || DraftTools.PRECISE_EDIT_DRAFT.equals(tool)
+                || DraftTools.REPAIR_FINDING.equals(tool) || PlanTools.writesPlan(tool) || ArticleTools.supportsStatusReceipt(tool)
+                || (DraftTools.REVIEW_DRAFT.equals(tool) && approval.arguments() != null
+                && approval.arguments().path("review").path("archiveForBook").asBoolean(false));
+    }
+
+    static boolean canRepeatRead(String tool) {
+        // 只允许纯读取。审稿等工具可能有归档写入，不能直接重放。
+        return PlanTools.READ_WRITING_PLAN.equals(tool) || DraftTools.READ_DRAFT.equals(tool);
     }
 
     JsonNode recoverRunningReceipt(String userId, Integer sessionId, String id, Function<Approval, Object> lookup) {
         String key = key(userId, id);
         String saved = redis.opsForValue().get(key);
         var approval = requireRecord(saved, sessionId);
-        if (!supportsReceiptRecovery(approval.tool())) {
+        if (!supportsReceiptRecovery(approval)) {
             throw new IllegalArgumentException("该工具不支持核对执行回执");
         }
         if (approval.status() == Status.COMPLETED) return approval.result();
@@ -172,7 +227,12 @@ public class ToolApprovalService {
         return "chatbook:tool-approval:v1:" + userId + ":" + UUID.fromString(id);
     }
 
-    public record Approval(String tool, Integer sessionId, int baseVersion, JsonNode arguments, Status status, JsonNode result) {
+    public record Approval(String tool, Integer sessionId, int baseVersion, JsonNode arguments, Status status,
+                           JsonNode result, String attemptId) {
+        public Approval(String tool, Integer sessionId, int baseVersion, JsonNode arguments, Status status, JsonNode result) {
+            this(tool, sessionId, baseVersion, arguments, status, result, null);
+        }
+
         public Approval(String tool, Integer sessionId, int baseVersion, JsonNode arguments, Status status) {
             this(tool, sessionId, baseVersion, arguments, status, null);
         }
@@ -180,5 +240,8 @@ public class ToolApprovalService {
 
     public enum Status {
         PENDING, CONFIRM_DELETION, APPROVED, DECLINED, RUNNING, COMPLETED
+    }
+
+    public record ApprovalState(Status status, boolean canRequestStop, boolean canCheckReceipt) {
     }
 }

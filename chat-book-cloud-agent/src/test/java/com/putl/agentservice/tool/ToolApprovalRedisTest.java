@@ -3,6 +3,10 @@ package com.putl.agentservice.tool;
 import com.putl.agentservice.chat.ToolActivityUpdates;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.putl.agentservice.api.http.ToolApprovalController;
+import com.putl.agentservice.client.engine.stream.StreamingCancelledException;
+import com.putl.agentservice.client.engine.stream.DistributedRunCancellation;
+import com.putl.agentservice.config.ModelDispatchProperties;
 import com.putl.agentservice.draft.DraftRevisionService;
 import com.putl.agentservice.draft.ProjectCandidateConfirmation;
 import com.putl.agentservice.mapper.PlanDocuments;
@@ -12,6 +16,10 @@ import com.putl.agentservice.notebook.WritingPlanService;
 import com.putl.agentservice.tool.ToolApprovalService.Status;
 import com.putl.articleservice.api.ArticleClient;
 import com.putl.articleservice.api.dto.DraftDetailDTO;
+import com.putl.articleservice.api.dto.WorkspaceArticleCommand;
+import com.putl.articleservice.api.dto.WorkspaceArticleCommand.Action;
+import fun.amireux.chat.book.framework.common.context.UserContext;
+import fun.amireux.chat.book.framework.common.context.UserInfo;
 import fun.amireux.chat.book.framework.common.pojo.CommonResult;
 import fun.amireux.chat.book.framework.common.utils.JsonUtil;
 import org.apache.ibatis.mapping.Environment;
@@ -21,6 +29,9 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mybatis.spring.SqlSessionTemplate;
 import org.mybatis.spring.transaction.SpringManagedTransactionFactory;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
@@ -33,6 +44,7 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.springframework.transaction.annotation.EnableTransactionManagement;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import java.time.Duration;
 import java.util.List;
@@ -54,8 +66,13 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @EnabledIfEnvironmentVariable(named = "AGENT_TEST_REDIS_PORT", matches = "[0-9]+")
 class ToolApprovalRedisTest {
@@ -67,6 +84,8 @@ class ToolApprovalRedisTest {
     private StringRedisTemplate redis;
     private ToolApprovalService first;
     private ToolApprovalService second;
+    private DistributedRunCancellation firstStop;
+    private DistributedRunCancellation secondStop;
     private String approvalId;
     private String key;
 
@@ -76,8 +95,14 @@ class ToolApprovalRedisTest {
         firstConnection = connect(port);
         secondConnection = connect(port);
         redis = new StringRedisTemplate(firstConnection);
-        first = new ToolApprovalService(redis);
-        second = new ToolApprovalService(new StringRedisTemplate(secondConnection));
+        var otherRedis = new StringRedisTemplate(secondConnection);
+        var properties = new ModelDispatchProperties();
+        properties.setRedisScope("tool-approval-test-" + UUID.randomUUID());
+        properties.setCapacityPollMs(25);
+        firstStop = new DistributedRunCancellation(redis, properties);
+        secondStop = new DistributedRunCancellation(otherRedis, properties);
+        first = new ToolApprovalService(redis, firstStop);
+        second = new ToolApprovalService(otherRedis, secondStop);
     }
 
     private void createApproval(String tool, JsonNode arguments) {
@@ -90,6 +115,8 @@ class ToolApprovalRedisTest {
         try {
             if (key != null) redis.delete(key);
         } finally {
+            if (firstStop != null) firstStop.close();
+            if (secondStop != null) secondStop.close();
             if (firstConnection != null) firstConnection.destroy();
             if (secondConnection != null) secondConnection.destroy();
         }
@@ -129,6 +156,7 @@ class ToolApprovalRedisTest {
             var error = assertThrows(ExecutionException.class, rejected::get);
             assertInstanceOf(IllegalArgumentException.class, error.getCause());
             assertEquals(Status.RUNNING, second.read(USER, SESSION, approvalId).status());
+            assertFalse(second.stopRepair(USER, SESSION, approvalId));
             assertThrows(IllegalArgumentException.class, () -> second.recoverRunningReceipt(USER, SESSION, approvalId,
                     approval -> { throw new AssertionError("Recovery requires a supported tool"); }));
             releaseAction.countDown();
@@ -175,12 +203,59 @@ class ToolApprovalRedisTest {
         assertTrue(error.getMessage().contains("回执暂未确认"));
         assertFalse(redis.hasKey(key));
         assertFalse(second.isAvailable(USER, SESSION, approvalId));
+        assertThrows(IllegalArgumentException.class, () -> second.status(USER, SESSION, approvalId));
         assertThrows(IllegalArgumentException.class, () -> second.executeOnce(USER, SESSION, approvalId,
                 approval -> { throw new AssertionError("An expired approval cannot execute again"); }));
     }
 
     @Test
-    void anotherInstanceRecoversAnInterruptedPreciseEditThroughTheApprovalEntryPoint() {
+    void deletionRequiresBothConfirmationsAndAnotherInstanceCanRecoverItsReceipt() {
+        var plans = mock(WritingPlanService.class);
+        var articles = mock(ArticleClient.class);
+        var registry = new ToolRegistry();
+        var articleTools = new ArticleTools(articles);
+        var workspace = new WorkspaceToolActions(registry, plans, articles, mock(PlanTools.class),
+                mock(DraftTools.class), new EditorTools(), articleTools);
+        var authorization = mock(ToolAuthorizationService.class);
+        var firstInstance = new ToolExecutor(registry, authorization, first, plans, workspace, mock(ToolActivityUpdates.class));
+        var secondInstance = new ToolExecutor(registry, authorization, second, plans, workspace, mock(ToolActivityUpdates.class));
+        var session = AgentSessionDO.builder().id(SESSION).userId(8).targetDraftId(24).build();
+        when(plans.requireOwnedSession(SESSION, USER)).thenReturn(session);
+        var base = DraftDetailDTO.builder().draftId(24).articleId(42).userId(8).currentVersionNo(4).build();
+        createApproval(ArticleTools.DELETE_DRAFT, JsonUtil.getObjectMapper()
+                .valueToTree(WorkspaceToolActions.Arguments.forDraft(1, base)));
+
+        assertThrows(IllegalArgumentException.class,
+                () -> firstInstance.decide(USER, SESSION, approvalId, true, true, null));
+        assertEquals(Map.of("requiresSecondConfirmation", true),
+                firstInstance.decide(USER, SESSION, approvalId, true, false, null));
+        assertEquals(Map.of("requiresSecondConfirmation", true),
+                secondInstance.decide(USER, SESSION, approvalId, true, false, null));
+        verifyNoInteractions(articles);
+
+        var command = new WorkspaceArticleCommand(42, 24, 8, 4, Action.DELETE_DRAFT, approvalId);
+        when(articles.changeWorkspaceArticle(command)).thenThrow(new AssertionError("Worker exited after submission"));
+        assertThrows(AssertionError.class, () -> firstInstance.decide(USER, SESSION, approvalId, true, true, null));
+        assertTrue(secondInstance.status(USER, SESSION, approvalId).canCheckReceipt());
+
+        session.setTargetDraftId(25);
+        assertThrows(IllegalArgumentException.class,
+                () -> secondInstance.decide(USER, SESSION, approvalId, true, true, null));
+        session.setTargetDraftId(24);
+        when(articles.findPublicationReceipt(42, 24, 8, 4, approvalId, Action.DELETE_DRAFT))
+                .thenReturn(CommonResult.success(null), CommonResult.success("DELETED"));
+        assertThrows(IllegalArgumentException.class,
+                () -> secondInstance.decide(USER, SESSION, approvalId, true, true, null));
+        assertEquals(Status.RUNNING, secondInstance.status(USER, SESSION, approvalId).status());
+        var result = (JsonNode) secondInstance.decide(USER, SESSION, approvalId, true, true, null);
+        assertEquals("DELETED", result.path("modelResult").path("status").asText());
+        assertEquals(result, firstInstance.decide(USER, SESSION, approvalId, true, true, null));
+        verify(articles).changeWorkspaceArticle(command);
+        verify(articles, never()).getDraftDetail(24);
+    }
+
+    @Test
+    void anotherInstanceInspectsAndRecoversAnInterruptedPreciseEditThroughTheApprovalEntryPoint() throws Exception {
         var plans = mock(WritingPlanService.class);
         var articles = mock(ArticleClient.class);
         var drafts = mock(DraftRevisionService.class);
@@ -188,7 +263,7 @@ class ToolApprovalRedisTest {
         var planTools = new PlanTools(mock(PlanDocumentService.class), registry);
         var articleTools = new ArticleTools(articles);
         var workspace = new WorkspaceToolActions(registry, plans, articles, planTools,
-                new DraftTools(drafts, mock(ProjectCandidateConfirmation.class), second, planTools, articleTools),
+                new DraftTools(drafts, mock(ProjectCandidateConfirmation.class), second, planTools),
                 new EditorTools(), articleTools);
         var retryingInstance = new ToolExecutor(registry, mock(ToolAuthorizationService.class), second, plans, workspace, mock(ToolActivityUpdates.class));
         when(plans.requireOwnedSession(SESSION, USER)).thenReturn(
@@ -196,11 +271,30 @@ class ToolApprovalRedisTest {
         var base = DraftDetailDTO.builder().draftId(24).articleId(42).userId(8).currentVersionNo(4).build();
         createApproval(DraftTools.PRECISE_EDIT_DRAFT, JsonUtil.getObjectMapper()
                 .valueToTree(WorkspaceToolActions.Arguments.forDraft(1, base)));
+        assertEquals(Status.PENDING, retryingInstance.status(USER, SESSION, approvalId).status());
         first.decide(USER, SESSION, approvalId, true);
         // Exit the action before its receipt is written, leaving Redis in RUNNING.
         assertThrows(AssertionError.class, () -> first.executeOnce(USER, SESSION, approvalId,
                 approval -> { throw new AssertionError("Worker stopped before publishing the receipt"); }));
         assertEquals(Status.RUNNING, second.read(USER, SESSION, approvalId).status());
+        var saved = redis.opsForValue().get(key);
+        var mvc = MockMvcBuilders.standaloneSetup(new ToolApprovalController(retryingInstance)).build();
+        UserContext.setUser(UserInfo.builder().userId(USER).build());
+        try {
+            mvc.perform(get("/agent/tools/status").param("sessionId", Integer.toString(SESSION)).param("approvalId", approvalId))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.status").value("RUNNING"))
+                    .andExpect(jsonPath("$.data.canRequestStop").value(false))
+                    .andExpect(jsonPath("$.data.canCheckReceipt").value(true))
+                    .andExpect(jsonPath("$.data.arguments").doesNotExist())
+                    .andExpect(jsonPath("$.data.result").doesNotExist());
+        } finally {
+            UserContext.remove();
+        }
+        assertEquals(saved, redis.opsForValue().get(key));
+        assertThrows(IllegalArgumentException.class, () -> retryingInstance.status(USER, SESSION + 1, approvalId));
+        assertThrows(IllegalArgumentException.class, () -> retryingInstance.status("9", SESSION, approvalId));
+        verifyNoInteractions(articles, drafts);
 
         var current = DraftDetailDTO.builder().draftId(24).articleId(42).userId(8).currentVersionNo(5)
                 .status("DRAFT").title("标题").content("新正文").build();
@@ -219,7 +313,142 @@ class ToolApprovalRedisTest {
         assertEquals("新正文", receipt.path("modelResult").path("content").asText());
         assertEquals(receipt, retryingInstance.decide(USER, SESSION, approvalId, true, false, List.of()));
         assertEquals(Status.COMPLETED, second.read(USER, SESSION, approvalId).status());
+        var completed = retryingInstance.status(USER, SESSION, approvalId);
+        assertEquals(Status.COMPLETED, completed.status());
+        assertFalse(completed.canCheckReceipt());
         verifyNoInteractions(drafts);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "read_article_draft, 4",
+            "read_article_draft, 5",
+            "read_writing_plan, 4",
+            "read_writing_plan, 5"
+    })
+    void interruptedReadCanOnlyRecoverTheApprovedVersion(String tool, int currentVersion) {
+        var plans = mock(WritingPlanService.class);
+        var documents = mock(PlanDocumentService.class);
+        var articles = mock(ArticleClient.class);
+        var drafts = mock(DraftRevisionService.class);
+        var registry = new ToolRegistry();
+        var planTools = new PlanTools(documents, registry);
+        var articleTools = new ArticleTools(articles);
+        var workspace = new WorkspaceToolActions(registry, plans, articles, planTools,
+                new DraftTools(drafts, mock(ProjectCandidateConfirmation.class), second, planTools),
+                new EditorTools(), articleTools);
+        var tools = new ToolExecutor(registry, mock(ToolAuthorizationService.class), second, plans, workspace, mock(ToolActivityUpdates.class));
+        when(plans.requireOwnedSession(SESSION, USER)).thenReturn(
+                AgentSessionDO.builder().id(SESSION).userId(8).targetDraftId(24).build());
+        boolean readsPlan = PlanTools.READ_WRITING_PLAN.equals(tool);
+        var draft = DraftDetailDTO.builder().draftId(24).articleId(42).userId(8).currentVersionNo(4).build();
+        var args = readsPlan ? WorkspaceToolActions.Arguments.forPlan(4, null)
+                : WorkspaceToolActions.Arguments.forDraft(0, draft);
+        createApproval(tool, JsonUtil.getObjectMapper().valueToTree(args));
+        first.decide(USER, SESSION, approvalId, true);
+        assertThrows(AssertionError.class, () -> first.executeOnce(USER, SESSION, approvalId,
+                approval -> { throw new AssertionError("Worker stopped before the read receipt was written"); }));
+        assertTrue(tools.status(USER, SESSION, approvalId).canCheckReceipt());
+        var saved = redis.opsForValue().get(key);
+
+        if (readsPlan) {
+            when(documents.currentInSession(SESSION, USER)).thenReturn(new PlanDocumentService.SessionPlan(
+                    new PlanDocumentService.Document(currentVersion, "# 计划"), true));
+        } else {
+            draft.setCurrentVersionNo(currentVersion);
+            draft.setStatus("DRAFT");
+            draft.setContent("已保存正文");
+            when(articles.getDraftDetail(24)).thenReturn(CommonResult.success(draft));
+        }
+
+        if (currentVersion == 4) {
+            var receipt = (JsonNode) tools.decide(USER, SESSION, approvalId, true, false, List.of());
+            assertEquals(readsPlan ? "# 计划" : "已保存正文",
+                    receipt.path("modelResult").path(readsPlan ? "markdown" : "content").asText());
+            assertEquals(receipt, tools.decide(USER, SESSION, approvalId, true, false, List.of()));
+            assertEquals(Status.COMPLETED, tools.status(USER, SESSION, approvalId).status());
+        } else {
+            assertThrows(IllegalArgumentException.class, () -> tools.decide(USER, SESSION, approvalId, true, false, List.of()));
+            assertEquals(saved, redis.opsForValue().get(key));
+        }
+        if (readsPlan) {
+            verify(documents).currentInSession(SESSION, USER);
+            verifyNoInteractions(articles);
+        } else {
+            verify(articles).getDraftDetail(24);
+            verifyNoInteractions(documents);
+        }
+        verifyNoInteractions(drafts);
+    }
+
+    @Test
+    void aDelayedRecoveryCannotPublishAReceiptForTheNextExecution() throws Exception {
+        createApproval(DraftTools.PRECISE_EDIT_DRAFT, null);
+        first.decide(USER, SESSION, approvalId, true);
+        var originalEntered = new CountDownLatch(1);
+        var failOriginal = new CountDownLatch(1);
+        var retryEntered = new CountDownLatch(1);
+        var finishRetry = new CountDownLatch(1);
+        var workers = Executors.newFixedThreadPool(2);
+        try {
+            var original = workers.submit(() -> first.executeOnce(USER, SESSION, approvalId, approval -> {
+                originalEntered.countDown();
+                await(failOriginal);
+                throw new IllegalStateException("Original execution failed");
+            }));
+            await(originalEntered);
+            var retry = workers.submit(() -> {
+                assertThrows(ExecutionException.class, () -> original.get(5, TimeUnit.SECONDS));
+                return first.executeOnce(USER, SESSION, approvalId, approval -> {
+                    retryEntered.countDown();
+                    await(finishRetry);
+                    return Map.of("version", 6);
+                });
+            });
+
+            assertThrows(IllegalStateException.class, () -> second.recoverRunningReceipt(USER, SESSION, approvalId, approval -> {
+                failOriginal.countDown();
+                await(retryEntered);
+                return Map.of("version", 5);
+            }));
+            assertEquals(Status.RUNNING, second.read(USER, SESSION, approvalId).status());
+            finishRetry.countDown();
+
+            var receipt = retry.get(5, TimeUnit.SECONDS);
+            assertEquals(6, receipt.path("version").asInt());
+            assertEquals(receipt, second.read(USER, SESSION, approvalId).result());
+        } finally {
+            failOriginal.countDown();
+            finishRetry.countDown();
+            workers.shutdownNow();
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void reviewReceiptRecoveryUsesTheFrozenArchiveDecision(boolean archiveForBook) {
+        var arguments = JsonUtil.getObjectMapper().createObjectNode();
+        arguments.putObject("review").put("archiveForBook", archiveForBook);
+        createApproval(DraftTools.REVIEW_DRAFT, arguments);
+        first.decide(USER, SESSION, approvalId, true);
+        assertThrows(AssertionError.class, () -> first.executeOnce(USER, SESSION, approvalId,
+                approval -> { throw new AssertionError("Worker exited before the review receipt was written"); }));
+
+        var workspace = mock(WorkspaceToolActions.class);
+        var tools = new ToolExecutor(new ToolRegistry(), mock(ToolAuthorizationService.class), second,
+                mock(WritingPlanService.class), workspace, mock(ToolActivityUpdates.class));
+        assertEquals(archiveForBook, tools.status(USER, SESSION, approvalId).canCheckReceipt());
+        if (archiveForBook) {
+            var args = JsonUtil.getObjectMapper().convertValue(arguments, WorkspaceToolActions.Arguments.class);
+            when(workspace.recoverReceipt(DraftTools.REVIEW_DRAFT, USER, SESSION, args, approvalId))
+                    .thenReturn(new WorkspaceToolActions.Result(Map.of("archiveId", "archive-24"), null));
+            var receipt = (JsonNode) tools.decide(USER, SESSION, approvalId, true, false, List.of());
+            assertEquals("archive-24", receipt.path("modelResult").path("archiveId").asText());
+        } else {
+            assertThrows(IllegalArgumentException.class,
+                    () -> tools.decide(USER, SESSION, approvalId, true, false, List.of()));
+            verifyNoInteractions(workspace);
+        }
     }
 
     @Test
@@ -268,7 +497,7 @@ class ToolApprovalRedisTest {
             var planTools = new PlanTools(documents, registry);
             var articleTools = new ArticleTools(articles);
             var workspace = new WorkspaceToolActions(registry, plans, articles, planTools,
-                    new DraftTools(drafts, mock(ProjectCandidateConfirmation.class), second, planTools, articleTools),
+                    new DraftTools(drafts, mock(ProjectCandidateConfirmation.class), second, planTools),
                     new EditorTools(), articleTools);
             var retryingInstance = new ToolExecutor(registry, mock(ToolAuthorizationService.class), second, plans, workspace, mock(ToolActivityUpdates.class));
 
@@ -311,6 +540,69 @@ class ToolApprovalRedisTest {
         } finally {
             sql.update("DELETE FROM agent_plan_document WHERE session_id = ?", sessionId);
             sql.update("DELETE FROM agent_session WHERE id = ?", sessionId);
+        }
+    }
+
+    @Test
+    void interruptedRepairRestoresApprovalForRetryAndPreservesTheCallerInterrupt() {
+        createApproval(DraftTools.REPAIR_FINDING, null);
+        first.decide(USER, SESSION, approvalId, true);
+        assertTrue(redis.expire(key, Duration.ofMinutes(1)));
+        var cancellation = new StreamingCancelledException();
+        try {
+            assertSame(cancellation, assertThrows(StreamingCancelledException.class,
+                    () -> first.executeOnce(USER, SESSION, approvalId, approval -> {
+                        Thread.currentThread().interrupt();
+                        throw cancellation;
+                    })));
+            assertTrue(Thread.currentThread().isInterrupted());
+            assertEquals(0, cancellation.getSuppressed().length);
+        } finally {
+            Thread.interrupted();
+        }
+
+        assertEquals(Status.APPROVED, second.read(USER, SESSION, approvalId).status());
+        assertEquals(5, second.executeOnce(USER, SESSION, approvalId, approval -> Map.of("version", 5))
+                .path("version").asInt());
+        long ttl = redis.getExpire(key, TimeUnit.SECONDS);
+        assertTrue(ttl > 0 && ttl <= 60);
+    }
+
+    @Test
+    void stoppingFromAnotherInstanceCancelsOnlyTheCurrentRepairAttempt() throws Exception {
+        createApproval(DraftTools.REPAIR_FINDING, null);
+        first.decide(USER, SESSION, approvalId, true);
+        var entered = new CountDownLatch(1);
+        var cancelled = new CountDownLatch(1);
+        var worker = Executors.newSingleThreadExecutor();
+        var tools = new ToolExecutor(new ToolRegistry(), mock(ToolAuthorizationService.class), second,
+                mock(WritingPlanService.class), mock(WorkspaceToolActions.class), mock(ToolActivityUpdates.class));
+        try {
+            var execution = worker.submit(() -> first.executeOnce(USER, SESSION, approvalId, (approval, control) -> {
+                control.onCancel(cancelled::countDown);
+                entered.countDown();
+                await(cancelled);
+                control.throwIfCancelled();
+                throw new AssertionError("A stopped repair must not finish");
+            }));
+            await(entered);
+            assertTrue(tools.status(USER, SESSION, approvalId).canRequestStop());
+            assertThrows(IllegalArgumentException.class, () -> tools.stopRepair(USER, SESSION + 1, approvalId));
+            assertEquals(1, cancelled.getCount());
+            assertTrue(tools.stopRepair(USER, SESSION, approvalId));
+            var error = assertThrows(ExecutionException.class, () -> execution.get(5, TimeUnit.SECONDS));
+            assertInstanceOf(StreamingCancelledException.class, error.getCause());
+            assertEquals(Status.APPROVED, second.read(USER, SESSION, approvalId).status());
+            assertFalse(second.stopRepair(USER, SESSION, approvalId));
+
+            var result = first.executeOnce(USER, SESSION, approvalId, (approval, control) -> {
+                control.throwIfCancelled();
+                return Map.of("version", 5);
+            });
+            assertEquals(5, result.path("version").asInt());
+            assertFalse(second.stopRepair(USER, SESSION, approvalId));
+        } finally {
+            worker.shutdownNow();
         }
     }
 

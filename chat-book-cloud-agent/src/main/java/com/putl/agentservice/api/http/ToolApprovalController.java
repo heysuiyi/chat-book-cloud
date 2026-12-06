@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.putl.agentservice.notebook.PlanDocumentService.Document;
 import com.putl.agentservice.tool.ToolExecutor;
+import com.putl.agentservice.tool.ToolApprovalService.ApprovalState;
 import com.putl.agentservice.runtime.resource.ProjectResourceReader.ProjectFile;
 import java.util.List;
 import java.util.Map;
@@ -29,6 +30,11 @@ public class ToolApprovalController {
     @GetMapping("/available")
     public CommonResult<Boolean> available(@RequestParam Integer sessionId, @RequestParam String approvalId) {
         return CommonResult.success(tools.isApprovalAvailable(UserContext.getUserId(), sessionId, approvalId));
+    }
+
+    @GetMapping("/status")
+    public CommonResult<ApprovalState> status(@RequestParam Integer sessionId, @RequestParam String approvalId) {
+        return CommonResult.success(tools.status(UserContext.getUserId(), sessionId, approvalId));
     }
 
     @PostMapping("/decision")
@@ -62,6 +68,14 @@ public class ToolApprovalController {
     }
 
     public record EditorDraft(Integer articleId) {
+    }
+
+    @PostMapping("/stop")
+    public CommonResult<Boolean> stop(@RequestBody Stop request) {
+        return CommonResult.success(tools.stopRepair(UserContext.getUserId(), request.sessionId(), request.approvalId()));
+    }
+
+    public record Stop(Integer sessionId, String approvalId) {
     }
 
     public record Decision(Integer sessionId, String approvalId, boolean approved,

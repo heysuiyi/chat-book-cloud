@@ -2,6 +2,7 @@ package com.putl.agentservice.draft;
 
 import com.putl.agentservice.notebook.WritingPlanService;
 import com.putl.agentservice.client.ModelTaskGateway;
+import com.putl.agentservice.client.engine.stream.StreamingControl;
 import com.putl.agentservice.enums.NotebookMode;
 import com.putl.agentservice.mapper.entity.AgentSessionDO;
 import com.putl.agentservice.model.dto.AdoptDraftVersionRequest;
@@ -116,10 +117,19 @@ public class DefaultDraftRevisionService implements DraftRevisionService {
 
     @Override
     public DraftReviewReport reviewDraft(ReviewDraftRequest request) {
+        return reviewDraft(request, null);
+    }
+
+    @Override
+    public DraftReviewReport reviewDraft(ReviewDraftRequest request, String approvalId) {
         if (request == null || request.baseVersionNo() == null || request.baseVersionNo() <= 0) {
             throw new IllegalArgumentException("请指定审稿基准版本");
         }
         DraftDetailDTO draft = requireBaseDraft(request.sessionId(), request.draftId(), request.baseVersionNo());
+        if (Boolean.TRUE.equals(request.archiveForBook()) && approvalId != null) {
+            var archived = findArchivedReview(draft.getDraftId(), draft.getUserId(), draft.getCurrentVersionNo(), approvalId);
+            if (archived != null) return archived;
+        }
         DraftReviewReport report = evidenceReview.review(draft, request.evidence());
         if (!Boolean.TRUE.equals(request.archiveForBook())
                 || (!report.findings().isEmpty()
@@ -130,12 +140,35 @@ public class DefaultDraftRevisionService implements DraftRevisionService {
         String input = JsonUtil.toJsonString(new ReviewArchiveInput(report.evidenceFingerprint(),
                 request.evidence() == null ? List.of() : request.evidence()));
         var saved = articleClient.saveDraftReview(new SaveDraftReviewRequest(draft.getDraftId(), draft.getCurrentVersionNo(),
-                draft.getUserId(), input, JsonUtil.toJsonString(report)));
+                draft.getUserId(), input, JsonUtil.toJsonString(report), approvalId));
         if (saved == null || !saved.isSuccess() || !StringUtils.hasText(saved.getData())) {
             throw new IllegalStateException(errorMessage(saved, "无法保存审稿依据"));
         }
+        return attachReviewId(report, saved.getData());
+    }
+
+    @Override
+    public DraftReviewReport recoverArchivedReview(Integer draftId, Integer userId, Integer versionNo, String approvalId) {
+        var report = findArchivedReview(draftId, userId, versionNo, approvalId);
+        if (report == null) {
+            throw new IllegalArgumentException("未找到该审批对应的当前审稿归档");
+        }
+        return report;
+    }
+
+    private DraftReviewReport findArchivedReview(Integer draftId, Integer userId, Integer versionNo, String approvalId) {
+        var result = articleClient.findApprovedDraftReview(draftId, userId, versionNo, UUID.fromString(approvalId).toString());
+        if (result == null || !result.isSuccess()) {
+            throw new IllegalStateException(errorMessage(result, "无法核对审稿归档结果"));
+        }
+        var archived = result.getData();
+        return archived == null ? null : attachReviewId(
+                JsonUtil.parseObject(archived.reportJson(), DraftReviewReport.class), archived.reviewId());
+    }
+
+    private DraftReviewReport attachReviewId(DraftReviewReport report, String reviewId) {
         return new DraftReviewReport(report.draftId(), report.baseVersionNo(), report.ruleVersion(),
-                report.evidenceFingerprint(), report.findings(), saved.getData());
+                report.evidenceFingerprint(), report.findings(), reviewId);
     }
 
     private record ReviewArchiveInput(String evidenceFingerprint, List<ReviewDraftRequest.Evidence> evidence) {
@@ -154,6 +187,13 @@ public class DefaultDraftRevisionService implements DraftRevisionService {
 
     @Override
     public DraftRepairResponse repairDraft(RepairDraftRequest request) {
+        return repairDraft(request, StreamingControl.noop());
+    }
+
+    @Override
+    public DraftRepairResponse repairDraft(RepairDraftRequest request, StreamingControl control) {
+        control.throwIfCancelled();
+        StreamingControl.throwIfInterrupted();
         if (request == null || request.baseVersionNo() == null || request.baseVersionNo() <= 0
                 || !StringUtils.hasText(request.evidenceFingerprint()) || !StringUtils.hasText(request.replacement())) {
             throw new IllegalArgumentException("请提供基准版本、审稿资料指纹和替换文本");
@@ -171,6 +211,8 @@ public class DefaultDraftRevisionService implements DraftRevisionService {
         String inputJson = JsonUtil.toJsonString(new RepairDraftRequest(request.sessionId(), request.draftId(),
                 request.baseVersionNo(), target, replacement, request.evidence(), request.evidenceFingerprint()));
         String operationId = operationId(request.operationId(), inputJson);
+        control.throwIfCancelled();
+        StreamingControl.throwIfInterrupted();
         var started = requireRepairResult(articleClient.startDraftRepair(new StartDraftRepairRequest(draft.getDraftId(),
                 request.baseVersionNo(), operationId, inputJson)), "无法开始或恢复修复运行");
         if (started.resultJson() != null) {
@@ -188,8 +230,10 @@ public class DefaultDraftRevisionService implements DraftRevisionService {
         String content = original.substring(0, start) + replacement + original.substring(end);
         Change change = new Change(start, end, start + replacement.length(), target.claim(), replacement);
         ReviewFocus focus = new ReviewFocus(start, target.claim(), target.explanation(), replacement);
+        control.throwIfCancelled();
+        StreamingControl.throwIfInterrupted();
         DraftReviewReport report = evidenceReview.recheck(draft, content, request.evidence(),
-                request.evidenceFingerprint(), focus);
+                request.evidenceFingerprint(), focus, control);
         Verification status = verification(report, change);
         CreateDraftVersionRequest candidate = null;
         if (status == Verification.VERIFIED) {
@@ -198,6 +242,8 @@ public class DefaultDraftRevisionService implements DraftRevisionService {
         }
         var preview = new DraftRepairResponse(operationId, draft.getDraftId(), draft.getCurrentVersionNo(), null,
                 content, change, status, report);
+        control.throwIfCancelled();
+        StreamingControl.throwIfInterrupted();
         var finished = requireRepairResult(articleClient.finishDraftRepair(new FinishDraftRepairRequest(draft.getDraftId(),
                 operationId, JsonUtil.toJsonString(preview), candidate)), "无法提交修复运行结果");
         return completedRepair(finished);
@@ -211,6 +257,7 @@ public class DefaultDraftRevisionService implements DraftRevisionService {
 
     @Override
     public DraftRepairResponse resumeRepairAdoption(Integer draftId, Integer userId, Integer baseVersionNo, String approvalId) {
+        StreamingControl.throwIfInterrupted();
         return requireCompletedRepair(articleClient.resumeDraftRepairAdoption(new ResumeDraftRepairRequest(
                 draftId, userId, baseVersionNo, UUID.fromString(approvalId).toString())));
     }

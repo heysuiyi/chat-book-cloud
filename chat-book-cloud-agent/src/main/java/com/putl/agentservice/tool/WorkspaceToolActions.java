@@ -1,5 +1,6 @@
 package com.putl.agentservice.tool;
 
+import com.putl.agentservice.client.engine.stream.StreamingControl;
 import com.putl.agentservice.draft.DraftDetailRead;
 import com.putl.agentservice.enums.DraftEditMode;
 import com.putl.agentservice.mapper.entity.AgentSessionDO;
@@ -18,6 +19,8 @@ import com.putl.agentservice.tool.ToolRegistry.Resource;
 import com.putl.agentservice.tool.ToolRegistry.Resources;
 import com.putl.articleservice.api.ArticleClient;
 import com.putl.articleservice.api.dto.DraftDetailDTO;
+import com.putl.articleservice.api.dto.WorkspaceArticleCommand;
+import com.putl.articleservice.api.dto.WorkspaceArticleCommand.Action;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
@@ -68,12 +71,27 @@ public class WorkspaceToolActions {
 
     public Result execute(String tool, String userId, Integer sessionId, Arguments args, List<ProjectFile> files,
                           String approvalId) {
+        return execute(tool, userId, sessionId, args, files, approvalId, StreamingControl.noop());
+    }
+
+    Result execute(String tool, String userId, Integer sessionId, Arguments args, List<ProjectFile> files,
+                   String approvalId, StreamingControl control) {
         var resource = registry.resourceOf(tool);
         if (resource == Resource.PLAN_DOCUMENT) {
             return planTools.execute(tool, userId, sessionId, args, approvalId);
         }
 
-        var draft = requireApprovalDraft(tool, userId, sessionId, args);
+        if (ArticleTools.DELETE_DRAFT.equals(tool)) {
+            return articleTools.execute(deletionCommand(userId, sessionId, args, approvalId));
+        }
+
+        var draft = requireBoundDraft(tool, userId, sessionId, args);
+        var resources = Resources.forDraft(draft, false);
+        if (ArticleTools.supportsStatusReceipt(tool)
+                && (!registry.isAvailable(tool, resources) || !Objects.equals(draft.getCurrentVersionNo(), args.draftVersion()))) {
+            return articleTools.recoverStatus(tool, draft, args.draftVersion(), approvalId);
+        }
+        registry.requireAvailable(tool, resources);
         if (!Objects.equals(draft.getCurrentVersionNo(), args.draftVersion())) {
             if (DraftTools.PRECISE_EDIT_DRAFT.equals(tool)) {
                 return recoverPreciseEdit(draft, args.draftVersion(), approvalId);
@@ -85,29 +103,52 @@ public class WorkspaceToolActions {
         }
 
         return switch (resource) {
-            case DRAFT -> draftTools.execute(tool, sessionId, draft, args, files, approvalId);
+            case DRAFT -> draftTools.execute(tool, sessionId, draft, args, files, approvalId, control);
             case EDITOR -> editorTools.open(draft);
-            case ARTICLE -> articleTools.execute(tool, draft);
+            case ARTICLE -> articleTools.execute(tool, draft, approvalId);
             case PLAN_DOCUMENT -> throw new IllegalStateException("计划文档应由计划工具执行");
         };
     }
 
     Result recoverReceipt(String tool, String userId, Integer sessionId, Arguments args, String approvalId) {
+        if (ToolApprovalService.canRepeatRead(tool)) {
+            return execute(tool, userId, sessionId, args, null, approvalId);
+        }
         if (PlanTools.writesPlan(tool)) {
             return planTools.recoverApprovedSave(userId, sessionId, args, approvalId);
         }
-        var draft = requireApprovalDraft(tool, userId, sessionId, args);
+        if (ArticleTools.DELETE_DRAFT.equals(tool)) {
+            return articleTools.recoverStatus(deletionCommand(userId, sessionId, args, approvalId));
+        }
+        var draft = requireBoundDraft(tool, userId, sessionId, args);
+        if (ArticleTools.supportsStatusReceipt(tool)) {
+            return articleTools.recoverStatus(tool, draft, args.draftVersion(), approvalId);
+        }
+        registry.requireAvailable(tool, Resources.forDraft(draft, false));
+        if (DraftTools.REVIEW_DRAFT.equals(tool)) {
+            return new Result(draftTools.recoverArchivedReview(draft, args.draftVersion(), approvalId), null);
+        }
         if (DraftTools.REPAIR_FINDING.equals(tool)) {
             return new Result(draftTools.resumeRepairAdoption(draft, args.draftVersion(), approvalId), null);
         }
         return recoverPreciseEdit(draft, args.draftVersion(), approvalId);
     }
 
-    private DraftDetailDTO requireApprovalDraft(String tool, String userId, Integer sessionId, Arguments args) {
+    private WorkspaceArticleCommand deletionCommand(String userId, Integer sessionId, Arguments args, String approvalId) {
+        var session = plans.requireOwnedSession(sessionId, userId);
+        if (args.article() == null || args.article().articleId() == null || args.draftId() == null
+                || !Objects.equals(args.draftId(), session.getTargetDraftId())) {
+            throw new IllegalArgumentException("删除授权与当前会话稿件不一致");
+        }
+        // 草稿删除后详情不可读。操作和回执均使用已确认的身份，由 Article 核对。
+        return new WorkspaceArticleCommand(args.article().articleId(), args.draftId(), session.getUserId(),
+                args.draftVersion(), Action.DELETE_DRAFT, approvalId);
+    }
+
+    private DraftDetailDTO requireBoundDraft(String tool, String userId, Integer sessionId, Arguments args) {
         var draft = requireDraft(sessionId, userId, nanos -> log.info(
                 "Article draft detail read for tool approval. tool={}, elapsedMs={}", tool, TimeUnit.NANOSECONDS.toMillis(nanos)));
         // 确认期间可能发生保存、下架或删除，恢复回执也要重新核对资源绑定。
-        registry.requireAvailable(tool, Resources.forDraft(draft, false));
         if (!Objects.equals(draft.getDraftId(), args.draftId())
                 || (args.article() != null && !Objects.equals(args.article().articleId(), draft.getArticleId()))) {
             throw new IllegalArgumentException("草稿版本已变化，请重新发起操作");

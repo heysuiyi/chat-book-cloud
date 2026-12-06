@@ -91,6 +91,11 @@ public class ToolExecutor {
         return !DraftTools.START_ARTICLE_DRAFT.equals(tool) && !PlanTools.writesPlan(tool);
     }
 
+    public ToolApprovalService.ApprovalState status(String userId, Integer sessionId, String id) {
+        plans.requireOwnedSession(sessionId, userId);
+        return approvals.status(userId, sessionId, id);
+    }
+
     public Object decide(String userId, Integer sessionId, String id, boolean approved,
                          boolean finalConfirmation, List<ProjectFile> files) {
         plans.requireOwnedSession(sessionId, userId);
@@ -101,13 +106,13 @@ public class ToolExecutor {
             return record.result();
         }
         if (approved && record.status() == ToolApprovalService.Status.RUNNING
-                && ToolApprovalService.supportsReceiptRecovery(record.tool())) {
+                && ToolApprovalService.supportsReceiptRecovery(record)) {
             var result = approvals.recoverRunningReceipt(userId, sessionId, id,
                     approval -> workspace.recoverReceipt(approval.tool(), userId, sessionId, workspaceArguments(approval), id));
             activity.update(userId, sessionId, id, "completed", null);
             return result;
         }
-        if (approved && DraftTools.DELETE_DRAFT.equals(record.tool())) {
+        if (approved && ArticleTools.DELETE_DRAFT.equals(record.tool())) {
             if (!approvals.confirmDeletion(userId, sessionId, id, finalConfirmation)) {
                 return Map.of("requiresSecondConfirmation", true);
             }
@@ -119,11 +124,11 @@ public class ToolExecutor {
             return null;
         }
         activity.update(userId, sessionId, id, "approved", null);
-        var result = approvals.executeOnce(userId, sessionId, id, approval -> {
+        var result = approvals.executeOnce(userId, sessionId, id, (approval, control) -> {
             activity.update(userId, sessionId, id, "running", null);
             try {
                 return workspace.execute(approval.tool(), userId, sessionId,
-                        workspaceArguments(approval), files, id);
+                        workspaceArguments(approval), files, id, control);
             } catch (RuntimeException ex) {
                 activity.update(userId, sessionId, id, "failed", "执行失败，可重新确认后重试");
                 throw ex;
@@ -131,6 +136,11 @@ public class ToolExecutor {
         });
         activity.update(userId, sessionId, id, "completed", null);
         return result;
+    }
+
+    public boolean stopRepair(String userId, Integer sessionId, String id) {
+        plans.requireOwnedSession(sessionId, userId);
+        return approvals.stopRepair(userId, sessionId, id);
     }
 
     public void updateDraftActivity(String userId, GenerateDraftRequest request, String status, String detail) {

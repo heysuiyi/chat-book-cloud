@@ -1,5 +1,6 @@
 package com.putl.agentservice.tool;
 
+import com.putl.agentservice.client.engine.stream.StreamingControl;
 import com.putl.agentservice.draft.DraftRevisionService;
 import com.putl.agentservice.draft.ProjectArticleCandidate;
 import com.putl.agentservice.draft.ProjectCandidateConfirmation;
@@ -23,7 +24,6 @@ import com.putl.agentservice.tool.WorkspaceToolActions.Arguments;
 import com.putl.agentservice.tool.WorkspaceToolActions.ArticleTarget;
 import com.putl.agentservice.tool.WorkspaceToolActions.Result;
 import com.putl.articleservice.api.dto.DraftDetailDTO;
-import com.putl.articleservice.api.dto.WorkspaceArticleCommand.Action;
 import fun.amireux.chat.book.framework.common.utils.JsonUtil;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
@@ -35,7 +35,7 @@ import java.util.UUID;
 import static com.putl.agentservice.tool.ToolRegistry.Resource.DRAFT;
 import static com.putl.agentservice.tool.ToolRegistry.register;
 
-/** 当前草稿的读取、改稿、审查和删除工具。 */
+/** 当前草稿的读取、改稿和审查工具。 */
 @Component
 public class DraftTools {
 
@@ -47,21 +47,18 @@ public class DraftTools {
     public static final String PROJECT_REVISION = "revise_with_project_files";
     public static final String ANNOTATE_FACTS = "annotate_draft_facts";
     public static final String REPAIR_FINDING = "repair_draft_finding";
-    public static final String DELETE_DRAFT = "delete_article_draft";
 
     private final DraftRevisionService drafts;
     private final ProjectCandidateConfirmation projects;
     private final ToolApprovalService approvals;
     private final PlanTools planTools;
-    private final ArticleTools articleTools;
 
     public DraftTools(DraftRevisionService drafts, ProjectCandidateConfirmation projects, ToolApprovalService approvals,
-                      PlanTools planTools, ArticleTools articleTools) {
+                      PlanTools planTools) {
         this.drafts = drafts;
         this.projects = projects;
         this.approvals = approvals;
         this.planTools = planTools;
-        this.articleTools = articleTools;
     }
 
     static List<ToolRegistry.Registration> registrations() {
@@ -83,9 +80,7 @@ public class DraftTools {
                 register(DRAFT, ANNOTATE_FACTS, "提议事实标注", "按 facts 定位稿件中的数值陈述。每项包含 factId、scope、unit、description。",
                         Resources::canEditDraft),
                 register(DRAFT, REPAIR_FINDING, "定点修复并复验", "按 reviewResultId、从零起算的 findingIndex 和 replacement 修复单处陈述。",
-                        Resources::canEditDraft),
-                register(DRAFT, DELETE_DRAFT, "删除草稿", "经作者两次确认后，删除当前未发布草稿。",
-                        resources -> resources.hasArticle() && resources.draftState() == DraftState.DRAFT));
+                        Resources::canEditDraft));
     }
 
     public static String previewPreciseEdit(DraftToolCall call, String selectedText) {
@@ -122,17 +117,16 @@ public class DraftTools {
     }
 
     Result execute(String tool, Integer sessionId, DraftDetailDTO draft, Arguments args, List<ProjectFile> files,
-                   String approvalId) {
+                   String approvalId, StreamingControl control) {
         return switch (tool) {
             case READ_DRAFT -> new Result(draft, null);
-            case REVIEW_DRAFT -> new Result(drafts.reviewDraft(args.review()), null);
+            case REVIEW_DRAFT -> new Result(drafts.reviewDraft(args.review(), approvalId), null);
             case REVISE_DRAFT -> new Result(revise(sessionId, args), null);
             case PRECISE_EDIT_DRAFT -> new Result(preciseEdit(sessionId, args, approvalId), null);
             case PROJECT_REVISION -> new Result(project(sessionId, args, files), null);
             case ANNOTATE_FACTS -> new Result(drafts.proposeFacts(
                     new ProposeDraftFactsRequest(sessionId, args.draftId(), args.draftVersion(), args.facts())), null);
-            case REPAIR_FINDING -> new Result(repair(sessionId, args, approvalId), null);
-            case DELETE_DRAFT -> articleTools.changeStatus(draft, Action.DELETE_DRAFT);
+            case REPAIR_FINDING -> new Result(repair(sessionId, args, approvalId, control), null);
             default -> throw new IllegalArgumentException("此草稿工具当前不可用");
         };
     }
@@ -192,19 +186,27 @@ public class DraftTools {
         return new ProjectOutcome(saved, prepared.preview().review(), prepared.preview().candidate());
     }
 
-    private Object repair(Integer sessionId, Arguments args, String approvalId) {
+    private Object repair(Integer sessionId, Arguments args, String approvalId, StreamingControl control) {
         var request = args.repair();
         // 审批 ID 关联本次复验结果，区分内容相同的不同审批。
         var operationId = UUID.fromString(approvalId).toString();
         var response = drafts.repairDraft(new RepairDraftRequest(request.sessionId(), request.draftId(),
                 request.baseVersionNo(), request.target(), request.replacement(), request.evidence(),
-                request.evidenceFingerprint(), operationId));
-        if (response.candidateVersionNo() != null) adoptVersion(sessionId, args, response.candidateVersionNo());
+                request.evidenceFingerprint(), operationId), control);
+        if (response.candidateVersionNo() != null) {
+            control.throwIfCancelled();
+            StreamingControl.throwIfInterrupted();
+            adoptVersion(sessionId, args, response.candidateVersionNo());
+        }
         return response;
     }
 
     DraftRepairResponse recoverRepair(DraftDetailDTO draft, Integer baseVersionNo, String approvalId) {
         return drafts.recoverCompletedRepair(draft.getDraftId(), draft.getUserId(), baseVersionNo, approvalId);
+    }
+
+    DraftReviewReport recoverArchivedReview(DraftDetailDTO draft, Integer baseVersionNo, String approvalId) {
+        return drafts.recoverArchivedReview(draft.getDraftId(), draft.getUserId(), baseVersionNo, approvalId);
     }
 
     DraftRepairResponse resumeRepairAdoption(DraftDetailDTO draft, Integer baseVersionNo, String approvalId) {

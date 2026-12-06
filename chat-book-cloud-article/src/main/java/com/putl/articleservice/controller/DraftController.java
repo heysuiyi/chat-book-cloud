@@ -1,5 +1,6 @@
 package com.putl.articleservice.controller;
 
+import com.putl.articleservice.api.dto.ArchivedDraftReview;
 import com.putl.articleservice.api.dto.CreateDraftRequest;
 import com.putl.articleservice.api.dto.CreateDraftResponse;
 import com.putl.articleservice.api.dto.CreateDraftVersionRequest;
@@ -38,6 +39,14 @@ public class DraftController {
     @PostMapping("/internal/article/status")
     public CommonResult<String> changeArticle(@RequestBody WorkspaceArticleCommand command) {
         return CommonResult.success(articles.changeWorkspaceArticle(command));
+    }
+
+    @GetMapping("/internal/article/publication-receipt")
+    public CommonResult<String> findPublicationReceipt(@RequestParam("articleId") Integer articleId,
+            @RequestParam("draftId") Integer draftId, @RequestParam("userId") Integer userId,
+            @RequestParam("version") Integer version, @RequestParam("approvalId") String approvalId,
+            @RequestParam(value = "action", defaultValue = "PUBLISH") WorkspaceArticleCommand.Action action) {
+        return CommonResult.success(articles.findPublicationReceipt(articleId, draftId, userId, version, approvalId, action));
     }
 
     @GetMapping("/internal/article/list")
@@ -83,6 +92,13 @@ public class DraftController {
     @PostMapping("/internal/review/archive")
     public CommonResult<String> saveReview(@RequestBody SaveDraftReviewRequest request) {
         return CommonResult.success(reviewArchive.save(request));
+    }
+
+    @GetMapping("/internal/review/approved")
+    public CommonResult<ArchivedDraftReview> findApprovedDraftReview(@RequestParam("draftId") Integer draftId,
+            @RequestParam("userId") Integer userId, @RequestParam("versionNo") Integer versionNo,
+            @RequestParam("approvalId") String approvalId) {
+        return CommonResult.success(reviewArchive.findApproved(draftId, userId, versionNo, approvalId));
     }
 
     @Operation(summary = "获取草稿详情")

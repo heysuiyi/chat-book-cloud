@@ -20,6 +20,9 @@ import java.util.List;
 public interface ArticleService {
     String changeWorkspaceArticle(com.putl.articleservice.api.dto.WorkspaceArticleCommand command);
 
+    String findPublicationReceipt(Integer articleId, Integer draftId, Integer userId, Integer version, String approvalId,
+                                  com.putl.articleservice.api.dto.WorkspaceArticleCommand.Action action);
+
     java.util.List<com.putl.articleservice.api.dto.WorkspaceArticleItem> listWorkspaceArticles(Integer userId, boolean published);
 
     void transitionOwnedArticle(Integer articleId, boolean deleteDraft);

@@ -1,5 +1,6 @@
 package com.putl.articleservice.api;
 
+import com.putl.articleservice.api.dto.ArchivedDraftReview;
 import com.putl.articleservice.api.dto.ArticleListVO;
 import com.putl.articleservice.api.dto.ArticleVO;
 import com.putl.articleservice.api.dto.CreateDraftRequest;
@@ -108,6 +109,11 @@ public interface ArticleClient {
     @PostMapping("/draft/internal/review/archive")
     CommonResult<String> saveDraftReview(@RequestBody SaveDraftReviewRequest request);
 
+    @GetMapping("/draft/internal/review/approved")
+    CommonResult<ArchivedDraftReview> findApprovedDraftReview(@RequestParam("draftId") Integer draftId,
+            @RequestParam("userId") Integer userId, @RequestParam("versionNo") Integer versionNo,
+            @RequestParam("approvalId") String approvalId);
+
     /**
      * 获取草稿详情
      *
@@ -133,6 +139,12 @@ public interface ArticleClient {
 
     @PostMapping("/draft/internal/article/status")
     CommonResult<String> changeWorkspaceArticle(@RequestBody WorkspaceArticleCommand command);
+
+    @GetMapping("/draft/internal/article/publication-receipt")
+    CommonResult<String> findPublicationReceipt(@RequestParam("articleId") Integer articleId,
+            @RequestParam("draftId") Integer draftId, @RequestParam("userId") Integer userId,
+            @RequestParam("version") Integer version, @RequestParam("approvalId") String approvalId,
+            @RequestParam("action") WorkspaceArticleCommand.Action action);
 
     @GetMapping("/draft/internal/article/list")
     CommonResult<List<WorkspaceArticleItem>> listWorkspaceArticles(@RequestParam("userId") Integer userId,
