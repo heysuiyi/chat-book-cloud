@@ -1,5 +1,5 @@
 <template>
-  <section class="page-shell" aria-labelledby="workspace-page-title" :aria-busy="loading">
+  <section class="page-shell" aria-labelledby="workspace-page-title">
     <Teleport defer to="#workspace-actions">
       <button class="panel-action-button" type="button" :disabled="loading" @click="refreshKey++">
         {{ loading ? "刷新中…" : "刷新数据" }}
@@ -46,17 +46,10 @@
       <p class="meta-line usage-zone">北京时间</p>
     </div>
 
-    <section
-      v-if="failed || loading || !filteredRows.length"
-      class="panel usage-overview"
-      aria-label="用量状态"
-    >
-      <p v-if="failed" class="form-message error" role="alert">暂时无法读取用量明细。</p>
-      <p v-else-if="loading" class="meta-line" role="status">正在读取用量明细…</p>
-      <p v-else class="meta-line" role="status">
-        {{ days === 1 ? "今天暂无按小时采集的用量。" : "所选范围暂无用量明细。" }}
-      </p>
-    </section>
+    <RequestStatePanel v-if="failed" state="error" title="用量明细读取失败" @retry="refreshKey++" />
+    <RequestStatePanel v-else-if="loading" state="loading" title="正在读取用量明细…" />
+    <RequestStatePanel v-else-if="!filteredRows.length"
+      :title="days === 1 ? '今天暂无按小时采集的用量' : '所选范围暂无用量明细'" />
     <template v-else>
       <dl class="usage-summary" aria-label="用量概况">
         <div v-for="item in summary" :key="item.label" class="panel usage-metric">
@@ -211,6 +204,7 @@
 import { computed, onMounted, ref, watch } from "vue";
 import ModelUsageTrend from "@/components/dashboard/ModelUsageTrend.vue";
 import AdminTableRegion from "@/components/shared/AdminTableRegion.vue";
+import RequestStatePanel from "@/components/shared/RequestStatePanel.vue";
 import { getModelUsageBreakdown, requestModelDirectory } from "@/services/admin-api";
 import type { ModelUsageBreakdown, ModelUsageRoute, ModelUsageTotals } from "@/types/admin";
 import type { ModelDirectory } from "./model-directory/model-directory";
@@ -400,7 +394,6 @@ watch(
 </script>
 
 <style scoped>
-.usage-overview,
 .usage-breakdown {
   gap: 12px;
 }

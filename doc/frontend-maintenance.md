@@ -39,7 +39,7 @@
 
 用户端文章、收藏、通知、个人主页和创作列表通过 [UiRequestState](../chat-book-ui-blog/src/components/ui/UiRequestState.vue) 展示请求状态。页面传入文案，加载中使用 `state="loading"`，失败使用 `state="error"` 并处理 `retry`，成功但无结果使用默认状态。其他操作可通过 `actions` 插槽提供，比如找不到分类时返回全部文章。错误消息单独向屏幕阅读器播报，重试按钮关联该消息。
 
-后台内容、用户、审计日志和评论列表的首屏状态使用 [RequestStatePanel](../chat-book-ui-admin/src/components/shared/RequestStatePanel.vue)。加载和失败沿用上述 `state` 与 `retry` 约定，另外可传入 `description` 补充错误原因或筛选建议。已有可用列表时，页面继续保留列表并展示行内提示。
+后台内容、用户、审计日志、评论、审核队列、模型目录及模型用量的首屏状态使用 [RequestStatePanel](../chat-book-ui-admin/src/components/shared/RequestStatePanel.vue)。加载和失败沿用上述 `state` 与 `retry` 约定，另外可传入 `description` 补充错误原因或筛选建议。保留上次结果的页面在刷新失败时显示行内提示。
 
 [后台工作台](../chat-book-ui-admin/src/views/DashboardView.vue)直接显示模型总数、已启用模型数和配置可用模型数。启用数读取模型目录的开关状态，配置可用数沿用[模型管理的可用性判定](../chat-book-ui-admin/src/views/model-directory/model-directory.ts)，包括厂商、首选渠道和绑定验证。渠道明细和配置在「模型管理」查看。
 

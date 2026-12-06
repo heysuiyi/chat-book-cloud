@@ -1,19 +1,21 @@
 <template>
   <section class="page-shell">
     <p v-if="message" class="form-message success" role="status">{{ message }}</p>
-    <p v-if="errorMessage && !rejectDialog" class="form-message error" role="alert">
+    <p v-if="reviewPage && errorMessage && !rejectDialog" class="form-message error" role="alert">
       {{ errorMessage }}
       <button v-if="loadFailed" class="inline-link" type="button" @click="loadReviewPage()">重新加载</button>
     </p>
 
-    <p v-if="!reviewPage && loading" class="meta-line" role="status">正在读取审核队列…</p>
+    <RequestStatePanel v-if="!reviewPage && loadFailed" state="error" title="审核队列加载失败"
+      :description="errorMessage" @retry="loadReviewPage()" />
+    <RequestStatePanel v-else-if="!reviewPage" state="loading" title="正在读取审核队列…" />
     <RequestStatePanel
-      v-else-if="reviewPage && !reviewPage.list.length"
+      v-else-if="!reviewPage.list.length"
       title="当前没有待审核文章"
       description="新的投稿会出现在这里。"
     />
 
-    <div v-else-if="reviewPage" class="review-workspace" :aria-busy="loading">
+    <div v-else class="review-workspace" :aria-busy="loading">
       <section class="panel review-queue" aria-labelledby="review-queue-heading">
         <div class="review-queue-top">
           <h2 id="review-queue-heading" ref="queueHeading" tabindex="-1">待审队列</h2>

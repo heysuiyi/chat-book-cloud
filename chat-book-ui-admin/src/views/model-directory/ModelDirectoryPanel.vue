@@ -5,12 +5,10 @@
         {{ loading ? "读取中…" : "刷新目录" }}
       </button>
     </Teleport>
-    <div v-if="error" class="directory-feedback" data-tone="danger" role="alert">{{ error }}</div>
+    <div v-if="directory && error" class="directory-feedback" data-tone="danger" role="alert">{{ error }}</div>
     <div v-else-if="notice" class="directory-feedback" data-tone="success" role="status">
       {{ notice }}
     </div>
-    <div v-if="loading && !directory" class="directory-empty" role="status">正在读取模型目录…</div>
-
     <template v-if="directory">
       <div
         v-if="!directory.state.managed"
@@ -128,13 +126,17 @@
           />
         </div>
       </div>
-      <p v-else class="directory-empty">暂无厂商。</p>
+      <RequestStatePanel v-else title="暂无厂商" />
     </template>
+    <RequestStatePanel v-else-if="error" state="error" title="模型目录加载失败"
+      :description="error" @retry="refresh" />
+    <RequestStatePanel v-else state="loading" title="正在读取模型目录…" />
   </section>
 </template>
 
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref } from "vue";
+import RequestStatePanel from "@/components/shared/RequestStatePanel.vue";
 import { BrowserApiError, requestModelDirectory } from "@/services/admin-api";
 import ChannelSettings from "./ChannelSettings.vue";
 import ModelRouteOverview from "./ModelRouteOverview.vue";
