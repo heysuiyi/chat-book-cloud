@@ -3,7 +3,7 @@
         <dialog ref="dialog" v-bind="$attrs" class="ui-overlay" :class="direction && `ui-overlay--${direction}`"
             :style="{ '--overlay-size': width || size }" :aria-labelledby="titleId"
             :data-unlocked="!lockScroll || undefined"
-            @cancel.prevent="close()" @click.self="closeOnClickModal && close()">
+            @cancel.prevent="close()" @pointerdown="rememberPointerStart" @click.self="handleBackdropClick">
             <div class="ui-overlay__panel" v-if="!destroyOnClose || model">
                 <header class="ui-overlay__header" :class="headerClass">
                     <h2 :id="titleId">{{ title }}</h2>
@@ -19,7 +19,7 @@
 import { onBeforeUnmount, onMounted, ref, useId, watch } from 'vue';
 
 defineOptions({ inheritAttrs: false });
-defineProps({
+const props = defineProps({
     title: String,
     width: String,
     size: String,
@@ -35,6 +35,21 @@ const model = defineModel({ type: Boolean, default: false });
 const emit = defineEmits(['close', 'closed', 'open', 'opened']);
 const dialog = ref(null);
 const titleId = useId();
+let pointerStartedOnBackdrop = false;
+
+function isBackdropPoint(event) {
+    const { left, top, right, bottom } = dialog.value.getBoundingClientRect();
+    return event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom;
+}
+
+function rememberPointerStart(event) {
+    pointerStartedOnBackdrop = event.target === dialog.value && isBackdropPoint(event);
+}
+
+function handleBackdropClick(event) {
+    if (props.closeOnClickModal && pointerStartedOnBackdrop && isBackdropPoint(event)) close();
+    pointerStartedOnBackdrop = false;
+}
 
 function syncVisibility() {
     const element = dialog.value;
@@ -51,6 +66,7 @@ function syncVisibility() {
 }
 
 function close() {
+    pointerStartedOnBackdrop = false;
     model.value = false;
 }
 onMounted(syncVisibility);

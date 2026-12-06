@@ -25,6 +25,8 @@
 
 确认操作通过各端的公共入口发起。管理后台调用 [confirmAction](../chat-book-ui-admin/src/composables/useConfirmDialog.ts)，由 [ConfirmDialogHost](../chat-book-ui-admin/src/components/shared/ConfirmDialogHost.vue) 按请求顺序显示。用户端由 [UiFeedback](../chat-book-ui-blog/src/components/ui/UiFeedback.vue) 和 [UiOverlay](../chat-book-ui-blog/src/components/ui/UiOverlay.vue) 显示确认内容。两端都使用原生模态对话框防止焦点进入背景，确认时初始焦点落在取消按钮。后台对话框的说明和备注会一起提供给屏幕阅读器。
 
+用户端连续确认共用一个弹窗，切换请求时重新聚焦取消按钮，队列结束后由浏览器恢复触发焦点。允许点击遮罩关闭的弹窗要求按下和释放都在弹窗外，避免选中文字或拖动时误关闭。
+
 后台的用户角色、文章驳回、系统标签和标签映射表单共用 [AdminFormDialog](../chat-book-ui-admin/src/components/shared/AdminFormDialog.vue)。页面用 `v-if` 控制打开状态，响应 `close` 事件，并把提交状态传给 `busy`，防止操作进行中被 Escape 或遮罩关闭。允许遮罩关闭的表单显式传入 `close-on-backdrop`。需要立即编辑的表单可给主输入加 `autofocus`。
 
 用户端文章、收藏、通知、个人主页和创作列表通过 [UiRequestState](../chat-book-ui-blog/src/components/ui/UiRequestState.vue) 展示请求状态。页面传入文案，加载中使用 `state="loading"`，失败使用 `state="error"` 并处理 `retry`，成功但无结果使用默认状态。其他操作可通过 `actions` 插槽提供，比如找不到分类时返回全部文章。错误消息单独向屏幕阅读器播报，重试按钮关联该消息。
