@@ -2,6 +2,18 @@
     <div class="management-status">
         <strong>{{ article.moderationId ? '治理下架' : statusLabel }}</strong>
         <span v-if="article.moderationId && article.status === 3">作者也已撤回</span>
+        <template v-if="article.moderationId">
+            <span v-if="appealPending" role="status">{{ article.moderationReview ? '申诉处理中' : '申诉已提交' }}</span>
+            <span v-else-if="revisionPending" role="status">修订稿等待审核</span>
+            <div v-else class="review-actions">
+                <UiButton v-if="!article.moderationReview && !submitted" size="small" type="primary" plain
+                    @click="openAppeal">申诉原下架决定</UiButton>
+                <RouterLink class="activity-action"
+                    :to="{ name: 'EditModerationRevision', params: { id: article.id, moderationId: article.moderationId } }">
+                    修订后送审
+                </RouterLink>
+            </div>
+        </template>
         <details v-if="article.moderationId" class="management-details">
             <summary>处置详情</summary>
             <dl>
@@ -20,17 +32,21 @@
                     </template>
                 </template>
             </dl>
-            <dl v-if="article.moderationRevision && !revisionSubmitted">
+            <dl v-if="article.moderationRevision">
                 <dt>修订稿</dt><dd>{{ revisionPending ? '等待修订审核' : '修订稿未通过' }}</dd>
                 <dt>修改说明</dt><dd>{{ article.moderationRevision.submissionReason }}</dd>
                 <template v-if="article.moderationRevision.reason">
                     <dt>审核说明</dt><dd>{{ article.moderationRevision.reason }}</dd>
                 </template>
             </dl>
-            <form v-if="!article.moderationReview && !submitted && requesting && !revisionPending" @submit.prevent="submitReview">
+        </details>
+        <UiOverlay v-if="article.moderationId" v-model="requesting" title="申诉原下架决定"
+            width="min(32rem, calc(100vw - 2rem))" destroy-on-close :close-on-click-modal="!submitting">
+            <form class="appeal-form" @submit.prevent="submitReview">
+                <p v-if="article.moderationReason">下架原因 {{ article.moderationReason }}</p>
                 <label>
-                    <span>复审申请说明</span>
-                    <UiInput v-model="reason" type="textarea" :rows="3" maxlength="500" required />
+                    <span>申诉说明</span>
+                    <UiInput v-model="reason" type="textarea" :rows="4" maxlength="500" required autofocus :disabled="submitting" />
                 </label>
                 <div class="review-actions">
                     <UiButton native-type="submit" type="primary" :disabled="!reason.trim()" :loading="submitting">提交申请</UiButton>
@@ -38,24 +54,16 @@
                 </div>
                 <p v-if="error" role="alert">{{ error }}</p>
             </form>
-            <p v-else-if="submitted && !article.moderationReview" role="status">复审申请已提交</p>
-            <div v-if="!requesting && !editingRevision && !revisionPending && !revisionSubmitted && !appealPending" class="review-actions">
-                <UiButton v-if="!article.moderationReview && !submitted" link @click="requesting = true">申诉原下架决定</UiButton>
-                <UiButton link @click="editingRevision = true">修订后送审</UiButton>
-            </div>
-            <ArticleRevisionForm v-if="editingRevision && !revisionPending" :article-id="article.id"
-                :moderation-id="article.moderationId" @close="editingRevision = false" @submitted="revisionSent" />
-            <p v-if="revisionSubmitted && !revisionPending" role="status">修订稿已送审</p>
-        </details>
+        </UiOverlay>
     </div>
 </template>
 
 <script setup>
-import { computed, ref, watch } from 'vue';
+import { computed, ref } from 'vue';
 import UiButton from '@/components/ui/UiButton.vue';
 import UiInput from '@/components/ui/UiInput.vue';
+import UiOverlay from '@/components/ui/UiOverlay.vue';
 import { requestArticleModerationReview } from '@/views/article/_domain/article.js';
-import ArticleRevisionForm from './ArticleRevisionForm.vue';
 
 const props = defineProps({ article: { type: Object, required: true } });
 const emit = defineEmits(['review-requested']);
@@ -63,13 +71,14 @@ const statusLabel = computed(() => ({ 1: '待审核', 2: '已发布', 3: '作者
 const requesting = ref(false);
 const submitting = ref(false);
 const submitted = ref(false);
-const editingRevision = ref(false);
-const revisionSubmitted = ref(false);
 const revisionPending = computed(() => !!props.article.moderationRevision && !props.article.moderationRevision.reviewedAt);
 const appealPending = computed(() => props.article.moderationReview ? !props.article.moderationReview.reviewedAt : submitted.value);
-watch(() => props.article.moderationRevision?.id, () => { revisionSubmitted.value = false; });
 const reason = ref('');
 const error = ref('');
+function openAppeal() {
+    error.value = '';
+    requesting.value = true;
+}
 
 async function submitReview() {
     if (submitting.value || !reason.value.trim()) return;
@@ -87,11 +96,6 @@ async function submitReview() {
     }
 }
 
-function revisionSent() {
-    editingRevision.value = false;
-    revisionSubmitted.value = true;
-    emit('review-requested');
-}
 </script>
 
 <style scoped>
@@ -101,6 +105,6 @@ function revisionSent() {
 .management-details summary { cursor: pointer; color: var(--color-primary); }
 .management-details dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 12px; margin: 8px 0; }
 .management-details dd { margin: 0; white-space: pre-wrap; }
-.management-details form { max-width: 36rem; }
-.review-actions { display: flex; gap: 8px; margin-top: 8px; }
+.review-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.appeal-form p { white-space: pre-wrap; overflow-wrap: anywhere; }
 </style>

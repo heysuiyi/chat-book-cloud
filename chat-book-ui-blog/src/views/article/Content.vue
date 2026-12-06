@@ -2,7 +2,7 @@
     <div class="workspace-page">
         <h1 class="activity-title">内容管理</h1>
         <ul v-if="articles.length" class="activity-list" aria-label="我的文章">
-            <ArticleListCard v-for="article in articles" :key="article.id" :post="article" detailed>
+            <ArticleListCard v-for="article in articles" :key="article.id" :post="article" detailed title-link-only>
                 <template #meta><ArticleManagementStatus :key="article.moderationId" :article="article" @review-requested="fetchArticles" /></template>
                 <template #actions>
                     <RouterLink v-if="!article.moderationId && article.status !== 1" class="activity-action" :to="{ name: 'Edit', params: { id: article.id } }"

@@ -27,7 +27,7 @@
             <UiRequestState v-if="loading" state="loading" message="正在加载文章…" />
             <UiRequestState v-else-if="failed" state="error" message="文章加载失败" @retry="fetchArticles" />
             <ul v-else-if="articles.length" class="activity-list" aria-labelledby="recent-articles-title">
-                <ArticleListCard v-for="article in articles" :key="article.id" :post="article" heading="h3" detailed>
+                <ArticleListCard v-for="article in articles" :key="article.id" :post="article" heading="h3" detailed title-link-only>
                     <template #meta><ArticleManagementStatus :key="article.moderationId" :article="article" @review-requested="fetchArticles" /></template>
                     <template #actions>
                         <UiButton v-if="!article.moderationId && article.status !== 1" link type="primary" @click="handleEdit(article)">编辑</UiButton>

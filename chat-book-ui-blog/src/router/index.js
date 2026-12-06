@@ -191,6 +191,13 @@ const routes = [
                 name: 'Edit',
                 component: () => import('@/views/creator/Text.vue'),
                 meta: editorMeta
+            },
+            {
+                path: 'text/:id/revision/:moderationId',
+                name: 'EditModerationRevision',
+                component: () => import('@/views/creator/Text.vue'),
+                props: { revisionMode: true },
+                meta: editorMeta
             }
         ]
     },

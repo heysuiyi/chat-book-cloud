@@ -1,5 +1,5 @@
 <template>
-    <li class="article-row">
+    <li class="article-row" :class="{ 'article-row--stretched-link': !titleLinkOnly }">
         <div class="article-summary">
             <component :is="heading" class="row-title">
                 <RouterLink v-if="destination" :to="destination"
@@ -57,6 +57,7 @@ const props = defineProps({
     post: { type: Object, required: true },
     to: [String, Object],
     recommendationId: String,
+    titleLinkOnly: Boolean,
     heading: { type: String, default: 'h2' },
     detailed: Boolean,
     timestamp: String,
@@ -110,7 +111,7 @@ const date = computed(() => (props.timestamp ?? props.post.createTime)?.slice(0,
 .row-title { margin: 0 0 6px; font-size: 16px; line-height: 1.5; font-weight: 650; overflow-wrap: anywhere; }
 .row-title a { color: inherit; text-decoration: none; }
 .row-title a:hover { color: var(--color-primary-hover, var(--color-primary)); }
-.row-title a::after {
+.article-row--stretched-link .row-title a::after {
     content: "";
     position: absolute;
     inset: 0;
@@ -208,8 +209,13 @@ const date = computed(() => (props.timestamp ?? props.post.createTime)?.slice(0,
     outline-offset: 2px;
 }
 
-.row-title a:focus-visible { outline: none; }
-.row-title a:focus-visible::after {
+.article-row:not(.article-row--stretched-link) .row-title a:focus-visible {
+    outline: var(--focus-ring-width) solid var(--color-primary);
+    outline-offset: 2px;
+    border-radius: 3px;
+}
+.article-row--stretched-link .row-title a:focus-visible { outline: none; }
+.article-row--stretched-link .row-title a:focus-visible::after {
     outline: var(--focus-ring-width) solid var(--color-primary);
     outline-offset: calc(-1 * var(--focus-ring-width));
 }

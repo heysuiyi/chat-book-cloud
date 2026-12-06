@@ -8,7 +8,8 @@
             <nav class="rail-links" aria-label="主导航">
                 <RouterLink v-for="item in sections" :key="item.id" class="rail-link" :to="{ name: item.route }"
                     active-class="" exact-active-class="" :class="{ 'is-selected': section === item.id }"
-                    :aria-label="item.label" :title="item.label" @click="closeMobilePanel"
+                    :aria-label="item.label" :title="item.label" :aria-current="section === item.id ? 'location' : undefined"
+                    @click="closeMobilePanel"
                     :aria-describedby="item.id === 'chat' && hasUnreadChat ? 'workspace-chat-unread' : undefined">
                     <span class="rail-tab-icon" aria-hidden="true">
                         <UiIcon>
@@ -32,7 +33,8 @@
 
             <Teleport defer to="#workspace-menu-utilities" :disabled="!compact">
                 <div class="rail-bottom">
-                    <button class="rail-utility" type="button" aria-label="全站搜索" title="全站搜索" @click="openSearch">
+                    <button ref="searchButton" class="rail-utility" type="button" aria-label="全站搜索"
+                        aria-haspopup="dialog" title="全站搜索" @click="openSearch">
                         <UiIcon><Search /></UiIcon>
                         <span class="rail-utility-label">全站搜索</span>
                     </button>
@@ -109,7 +111,7 @@
             </nav>
         </aside>
 
-        <UiOverlay v-model="searchOpen" title="搜索文章" width="min(440px, calc(100vw - 32px))">
+        <UiOverlay v-model="searchOpen" title="搜索文章" width="min(440px, calc(100vw - 32px))" @closed="restoreSearchFocus">
             <ArticleSearchForm v-model="keyword" label="全站文章搜索" autofocus @search="search" />
         </UiOverlay>
     </div>
@@ -170,6 +172,7 @@ const panelToggleLabel = computed(() => {
     return panelOpen.value ? '收起二级导航' : '展开二级导航';
 });
 const searchOpen = ref(false);
+const searchButton = ref(null);
 const keyword = ref('');
 const signedIn = ref(Boolean(getAccessToken()));
 const profile = ref(null);
@@ -265,6 +268,11 @@ defineExpose({ openMobilePanel, closeMobilePanel, refreshChatUnread, profile });
 function openSearch() {
     closeMobilePanel();
     searchOpen.value = true;
+}
+
+function restoreSearchFocus() {
+    const target = compact.value ? panelToggle.value : searchButton.value;
+    target?.focus({ preventScroll: true });
 }
 
 function search(value) {

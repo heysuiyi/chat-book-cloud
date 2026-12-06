@@ -56,6 +56,7 @@ it('updates the chat dot from unread counts inside and outside the chat section'
     await router.push({ name: 'Chat' });
     await flushPromises();
     expect(transport.close).toHaveBeenCalledOnce();
+    expect(chat.attributes('aria-current')).toBe('location');
     expect(chat.find('.rail-unread-dot').exists()).toBe(true);
 
     getUnreadCount.mockResolvedValue(0);

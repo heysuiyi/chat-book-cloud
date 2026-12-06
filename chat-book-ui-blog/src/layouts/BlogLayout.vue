@@ -5,7 +5,7 @@
         <div class="workspace-content">
             <main id="workspace-main" ref="mainContent" class="workspace-view" tabindex="-1">
                 <RouterView v-slot="{ Component }">
-                    <component :is="Component" class="route-view" />
+                    <component :is="Component" :key="route.name === 'EditModerationRevision' ? route.path : undefined" class="route-view" />
                 </RouterView>
             </main>
             <SiteFooter v-if="route.meta.showFooter !== false" class="layout-footer" />
