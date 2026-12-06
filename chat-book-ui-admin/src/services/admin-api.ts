@@ -420,7 +420,7 @@ export async function getUsersPage(params?: {
   keyword?: string | null;
   role?: "USER" | "ADMIN" | null;
   status?: number | null;
-}): Promise<PaginatedResult<AdminUser>> {
+}, signal?: AbortSignal): Promise<PaginatedResult<AdminUser>> {
   const page = params?.page ?? 1;
   const size = params?.size ?? 20;
   const searchParams = new URLSearchParams();
@@ -432,7 +432,7 @@ export async function getUsersPage(params?: {
 
   const result = await requestBrowser<BackendUserPage<BackendAdminUser>>(
     `/user/admin/user?${searchParams.toString()}`,
-    { method: "GET" }
+    { method: "GET", signal }
   );
 
   return mapUserPage(result);

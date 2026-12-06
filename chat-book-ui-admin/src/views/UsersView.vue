@@ -39,6 +39,9 @@
       </form>
     </WorkspaceFilters>
 
+    <p v-if="message" class="form-message success" role="status">{{ message }}</p>
+    <p v-if="actionError && !roleDialog" class="form-message error" role="alert">{{ actionError }}</p>
+
     <template v-if="userPage">
       <section class="panel">
         <div class="panel-header">
@@ -46,9 +49,6 @@
             <h2>账号 <span class="meta-line">· {{ userPage.total }} 个</span></h2>
           </div>
         </div>
-
-        <p v-if="message" class="form-message success">{{ message }}</p>
-        <p v-if="errorMessage" class="form-message error">{{ errorMessage }}</p>
 
         <RequestStatePanel
           v-if="userPage.list.length === 0"
@@ -135,9 +135,9 @@
     </template>
 
     <RequestStatePanel
-      v-else-if="errorMessage"
+      v-else-if="loadError"
       title="用户管理页暂时不可用"
-      :description="errorMessage"
+      :description="loadError"
       state="error"
       @retry="loadUsers"
     />
@@ -153,7 +153,7 @@
           <strong>{{ getRoleLabel(roleDialog.user.role) }}</strong> 变更为
           <strong>{{ roleDialog.targetRole === "ADMIN" ? "管理员" : "普通用户" }}</strong>。
         </p>
-        <p v-if="errorMessage" class="form-message error" role="alert">{{ errorMessage }}</p>
+        <p v-if="actionError" class="form-message error" role="alert">{{ actionError }}</p>
         <div class="dialog-actions">
           <button class="panel-action-button" :disabled="submitting" type="button" @click="closeRoleDialog">取消</button>
           <button
@@ -171,8 +171,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from "vue";
-import { RouterLink, useRoute, useRouter } from "vue-router";
+import { onScopeDispose, ref, watch } from "vue";
+import { RouterLink, useRoute, useRouter, type LocationQuery } from "vue-router";
 import AdminFormDialog from "@/components/shared/AdminFormDialog.vue";
 import AdminTableRegion from "@/components/shared/AdminTableRegion.vue";
 import PaginationControls from "@/components/shared/PaginationControls.vue";
@@ -197,17 +197,15 @@ const router = useRouter();
 const userPage = ref<PaginatedResult<AdminUser> | null>(null);
 const submitting = ref(false);
 const message = ref("");
-const errorMessage = ref("");
+const loadError = ref("");
+const actionError = ref("");
 const roleDialog = ref<RoleDialogState>(null);
-const filter = ref({
-  keyword: "",
-  role: null as UserRoleFilter,
-  status: null as UserStatusFilter,
-});
+const filter = ref(filtersFromQuery(route.query));
 
-function parsePositiveInt(value: unknown, fallback: number) {
+function parsePage(value: unknown) {
+  if (typeof value !== "string" || !/^\d+$/.test(value)) return 1;
   const parsed = Number(value);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+  return parsed > 0 && parsed <= 2_147_483_647 ? parsed : 1;
 }
 
 function parseRole(value: unknown): UserRoleFilter {
@@ -215,58 +213,54 @@ function parseRole(value: unknown): UserRoleFilter {
 }
 
 function parseStatus(value: unknown): UserStatusFilter {
-  const parsed = Number(value);
-  return parsed === 0 || parsed === 1 ? parsed : null;
+  if (value === "0") return 0;
+  return value === "1" ? 1 : null;
 }
 
-function syncFilterFromRoute() {
-  filter.value = {
-    keyword: typeof route.query.keyword === "string" ? route.query.keyword : "",
-    role: parseRole(route.query.role),
-    status: parseStatus(route.query.status),
-  };
-}
-
-const page = computed(() => parsePositiveInt(route.query.page, 1));
-
-function buildQuery(nextPage = page.value) {
-  const keyword = filter.value.keyword.trim();
-
+function filtersFromQuery(query: LocationQuery) {
   return {
-    ...(nextPage > 1 ? { page: String(nextPage) } : {}),
-    ...(keyword ? { keyword } : {}),
-    ...(filter.value.role ? { role: filter.value.role } : {}),
-    ...(filter.value.status != null ? { status: String(filter.value.status) } : {}),
+    keyword: typeof query.keyword === "string" ? query.keyword.trim() : "",
+    role: parseRole(query.role),
+    status: parseStatus(query.status),
   };
 }
 
-let requestId = 0;
-onBeforeUnmount(() => { requestId++; });
+function pageLocation(page: number) {
+  return {
+    path: "/users",
+    query: { ...route.query, page: page > 1 ? String(page) : undefined },
+  };
+}
+
+let activeRead: AbortController | undefined;
+let disposed = false;
+onScopeDispose(() => {
+  disposed = true;
+  activeRead?.abort();
+});
 
 async function loadUsers() {
-  const request = ++requestId;
-  const requestedPage = page.value;
-  try {
-    errorMessage.value = "";
-    const result = await getUsersPage({
-      page: requestedPage,
-      size: 20,
-      keyword: filter.value.keyword.trim() || undefined,
-      role: filter.value.role,
-      status: filter.value.status,
-    });
+  activeRead?.abort();
+  const controller = new AbortController();
+  activeRead = controller;
+  const { signal } = controller;
+  const requestedPage = parsePage(route.query.page);
+  const filters = filtersFromQuery(route.query);
+  userPage.value = null;
+  loadError.value = "";
 
-    if (request !== requestId) return;
-    userPage.value = result;
-    if (result.list.length === 0 && result.total > 0 && requestedPage > 1) {
-      void router.replace({
-        path: "/users",
-        query: { ...route.query, page: requestedPage === 2 ? undefined : String(requestedPage - 1) },
-      });
+  try {
+    const result = await getUsersPage({ ...filters, page: requestedPage }, signal);
+
+    if (signal.aborted) return;
+    if (requestedPage > result.totalPages) {
+      await router.replace(pageLocation(result.totalPages));
+      return;
     }
+    userPage.value = result;
   } catch (error) {
-    if (request !== requestId) return;
-    errorMessage.value =
+    if (signal.aborted) return;
+    loadError.value =
       error instanceof BrowserApiError
         ? error.message
         : "用户列表读取失败，请确认网关地址和管理员接口是否可访问。";
@@ -274,34 +268,43 @@ async function loadUsers() {
 }
 
 function applyFilters() {
-  const location = { path: "/users", query: buildQuery(1) };
+  const { keyword, role, status } = filter.value;
+  const location = {
+    path: "/users",
+    query: {
+      keyword: keyword.trim() || undefined,
+      role: role ?? undefined,
+      status: status == null ? undefined : String(status),
+    },
+  };
   if (router.resolve(location).fullPath === route.fullPath) void loadUsers();
   else void router.push(location);
 }
 
 function resetFilters() {
-  filter.value = { keyword: "", role: null, status: null };
-  router.push({ path: "/users", query: {} });
+  filter.value = filtersFromQuery({});
+  applyFilters();
 }
 
 function handlePageChange(nextPage: number) {
-  router.push({ path: "/users", query: buildQuery(nextPage) });
+  void router.push(pageLocation(nextPage));
 }
 
-async function runUserAction(fn: (userId: number) => Promise<void>, user: AdminUser, label: string) {
+async function runUserAction(action: () => Promise<void>, successMessage: string) {
+  if (submitting.value || disposed || route.path !== "/users") return;
+  submitting.value = true;
+  message.value = "";
+  actionError.value = "";
   try {
-    submitting.value = true;
-    errorMessage.value = "";
-    await fn(user.userId);
-    message.value = `用户 ${user.username}（UID ${user.userId}）${label}成功。`;
+    await action();
+    if (disposed || route.path !== "/users") return;
+    roleDialog.value = null;
+    message.value = successMessage;
     await loadUsers();
   } catch (error) {
-    errorMessage.value = error instanceof BrowserApiError ? error.message : "操作失败，请稍后重试。";
+    if (!disposed) actionError.value = error instanceof BrowserApiError ? error.message : "操作失败，请稍后重试。";
   } finally {
     submitting.value = false;
-    setTimeout(() => {
-      message.value = "";
-    }, 3000);
   }
 }
 
@@ -316,7 +319,7 @@ async function handleDisable(user: AdminUser) {
   });
 
   if (!confirmed) return;
-  await runUserAction(disableUser, user, "禁用");
+  await runUserAction(() => disableUser(user.userId), `用户 ${user.username}（UID ${user.userId}）禁用成功。`);
 }
 
 async function handleEnable(user: AdminUser) {
@@ -328,11 +331,11 @@ async function handleEnable(user: AdminUser) {
   });
 
   if (!confirmed) return;
-  await runUserAction(enableUser, user, "恢复");
+  await runUserAction(() => enableUser(user.userId), `用户 ${user.username}（UID ${user.userId}）恢复成功。`);
 }
 
 function openRoleDialog(user: AdminUser) {
-  errorMessage.value = "";
+  actionError.value = "";
   roleDialog.value = {
     user,
     targetRole: user.role === "admin" ? "USER" : "ADMIN",
@@ -341,6 +344,7 @@ function openRoleDialog(user: AdminUser) {
 
 function closeRoleDialog() {
   roleDialog.value = null;
+  actionError.value = "";
 }
 
 async function handleRoleSubmit() {
@@ -348,27 +352,18 @@ async function handleRoleSubmit() {
 
   const { user, targetRole } = roleDialog.value;
 
-  try {
-    submitting.value = true;
-    errorMessage.value = "";
-    await updateUserRole(user.userId, targetRole);
-    message.value = `用户 ${user.username} 的角色已变更为 ${targetRole === "ADMIN" ? "管理员" : "普通用户"}。`;
-    roleDialog.value = null;
-    await loadUsers();
-  } catch (error) {
-    errorMessage.value = error instanceof BrowserApiError ? error.message : "角色调整失败，请稍后重试。";
-  } finally {
-    submitting.value = false;
-    setTimeout(() => {
-      message.value = "";
-    }, 3000);
-  }
+  await runUserAction(
+    () => updateUserRole(user.userId, targetRole),
+    `用户 ${user.username} 的角色已变更为 ${targetRole === "ADMIN" ? "管理员" : "普通用户"}。`,
+  );
 }
 
 watch(
-  () => route.fullPath,
+  () => route.query,
   () => {
-    syncFilterFromRoute();
+    if (route.path !== "/users") return;
+    closeRoleDialog();
+    filter.value = filtersFromQuery(route.query);
     void loadUsers();
   },
   { immediate: true }
