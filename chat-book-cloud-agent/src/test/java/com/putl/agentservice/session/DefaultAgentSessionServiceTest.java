@@ -12,6 +12,7 @@ import com.putl.agentservice.mapper.AgentMessageMapper;
 import com.putl.agentservice.mapper.AgentSessionMapper;
 import com.putl.agentservice.mapper.entity.AgentMessageDO;
 import com.putl.agentservice.mapper.entity.AgentSessionDO;
+import com.putl.agentservice.model.dto.BranchAgentSessionRequest;
 import com.putl.agentservice.model.vo.AgentSessionDetailResponse;
 import com.putl.agentservice.model.vo.AgentSessionPageResponse;
 import com.putl.agentservice.model.vo.NotebookSummary;
@@ -44,6 +45,8 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -83,6 +86,63 @@ class DefaultAgentSessionServiceTest {
     @AfterEach
     void tearDown() {
         UserContext.remove();
+    }
+
+    @Test
+    void branchCopiesOnlyPlainVisibleTextUpToTheSelectedAssistantAnswer() {
+        TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), "test"), AgentMessageDO.class);
+        var source = AgentSessionDO.builder().id(42).userId(7).title("原会话").targetDraftId(9).build();
+        when(agentSessionMapper.selectOne(any())).thenReturn(source);
+        var anchor = AgentMessageDO.builder().id(12).sessionId(42).role(AgentMessageRole.ASSISTANT)
+                .messageType("text").content("原回答").payload("{\"activity\":{}}").build();
+        when(agentMessageMapper.selectById(12)).thenReturn(anchor);
+        when(agentMessageMapper.selectList(any())).thenAnswer(call -> {
+            var query = (com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<?>) call.getArgument(0);
+            assertTrue(query.getSqlSegment().contains("id <="));
+            assertTrue(query.getParamNameValuePairs().containsValue(12));
+            return List.of(
+                    AgentMessageDO.builder().id(10).role(AgentMessageRole.USER).messageType("text").content("原问题").build(),
+                    AgentMessageDO.builder().id(11).role(AgentMessageRole.ASSISTANT).messageType("tool_approval")
+                            .content("编辑操作").payload("{\"approvalId\":\"old\"}").build(),
+                    anchor);
+        });
+        when(agentSessionMapper.insert(any(AgentSessionDO.class))).thenAnswer(call -> {
+            AgentSessionDO branch = call.getArgument(0);
+            assertNull(branch.getTargetDraftId());
+            assertNull(branch.getTargetArticleId());
+            branch.setId(57);
+            return 1;
+        });
+
+        assertEquals(57, service.branchSession(new BranchAgentSessionRequest(42, 12, "req")).getSessionId());
+        verify(agentSessionMapper).insertBranch(57, 42, 12, 7, "req");
+        var copied = org.mockito.ArgumentCaptor.forClass(AgentMessageDO.class);
+        verify(agentMessageMapper, org.mockito.Mockito.times(2)).insert(copied.capture());
+        assertEquals(List.of("原问题", "原回答"), copied.getAllValues().stream().map(AgentMessageDO::getContent).toList());
+        assertTrue(copied.getAllValues().stream().allMatch(msg -> msg.getSessionId().equals(57) && msg.getPayload() == null));
+        verifyNoInteractions(notebookSummaryStore);
+    }
+
+    @Test
+    void branchRequestRetryReturnsTheExistingBranchAndRejectsADifferentAnchor() {
+        when(agentSessionMapper.selectOne(any())).thenReturn(AgentSessionDO.builder().id(42).userId(7).build());
+        when(agentSessionMapper.findBranchRequest(7, "req"))
+                .thenReturn(new AgentSessionMapper.BranchRecord(57, 42, 12));
+
+        assertEquals(57, service.branchSession(new BranchAgentSessionRequest(42, 12, "req")).getSessionId());
+        assertThrows(IllegalArgumentException.class, () -> service.branchSession(new BranchAgentSessionRequest(42, 15, "req")));
+        verify(agentSessionMapper, never()).insert(any(AgentSessionDO.class));
+        verifyNoInteractions(agentMessageMapper);
+    }
+
+    @Test
+    void branchRejectsAnAnchorFromAnotherConversation() {
+        when(agentSessionMapper.selectOne(any())).thenReturn(AgentSessionDO.builder().id(42).userId(7).build());
+        when(agentMessageMapper.selectById(12)).thenReturn(AgentMessageDO.builder().id(12).sessionId(77)
+                .role(AgentMessageRole.ASSISTANT).messageType("text").content("另一会话的答复").build());
+
+        assertThrows(IllegalArgumentException.class, () -> service.branchSession(new BranchAgentSessionRequest(42, 12, "req")));
+        verify(agentSessionMapper, never()).insert(any(AgentSessionDO.class));
     }
 
     @Test

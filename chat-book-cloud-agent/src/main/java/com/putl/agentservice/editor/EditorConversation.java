@@ -139,7 +139,8 @@ public class EditorConversation {
         }
         var visible = messages.selectList(Wrappers.<AgentMessageDO>lambdaQuery()
                         .eq(AgentMessageDO::getSessionId, session.getId())
-                        .in(AgentMessageDO::getRole, AgentMessageRole.USER, AgentMessageRole.ASSISTANT)
+                        .isNull(AgentMessageDO::getArchivedBy)
+                .in(AgentMessageDO::getRole, AgentMessageRole.USER, AgentMessageRole.ASSISTANT)
                         .orderByAsc(AgentMessageDO::getId)).stream()
                 .filter(PublicChatMessages::isPublic)
                 .filter(message -> StringUtils.hasText(message.getContent()))

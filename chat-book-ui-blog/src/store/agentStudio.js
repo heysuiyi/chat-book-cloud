@@ -11,6 +11,7 @@ import {
     AGENT_DRAFT_READINESS,
     AGENT_SCENE_TYPE,
     adoptAgentDraftVersion,
+    branchAgentSession,
     buildStreamingDraftPreview,
     confirmProjectCandidate as confirmProjectCandidateRequest,
     createAgentSession,
@@ -26,6 +27,7 @@ import {
     prepareProjectCandidate as prepareProjectCandidateRequest,
     proposeAgentDraftFacts,
     repairAgentDraft,
+    restoreAgentMessage,
     reviewAgentDraft
 } from '@/views/creator/_domain/agent.js';
 import {
@@ -314,6 +316,18 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             }
         }
         return '';
+    });
+    const editableTail = computed(() => {
+        if (loadingSession.value || deletingSessionId.value === sessionId.value
+            || hasDraft.value || session.value?.targetDraftId || session.value?.sceneType === AGENT_SCENE_TYPE.EDIT
+            || isActiveRun(chatRun.value) || isActiveRun(draftRun.value)) return null;
+        const user = messages.value.at(-2);
+        const reply = messages.value.at(-1);
+        if (user?.role !== 'user' || user.messageType !== AGENT_MESSAGE_TYPE.TEXT || !user.serverId
+            || extractInteractionResponse(user) || reply?.role !== 'assistant' || !reply.serverId || reply.streaming
+            || reply.messageType !== AGENT_MESSAGE_TYPE.TEXT || reply.payload?.directReply !== true
+            || (reply.payload.replyToMessageId && reply.payload.replyToMessageId !== user.serverId)) return null;
+        return { messageId: user.serverId, replyId: reply.serverId, canRestore: user.payload?.edited === true };
     });
     const currentSceneLabel = computed(() => SCENE_LABELS[currentScene.value] || '讨论共创');
     const nextSceneLabel = computed(() => SCENE_LABELS[nextScene.value] || currentSceneLabel.value);
@@ -638,6 +652,16 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             return;
         }
 
+        if (completionPayload.userMessage && completionPayload.replacedMessageId && completionPayload.replacedReplyId) {
+            const oldIds = new Set([completionPayload.replacedMessageId, completionPayload.replacedReplyId]);
+            conversation.messages.value = conversation.messages.value.filter(message => !oldIds.has(message.serverId));
+            const index = findMessageIndex(streamingAssistantMessageId, conversation);
+            if (index >= 0) conversation.messages.value.splice(index, 0, normalizeMessage(completionPayload.userMessage));
+        } else if (completionPayload.userMessageId) {
+            const index = findMessageIndex(streamingAssistantMessageId, conversation);
+            const user = conversation.messages.value[index - 1];
+            if (user?.role === 'user' && !user.serverId) user.serverId = completionPayload.userMessageId;
+        }
         const messageIndex = findMessageIndex(streamingAssistantMessageId, conversation);
         if (messageIndex >= 0) {
             const current = conversation.messages.value[messageIndex];
@@ -1155,6 +1179,37 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         });
     };
 
+    const branchSource = computed(() => activeConversation.value?.session.value?.branchSource ?? null);
+    const branchingMessageId = ref(null);
+    let branchRequest = null;
+
+    const branchFromAnswer = async (message) => {
+        const sourceId = sessionId.value;
+        if (loadingSession.value || creatingSession.value || branchingMessageId.value || !sourceId
+            || !message?.serverId || message.role !== 'assistant' || message.streaming
+            || message.messageType !== AGENT_MESSAGE_TYPE.TEXT) return false;
+
+        const messageId = message.serverId;
+        if (branchRequest?.sessionId !== sourceId || branchRequest.anchorMessageId !== messageId) {
+            branchRequest = { sessionId: sourceId, anchorMessageId: messageId, requestId: createRequestId() };
+        }
+        branchingMessageId.value = messageId;
+        try {
+            const result = await branchAgentSession(branchRequest);
+            const targetId = Number(result?.sessionId);
+            if (!targetId) return false;
+            branchRequest = null;
+            if (sessionId.value !== sourceId) return false;
+            await router.push({ name: 'AgentStudio', params: { sessionId: targetId }, query: { focus: 'composer' } });
+            void refreshSessionHistory();
+            return true;
+        } catch {
+            return false;
+        } finally {
+            branchingMessageId.value = null;
+        }
+    };
+
     const hydrateSession = async (id) => {
         if (!id) {
             resetStudioState();
@@ -1172,7 +1227,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         try {
             const detail = await getAgentSessionDetail(id);
             if (request !== sessionRequest) return;
-            session.value = detail.session || null;
+            session.value = detail.session ? { ...detail.session, branchSource: detail.branchSource ?? null } : null;
             sessionTitle.value = detail.session?.title || DEFAULT_SESSION_TITLE;
             const knownActivities = new Map(messages.value.map(message => [message.serverId, message.activity]));
             messages.value = Array.isArray(detail.messages)
@@ -1303,7 +1358,29 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         }
     };
 
-    const sendConversationMessage = async (conversation, content, toolResultApprovalId, canSend = () => true) => {
+    const restoreEditedTail = async () => {
+        const tail = editableTail.value;
+        const id = sessionId.value;
+        if (!tail?.canRestore || !id) return false;
+        try {
+            await restoreAgentMessage({ sessionId: id, replaceMessageId: tail.messageId, expectedReplyId: tail.replyId });
+            if (sessionId.value === id) await hydrateSession(id);
+            return true;
+        } catch {
+            return false;
+        }
+    };
+
+    const editAndResend = (messageId, content) => {
+        const tail = editableTail.value;
+        const conversation = activeConversation.value;
+        const text = String(content || '').trim();
+        if (!tail || tail.messageId !== messageId || !text || text.length > 1200) return false;
+        return sendConversationMessage(conversation, text, null,
+            () => activeConversation.value === conversation, tail);
+    };
+
+    const sendConversationMessage = async (conversation, content, toolResultApprovalId, canSend = () => true, edit = null) => {
         const id = conversation.id;
         let userMessageId;
         let assistantMessageId;
@@ -1313,7 +1390,10 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
                 || isActiveRun(conversation.chatRun.value)
                 || (!toolResultApprovalId && conversation.sendingContinuation.value)) return false;
 
-            if (!toolResultApprovalId) {
+            if (edit && (editableTail.value?.messageId !== edit.messageId || editableTail.value?.replyId !== edit.replyId)) {
+                return false;
+            }
+            if (!toolResultApprovalId && !edit) {
                 userMessageId = `user-${Date.now()}`;
                 conversation.messages.value.push(normalizeMessage({
                     id: userMessageId,
@@ -1336,7 +1416,8 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
                 sessionId: id,
                 requestId: assistantMessageId,
                 modelSelection: modelPreferences.requestSelection,
-                ...(toolResultApprovalId ? { toolResultApprovalId } : { content })
+                ...(toolResultApprovalId ? { toolResultApprovalId } : { content }),
+                ...(edit ? { replaceMessageId: edit.messageId, expectedReplyId: edit.replyId } : {})
             });
             if (!sent) {
                 throw new Error('Agent WebSocket 未连接');
@@ -1889,6 +1970,9 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         hasPendingInteractiveForm,
         chatPreviewSettled,
         latestUserEditableMessage,
+        editableTail,
+        editAndResend,
+        restoreEditedTail,
         draftStatus,
         displayDraft,
         activeDraftVersion,
@@ -1911,6 +1995,9 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         removeSession,
         isSessionRunning,
         openSessionHistory,
+        branchSource,
+        branchingMessageId,
+        branchFromAnswer,
         hydrateSession,
         openFreshSession,
         sendMessage,

@@ -1,13 +1,16 @@
 package com.putl.agentservice.api.http;
 
 import com.putl.agentservice.model.dto.AgentChatRequest;
+import com.putl.agentservice.model.dto.BranchAgentSessionRequest;
 import com.putl.agentservice.model.dto.CreateAgentSessionRequest;
 import com.putl.agentservice.model.vo.AgentChatResponse;
 import com.putl.agentservice.model.vo.AgentSessionCreateResponse;
 import com.putl.agentservice.model.vo.AgentSessionDetailResponse;
 import com.putl.agentservice.model.vo.AgentSessionPageResponse;
 import com.putl.agentservice.chat.AgentChatService;
+import com.putl.agentservice.chat.ConversationTurns;
 import com.putl.agentservice.session.AgentSessionService;
+import fun.amireux.chat.book.framework.common.context.UserContext;
 import fun.amireux.chat.book.framework.common.pojo.CommonResult;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -29,17 +32,25 @@ public class AgentSessionController {
 
     private final AgentSessionService agentSessionService;
     private final AgentChatService agentConversationService;
+    private final ConversationTurns conversationTurns;
 
     public AgentSessionController(AgentSessionService agentSessionService,
-                                  AgentChatService agentConversationService) {
+                                  AgentChatService agentConversationService, ConversationTurns conversationTurns) {
         this.agentSessionService = agentSessionService;
         this.agentConversationService = agentConversationService;
+        this.conversationTurns = conversationTurns;
     }
 
     @Operation(summary = "创建会话")
     @PostMapping("/create")
     public CommonResult<AgentSessionCreateResponse> create(@RequestBody CreateAgentSessionRequest request) {
         return CommonResult.success(agentSessionService.createSession(request));
+    }
+
+    @Operation(summary = "从助手回答新建分支")
+    @PostMapping("/branch")
+    public CommonResult<AgentSessionCreateResponse> branch(@RequestBody BranchAgentSessionRequest request) {
+        return CommonResult.success(agentSessionService.branchSession(request));
     }
 
     @Operation(summary = "发送消息并获取回复")
@@ -49,12 +60,19 @@ public class AgentSessionController {
     }
 
     @Operation(summary = "发送消息并流式获取回复")
-    @PostMapping(value = "/chat/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    @PostMapping(value = {"/chat/stream", "/message/edit/stream"}, produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public ResponseEntity<SseEmitter> chatStream(@RequestBody AgentChatRequest request) {
         return ResponseEntity.ok()
                 .header("X-Accel-Buffering", "no")
                 .header("Cache-Control", "no-cache, no-transform")
                 .body(agentConversationService.chatStream(request));
+    }
+
+    @Operation(summary = "恢复上一版问答")
+    @PostMapping("/message/edit/restore")
+    public CommonResult<Boolean> restoreMessage(@RequestBody AgentChatRequest request) {
+        conversationTurns.restore(UserContext.getUserId(), request);
+        return CommonResult.success(true);
     }
 
     @Operation(summary = "获取会话详情")

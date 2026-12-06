@@ -2,7 +2,9 @@ package com.putl.agentservice.session;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.putl.agentservice.config.AgentModelProperties;
+import com.putl.agentservice.constants.AgentMessageTypeConstants;
 import com.putl.agentservice.chat.PublicChatMessages;
 import com.putl.agentservice.enums.AgentMessageRole;
 import com.putl.agentservice.enums.AgentSceneType;
@@ -12,6 +14,7 @@ import com.putl.agentservice.mapper.AgentMessageMapper;
 import com.putl.agentservice.mapper.AgentSessionMapper;
 import com.putl.agentservice.mapper.entity.AgentMessageDO;
 import com.putl.agentservice.mapper.entity.AgentSessionDO;
+import com.putl.agentservice.model.dto.BranchAgentSessionRequest;
 import com.putl.agentservice.model.dto.CreateAgentSessionRequest;
 import com.putl.agentservice.model.vo.AgentSessionCreateResponse;
 import com.putl.agentservice.model.vo.AgentSessionDetailResponse;
@@ -28,6 +31,7 @@ import fun.amireux.chat.book.framework.common.pojo.CommonResult;
 import fun.amireux.chat.book.framework.common.context.UserContext;
 import fun.amireux.chat.book.framework.common.utils.JsonUtil;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.util.List;
@@ -62,6 +66,10 @@ public class DefaultAgentSessionService implements AgentSessionService {
 
     @Override
     public AgentSessionCreateResponse createSession(CreateAgentSessionRequest request) {
+        return createSession(request, true);
+    }
+
+    private AgentSessionCreateResponse createSession(CreateAgentSessionRequest request, boolean cacheNotebook) {
         String sessionTitle = request != null && StringUtils.hasText(request.getTitle())
                 ? request.getTitle().trim()
                 : "新的 AI 创作会话";
@@ -85,10 +93,69 @@ public class DefaultAgentSessionService implements AgentSessionService {
                 .promptVersion("v1")
                 .build();
         agentSessionMapper.insert(session);
-        notebookSummaryStore.cacheNotebook(session.getId(), notebook);
+        if (cacheNotebook) notebookSummaryStore.cacheNotebook(session.getId(), notebook);
         return AgentSessionCreateResponse.builder()
                 .sessionId(session.getId())
                 .build();
+    }
+
+    @Override
+    @Transactional
+    public AgentSessionCreateResponse branchSession(BranchAgentSessionRequest request) {
+        if (request == null || request.sessionId() == null || request.sessionId() <= 0
+                || request.anchorMessageId() == null || request.anchorMessageId() <= 0
+                || !StringUtils.hasText(request.requestId()) || request.requestId().length() > 64) {
+            throw new IllegalArgumentException("请选择已完成的助手回答");
+        }
+        int userId = currentUserId();
+        // 同一源会话的重复点击先锁住源记录，再读取已提交的请求回执。
+        var source = agentSessionMapper.selectOne(Wrappers.<AgentSessionDO>lambdaQuery()
+                .eq(AgentSessionDO::getId, request.sessionId())
+                .eq(AgentSessionDO::getUserId, userId)
+                .ne(AgentSessionDO::getStatus, AgentSessionStatus.DELETED)
+                .last("FOR UPDATE"));
+        if (source == null) throw new IllegalArgumentException("会话不存在或无权限访问");
+
+        var existing = agentSessionMapper.findBranchRequest(userId, request.requestId());
+        if (existing != null) {
+            if (existing.sourceSessionId() != request.sessionId() || existing.anchorMessageId() != request.anchorMessageId()) {
+                throw new IllegalArgumentException("分支请求已用于其他回答");
+            }
+            requireOwnedSession(existing.sessionId());
+            return AgentSessionCreateResponse.builder().sessionId(existing.sessionId()).build();
+        }
+
+        var anchor = agentMessageMapper.selectById(request.anchorMessageId());
+        if (anchor == null || !Objects.equals(anchor.getSessionId(), source.getId())
+                || anchor.getArchivedBy() != null || anchor.getRole() != AgentMessageRole.ASSISTANT || !isBranchText(anchor)) {
+            throw new IllegalArgumentException("请选择已完成的助手回答");
+        }
+        var prefix = agentMessageMapper.selectList(Wrappers.<AgentMessageDO>lambdaQuery()
+                .eq(AgentMessageDO::getSessionId, source.getId())
+                .le(AgentMessageDO::getId, anchor.getId())
+                .isNull(AgentMessageDO::getArchivedBy)
+                .in(AgentMessageDO::getRole, AgentMessageRole.USER, AgentMessageRole.ASSISTANT)
+                .orderByAsc(AgentMessageDO::getId));
+        var creation = new CreateAgentSessionRequest();
+        String title = Objects.toString(source.getTitle(), "创作会话");
+        creation.setTitle("分支 · " + title.substring(0, Math.min(title.length(), 120)));
+        var branch = createSession(creation, false);
+        // 复制可读文本。表单、审批、内部工具回执和私有摘要不进入新会话。
+        for (var entry : prefix) {
+            if (!isBranchText(entry)) continue;
+            agentMessageMapper.insert(AgentMessageDO.builder().sessionId(branch.getSessionId())
+                    .role(entry.getRole()).messageType(AgentMessageTypeConstants.TEXT).content(entry.getContent())
+                    .createTime(entry.getCreateTime()).build());
+        }
+        agentSessionMapper.insertBranch(branch.getSessionId(), source.getId(), anchor.getId(), userId, request.requestId());
+        return branch;
+    }
+
+    private boolean isBranchText(AgentMessageDO message) {
+        var publicMessage = PublicChatMessages.toResponse(message);
+        return AgentMessageTypeConstants.TEXT.equals(publicMessage.getMessageType())
+                && StringUtils.hasText(message.getContent())
+                && (!(publicMessage.getPayload() instanceof JsonNode payload) || !payload.has("interactionResponse"));
     }
 
     @Override
@@ -101,6 +168,7 @@ public class DefaultAgentSessionService implements AgentSessionService {
         }
         var messages = agentMessageMapper.selectList(Wrappers.<AgentMessageDO>lambdaQuery()
                 .eq(AgentMessageDO::getSessionId, sessionId)
+                .isNull(AgentMessageDO::getArchivedBy)
                 .in(AgentMessageDO::getRole, AgentMessageRole.USER, AgentMessageRole.ASSISTANT)
                 .orderByAsc(AgentMessageDO::getId)).stream()
                 .filter(PublicChatMessages::isPublic)
@@ -115,7 +183,10 @@ public class DefaultAgentSessionService implements AgentSessionService {
                         data.getTitle(), data.getSummary(), data.getContent(), data.getCurrentVersionNo());
             }
         }
+        var source = agentSessionMapper.findBranchSource(sessionId);
         return AgentSessionDetailResponse.builder()
+                .branchSource(source == null ? null : new AgentSessionDetailResponse.BranchSource(
+                        source.sourceSessionId(), source.anchorMessageId()))
                 .session(sessionInfo)
                 .messages(messages)
                 .draft(draft)

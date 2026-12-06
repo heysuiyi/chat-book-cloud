@@ -42,6 +42,14 @@ export function createAgentSession(params) {
     return request.post('/agent/session/create', params);
 }
 
+export function branchAgentSession(params) {
+    return request.post('/agent/session/branch', params);
+}
+
+export function restoreAgentMessage(params) {
+    return request.post('/agent/session/message/edit/restore', params);
+}
+
 export function deleteAgentSession(sessionId) {
     return request.delete('/agent/session/delete', { params: { sessionId } });
 }

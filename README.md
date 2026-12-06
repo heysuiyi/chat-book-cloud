@@ -499,6 +499,8 @@ npm run build
 
 Agent 的公开模型目录和模型调用统一使用已发布的渠道目录，管理员在「系统接入 → Agent 模型管理」配置厂商、渠道和模型。
 升级创作工作台时，在 Article 库执行一次 [文章身份迁移](chat-book-cloud-article/src/main/resources/db/migrate-workspace-article-identity.sql)，在 Agent 库执行 [Markdown 计划文档迁移](chat-book-cloud-agent/src/main/resources/db/migrate-agent-plan-document.sql)，再部署新版本服务。
+
+部署支持对话分支的版本前，在 Agent 库依次执行[会话分支迁移](chat-book-cloud-agent/src/main/resources/db/migrate-agent-session-branch.sql)和[消息编辑迁移](chat-book-cloud-agent/src/main/resources/db/migrate-agent-message-edit.sql)。
 各后端服务使用同一份部署专用 `CHAT_BOOK_JWT_SECRET`，至少 32 字节。切换签名密钥后，原登录令牌需要重新签发。
 
 模型凭证使用 AES-256-GCM 加密后持久化到 MySQL。为 Agent 配置 `SYSTEM_CONFIG_ACTIVE_KEY_ID`

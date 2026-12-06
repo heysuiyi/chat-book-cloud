@@ -79,6 +79,7 @@ public class DefaultAgentChatService implements AgentChatService {
     private final ChatStreamRegistry activeChatStreamingRegistry;
     private final ToolExecutor tools;
     private final DistributedRunCancellation cancellations;
+    private final ConversationTurns conversationTurns;
 
     public DefaultAgentChatService(AgentMessageMapper agentMessageMapper,
                                         WritingPlanService writingPlans,
@@ -91,7 +92,7 @@ public class DefaultAgentChatService implements AgentChatService {
                                         MessagePublisher messagePublisher,
                                         ToolExecutor tools,
                                         @Qualifier("agentChatStreamExecutor") Executor agentChatStreamExecutor,
-                                        DistributedRunCancellation cancellations) {
+                                        DistributedRunCancellation cancellations, ConversationTurns conversationTurns) {
         this.agentMessageMapper = agentMessageMapper;
         this.writingPlans = writingPlans;
         this.runtime = runtime;
@@ -104,6 +105,7 @@ public class DefaultAgentChatService implements AgentChatService {
         this.tools = tools;
         this.agentChatStreamExecutor = agentChatStreamExecutor;
         this.cancellations = cancellations;
+        this.conversationTurns = conversationTurns;
     }
 
     @Override
@@ -144,7 +146,16 @@ public class DefaultAgentChatService implements AgentChatService {
     @Override
     public void chatByWebSocket(String userId, AgentChatRequest request) {
         Integer sessionId = request == null ? null : request.getSessionId();
-        var handle = activeChatStreamingRegistry.register(userId, sessionId, request == null ? null : request.getRequestId());
+        String requestId = request == null ? null : request.getRequestId();
+        ChatStreamRegistry.ChatStreamingHandle handle;
+        try {
+            handle = activeChatStreamingRegistry.register(userId, sessionId, requestId,
+                    request != null && request.getReplaceMessageId() != null);
+        } catch (IllegalStateException error) {
+            sendChatEvent(userId, AgentStreamEventConstants.MESSAGE_FAILED, errorPayload(request, error), requestId);
+            return;
+        }
+        if (handle == null) return;
         handle.observeDispatch(status -> sendActive(handle, AgentStreamEventConstants.MESSAGE_STATUS,
                 ModelDispatchPayloads.status(sessionId, status)));
         try {
@@ -189,6 +200,23 @@ public class DefaultAgentChatService implements AgentChatService {
                                             java.util.function.Consumer<String> previewConsumer,
                                             StreamingControl streamingControl,
                                             StreamingChatPreviewState previewState) {
+        streamingControl.throwIfCancelled();
+        var turn = conversationTurns.begin(userId, request);
+        boolean completed = false;
+        try {
+            if (turn.replacement() != null) agentConversationWindowService.invalidate(request.getSessionId());
+            var result = executeAcceptedChat(userId, request, previewConsumer, streamingControl, previewState, turn.replacement());
+            completed = true;
+            return result;
+        } finally {
+            conversationTurns.finish(turn, completed);
+        }
+    }
+
+    private ChatExecutionResult executeAcceptedChat(String userId, AgentChatRequest request,
+                                                    java.util.function.Consumer<String> previewConsumer,
+                                                    StreamingControl streamingControl, StreamingChatPreviewState previewState,
+                                                    AgentMessageDO replacement) {
         var measurements = new ChatMeasurements();
         streamingControl.throwIfCancelled();
         AgentSessionDO session = writingPlans.requireOwnedSession(request == null ? null : request.getSessionId(), userId);
@@ -203,7 +231,7 @@ public class DefaultAgentChatService implements AgentChatService {
         NotebookSummary currentNotebook = notebookSummaryStore.getNotebook(session.getId());
         List<AgentMessageDO> recentMessages = agentConversationWindowService.getRecentMessages(request.getSessionId());
         streamingControl.throwIfCancelled();
-        AgentMessageDO userMessage = saveMessage(
+        AgentMessageDO userMessage = replacement != null ? replacement : saveMessage(
                 request.getSessionId(),
                 continuingTool ? AgentMessageRole.SYSTEM : AgentMessageRole.USER,
                 continuingTool ? AgentMessageTypeConstants.TOOL_RESULT : AgentMessageTypeConstants.TEXT,
@@ -212,7 +240,9 @@ public class DefaultAgentChatService implements AgentChatService {
                 0,
                 0,
                 0);
-        List<AgentMessageDO> messages = agentConversationWindowService.appendMessage(request.getSessionId(), recentMessages, userMessage);
+        List<AgentMessageDO> messages = replacement == null
+                ? agentConversationWindowService.appendMessage(request.getSessionId(), recentMessages, userMessage)
+                : recentMessages;
         ChatActivity activity = previewState.activity;
         var preflight = tools.preflight(userId, session, toolResult == null ? null : toolResult.draft(),
                 measurements.preflight::record);
@@ -279,8 +309,13 @@ public class DefaultAgentChatService implements AgentChatService {
         aiReply.setData(assistant);
         // 仅模型显式请求或实际接受的结构化动作推进相应业务。
         boolean directReply = !updateNotebook && AgentMessageTypeConstants.TEXT.equals(assistant.getMessageType());
-        Object assistantPayload = directReply ? Map.of("directReply", true)
-                : toolProposal != null ? toolProposal : assistant.getPayload();
+        Object assistantPayload = toolProposal != null ? toolProposal : assistant.getPayload();
+        if (directReply) {
+            var simpleReply = new LinkedHashMap<String, Object>();
+            simpleReply.put("directReply", true);
+            if (userMessage.getId() != null) simpleReply.put("replyToMessageId", userMessage.getId());
+            assistantPayload = simpleReply;
+        }
         streamingControl.throwIfCancelled();
         AgentMessageDO assistantMessage = saveMessage(
                 request.getSessionId(),
@@ -307,7 +342,7 @@ public class DefaultAgentChatService implements AgentChatService {
         WritingNotebook latest = writingPlans.snapshot(writingPlans.requireOwnedSession(session.getId(), userId));
         measurements.turnLatencyMs = elapsedMillis(measurements.startedAtNanos);
         logChatStreamTelemetry(session.getId(), aiReply, assistant, streamSummary, measurements);
-        return new ChatExecutionResult(aiReply, assistantMessage, finalizedScene, latest, streamSummary, directReply);
+        return new ChatExecutionResult(aiReply, userMessage, assistantMessage, finalizedScene, latest, streamSummary, directReply);
     }
 
     private AgentMessageDO saveMessage(Integer sessionId,
@@ -564,7 +599,16 @@ public class DefaultAgentChatService implements AgentChatService {
     private Map<String, Object> donePayload(AgentChatRequest request, ChatExecutionResult result) {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("sessionId", request.getSessionId());
-        if (result.directReply() || requiresCompletionMessagePayload(result.assistantMessage())
+        if (result.assistantMessage().getId() != null) payload.put("assistantMessageId", result.assistantMessage().getId());
+        if (result.userMessage().getRole() == AgentMessageRole.USER && result.userMessage().getId() != null) {
+            payload.put("userMessageId", result.userMessage().getId());
+        }
+        if (request.getReplaceMessageId() != null) {
+            payload.put("replacedMessageId", request.getReplaceMessageId());
+            payload.put("replacedReplyId", request.getExpectedReplyId());
+            payload.put("userMessage", PublicChatMessages.toResponse(result.userMessage()));
+        }
+        if (request.getReplaceMessageId() != null || result.directReply() || requiresCompletionMessagePayload(result.assistantMessage())
                 || result.streamSummary().previewMismatch()) {
             payload.put("finalMessage", PublicChatMessages.toResponse(result.assistantMessage()));
         }
@@ -943,6 +987,7 @@ public class DefaultAgentChatService implements AgentChatService {
     }
 
     private record ChatExecutionResult(AiInvocationResult<AgentAssistantMessage> aiReply,
+                                       AgentMessageDO userMessage,
                                        AgentMessageDO assistantMessage,
                                        SceneDecision sceneDecision,
                                        WritingNotebook writingNotebook,
