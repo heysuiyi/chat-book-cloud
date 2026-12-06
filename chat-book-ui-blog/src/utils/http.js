@@ -1,5 +1,6 @@
 import axios from 'axios';
 import router from "@/router/index.js";
+import { loginLocation } from '@/router/login-return.js';
 import { notify } from '@/utils/feedback.js';
 import { API_CONFIG } from "@/config/index.js";
 import { HTTP_STATUS } from "@/constants/index.js";
@@ -141,9 +142,12 @@ function isRefreshRequest(config) {
 
 function redirectToLogin() {
     clearTokens();
-    if (router.currentRoute.value.name !== 'Login') {
-        router.push({ name: 'Login' });
-    }
+    openLogin();
+}
+
+function openLogin() {
+    const currentRoute = router.currentRoute.value;
+    if (currentRoute.name !== 'Login') router.push(loginLocation(currentRoute));
 }
 
 async function tryRefreshAndRetry(originalRequest) {
@@ -240,7 +244,7 @@ export function checkLogin() {
     const token = getAccessToken();
     if (!token) {
         notify.warning('请先登录');
-        router.push('/login');
+        openLogin();
         return false;
     }
     return true;

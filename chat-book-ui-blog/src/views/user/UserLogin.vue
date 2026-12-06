@@ -188,11 +188,21 @@ import { UiIcon, UiTooltip } from '@/components/ui/primitives.js';
 import { ref, onMounted } from 'vue';
 import { User, Lock, Mail as Message } from '@/components/ui/icons.js';
 import { notify } from '@/utils/feedback.js';
+import { setTokens } from '@/utils/token.js';
+import { useRoute, useRouter } from 'vue-router';
+import { rememberOAuthReturn, resolveLoginReturn, takeOAuthReturn } from '@/router/login-return.js';
 import { useLoginLogic } from "./Login/_hooks/useLoginLogic.js";
 import { oauthLogin } from "@/views/user/_domain/user.js";
 
+const route = useRoute();
 const router = useRouter();
 const isSignUpPanelActive = ref(false);
+
+async function completeLogin(tokens, message = '登录成功', next = route.query.next) {
+    setTokens(tokens);
+    notify.success(message);
+    await router.replace(resolveLoginReturn(router, next));
+}
 
 const {
   signupForm,
@@ -206,30 +216,36 @@ const {
   getCode,
   getEmailCode,
   toggleEmailSignIn
-} = useLoginLogic();
+} = useLoginLogic(completeLogin);
 
 function togglePanel(isSignUp) {
     isSignUpPanelActive.value = isSignUp;
 }
 
-const handleGoogleLogin = () => oauthLogin('google');
+function handleGoogleLogin() {
+    rememberOAuthReturn(resolveLoginReturn(router, route.query.next));
+    oauthLogin('google');
+}
+
 const handleGithubLogin = () => oauthLogin('github');
 
-// Handle OAuth callback - check for token in URL
-import { setTokens } from '@/utils/token.js';
-import {useRouter} from "vue-router";
-onMounted(() => {
-    const urlParams = new URLSearchParams(window.location.search);
-    const accessToken = urlParams.get('accessToken');
-    const refreshToken = urlParams.get('refreshToken');
-    const error = urlParams.get('error');
+onMounted(async () => {
+    const { accessToken, refreshToken, error, next } = route.query;
+    const oauthReturn = takeOAuthReturn();
+    if (!accessToken && !refreshToken && !error) return;
 
-    if (accessToken && refreshToken) {
-        setTokens({ accessToken, refreshToken });
-        window.location.href = '/';
-    } else if (error) {
-        console.error('OAuth login failed:', error);
-        notify.error('第三方登录失败: ' + error);
+    const destination = oauthReturn ?? next;
+    if (!error && typeof accessToken === 'string' && accessToken.trim()
+        && typeof refreshToken === 'string' && refreshToken.trim()) {
+        await completeLogin({ accessToken, refreshToken }, '登录成功', destination);
+        return;
     }
+
+    const retryDestination = resolveLoginReturn(router, destination);
+    await router.replace({
+        name: 'Login',
+        query: retryDestination === '/' ? {} : { next: retryDestination }
+    });
+    notify.error('第三方登录失败，请重试或使用邮箱登录');
 });
 </script>

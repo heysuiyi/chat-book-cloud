@@ -1,4 +1,5 @@
 import { createWebHistory, createRouter } from 'vue-router';
+import { loginLocation } from './login-return.js';
 
 const articleBrowserMeta = { articleBrowser: true, section: 'articles' };
 const creativeMeta = { requiresAuth: true, section: 'create' };
@@ -221,14 +222,12 @@ const router = createRouter({
 });
 
 // Route Guard
-router.beforeEach((to, from, next) => {
+router.beforeEach((to) => {
     const token = localStorage.getItem('token');
     const requiresAuth = to.matched.some(record => record.meta.requiresAuth);
 
     if (requiresAuth && !token) {
-        next({ name: 'Login' });
-    } else {
-        next();
+        return loginLocation(to);
     }
 });
 

@@ -1,9 +1,8 @@
 import { ref, reactive } from 'vue';
 import { notify } from '@/utils/feedback.js';
 import { captcha, login, signUp, loginByEmailCode } from "@/views/user/_domain/user.js";
-import { setTokens } from "@/utils/token.js";
 
-export function useLoginLogic() {
+export function useLoginLogic(completeLogin) {
   const signupForm = reactive({
     username: '',
     email: '',
@@ -41,9 +40,7 @@ export function useLoginLogic() {
     }
     try {
       const data = await signUp(signupForm);
-      setTokens(data);
-      notify.success('注册成功');
-      window.location.href = '/';
+      await completeLogin(data, '注册成功');
       return true;
     } catch (e) {
       console.error(e);
@@ -54,9 +51,7 @@ export function useLoginLogic() {
   const handleSignIn = async () => {
     try {
       const data = await login(signInForm);
-      setTokens(data);
-      notify.success('登录成功');
-      window.location.href = '/';
+      await completeLogin(data);
       return true;
     } catch (e) {
       console.error(e);
@@ -74,9 +69,7 @@ export function useLoginLogic() {
         email: signInForm.email,
         captcha: signInForm.captcha
       });
-      setTokens(data);
-      notify.success('登录成功');
-      window.location.href = '/';
+      await completeLogin(data);
       return true;
     } catch (e) {
       console.error(e);
