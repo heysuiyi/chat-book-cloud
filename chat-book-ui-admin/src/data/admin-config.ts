@@ -2,28 +2,33 @@ import type { NavGroup, ServiceReadiness } from "@/types/admin";
 
 export const adminNavigation: NavGroup[] = [
   {
-    title: "内容与社区",
+    title: "内容管理",
     items: [
-      { href: "/articles/review", label: "审核文章", description: "处理待审投稿" },
-      { href: "/articles/content", label: "查找文章", description: "处理文章状态" },
-      { href: "/interactions", label: "巡查评论", description: "查看和处置评论" },
-      { href: "/tags", label: "标签管理", description: "整理平台标签和作者标签" },
+      { href: "/articles/review", label: "投稿审核", description: "预览、通过或驳回待审投稿" },
+      { href: "/articles/content", label: "文章管理", description: "查询文章、处理发布与下架状态及申诉" },
+      { href: "/interactions", label: "评论管理", description: "查询、屏蔽、恢复和删除评论" },
+      { href: "/tags", label: "标签管理", description: "维护平台标签和作者标签映射" },
     ],
   },
   {
-    title: "账号与记录",
+    title: "账号与审计",
     items: [
-      { href: "/users", label: "查找账号", description: "查看和调整账号" },
-      { href: "/users/audit", label: "操作记录", description: "追溯管理员操作" },
+      { href: "/users", label: "账号管理", description: "查询账号、调整角色、禁用或恢复账号" },
+      { href: "/users/audit", label: "账号操作日志", description: "查询角色调整、禁用和恢复的操作记录" },
     ],
   },
   {
-    title: "设置",
+    title: "AI 模型",
+    items: [
+      { href: "/agent-models", label: "模型配置", description: "配置厂商、渠道、路由和任务默认模型" },
+      { href: "/model-usage", label: "模型用量", description: "按模型和渠道查看 Token 与缓存用量" },
+    ],
+  },
+  {
+    title: "系统",
     items: [
       { href: "/theme", label: "界面主题", description: "切换管理端外观" },
-      { href: "/agent-models", label: "模型管理", description: "管理厂商、渠道、模型和任务默认项" },
-      { href: "/model-usage", label: "模型用量", description: "按模型和渠道查看 Token 与缓存用量" },
-      { href: "/system", label: "系统接入", description: "查看服务接入情况" },
+      { href: "/system", label: "服务与接口", description: "查阅服务职责、已接入的接口和待完善项" },
     ],
   },
 ];

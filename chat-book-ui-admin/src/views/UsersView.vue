@@ -6,7 +6,7 @@
           <h2>筛选账号</h2>
         </div>
         <div class="inline-actions">
-          <RouterLink class="panel-action-button" to="/users/audit">查看操作审计</RouterLink>
+          <RouterLink class="panel-action-button" to="/users/audit">账号操作日志</RouterLink>
         </div>
       </div>
       <form class="workspace-filter-form" role="search" aria-label="筛选账号" @submit.prevent="applyFilters">

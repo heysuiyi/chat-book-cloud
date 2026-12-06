@@ -7,7 +7,7 @@
 | 用户端 | [全局样式](../chat-book-ui-blog/src/styles/index.css)、[基础样式](../chat-book-ui-blog/src/styles/base.css)、[变量](../chat-book-ui-blog/src/styles/variables.css)、[站点主题](../chat-book-ui-blog/src/styles/themes/site) | [BlogLayout](../chat-book-ui-blog/src/layouts/BlogLayout.vue)、[WorkspaceNavigation](../chat-book-ui-blog/src/layouts/WorkspaceNavigation.vue) |
 | 管理后台 | [全局样式](../chat-book-ui-admin/src/styles/index.css)、[主题变量和预设](../chat-book-ui-admin/src/theme/styles/index.css)、[工作台样式](../chat-book-ui-admin/src/styles/workspace.css) | [AdminLayout](../chat-book-ui-admin/src/layouts/AdminLayout.vue)、[AdminSidebar](../chat-book-ui-admin/src/layouts/AdminSidebar.vue)、[导航配置](../chat-book-ui-admin/src/data/admin-config.ts) |
 
-应用框架放在 `src/layouts`。布局管理页头、导航和路由内容的边界，页面管理各自的业务内容。管理端导航分组和路径在导航配置维护，侧栏负责移动菜单的开关和焦点。
+应用框架放在 `src/layouts`。布局管理页头、导航和路由内容的边界，页面管理各自的业务内容。管理端按内容管理、账号与审计、AI 模型和系统分组。侧栏与页头共用导航配置中的菜单名称和路径，侧栏负责移动菜单的开关和焦点。
 
 每个路由界面保留一个主要内容区域。工作台的主要内容由布局提供，独立登录页自行提供。工作台首个键盘焦点是「跳到主要内容」，激活后直接聚焦内容区域，保留当前路由的筛选参数和锚点。后台窄屏菜单打开时，可以用 Escape 收起并返回菜单按钮。
 
@@ -32,7 +32,7 @@
 
 用户端首页、文章分类及全站搜索弹窗共用[文章搜索表单](../chat-book-ui-blog/src/components/common/ArticleSearchForm.vue)。组件统一输入长度、焦点样式和关键词首尾空白处理。页面负责应用路由条件，弹窗打开时优先聚焦搜索框，关闭后焦点回到当前布局中可见的搜索按钮或「更多」菜单。主导航通过 `aria-current="location"` 标识所在分区。
 
-[评论巡查](../chat-book-ui-admin/src/views/InteractionsView.vue)将评论正文与作者、时间和来源放在一起，状态和处理动作相邻。[模型路由总览](../chat-book-ui-admin/src/views/model-directory/ModelRouteOverview.vue)每行对照一个对外模型、默认任务和上游渠道。窄屏按同一顺序堆叠，并显示各组标签。总览沿用模型目录的可用性判定。
+[评论管理](../chat-book-ui-admin/src/views/InteractionsView.vue)将评论正文与作者、时间和来源放在一起，状态和处理动作相邻。[模型路由总览](../chat-book-ui-admin/src/views/model-directory/ModelRouteOverview.vue)每行对照一个对外模型、默认任务和上游渠道。窄屏按同一顺序堆叠，并显示各组标签。总览沿用模型目录的可用性判定。
 
 用户端的[基础组件](../chat-book-ui-blog/src/components/ui)提供按钮、输入、弹层等原语。管理端的[共享组件](../chat-book-ui-admin/src/components/shared)提供分页、确认框和请求状态。复用时统一语义和交互，保留页面自身的文案、业务状态和事件处理。只有单一页面引用的业务组件与页面放在一起。
 
@@ -50,7 +50,7 @@
 
 后台内容、用户、审计日志、评论、审核队列、模型目录及模型用量的首屏状态使用 [RequestStatePanel](../chat-book-ui-admin/src/components/shared/RequestStatePanel.vue)。加载和失败沿用上述 `state` 与 `retry` 约定，另外可传入 `description` 补充错误原因或筛选建议。保留上次结果的页面在刷新失败时显示行内提示。
 
-[后台工作台](../chat-book-ui-admin/src/views/DashboardView.vue)直接显示模型总数、已启用模型数和配置可用模型数。启用数读取模型目录的开关状态，配置可用数沿用[模型管理的可用性判定](../chat-book-ui-admin/src/views/model-directory/model-directory.ts)，包括厂商、首选渠道和绑定验证。渠道明细和配置在「模型管理」查看。
+[后台工作台](../chat-book-ui-admin/src/views/DashboardView.vue)直接显示模型总数、已启用模型数和配置可用模型数。启用数读取模型目录的开关状态，配置可用数沿用[模型配置的可用性判定](../chat-book-ui-admin/src/views/model-directory/model-directory.ts)，包括厂商、首选渠道和绑定验证。渠道明细和配置在「模型配置」查看。
 
 工作台的 Token 用量按北京时间聚合同一 Redis 调度域中完成的模型调用，展示厂商回传的输入与输出 Token，并单独显示有用量回传的调用数。每日计数保留 32 天，统计起点是首次采集到的模型调用。Agent 资源区显示响应请求的单个 Agent 实例，包括进程 CPU、JVM 堆内存、模型并发和队列容量。
 

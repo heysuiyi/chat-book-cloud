@@ -38,7 +38,7 @@
         <div class="dashboard-panel-heading">
           <h2 id="dashboard-resource-summary">AI 资源</h2>
           <RouterLink class="inline-link" to="/agent-models"
-            >进入模型管理 <span aria-hidden="true">→</span></RouterLink
+            >模型配置 <span aria-hidden="true">→</span></RouterLink
           >
         </div>
         <p v-if="modelFailed" class="form-message error" role="alert">暂时无法读取模型统计。</p>
@@ -98,7 +98,7 @@
         <div class="dashboard-panel-heading">
           <h2 id="dashboard-review">待审核</h2>
           <RouterLink class="inline-link" to="/articles/review"
-            >进入审核 <span aria-hidden="true">→</span></RouterLink
+            >投稿审核 <span aria-hidden="true">→</span></RouterLink
           >
         </div>
         <p v-if="errors.queue" class="form-message error" role="alert">暂时无法读取待审文章。</p>
@@ -156,7 +156,7 @@
         <div class="dashboard-panel-heading">
           <h2 id="dashboard-audit">最近的账号操作</h2>
           <RouterLink class="inline-link" to="/users/audit"
-            >查看全部记录 <span aria-hidden="true">→</span></RouterLink
+            >账号操作日志 <span aria-hidden="true">→</span></RouterLink
           >
         </div>
         <p v-if="errors.audit" class="form-message error" role="alert">暂时无法读取账号操作。</p>
@@ -301,7 +301,7 @@ const commentTotal = computed(() => commentRows.value.reduce((total, row) => tot
 const distributions = computed(() => [
   {
     label: "文章",
-    linkLabel: "查找文章",
+    linkLabel: "文章管理",
     to: "/articles/content",
     rows: articleRows.value,
     total: articleTotal.value,
@@ -309,7 +309,7 @@ const distributions = computed(() => [
   },
   {
     label: "评论",
-    linkLabel: "巡查评论",
+    linkLabel: "评论管理",
     to: "/interactions",
     rows: commentRows.value,
     total: commentTotal.value,
