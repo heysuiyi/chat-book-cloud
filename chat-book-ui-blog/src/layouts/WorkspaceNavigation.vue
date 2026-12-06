@@ -110,20 +110,16 @@
         </aside>
 
         <UiOverlay v-model="searchOpen" title="搜索文章" width="min(440px, calc(100vw - 32px))">
-            <form class="workspace-search" role="search" @submit.prevent="search">
-                <UiInput v-model="keyword" maxlength="100" aria-label="文章关键词" placeholder="输入关键词" autofocus />
-                <UiButton type="primary" native-type="submit">搜索</UiButton>
-            </form>
+            <ArticleSearchForm v-model="keyword" label="全站文章搜索" autofocus @search="search" />
         </UiOverlay>
     </div>
 </template>
 
 <script setup>
 import AccountAvatar from '@/components/common/AccountAvatar.vue';
-import UiButton from '@/components/ui/UiButton.vue';
+import ArticleSearchForm from '@/components/common/ArticleSearchForm.vue';
 import UiDropdown from '@/components/ui/UiDropdown.vue';
 import UiDropdownItem from '@/components/ui/UiDropdownItem.vue';
-import UiInput from '@/components/ui/UiInput.vue';
 import UiOverlay from '@/components/ui/UiOverlay.vue';
 import { UiIcon } from '@/components/ui/primitives.js';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
@@ -271,8 +267,7 @@ function openSearch() {
     searchOpen.value = true;
 }
 
-function search() {
-    const value = keyword.value.trim();
+function search(value) {
     if (!value) return;
     searchOpen.value = false;
     router.push({ name: 'Home', query: { q: value } });
@@ -442,7 +437,6 @@ async function accountAction(command) {
     --section-icon-color: var(--color-primary-active);
     background: color-mix(in srgb, var(--color-primary) 17%, var(--bg-color-white));
 }
-.workspace-search { display: flex; gap: 8px; }
 .workspace-backdrop { display: none; }
 
 .workspace-navigation :is(a, button):focus-visible { outline: 2px solid var(--color-primary); outline-offset: -2px; }

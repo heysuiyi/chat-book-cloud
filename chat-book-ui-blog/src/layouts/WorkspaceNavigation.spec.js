@@ -93,3 +93,30 @@ it('moves search and account controls into the mobile menu when the viewport nar
     expect(wrapper.get('.workspace-rail').find(search).exists()).toBe(true);
     expect(utilityArea.find(search).exists()).toBe(false);
 });
+
+it('opens the shared article search and submits a trimmed keyword to the home route', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+    const router = createNavigationRouter();
+    await router.push({ name: 'Profile' });
+    const wrapper = mount(WorkspaceNavigation, {
+        global: {
+            plugins: [router],
+            stubs: { UiOverlay: { props: ['modelValue'], template: '<div v-if="modelValue"><slot /></div>' } }
+        }
+    });
+
+    await wrapper.get('[aria-label="全站搜索"]').trigger('click');
+    const form = wrapper.get('form[aria-label="全站文章搜索"]');
+    const input = form.get('input[type="search"]');
+    expect(input.attributes('autofocus')).toBeDefined();
+    await input.setValue('  ');
+    await form.trigger('submit');
+    expect(router.currentRoute.value.name).toBe('Profile');
+    expect(wrapper.find('form[aria-label="全站文章搜索"]').exists()).toBe(true);
+
+    await input.setValue('  Redis  ');
+    await form.trigger('submit');
+    await flushPromises();
+    expect(router.currentRoute.value).toMatchObject({ name: 'Home', query: { q: 'Redis' } });
+    expect(wrapper.find('form[aria-label="全站文章搜索"]').exists()).toBe(false);
+});

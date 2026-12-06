@@ -6,7 +6,8 @@
 
                 <template v-if="filters.valid && !isFavorites">
                     <div class="browse-search-area">
-                        <ArticleSearchBar v-model="searchInput" class="browse-search"
+                        <ArticleSearchForm v-model="searchInput" class="browse-search"
+                            :label="board ? '搜索此分类' : '搜索文章'"
                             :placeholder="board ? '搜索此分类' : '搜索文章'" @search="submitSearch" />
                     </div>
 
@@ -59,7 +60,7 @@ import UiRequestState from '@/components/ui/UiRequestState.vue';
 import { CATEGORY_ENUM, CATEGORY_NAMES, CONTENT_TYPE_ENUM } from '@/constants';
 import { articleBoards } from '@/views/article/_domain/boards.js';
 import ArticleListCard from '@/views/article/components/ArticleListCard.vue';
-import ArticleSearchBar from './components/ArticleSearchBar.vue';
+import ArticleSearchForm from '@/components/common/ArticleSearchForm.vue';
 import ArticleTagFilter from './components/ArticleTagFilter.vue';
 import { articlePageSize, useHomeLogic } from './_hooks/useHomeLogic.js';
 import { useHomeRecommendationTracking } from './_hooks/useHomeRecommendationTracking.js';
@@ -143,13 +144,13 @@ function changeSort(sort) {
     router.push(currentLocation({ ...route.query, sort: sort === defaultHomeSort ? undefined : sort, page: undefined }));
 }
 
-function submitSearch() {
-    router.push(currentLocation({ ...route.query, q: searchInput.value.trim() || undefined, sort: undefined, page: undefined }));
+function submitSearch(value) {
+    router.push(currentLocation({ ...route.query, q: value || undefined, sort: undefined, page: undefined }));
 }
 
 function clearSearch() {
     searchInput.value = '';
-    submitSearch();
+    submitSearch('');
 }
 </script>
 

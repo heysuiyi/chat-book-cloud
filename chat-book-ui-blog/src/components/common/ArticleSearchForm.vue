@@ -1,8 +1,8 @@
 <template>
-    <form class="article-search c-search-shell" role="search" @submit.prevent="$emit('search')">
+    <form class="article-search c-search-shell" role="search" :aria-label="label" @submit.prevent="$emit('search', keyword.trim())">
         <UiIcon aria-hidden="true"><Search /></UiIcon>
         <input v-model="keyword" class="c-search-shell__input" type="search" maxlength="100"
-            aria-label="搜索文章" :placeholder="placeholder" />
+            :aria-label="label" :placeholder="placeholder" :autofocus="autofocus" />
         <button class="c-search-shell__button" type="submit">搜索</button>
     </form>
 </template>
@@ -11,7 +11,11 @@
 import { UiIcon } from '@/components/ui/primitives.js';
 import { Search } from '@/components/ui/icons.js';
 
-defineProps({ placeholder: { type: String, default: '搜索文章' } });
+defineProps({
+    label: { type: String, default: '搜索文章' },
+    placeholder: { type: String, default: '搜索文章' },
+    autofocus: Boolean
+});
 defineEmits(['search']);
 const keyword = defineModel({ type: String, required: true });
 </script>
@@ -22,7 +26,7 @@ const keyword = defineModel({ type: String, required: true });
     --search-shell-radius: 12px;
     --search-shell-border: transparent;
     --search-shell-hover-border: transparent;
-    --search-shell-focus-border: transparent;
+    --search-shell-focus-border: var(--color-primary);
     --search-shell-bg: color-mix(in srgb, var(--text-color-primary) 6%, var(--workspace-content-surface, var(--bg-color-base)));
     --search-shell-focus-bg: var(--bg-color-white);
     --search-shell-input-padding: 0 10px;
@@ -50,11 +54,11 @@ const keyword = defineModel({ type: String, required: true });
 
 .article-search button {
     flex-shrink: 0;
-    border-radius: 8px;
+    border-radius: var(--border-radius-base);
 }
 
 .article-search button:focus-visible {
-    outline: 2px solid var(--color-primary);
+    outline: var(--focus-ring-width) solid var(--color-primary);
     outline-offset: -2px;
 }
 </style>
