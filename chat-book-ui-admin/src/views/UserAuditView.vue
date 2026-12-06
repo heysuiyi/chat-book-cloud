@@ -107,6 +107,7 @@
         </div>
 
         <PaginationControls
+          label="操作日志分页"
           :page="logPage.pageNo"
           :total="logPage.total"
           :total-pages="logPage.totalPages"

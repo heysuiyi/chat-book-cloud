@@ -1,29 +1,28 @@
 <template>
     <div class="workspace-page">
         <h1 class="activity-title">通知</h1>
-        <p v-if="loading" class="activity-state" role="status">正在加载通知…</p>
+        <UiRequestState v-if="loading" state="loading" message="正在加载通知…" />
         <template v-else>
-            <div v-if="failed" class="activity-state" role="alert">
-                <span>{{ messages.length ? '部分通知加载失败' : '通知加载失败' }}</span>
-                <button class="activity-action" type="button" @click="loadNotifications">重试</button>
-            </div>
+            <UiRequestState v-if="failed" state="error" :message="messages.length ? '部分通知加载失败' : '通知加载失败'"
+                @retry="loadNotifications" />
             <ul v-if="messages.length" class="activity-list" aria-label="通知列表">
                 <MessageCard v-for="message in messages" :key="message.id + ':' + message.actionType"
                     :message="message" />
             </ul>
-            <p v-else-if="!failed" class="activity-state">暂无通知</p>
+            <UiRequestState v-else-if="!failed" message="暂无通知" />
         </template>
     </div>
 </template>
 
 <script setup>
 import { onMounted, ref } from 'vue';
+import UiRequestState from '@/components/ui/UiRequestState.vue';
 import { getNotifications } from '@/views/article/_domain/interaction.js';
 import { getFollowNotifications } from '@/views/user/_domain/user.js';
 import MessageCard from './components/MessageCard.vue';
 
 const messages = ref([]);
-const loading = ref(false);
+const loading = ref(true);
 const failed = ref(false);
 
 async function loadNotifications() {

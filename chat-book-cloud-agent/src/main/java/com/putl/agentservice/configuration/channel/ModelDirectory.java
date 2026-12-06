@@ -33,8 +33,12 @@ public record ModelDirectory(State state, List<Provider> providers, List<Channel
     public record Route(Provider provider, Channel channel, Model model, Binding binding) {
         public ModelCatalogService.Model publicModel() {
             var metadata = binding.metadata();
+            Integer contextWindow = metadata.contextWindowTokens();
+            if (contextWindow == null) {
+                contextWindow = ModelCatalogService.publishedContextWindow(provider.adapterCode(), binding.upstreamModelId());
+            }
             return new ModelCatalogService.Model(model.modelKey(), model.displayName(),
-                    metadata.efforts(), metadata.thinkingMode(), metadata.maxOutputTokens());
+                    metadata.efforts(), metadata.thinkingMode(), metadata.maxOutputTokens(), contextWindow);
         }
     }
 

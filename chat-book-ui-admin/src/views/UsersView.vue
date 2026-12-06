@@ -123,6 +123,7 @@
           </div>
 
           <PaginationControls
+            label="用户列表分页"
             :page="userPage.pageNo"
             :total="userPage.total"
             :total-pages="userPage.totalPages"
@@ -140,47 +141,44 @@
     />
     <p v-else class="meta-line" role="status">正在读取账号…</p>
 
-    <div v-if="roleDialog" class="dialog-backdrop" role="presentation">
-      <section class="dialog-panel" role="dialog" aria-modal="true">
-        <div class="panel-header">
-          <div>
-            <h3>调整用户角色</h3>
-          </div>
-          <span class="pill pill-neutral">UID {{ roleDialog.user.userId }}</span>
+    <AdminFormDialog v-if="roleDialog" title="调整用户角色" :busy="submitting" @close="closeRoleDialog">
+      <template #header-actions>
+        <span class="pill pill-neutral">UID {{ roleDialog.user.userId }}</span>
+      </template>
+      <div class="dialog-form">
+        <p style="margin-bottom: 1rem;">
+          将用户 <strong>{{ roleDialog.user.username }}</strong> 的角色从
+          <strong>{{ roleDialog.user.role === "admin" ? "管理员" : "普通用户" }}</strong>
+          变更为：
+        </p>
+        <label class="field">
+          <span>目标角色</span>
+          <select v-model="roleDialog.targetRole" :disabled="submitting">
+            <option value="USER">普通用户</option>
+            <option value="ADMIN">管理员</option>
+          </select>
+        </label>
+        <p v-if="errorMessage" class="form-message error" role="alert">{{ errorMessage }}</p>
+        <div class="dialog-actions">
+          <button class="panel-action-button" :disabled="submitting" type="button" @click="closeRoleDialog">取消</button>
+          <button
+            class="panel-action-button primary"
+            :disabled="submitting || roleDialog.targetRole === (roleDialog.user.role === 'admin' ? 'ADMIN' : 'USER')"
+            type="button"
+            @click="handleRoleSubmit"
+          >
+            {{ submitting ? "提交中..." : "确认调整" }}
+          </button>
         </div>
-        <div class="dialog-form">
-          <p style="margin-bottom: 1rem;">
-            将用户 <strong>{{ roleDialog.user.username }}</strong> 的角色从
-            <strong>{{ roleDialog.user.role === "admin" ? "管理员" : "普通用户" }}</strong>
-            变更为：
-          </p>
-          <label class="field">
-            <span>目标角色</span>
-            <select v-model="roleDialog.targetRole">
-              <option value="USER">普通用户</option>
-              <option value="ADMIN">管理员</option>
-            </select>
-          </label>
-          <div class="dialog-actions">
-            <button class="panel-action-button" :disabled="submitting" type="button" @click="closeRoleDialog">取消</button>
-            <button
-              class="panel-action-button primary"
-              :disabled="submitting || roleDialog.targetRole === (roleDialog.user.role === 'admin' ? 'ADMIN' : 'USER')"
-              type="button"
-              @click="handleRoleSubmit"
-            >
-              {{ submitting ? "提交中..." : "确认调整" }}
-            </button>
-          </div>
-        </div>
-      </section>
-    </div>
+      </div>
+    </AdminFormDialog>
   </section>
 </template>
 
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
+import AdminFormDialog from "@/components/shared/AdminFormDialog.vue";
 import PaginationControls from "@/components/shared/PaginationControls.vue";
 import { confirmAction } from "@/composables/useConfirmDialog";
 import RequestStatePanel from "@/components/shared/RequestStatePanel.vue";

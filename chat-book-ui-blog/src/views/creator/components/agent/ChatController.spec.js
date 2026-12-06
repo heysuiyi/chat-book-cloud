@@ -99,6 +99,7 @@ describe('ChatController', () => {
         mockStore.creatingSession = false;
         mockStore.interruptingChat = false;
         mockStore.chatPreviewSettled = false;
+        mockStore.contextUsage = null;
         mockStore.latestUserEditableMessage = '';
         mockStore.visibleMessages = [];
         mockStore.messageDraft = '';
@@ -112,6 +113,21 @@ describe('ChatController', () => {
 
         expect(wrapper.get('.chat-toolbar h1').text()).toBe('城市骑行记录');
         expect(wrapper.get('.chat-toolbar').text()).not.toContain('讨论共创');
+    });
+
+    it('displays the latest model input and context capacity next to the model picker', async () => {
+        const wrapper = mount(ChatController);
+        const tooltip = wrapper.get('.composer-end [role="tooltip"]');
+        expect(tooltip.text()).toContain('完成一轮回复后显示用量');
+        mockStore.contextUsage = { inputTokens: 84_000, windowTokens: 475_000, model: 'fixture-model' };
+        await wrapper.vm.$nextTick();
+        expect(tooltip.text()).toContain('18% 已用（剩余 82%）');
+        expect(tooltip.text()).toContain('84,000 / 475,000 tokens');
+        expect(tooltip.text()).toContain('fixture-model');
+        mockStore.contextUsage = { inputTokens: 200, windowTokens: null };
+        await wrapper.vm.$nextTick();
+        expect(tooltip.text()).toContain('已用 200 tokens · 上限未知');
+        expect(wrapper.find('.context-ring-fill').exists()).toBe(false);
     });
 
     it.each(['CHAT', 'WRITING'])('removes the fixed plan and generation shortcuts in %s mode', (mode) => {

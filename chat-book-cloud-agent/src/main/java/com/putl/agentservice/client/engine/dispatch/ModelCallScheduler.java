@@ -61,7 +61,7 @@ public class ModelCallScheduler implements AutoCloseable {
         if (candidates.isEmpty()) throw new ModelDispatchException(MODEL_ROUTE_UNAVAILABLE);
         if (!automatic && candidates.size() != 1) throw new IllegalArgumentException("固定模型只能有一个候选");
         var call = new WaitingCall<>(List.copyOf(candidates), automatic ? null : candidates.get(0).providerId(),
-                owner, deadline, control.remoteCancellationKey());
+                owner, deadline, control);
         try (var registration = control.subscribeCancellation(() -> cancel(call))) {
             Admission<T> granted = awaitAdmission(call, control);
             return executeGranted(call, granted, control);
@@ -264,19 +264,20 @@ public class ModelCallScheduler implements AutoCloseable {
         private final List<Candidate<T>> candidates;
         private final String fixedProvider;
         private final String owner;
-        private final InvocationCancellation cancellation = new InvocationCancellation();
+        private final InvocationCancellation cancellation;
         private final CompletableFuture<Admission<T>> admission = new CompletableFuture<>();
         private final long deadlineNanos;
         private final String cancellationKey;
         private volatile boolean permitLost;
 
         private WaitingCall(List<Candidate<T>> candidates, String fixedProvider, String owner,
-                            long deadlineNanos, String cancellationKey) {
+                            long deadlineNanos, StreamingControl control) {
             this.candidates = candidates;
             this.fixedProvider = fixedProvider;
             this.owner = owner;
             this.deadlineNanos = deadlineNanos;
-            this.cancellationKey = cancellationKey;
+            this.cancellationKey = control.remoteCancellationKey();
+            this.cancellation = new InvocationCancellation(control);
         }
 
         private void losePermit() {

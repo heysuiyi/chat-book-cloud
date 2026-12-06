@@ -8,7 +8,7 @@ const routes = [
     {
         path: '/',
         name: 'app-root',
-        component: () => import('@/layout/AppLayout.vue'),
+        component: () => import('@/layouts/BlogLayout.vue'),
         children: [
             // ----- Common Layout Routes -----
             {

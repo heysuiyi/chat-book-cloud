@@ -34,8 +34,10 @@
                         :aria-label="msg.role === 'assistant' ? 'AI 助手' : msg.role === 'user' ? '你的消息' : undefined"
                     >
                         <div class="msg-bubble">
-                            <p v-if="msg.streaming && !msg.content" class="streaming-hint" role="status">
-                                <span class="typing-dot"></span> 正在思考...
+                            <AgentMessageActivity v-if="msg.activity" :activity="msg.activity" :streaming="msg.streaming"
+                                :actionable-approval-id="toolProposal?.approvalId" @open-approval="focusToolApproval" />
+                            <p v-if="msg.streaming && !msg.content" v-show="!msg.activity" class="streaming-hint" role="status">
+                                <span class="typing-dot"></span> 正在准备回复...
                             </p>
                             <StreamingMessageRenderer
                                 v-else-if="msg.role === 'assistant' && msg.messageType === 'text'"
@@ -116,7 +118,12 @@
                                 </template>
                             </UiDropdown>
                         </template>
-                        <template #trailing><ModelPicker /></template>
+                        <template #trailing>
+                            <div class="composer-model-controls">
+                                <ContextUsageIndicator :usage="store.contextUsage" />
+                                <ModelPicker />
+                            </div>
+                        </template>
                         <template v-if="store.chatting || store.generatingDraft" #send-button>
                             <UiButton
                                 class="composer-action interrupt-btn"
@@ -148,8 +155,10 @@ import { buildRichTextHtml } from '@/components/common/rich-text/content-pipelin
 import RichTextViewer from '@/components/common/rich-text/RichTextViewer.vue';
 import MessageComposer from '@/components/common/MessageComposer.vue';
 import ModelPicker from '@/views/creator/components/agent/ModelPicker.vue';
+import ContextUsageIndicator from '@/views/creator/components/agent/ContextUsageIndicator.vue';
 import InteractiveFormCard from '@/views/creator/components/agent/InteractiveFormCard.vue';
 import ToolApprovalPanel from '@/views/creator/components/agent/ToolApprovalPanel.vue';
+import AgentMessageActivity from '@/views/creator/components/agent/AgentMessageActivity.vue';
 import StreamingMessageRenderer from '@/views/creator/components/agent/StreamingMessageRenderer.vue';
 import Check from '@lucide/vue/dist/esm/icons/check.mjs';
 import Copy from '@lucide/vue/dist/esm/icons/copy.mjs';
@@ -195,8 +204,13 @@ const toolProposal = computed(() => {
     if (latest?.role !== 'assistant' || latest.streaming || latest.messageType !== AGENT_MESSAGE_TYPE.TOOL_APPROVAL) return null;
     const proposal = latest.payload;
     if (!proposal?.tool || !proposal.title || proposal.sessionId !== store.sessionId || !proposal.approvalId) return null;
+    const step = latest.activity?.items?.find(item => item.approvalId === proposal.approvalId);
+    if (step && ['completed', 'rejected'].includes(step.status)) return null;
     return proposal;
 });
+const focusToolApproval = (approvalId) => {
+    if (toolProposal.value?.approvalId === approvalId) toolApprovalPanel.value?.focus?.();
+};
 const inputPlaceholder = computed(() => {
     if (store.hasPendingInteractiveForm) return '请先完成上方问题卡片';
     return showWelcome.value ? '写下你想探讨的主题或问题…' : '继续你的讨论…';
@@ -628,6 +642,13 @@ onBeforeUnmount(cancelScheduledAutoScroll);
 }
 
 .composer-column { position: relative; }
+
+.composer-model-controls {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    gap: 4px;
+}
 
 .jump-to-latest, .reply-copy {
     display: inline-flex;

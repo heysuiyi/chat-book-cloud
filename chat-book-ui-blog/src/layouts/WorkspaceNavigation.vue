@@ -8,52 +8,62 @@
             <nav class="rail-links" aria-label="主导航">
                 <RouterLink v-for="item in sections" :key="item.id" class="rail-link" :to="{ name: item.route }"
                     active-class="" exact-active-class="" :class="{ 'is-selected': section === item.id }"
-                    :aria-label="item.label" :title="item.label"
+                    :aria-label="item.label" :title="item.label" @click="closeMobilePanel"
                     :aria-describedby="item.id === 'chat' && hasUnreadChat ? 'workspace-chat-unread' : undefined">
-                    <UiIcon aria-hidden="true">
-                        <component :is="item.icon" />
-                        <span v-if="item.id === 'chat' && hasUnreadChat" class="rail-unread-dot"></span>
-                    </UiIcon>
+                    <span class="rail-tab-icon" aria-hidden="true">
+                        <UiIcon>
+                            <component :is="item.icon" />
+                            <span v-if="item.id === 'chat' && hasUnreadChat" class="rail-unread-dot"></span>
+                        </UiIcon>
+                    </span>
+                    <span class="rail-tab-label">{{ item.label }}</span>
                     <span v-if="item.id === 'chat' && hasUnreadChat" id="workspace-chat-unread" hidden>有未读消息</span>
                 </RouterLink>
             </nav>
 
-            <button v-if="panelTitle" ref="panelToggle" class="rail-utility" type="button"
-                :aria-label="panelOpen ? '收起二级导航' : '展开二级导航'"
-                :title="panelOpen ? '收起二级导航' : '展开二级导航'"
+            <button v-if="compact || panelTitle" ref="panelToggle" class="rail-utility rail-panel-toggle" type="button"
+                :aria-label="panelToggleLabel" :title="panelToggleLabel"
                 :aria-expanded="panelOpen" aria-controls="workspace-section-nav" @click="togglePanel">
-                <UiIcon><component :is="panelOpen ? Fold : Expand" /></UiIcon>
+                <span class="rail-tab-icon" aria-hidden="true">
+                    <UiIcon><component :is="compact ? Menu : panelOpen ? Fold : Expand" /></UiIcon>
+                </span>
+                <span class="rail-tab-label">更多</span>
             </button>
 
-            <div class="rail-bottom">
-                <button class="rail-utility" type="button" aria-label="全站搜索" title="全站搜索" @click="searchOpen = true">
-                    <UiIcon><Search /></UiIcon>
-                </button>
-                <UiDropdown v-if="signedIn" class="rail-account" placement="right-end" @command="accountAction">
-                    <button class="rail-utility" type="button" aria-label="账户菜单" title="账户菜单">
-                        <AccountAvatar :size="28" :profile="profile" />
+            <Teleport defer to="#workspace-menu-utilities" :disabled="!compact">
+                <div class="rail-bottom">
+                    <button class="rail-utility" type="button" aria-label="全站搜索" title="全站搜索" @click="openSearch">
+                        <UiIcon><Search /></UiIcon>
+                        <span class="rail-utility-label">全站搜索</span>
                     </button>
-                    <template #dropdown>
-                        <div class="ui-dropdown-menu">
-                            <UiDropdownItem command="Profile">个人信息</UiDropdownItem>
-                            <UiDropdownItem command="logout">退出登录</UiDropdownItem>
-                        </div>
-                    </template>
-                </UiDropdown>
-                <RouterLink v-else class="rail-utility" :to="{ name: 'Login' }" aria-label="登录或注册" title="登录 / 注册">
-                    <UiIcon><User /></UiIcon>
-                </RouterLink>
-            </div>
+                    <UiDropdown v-if="signedIn" class="rail-account" :placement="compact ? 'top-start' : 'right-end'" @command="accountAction">
+                        <button class="rail-utility" type="button" aria-label="账户菜单" title="账户菜单">
+                            <AccountAvatar :size="28" :profile="profile" />
+                            <span class="rail-utility-label">账户</span>
+                        </button>
+                        <template #dropdown>
+                            <div class="ui-dropdown-menu">
+                                <UiDropdownItem command="Profile">个人信息</UiDropdownItem>
+                                <UiDropdownItem command="logout">退出登录</UiDropdownItem>
+                            </div>
+                        </template>
+                    </UiDropdown>
+                    <RouterLink v-else class="rail-utility" :to="{ name: 'Login' }" aria-label="登录或注册" title="登录 / 注册"
+                        @click="closeMobilePanel">
+                        <UiIcon><User /></UiIcon>
+                        <span class="rail-utility-label">登录 / 注册</span>
+                    </RouterLink>
+                </div>
+            </Teleport>
         </div>
 
         <button v-if="compact && panelOpen" class="workspace-backdrop" type="button"
-            tabindex="-1" aria-label="关闭二级导航" @click="closeMobilePanel"></button>
+            tabindex="-1" aria-label="关闭更多菜单" @click="closeMobilePanel"></button>
 
-        <aside v-if="panelTitle" v-show="panelOpen" id="workspace-section-nav" class="workspace-section-nav"
-            :class="{ 'is-open': panelOpen }">
-            <nav :aria-label="panelTitle" class="section-nav">
+        <aside v-show="panelOpen && (compact || panelTitle)" id="workspace-section-nav" class="workspace-section-nav">
+            <nav :aria-label="panelTitle || '更多菜单'" class="section-nav">
                 <div class="section-heading">
-                    <h2 class="section-title">{{ panelTitle }}</h2>
+                    <h2 class="section-title">{{ panelTitle || '更多菜单' }}</h2>
                     <RouterLink v-if="section === 'chat'" class="section-heading__action"
                         :class="{ 'is-current': inUserDiscovery }"
                         :to="{ name: 'UserSearch', query: inUserDiscovery ? route.query : undefined }"
@@ -62,6 +72,7 @@
                         <UiIcon aria-hidden="true"><UserRoundPlus /></UiIcon>
                     </RouterLink>
                 </div>
+                <div id="workspace-menu-utilities"></div>
                 <RouterLink v-if="section === 'articles'" class="section-link section-home-create"
                     :to="{ name: 'Write' }" @click="closeMobilePanel">
                     <UiIcon aria-hidden="true"><EditPen /></UiIcon>
@@ -117,7 +128,7 @@ import UiOverlay from '@/components/ui/UiOverlay.vue';
 import { UiIcon } from '@/components/ui/primitives.js';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { Bell, Box, MessageCircleMore as ChatDotRound, Clock, BookOpen as Collection, Compass, ChartNoAxesCombined as DataAnalysis, FileText as Document, Files as DocumentCopy, PenLine as EditPen, PanelLeftOpen as Expand, PanelLeftClose as Fold, Folder, House, WandSparkles as MagicStick, Monitor, Search, Star, User, UserRoundPlus } from '@/components/ui/icons.js';
+import { Bell, Box, MessageCircleMore as ChatDotRound, Clock, BookOpen as Collection, Compass, ChartNoAxesCombined as DataAnalysis, FileText as Document, Files as DocumentCopy, PenLine as EditPen, PanelLeftOpen as Expand, PanelLeftClose as Fold, Folder, House, WandSparkles as MagicStick, Menu, Monitor, Search, Star, User, UserRoundPlus } from '@/components/ui/icons.js';
 import { articleBoards, boardLocation } from '@/views/article/_domain/boards.js';
 import { getUnreadCount } from '@/views/chat/_domain/chat.js';
 import { getUserBySelf } from '@/views/user/_domain/user.js';
@@ -160,6 +171,10 @@ const desktopOpen = ref(true);
 const mobileOpen = ref(false);
 const panelToggle = ref(null);
 const panelOpen = computed(() => compact.value ? mobileOpen.value : desktopOpen.value);
+const panelToggleLabel = computed(() => {
+    if (compact.value) return panelOpen.value ? '收起更多菜单' : '展开更多菜单';
+    return panelOpen.value ? '收起二级导航' : '展开二级导航';
+});
 const searchOpen = ref(false);
 const keyword = ref('');
 const signedIn = ref(Boolean(getAccessToken()));
@@ -253,6 +268,11 @@ function closeMobilePanel() {
 
 defineExpose({ openMobilePanel, closeMobilePanel, refreshChatUnread, profile });
 
+function openSearch() {
+    closeMobilePanel();
+    searchOpen.value = true;
+}
+
 function search() {
     const value = keyword.value.trim();
     if (!value) return;
@@ -261,6 +281,7 @@ function search() {
 }
 
 async function accountAction(command) {
+    closeMobilePanel();
     if (command === 'logout') {
         await logoutAndRevoke();
         signedIn.value = false;
@@ -315,6 +336,8 @@ async function accountAction(command) {
 .rail-brand { height: 36px; }
 .rail-brand img { width: 29px; height: 29px; }
 .rail-links, .rail-bottom { display: grid; width: 100%; gap: 4px; }
+.rail-tab-icon { display: grid; place-items: center; }
+.rail-tab-label, .rail-utility-label { display: none; }
 .rail-link, .rail-utility { font-size: 20px; }
 .rail-link { height: 46px; }
 .rail-link .ui-icon { position: relative; }
@@ -428,17 +451,95 @@ async function accountAction(command) {
 .workspace-navigation .section-home-create:focus-visible { outline-color: var(--on-accent-color); outline-offset: -4px; }
 
 @media (max-width: 820px) {
+    .workspace-navigation {
+        position: fixed;
+        inset: auto 0 var(--workspace-dock-bottom);
+        justify-content: center;
+        height: var(--workspace-dock-height);
+        padding-inline: max(12px, env(safe-area-inset-left)) max(12px, env(safe-area-inset-right));
+        pointer-events: none;
+    }
+
+    .workspace-rail, .workspace-section-nav, .workspace-backdrop {
+        pointer-events: auto;
+    }
+
+    .workspace-rail {
+        flex-direction: row;
+        gap: 0;
+        width: 100%;
+        max-width: 480px;
+        padding: 4px;
+        border: 1px solid var(--border-color-base);
+        border-radius: 999px;
+        background: var(--bg-color-white);
+        box-shadow: var(--box-shadow-hover);
+    }
+
+    .rail-brand { display: none; }
+    .rail-links {
+        flex: 4 1 0;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 0;
+        min-width: 0;
+    }
+
+    .rail-panel-toggle { flex: 1 1 0; }
+    .rail-link, .rail-panel-toggle {
+        flex-direction: column;
+        gap: 1px;
+        height: 48px;
+        border-radius: 999px;
+    }
+
+    .rail-tab-label {
+        display: block;
+        font-size: 11px;
+        line-height: 14px;
+        white-space: nowrap;
+    }
+
+    .rail-panel-toggle[aria-expanded="true"] {
+        background: var(--workspace-selection);
+        color: var(--color-primary-active);
+    }
+
+    .rail-tab-icon { height: 25px; }
+
     .workspace-section-nav {
         position: fixed;
-        inset: 0 auto 0 var(--workspace-rail-width);
+        inset: auto 0 var(--workspace-bottom-inset);
         z-index: 1;
-        width: min(var(--workspace-panel-width), calc(100vw - var(--workspace-rail-width) - 28px));
+        width: 100%;
+        max-height: min(70dvh, calc(100dvh - var(--workspace-bottom-inset) - env(safe-area-inset-top) - 12px));
+        border-radius: 20px 20px 0 0;
         box-shadow: var(--box-shadow-base);
     }
+
+    .section-nav { padding: 16px max(14px, env(safe-area-inset-right)) 12px max(14px, env(safe-area-inset-left)); }
+
+    .rail-bottom {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+        margin-bottom: 12px;
+    }
+
+    .rail-bottom .rail-utility {
+        gap: 8px;
+        height: 44px;
+        background: var(--workspace-hover);
+    }
+
+    .rail-utility-label {
+        display: inline;
+        font-size: 13px;
+        white-space: nowrap;
+    }
+
     .workspace-backdrop {
         display: block;
         position: fixed;
-        inset: 0 0 0 var(--workspace-rail-width);
+        inset: 0;
         border: 0;
         background: color-mix(in srgb, var(--text-color-primary) 19%, transparent);
     }

@@ -554,6 +554,7 @@ WebSocket 停止指令带请求 ID。任一 Agent 接收停止指令后写入 Re
 
 ## 参考文档
 
+- [前端维护指南](doc/frontend-maintenance.md)
 - [Agent 运行时重构说明](doc/agent-run-refactor-v1.md)
 - [创作 Harness 对话与动作设计](doc/creation-harness-conversation-design.md)
 - [创作 Harness 实现与设计](doc/creation-harness-v1.md)

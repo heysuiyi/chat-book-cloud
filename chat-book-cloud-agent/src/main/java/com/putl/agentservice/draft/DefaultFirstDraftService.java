@@ -178,6 +178,7 @@ public class DefaultFirstDraftService implements FirstDraftService {
                         handle.throwIfCancelled();
                         sendIfActive(handle, AgentStreamEventConstants.ARTIFACT_STATUS, payload(sessionId, "statusText", "正在保存草稿..."));
                     });
+            tools.updateDraftActivity(handle.getUserId(), request, "completed", response.getTitle());
             handle.throwIfCancelled();
             sendIfActive(handle, AgentStreamEventConstants.ARTIFACT_COMPLETED, payload(sessionId,
                     "finalArtifact", finalArtifactPayload(response),
@@ -189,6 +190,8 @@ public class DefaultFirstDraftService implements FirstDraftService {
             log.info("Completed agent draft generation. sessionId={}, userId={}, draftId={}, versionNo={}",
                     sessionId, handle.getUserId(), response.getDraftId(), response.getVersionNo());
         } catch (StreamingCancelledException ex) {
+            Thread.interrupted(); // 取消生成后仍需保存工具的停止状态。
+            tools.updateDraftActivity(handle.getUserId(), request, "stopped", null);
             log.info("Agent draft generation cancelled. sessionId={}, userId={}, reason={}",
                     sessionId, handle.getUserId(), defaultText(handle.getCancelReason(), "cancelled"));
             if (handle.getRequestId() != null && activeDraftGenerationRegistry.isCurrent(handle)) {
@@ -196,10 +199,13 @@ public class DefaultFirstDraftService implements FirstDraftService {
             }
         } catch (Exception ex) {
             if (handle.isCancelled()) {
+                Thread.interrupted();
+                tools.updateDraftActivity(handle.getUserId(), request, "stopped", null);
                 log.info("Agent draft generation finished after cancellation. sessionId={}, userId={}, reason={}",
                         sessionId, handle.getUserId(), defaultText(handle.getCancelReason(), ex.getMessage()));
                 return;
             }
+            tools.updateDraftActivity(handle.getUserId(), request, "failed", "生成草稿失败");
             log.error("Agent draft generation failed. sessionId={}, userId={}, reason={}",
                     sessionId, handle.getUserId(), ex.getMessage(), ex);
             var failure = payload(sessionId, "message", defaultText(ex.getMessage(), "生成草稿失败，请稍后重试"));
@@ -226,6 +232,9 @@ public class DefaultFirstDraftService implements FirstDraftService {
         AgentSessionDO session = writingPlans.requireOwnedSession(request == null ? null : request.getSessionId(), userId);
         boolean toolRun = request.getApprovalId() != null;
         var approved = toolRun ? tools.approvedDraftMaterial(userId, request) : null;
+        if (toolRun && streamingControl instanceof DraftGenerationRegistry.DraftGenerationHandle) {
+            tools.updateDraftActivity(userId, request, "running", null);
+        }
         Integer planVersion = toolRun ? documentVersion(approved.sourcePlanVersion()) : request.getPlanVersion();
         WritingPlan plan = toolRun ? approved.plan() : chapterMaterial;
         if (plan == null) plan = writingPlans.requireConfirmedPlan(session, planVersion);

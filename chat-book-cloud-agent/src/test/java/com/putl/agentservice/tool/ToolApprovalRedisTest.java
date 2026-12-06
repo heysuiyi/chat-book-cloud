@@ -1,5 +1,7 @@
 package com.putl.agentservice.tool;
 
+import com.putl.agentservice.chat.ToolActivityUpdates;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import com.putl.agentservice.api.http.ToolApprovalController;
 import com.putl.agentservice.client.engine.stream.StreamingCancelledException;
@@ -215,8 +217,8 @@ class ToolApprovalRedisTest {
         var workspace = new WorkspaceToolActions(registry, plans, articles, mock(PlanTools.class),
                 mock(DraftTools.class), new EditorTools(), articleTools);
         var authorization = mock(ToolAuthorizationService.class);
-        var firstInstance = new ToolExecutor(registry, authorization, first, plans, workspace);
-        var secondInstance = new ToolExecutor(registry, authorization, second, plans, workspace);
+        var firstInstance = new ToolExecutor(registry, authorization, first, plans, workspace, mock(ToolActivityUpdates.class));
+        var secondInstance = new ToolExecutor(registry, authorization, second, plans, workspace, mock(ToolActivityUpdates.class));
         var session = AgentSessionDO.builder().id(SESSION).userId(8).targetDraftId(24).build();
         when(plans.requireOwnedSession(SESSION, USER)).thenReturn(session);
         var base = DraftDetailDTO.builder().draftId(24).articleId(42).userId(8).currentVersionNo(4).build();
@@ -263,7 +265,7 @@ class ToolApprovalRedisTest {
         var workspace = new WorkspaceToolActions(registry, plans, articles, planTools,
                 new DraftTools(drafts, mock(ProjectCandidateConfirmation.class), second, planTools),
                 new EditorTools(), articleTools);
-        var retryingInstance = new ToolExecutor(registry, mock(ToolAuthorizationService.class), second, plans, workspace);
+        var retryingInstance = new ToolExecutor(registry, mock(ToolAuthorizationService.class), second, plans, workspace, mock(ToolActivityUpdates.class));
         when(plans.requireOwnedSession(SESSION, USER)).thenReturn(
                 AgentSessionDO.builder().id(SESSION).userId(8).targetDraftId(24).build());
         var base = DraftDetailDTO.builder().draftId(24).articleId(42).userId(8).currentVersionNo(4).build();
@@ -335,7 +337,7 @@ class ToolApprovalRedisTest {
         var workspace = new WorkspaceToolActions(registry, plans, articles, planTools,
                 new DraftTools(drafts, mock(ProjectCandidateConfirmation.class), second, planTools),
                 new EditorTools(), articleTools);
-        var tools = new ToolExecutor(registry, mock(ToolAuthorizationService.class), second, plans, workspace);
+        var tools = new ToolExecutor(registry, mock(ToolAuthorizationService.class), second, plans, workspace, mock(ToolActivityUpdates.class));
         when(plans.requireOwnedSession(SESSION, USER)).thenReturn(
                 AgentSessionDO.builder().id(SESSION).userId(8).targetDraftId(24).build());
         boolean readsPlan = PlanTools.READ_WRITING_PLAN.equals(tool);
@@ -434,7 +436,7 @@ class ToolApprovalRedisTest {
 
         var workspace = mock(WorkspaceToolActions.class);
         var tools = new ToolExecutor(new ToolRegistry(), mock(ToolAuthorizationService.class), second,
-                mock(WritingPlanService.class), workspace);
+                mock(WritingPlanService.class), workspace, mock(ToolActivityUpdates.class));
         assertEquals(archiveForBook, tools.status(USER, SESSION, approvalId).canCheckReceipt());
         if (archiveForBook) {
             var args = JsonUtil.getObjectMapper().convertValue(arguments, WorkspaceToolActions.Arguments.class);
@@ -497,7 +499,7 @@ class ToolApprovalRedisTest {
             var workspace = new WorkspaceToolActions(registry, plans, articles, planTools,
                     new DraftTools(drafts, mock(ProjectCandidateConfirmation.class), second, planTools),
                     new EditorTools(), articleTools);
-            var retryingInstance = new ToolExecutor(registry, mock(ToolAuthorizationService.class), second, plans, workspace);
+            var retryingInstance = new ToolExecutor(registry, mock(ToolAuthorizationService.class), second, plans, workspace, mock(ToolActivityUpdates.class));
 
             String initial = "# 原计划";
             String createApprovalId = UUID.randomUUID().toString();
@@ -574,7 +576,7 @@ class ToolApprovalRedisTest {
         var cancelled = new CountDownLatch(1);
         var worker = Executors.newSingleThreadExecutor();
         var tools = new ToolExecutor(new ToolRegistry(), mock(ToolAuthorizationService.class), second,
-                mock(WritingPlanService.class), mock(WorkspaceToolActions.class));
+                mock(WritingPlanService.class), mock(WorkspaceToolActions.class), mock(ToolActivityUpdates.class));
         try {
             var execution = worker.submit(() -> first.executeOnce(USER, SESSION, approvalId, (approval, control) -> {
                 control.onCancel(cancelled::countDown);

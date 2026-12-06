@@ -95,8 +95,15 @@ public class DefaultModelTaskExecutor implements ModelTaskExecutor {
                 : applySelectedModel(request, selection, route.metadata(), route.upstreamModelId());
         control.throwIfCancelled();
         if (affinity != null) affinity.compareAndSet(null, target);
-        return chunks == null ? provider.execute(routed, route.settings())
+        var result = chunks == null ? provider.execute(routed, route.settings())
                 : provider.executeStream(routed, chunks, control, route.settings());
+        Integer inputTokens = result.getTokenInput();
+        if (inputTokens != null && inputTokens > 0) {
+            result.setContextUsage(new AiInvocationResult.ContextUsage(
+                    StringUtils.hasText(result.getModel()) ? result.getModel() : route.upstreamModelId(),
+                    inputTokens, route.metadata().contextWindowTokens()));
+        }
+        return result;
     }
 
     private static final class RouteChanged extends RuntimeException {
@@ -117,7 +124,8 @@ public class DefaultModelTaskExecutor implements ModelTaskExecutor {
                 raw.getTokenInput(),
                 raw.getTokenOutput(),
                 raw.getLatencyMs(),
-                raw.getModel());
+                raw.getModel(),
+                raw.getContextUsage());
     }
 
     private ModelRequest applySelectedModel(ModelRequest request, AgentModelSelection selection,

@@ -4,6 +4,12 @@ import { getAgentModelProviders, getAgentModels } from '@/views/creator/_domain/
 
 const KEY = 'chat-book.agent-models.v1';
 const VALID_ID = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/;
+const EFFORT_ALIASES = {
+    none: ['none'],
+    low: ['low', 'minimal'],
+    medium: ['medium'],
+    high: ['high', 'xhigh', 'max']
+};
 
 function readPreference() {
     try {
@@ -18,13 +24,14 @@ export const useAgentModelsStore = defineStore('agentModels', () => {
     const saved = readPreference();
     const providers = ref([]);
     const defaultProviderId = ref(null);
-    const managedDirectory = ref(false);
+    const managedDirectory = ref(null);
     const catalogs = ref({});
     const catalogError = ref('');
     const manualModels = ref(saved.manualModels && typeof saved.manualModels === 'object' ? saved.manualModels : {});
-    const selection = ref(saved.selection || null);
-    const auto = ref(saved.mode === 'AUTO');
-    const effort = ref(typeof saved.effort === 'string' ? saved.effort : '');
+    const selection = ref(saved.mode === 'AUTO' ? null : saved.selection || null);
+    const canSelectAuto = computed(() => managedDirectory.value !== false);
+    const auto = computed(() => !selection.value && canSelectAuto.value);
+    const effort = ref(Object.keys(EFFORT_ALIASES).find(level => EFFORT_ALIASES[level].includes(saved.effort)) || 'none');
     const loadingProviders = ref(false);
     const loadingCatalogs = ref({});
     let providerRequest;
@@ -97,7 +104,8 @@ export const useAgentModelsStore = defineStore('agentModels', () => {
         return [...models.values()];
     }
 
-    const activeProvider = computed(() => providers.value.find(item => item.id === (selection.value?.providerId || defaultProviderId.value)));
+    const activeProvider = computed(() => auto.value ? undefined
+        : providers.value.find(item => item.id === (selection.value?.providerId || defaultProviderId.value)));
     const activeModel = computed(() => {
         const provider = activeProvider.value;
         if (!provider) return selection.value ? { id: selection.value.modelId, label: selection.value.modelId, efforts: [] } : null;
@@ -105,40 +113,49 @@ export const useAgentModelsStore = defineStore('agentModels', () => {
         return modelsFor(provider.id).find(model => model.id === selection.value.modelId)
             || { id: selection.value.modelId, label: selection.value.modelId, efforts: [] };
     });
-    const supportedEfforts = computed(() => auto.value ? [] : activeModel.value?.efforts || []);
-    const activeEffort = computed(() => supportedEfforts.value.includes(effort.value) ? effort.value : '');
+    const modelEfforts = computed(() => activeModel.value?.efforts || []);
+    const effortForRequest = computed(() => {
+        const supported = modelEfforts.value;
+        const mapped = Object.fromEntries(Object.entries(EFFORT_ALIASES)
+            .map(([level, aliases]) => [level, aliases.find(alias => supported.includes(alias)) || null]));
+        const higherEffort = ['xhigh', 'max'].find(level => supported.includes(level));
+        if (mapped.low && !mapped.medium && mapped.high === 'high' && higherEffort) {
+            mapped.medium = mapped.high;
+            mapped.high = higherEffort;
+        }
+        return mapped;
+    });
+    const supportedEfforts = computed(() => Object.keys(EFFORT_ALIASES).filter(level => effortForRequest.value[level]));
+    const activeEffort = computed(() => supportedEfforts.value.includes(effort.value) ? effort.value : 'none');
 
-    /** 聊天请求只传厂商、模型和有效思考档位。全默认时让服务端按任务解析。 */
+    /** 创作请求默认自动分流，固定模型时传厂商、模型和有效思考档位。 */
     const requestSelection = computed(() => {
         if (auto.value) return { mode: 'AUTO' };
+        const requestedEffort = effortForRequest.value[activeEffort.value];
         if (selection.value) {
-            return { providerId: selection.value.providerId, modelId: selection.value.modelId, effort: activeEffort.value || null };
+            return { providerId: selection.value.providerId, modelId: selection.value.modelId, effort: requestedEffort };
         }
-        if (!activeProvider.value || !activeModel.value || !activeEffort.value) return undefined;
+        if (!activeProvider.value || !activeModel.value || !requestedEffort) return undefined;
         return {
             providerId: activeProvider.value.id,
             modelId: activeModel.value.id,
-            effort: activeEffort.value || null
+            effort: requestedEffort
         };
     });
 
     function select(providerId, modelId) {
-        auto.value = false;
         selection.value = providerId && modelId ? { providerId, modelId } : null;
-        effort.value = '';
+        effort.value = 'none';
         persist();
     }
 
     function selectAuto() {
-        if (!managedDirectory.value) return;
-        auto.value = true;
-        selection.value = null;
-        effort.value = '';
-        persist();
+        if (canSelectAuto.value) select();
     }
 
     function selectEffort(value) {
-        effort.value = supportedEfforts.value.includes(value) ? value : '';
+        if (value !== 'none' && !supportedEfforts.value.includes(value)) return;
+        effort.value = value;
         persist();
     }
 
@@ -156,7 +173,7 @@ export const useAgentModelsStore = defineStore('agentModels', () => {
         persist();
     }
 
-    return { providers, defaultProviderId, managedDirectory, catalogs, catalogError, manualModels, selection, auto, activeProvider, activeModel,
+    return { providers, defaultProviderId, managedDirectory, catalogs, catalogError, manualModels, selection, canSelectAuto, auto, activeProvider, activeModel,
         activeEffort, supportedEfforts, requestSelection, loadingProviders, loadingCatalogs, ensureProviders, loadCatalog,
         loadSelectableCatalogs, modelsFor, select, selectAuto, selectEffort, addManualModel, removeManualModel };
 });

@@ -22,22 +22,25 @@
     outline-offset: 2px;
 }
 
-.activity-state {
+.ui-request-state {
     display: grid;
     justify-items: center;
-    gap: 12px;
+    gap: var(--space-3);
     align-content: center;
     min-height: 138px;
     margin: 0;
     padding: 28px 14px;
-    border-radius: 12px;
-    background: var(--activity-card);
+    border-radius: var(--border-radius-large);
+    background: var(--activity-card, var(--bg-color-white));
     color: var(--text-color-secondary);
     text-align: center;
-    font-size: 13px;
+    font-size: var(--font-size-base);
 }
-.activity-list + .activity-state { margin-top: 14px; }
-.activity-state p { margin: 0; }
+.activity-list + .ui-request-state,
+.ui-request-state + .activity-list { margin-block-start: var(--space-4); }
+.ui-request-state p { margin: 0; }
+.ui-request-state [role="alert"] { color: var(--text-color-primary); }
+.ui-request-state .activity-action { min-block-size: var(--control-height-large); }
 .activity-action {
     justify-self: center;
     align-self: center;

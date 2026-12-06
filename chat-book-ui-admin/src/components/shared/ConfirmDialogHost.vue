@@ -1,34 +1,30 @@
 <template>
   <Teleport to="body">
-    <div
-      v-if="activeRequest"
-      class="dialog-backdrop confirm-dialog-backdrop"
-      role="presentation"
-      @click="cancelConfirm"
+    <dialog
+      ref="dialogRef"
+      class="dialog-panel confirm-dialog-panel"
+      role="alertdialog"
+      aria-modal="true"
+      :aria-labelledby="titleId"
+      :aria-describedby="descriptionIds"
+      @cancel.prevent="cancelConfirm"
+      @click.self="handleBackdropClick"
     >
-      <section
-        class="dialog-panel confirm-dialog-panel"
-        :data-tone="activeRequest.tone"
-        role="alertdialog"
-        aria-modal="true"
-        :aria-labelledby="titleId"
-        :aria-describedby="descriptionId"
-        @click.stop
-      >
+      <div v-if="activeRequest" class="confirm-dialog-content">
         <div class="confirm-dialog-head">
           <div class="confirm-dialog-icon" :data-tone="activeRequest.tone" aria-hidden="true">
             {{ toneMark }}
           </div>
           <div class="confirm-dialog-copy">
             <p class="section-kicker">{{ activeRequest.badge }}</p>
-            <h3 :id="titleId">{{ activeRequest.title }}</h3>
+            <h2 :id="titleId">{{ activeRequest.title }}</h2>
             <p v-if="activeRequest.description" :id="descriptionId" class="confirm-dialog-description">
               {{ activeRequest.description }}
             </p>
           </div>
         </div>
 
-        <p v-if="activeRequest.note" class="confirm-dialog-note" :data-tone="activeRequest.tone">
+        <p v-if="activeRequest.note" :id="noteId" class="confirm-dialog-note" :data-tone="activeRequest.tone">
           {{ activeRequest.note }}
         </p>
 
@@ -37,6 +33,7 @@
             ref="cancelButtonRef"
             class="panel-action-button"
             type="button"
+            autofocus
             @click="cancelConfirm"
           >
             {{ activeRequest.cancelText }}
@@ -45,27 +42,26 @@
             {{ activeRequest.confirmText }}
           </button>
         </div>
-      </section>
-    </div>
+      </div>
+    </dialog>
   </Teleport>
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from "vue";
 import { useConfirmDialog } from "@/composables/useConfirmDialog";
 
 const { activeRequest, acceptConfirm, cancelConfirm } = useConfirmDialog();
+const dialogRef = ref<HTMLDialogElement | null>(null);
 const cancelButtonRef = ref<HTMLButtonElement | null>(null);
-
-let previousBodyOverflow = "";
-
-const titleId = computed(() =>
-  activeRequest.value ? `confirm-dialog-title-${activeRequest.value.id}` : undefined
-);
-const descriptionId = computed(() => {
-  if (!activeRequest.value?.description) return undefined;
-  return `confirm-dialog-description-${activeRequest.value.id}`;
-});
+const dialogId = useId();
+const titleId = `${dialogId}-title`;
+const descriptionId = `${dialogId}-description`;
+const noteId = `${dialogId}-note`;
+const descriptionIds = computed(() => [
+  activeRequest.value?.description ? descriptionId : null,
+  activeRequest.value?.note ? noteId : null,
+].filter(Boolean).join(" ") || undefined);
 const toneMark = computed(() => {
   if (!activeRequest.value) return ">";
   if (activeRequest.value.tone === "danger") return "!";
@@ -80,47 +76,29 @@ const confirmButtonClass = computed(() => {
     : ["panel-action-button", "primary"];
 });
 
-function handleWindowKeydown(event: KeyboardEvent) {
-  if (!activeRequest.value) return;
-
-  if (event.key === "Escape") {
-    event.preventDefault();
+function handleBackdropClick(event: MouseEvent) {
+  const dialog = dialogRef.value;
+  if (!dialog) return;
+  const { left, right, top, bottom } = dialog.getBoundingClientRect();
+  if (event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom) {
     cancelConfirm();
   }
 }
 
-watch(
-  activeRequest,
-  async (request, previousRequest) => {
-    if (typeof window === "undefined" || typeof document === "undefined") return;
+function syncDialog() {
+  const dialog = dialogRef.value;
+  if (!dialog) return;
+  if (activeRequest.value) {
+    if (!dialog.open) dialog.showModal();
+    cancelButtonRef.value?.focus({ preventScroll: true });
+  } else if (dialog.open) {
+    dialog.close();
+  }
+}
 
-    if (request && !previousRequest) {
-      previousBodyOverflow = document.body.style.overflow;
-      document.body.style.overflow = "hidden";
-      window.addEventListener("keydown", handleWindowKeydown);
-    }
-
-    if (!request && previousRequest) {
-      document.body.style.overflow = previousBodyOverflow;
-      window.removeEventListener("keydown", handleWindowKeydown);
-      return;
-    }
-
-    if (request) {
-      await nextTick();
-      cancelButtonRef.value?.focus({ preventScroll: true });
-    }
-  },
-  { immediate: true }
-);
-
+onMounted(syncDialog);
+watch(activeRequest, syncDialog, { flush: "post" });
 onBeforeUnmount(() => {
-  if (typeof window !== "undefined") {
-    window.removeEventListener("keydown", handleWindowKeydown);
-  }
-
-  if (typeof document !== "undefined") {
-    document.body.style.overflow = previousBodyOverflow;
-  }
+  if (dialogRef.value?.open) dialogRef.value.close();
 });
 </script>

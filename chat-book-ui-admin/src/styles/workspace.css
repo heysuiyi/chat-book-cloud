@@ -161,7 +161,7 @@
 
 .workspace-skip {
   position: fixed;
-  z-index: 50;
+  z-index: var(--cb-modal-z);
   inset: 8px auto auto 8px;
   padding: 8px 12px;
   transform: translateY(-150%);
@@ -172,6 +172,8 @@
 
 .workspace-skip:focus {
   transform: none;
+  outline: 2px solid var(--cb-primary);
+  outline-offset: 3px;
 }
 
 .workspace-intro,

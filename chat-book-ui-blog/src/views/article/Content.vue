@@ -9,12 +9,9 @@
                 </template>
             </ArticleListCard>
         </ul>
-        <p v-if="loading" class="activity-state" role="status">正在加载文章…</p>
-        <div v-else-if="failed" class="activity-state" role="alert">
-            <p>文章加载失败</p>
-            <button class="activity-action" type="button" @click="fetchArticles">重试</button>
-        </div>
-        <p v-else-if="!articles.length" class="activity-state" role="status">暂无已发布文章</p>
+        <UiRequestState v-if="loading" state="loading" message="正在加载文章…" />
+        <UiRequestState v-else-if="failed" state="error" message="文章加载失败" @retry="fetchArticles" />
+        <UiRequestState v-else-if="!articles.length" message="暂无已发布文章" />
         <div v-else-if="!noMoreArticles" class="activity-page-control">
             <button class="activity-action" type="button" @click="fetchArticles">加载更多</button>
         </div>
@@ -23,6 +20,7 @@
 
 <script setup>
 import { onMounted } from 'vue';
+import UiRequestState from '@/components/ui/UiRequestState.vue';
 import ArticleListCard from './components/ArticleListCard.vue';
 import { useContentLogic } from './_hooks/useContentLogic.js';
 

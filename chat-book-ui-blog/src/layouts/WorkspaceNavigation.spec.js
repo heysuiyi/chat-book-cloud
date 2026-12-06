@@ -22,19 +22,24 @@ vi.mock('@/utils/websocket.js', () => ({
 enableAutoUnmount(afterEach);
 afterEach(() => vi.unstubAllGlobals());
 
-it('updates the chat dot from unread counts inside and outside the chat section', async () => {
-    vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+function createNavigationRouter() {
     const component = { template: '<div />' };
-    const router = createRouter({
+    return createRouter({
         history: createMemoryHistory(),
         routes: [
             { name: 'Home', path: '/', component },
             { name: 'Chat', path: '/chat', component, meta: { section: 'chat' } },
             { name: 'UserSearch', path: '/chat/people', component },
             { name: 'CreativeHome', path: '/creative', component },
-            { name: 'AgentStudio', path: '/agent', component }
+            { name: 'AgentStudio', path: '/agent', component },
+            { name: 'Profile', path: '/profile', component, meta: { section: 'account' } }
         ]
     });
+}
+
+it('updates the chat dot from unread counts inside and outside the chat section', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+    const router = createNavigationRouter();
     await router.push({ name: 'Home' });
     getUnreadCount.mockResolvedValue(0);
     const wrapper = mount(WorkspaceNavigation, { global: { plugins: [router] } });
@@ -57,4 +62,34 @@ it('updates the chat dot from unread counts inside and outside the chat section'
     await wrapper.vm.refreshChatUnread();
     expect(chat.find('.rail-unread-dot').exists()).toBe(false);
     expect(chat.attributes('aria-describedby')).toBeUndefined();
+});
+
+it('moves search and account controls into the mobile menu when the viewport narrows', async () => {
+    const addEventListener = vi.fn();
+    vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener, removeEventListener: vi.fn() }));
+    const router = createNavigationRouter();
+    await router.push({ name: 'Profile' });
+    const wrapper = mount(WorkspaceNavigation, { attachTo: document.body, global: { plugins: [router] } });
+    const resizeNavigation = addEventListener.mock.calls[0][1];
+    const utilityArea = wrapper.get('#workspace-menu-utilities');
+    const search = '[aria-label="全站搜索"]';
+    expect(wrapper.get('.workspace-rail').find(search).exists()).toBe(true);
+
+    resizeNavigation({ matches: true });
+    await flushPromises();
+    expect(wrapper.get('.workspace-rail').find(search).exists()).toBe(false);
+    expect(utilityArea.find('[aria-label="账户菜单"]').exists()).toBe(true);
+    const toggle = wrapper.get('[aria-controls="workspace-section-nav"]');
+    await toggle.trigger('click');
+    expect(toggle.attributes('aria-expanded')).toBe('true');
+    expect(document.activeElement).toBe(utilityArea.get(search).element);
+
+    await utilityArea.get(search).trigger('keydown', { key: 'Escape' });
+    expect(toggle.attributes('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(toggle.element);
+
+    resizeNavigation({ matches: false });
+    await flushPromises();
+    expect(wrapper.get('.workspace-rail').find(search).exists()).toBe(true);
+    expect(utilityArea.find(search).exists()).toBe(false);
 });

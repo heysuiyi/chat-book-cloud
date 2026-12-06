@@ -10,7 +10,7 @@ export function useCreativeLogic() {
     const totalArticles = ref(0);
     const pageSize = ref(10);
     const currentPage = ref(1);
-    const loading = ref(false);
+    const loading = ref(true);
     const failed = ref(false);
     const dashboard = ref(null);
     const dashboardLoading = ref(true);

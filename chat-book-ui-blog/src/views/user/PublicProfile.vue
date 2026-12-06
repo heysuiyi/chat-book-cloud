@@ -2,11 +2,8 @@
     <div class="workspace-page">
         <RouterLink v-if="route.name === 'ChatPublicProfile'" class="activity-action public-profile__back"
             :to="{ name: 'UserSearch', query: route.query }">返回查找</RouterLink>
-        <p v-if="profileLoading" class="activity-state" role="status">正在加载用户主页…</p>
-        <div v-else-if="!profile" class="activity-state" role="alert">
-            <span>用户主页不可用</span>
-            <button class="activity-action" type="button" @click="loadProfile">重试</button>
-        </div>
+        <UiRequestState v-if="profileLoading" state="loading" message="正在加载用户主页…" />
+        <UiRequestState v-else-if="!profile" state="error" message="用户主页不可用" @retry="loadProfile" />
         <template v-else>
             <header class="public-profile c-glass-panel">
                 <UiAvatar :size="72" :src="profile.photo">{{ profile.username?.slice(0, 1) }}</UiAvatar>
@@ -27,12 +24,9 @@
             <ul v-if="articles.length" class="activity-list" aria-label="已发布的文章">
                 <ArticleListCard v-for="article in articles" :key="article.id" :post="article" heading="h3" />
             </ul>
-            <p v-if="articlesLoading" class="activity-state" role="status">正在加载文章…</p>
-            <div v-else-if="articlesFailed" class="activity-state" role="alert">
-                <span>文章加载失败</span>
-                <button class="activity-action" type="button" @click="loadArticles">重试</button>
-            </div>
-            <p v-else-if="!articles.length" class="activity-state">暂无公开文章</p>
+            <UiRequestState v-if="articlesLoading" state="loading" message="正在加载文章…" />
+            <UiRequestState v-else-if="articlesFailed" state="error" message="文章加载失败" @retry="loadArticles" />
+            <UiRequestState v-else-if="!articles.length" message="暂无公开文章" />
             <UiButton v-else-if="articles.length < articleTotal" class="public-profile__more" @click="loadArticles">
                 加载更多文章
             </UiButton>
@@ -45,6 +39,7 @@ import { computed, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import UiAvatar from '@/components/ui/UiAvatar.vue';
 import UiButton from '@/components/ui/UiButton.vue';
+import UiRequestState from '@/components/ui/UiRequestState.vue';
 import { checkLogin } from '@/utils/http.js';
 import { getAccessToken } from '@/utils/token.js';
 import { notify } from '@/utils/feedback.js';

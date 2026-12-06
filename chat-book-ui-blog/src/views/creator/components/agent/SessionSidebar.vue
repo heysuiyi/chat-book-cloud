@@ -39,13 +39,15 @@
                     >
                         <UiIcon class="session-icon" aria-hidden="true"><ChatDotRound /></UiIcon>
                         <span class="session-name" :title="item.title">{{ item.title }}</span>
+                        <span v-if="item.id !== store.sessionId && store.isSessionRunning(item.id)"
+                            class="ui-spinner session-spinner" role="img" aria-label="任务进行中"></span>
                     </button>
                     <button
                         type="button"
                         class="delete-session-btn"
                         :aria-label="`删除会话 ${item.title}`"
                         title="删除会话"
-                        :disabled="store.loadingSession || Boolean(store.deletingSessionId) || (item.id === store.sessionId && (store.chatting || store.generatingDraft))"
+                        :disabled="store.loadingSession || Boolean(store.deletingSessionId) || store.isSessionRunning(item.id)"
                         @click="handleDeleteSession(item)"
                     >
                         <UiIcon aria-hidden="true"><Trash /></UiIcon>
@@ -260,6 +262,13 @@ onBeforeUnmount(() => {
 
 .session-row.is-active .session-name {
     font-weight: 650;
+}
+
+.session-spinner {
+    flex: none;
+    margin-inline-start: auto;
+    font-size: 12px;
+    color: var(--text-color-secondary);
 }
 
 .delete-session-btn {

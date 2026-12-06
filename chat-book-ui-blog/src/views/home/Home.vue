@@ -21,19 +21,16 @@
                     </div>
                 </template>
 
-                <div class="result-surface" :aria-busy="loading">
-                    <div v-if="loading" class="activity-state" role="status">{{ isFavorites ? '正在加载收藏…' : '正在加载文章…' }}</div>
-                    <div v-else-if="failed" class="activity-state" role="alert">
-                        <p>{{ isFavorites ? '收藏加载失败' : '文章加载失败' }}</p>
-                        <button class="activity-action" type="button" @click="retry">重试</button>
-                    </div>
-                    <div v-else-if="!filters.valid" class="activity-state">
-                        <p>没有找到这个分类</p>
-                        <RouterLink class="activity-action" :to="{ name: 'Home' }">查看全部文章</RouterLink>
-                    </div>
-                    <div v-else-if="!posts.length" class="activity-state" role="status">
-                        {{ emptyMessage }}
-                    </div>
+                <div class="result-surface">
+                    <UiRequestState v-if="loading" state="loading" :message="isFavorites ? '正在加载收藏…' : '正在加载文章…'" />
+                    <UiRequestState v-else-if="failed" state="error" :message="isFavorites ? '收藏加载失败' : '文章加载失败'"
+                        @retry="retry" />
+                    <UiRequestState v-else-if="!filters.valid" message="没有找到这个分类">
+                        <template #actions>
+                            <RouterLink class="activity-action" :to="{ name: 'Home' }">查看全部文章</RouterLink>
+                        </template>
+                    </UiRequestState>
+                    <UiRequestState v-else-if="!posts.length" :message="emptyMessage" />
                     <ul v-else class="activity-list" aria-label="文章列表">
                         <ArticleListCard v-for="post in posts" :key="post.id" :post="post" />
                     </ul>
@@ -53,6 +50,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import UiRequestState from '@/components/ui/UiRequestState.vue';
 import { CATEGORY_ENUM, CATEGORY_NAMES, CONTENT_TYPE_ENUM } from '@/constants';
 import { articleBoards } from '@/views/article/_domain/boards.js';
 import ArticleListCard from '@/views/article/components/ArticleListCard.vue';

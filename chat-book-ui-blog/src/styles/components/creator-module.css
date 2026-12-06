@@ -1241,8 +1241,8 @@
   .editor-layout .mobile-fab-container {
     position: fixed;
     right: 20px;
-    bottom: 24px;
-    z-index: 1000;
+    bottom: calc(24px + var(--workspace-bottom-inset, 0px));
+    z-index: 100;
     display: flex;
     flex-direction: column;
     gap: 12px;

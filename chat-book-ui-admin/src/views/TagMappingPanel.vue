@@ -78,6 +78,7 @@
         </table>
       </div>
       <PaginationControls
+        label="标签映射分页"
         :page="mappings.pageNo"
         :total="mappings.total"
         :total-pages="mappings.totalPages"
@@ -85,45 +86,47 @@
       />
     </template>
 
-    <div v-if="editor" class="dialog-backdrop" @click.self="closeEditor">
-      <section class="dialog-panel" role="dialog" aria-modal="true" aria-labelledby="tag-mapping-title" @keydown.esc="closeEditor">
-        <div class="panel-header">
-          <h3 id="tag-mapping-title">{{ editor.mode === "single" ? "编辑作者标签映射" : "批量映射" }}</h3>
+    <AdminFormDialog
+      v-if="editor"
+      :title="editor.mode === 'single' ? '编辑作者标签映射' : '批量映射'"
+      :busy="saving"
+      close-on-backdrop
+      @close="closeEditor"
+    >
+      <form class="dialog-form" @submit.prevent="saveAndApply">
+        <div v-if="editor.mode === 'single'" class="field">
+          <span>作者标签</span>
+          <strong>{{ editor.mapping.authorTagName }}</strong>
         </div>
-        <form class="dialog-form" @submit.prevent="saveAndApply">
-          <div v-if="editor.mode === 'single'" class="field">
-            <span>作者标签</span>
-            <strong>{{ editor.mapping.authorTagName }}</strong>
+        <p v-else class="meta-line">
+          为选中的 {{ editor.authorTagIds.length }} 个作者标签追加系统标签，并同步已有文章。
+        </p>
+        <fieldset :disabled="saving || mappingSaved">
+          <legend>系统标签</legend>
+          <p v-if="!options.length" class="meta-line">请先启用要映射的系统标签。</p>
+          <div class="tag-options">
+            <label v-for="tag in options" :key="tag.id">
+              <input v-model="selectedSystemTagIds" type="checkbox" :value="tag.id" />
+              <span>{{ tag.name }} <small class="meta-line">{{ tag.dimension }}{{ tag.status === "ACTIVE" ? "" : " · 已停用" }}</small></span>
+            </label>
           </div>
-          <p v-else class="meta-line">
-            为选中的 {{ editor.authorTagIds.length }} 个作者标签追加系统标签，并同步已有文章。
-          </p>
-          <fieldset :disabled="saving || mappingSaved">
-            <legend>系统标签</legend>
-            <p v-if="!options.length" class="meta-line">请先启用要映射的系统标签。</p>
-            <div class="tag-options">
-              <label v-for="tag in options" :key="tag.id">
-                <input v-model="selectedSystemTagIds" type="checkbox" :value="tag.id" />
-                <span>{{ tag.name }} <small class="meta-line">{{ tag.dimension }}{{ tag.status === "ACTIVE" ? "" : " · 已停用" }}</small></span>
-              </label>
-            </div>
-          </fieldset>
-          <p v-if="hasSelectedDisabledTag" class="meta-line">请取消选择已停用的标签后再保存。</p>
-          <p v-if="editorError" class="form-message error" role="alert">{{ editorError }}</p>
-          <div class="dialog-actions">
-            <button class="panel-action-button" type="button" :disabled="saving" @click="closeEditor">关闭</button>
-            <button class="panel-action-button primary" type="submit" :disabled="!canSave">
-              {{ saving ? "处理中…" : mappingSaved ? "重试同步" : editor.mode === "batch" ? "批量添加并同步" : "保存并同步文章" }}
-            </button>
-          </div>
-        </form>
-      </section>
-    </div>
+        </fieldset>
+        <p v-if="hasSelectedDisabledTag" class="meta-line">请取消选择已停用的标签后再保存。</p>
+        <p v-if="editorError" class="form-message error" role="alert">{{ editorError }}</p>
+        <div class="dialog-actions">
+          <button class="panel-action-button" type="button" :disabled="saving" @click="closeEditor">关闭</button>
+          <button class="panel-action-button primary" type="submit" :disabled="!canSave">
+            {{ saving ? "处理中…" : mappingSaved ? "重试同步" : editor.mode === "batch" ? "批量添加并同步" : "保存并同步文章" }}
+          </button>
+        </div>
+      </form>
+    </AdminFormDialog>
   </section>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
+import AdminFormDialog from "@/components/shared/AdminFormDialog.vue";
 import PaginationControls from "@/components/shared/PaginationControls.vue";
 import {
   applyTagMapping,

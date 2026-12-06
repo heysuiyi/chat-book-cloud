@@ -1,5 +1,5 @@
 <template>
-    <main class="model-settings">
+    <div class="model-settings">
         <RouterLink :to="{ name: 'AgentStudio' }">返回 Agent 工作台</RouterLink>
         <h1>模型设置</h1>
         <label>厂商
@@ -28,7 +28,7 @@
             <UiButton size="small" native-type="submit" type="primary">添加</UiButton>
         </form>
         <p v-if="manualError" role="status">{{ manualError }}</p>
-    </main>
+    </div>
 </template>
 
 <script setup>

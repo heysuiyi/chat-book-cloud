@@ -71,6 +71,7 @@
         </ul>
 
         <PaginationControls
+          label="待审核文章分页"
           :page="reviewPage.pageNo"
           :total="reviewPage.total"
           :total-pages="reviewPage.totalPages"
@@ -142,41 +143,33 @@
       </section>
     </div>
 
-    <div v-if="rejectDialog" class="dialog-backdrop" role="presentation">
-      <section class="dialog-panel" role="dialog" aria-modal="true" aria-labelledby="review-reject-title" @keydown.esc="!submitting && closeRejectDialog()">
-        <div class="panel-header">
-          <div>
-            <h3 id="review-reject-title">{{ rejectDialog.title }}</h3>
-          </div>
+    <AdminFormDialog v-if="rejectDialog" :title="rejectDialog.title" :busy="submitting" @close="closeRejectDialog">
+      <form class="dialog-form" @submit.prevent="handleRejectSubmit">
+        <label class="field">
+          <span>驳回原因</span>
+          <textarea
+            autofocus
+            v-model="rejectReason"
+            :disabled="submitting"
+            placeholder="请填写结构化驳回原因，例如：封面与内容不符、摘要过短、存在违规描述。"
+            rows="5"
+          />
+        </label>
+
+        <p class="form-message">驳回后文章会退回草稿态，审核日志会记录审核人、时间和原因。</p>
+
+        <p v-if="errorMessage" class="form-message error" role="alert">{{ errorMessage }}</p>
+
+        <div class="dialog-actions">
+          <button class="panel-action-button" :disabled="submitting" type="button" @click="closeRejectDialog">
+            取消
+          </button>
+          <button class="panel-action-button primary" :disabled="submitting" type="submit">
+            {{ submitting ? "提交中..." : "确认退回" }}
+          </button>
         </div>
-
-        <form class="dialog-form" @submit.prevent="handleRejectSubmit">
-          <label class="field">
-            <span>驳回原因</span>
-            <textarea
-              ref="reasonField"
-              v-model="rejectReason"
-              :disabled="submitting"
-              placeholder="请填写结构化驳回原因，例如：封面与内容不符、摘要过短、存在违规描述。"
-              rows="5"
-            />
-          </label>
-
-          <p class="form-message">驳回后文章会退回草稿态，审核日志会记录审核人、时间和原因。</p>
-
-          <p v-if="errorMessage" class="form-message error" role="alert">{{ errorMessage }}</p>
-
-          <div class="dialog-actions">
-            <button class="panel-action-button" :disabled="submitting" type="button" @click="closeRejectDialog">
-              取消
-            </button>
-            <button class="panel-action-button primary" :disabled="submitting" type="submit">
-              {{ submitting ? "提交中..." : "确认退回" }}
-            </button>
-          </div>
-        </form>
-      </section>
-    </div>
+      </form>
+    </AdminFormDialog>
   </section>
 </template>
 
@@ -185,6 +178,7 @@ import DOMPurify from "dompurify";
 import MarkdownIt from "markdown-it";
 import { computed, nextTick, ref, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
+import AdminFormDialog from "@/components/shared/AdminFormDialog.vue";
 import PaginationControls from "@/components/shared/PaginationControls.vue";
 import { confirmAction } from "@/composables/useConfirmDialog";
 import RequestStatePanel from "@/components/shared/RequestStatePanel.vue";
@@ -227,7 +221,6 @@ const size = computed(() => parsePositiveInt(route.query.size, 8));
 const focusId = computed(() => parsePositiveInt(route.query.focus, 0));
 const preview = ref<HTMLElement>();
 const queueHeading = ref<HTMLElement>();
-const reasonField = ref<HTMLTextAreaElement>();
 const loading = ref(false);
 const loadFailed = ref(false);
 const contentHtml = ref("");
@@ -453,5 +446,4 @@ watch([focusedArticle, contentRetry], async ([article], _previous, onCleanup) =>
     if (!request.signal.aborted) contentLoading.value = false;
   }
 });
-watch(rejectDialog, (dialog) => { if (dialog) reasonField.value?.focus(); }, { flush: "post" });
 </script>

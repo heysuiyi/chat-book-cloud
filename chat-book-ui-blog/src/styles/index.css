@@ -3,7 +3,7 @@
 @import "./themes/site/light.css";
 @import "./themes/site/reading.css";
 @import "./themes/site/dark.css";
-@import "../assets/style.css";
+@import "./base.css";
 @import "./components/ui.css";
 
 @import "./utilities/text.css";

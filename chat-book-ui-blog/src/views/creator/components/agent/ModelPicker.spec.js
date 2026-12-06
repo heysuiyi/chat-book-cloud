@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
-import { mount, flushPromises } from '@vue/test-utils';
+import { mount, flushPromises, DOMWrapper } from '@vue/test-utils';
 import { createPinia } from 'pinia';
+import { nextTick } from 'vue';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import ModelPicker from './ModelPicker.vue';
 import AgentModelSettings from '@/views/creator/AgentModelSettings.vue';
@@ -11,7 +12,7 @@ vi.mock('@/views/creator/_domain/agent.js', () => ({
     getAgentModelProviders: api.providers, getAgentModels: api.models
 }));
 
-const model = { id: 'deepseek-flash', label: 'DeepSeek Flash', efforts: ['low', 'high', 'max'] };
+const model = { id: 'deepseek-flash', label: 'DeepSeek Flash', efforts: ['none', 'low', 'high', 'max'] };
 const alternate = { id: 'gpt-5.4', label: 'GPT 5.4', efforts: ['low', 'medium', 'high'] };
 
 describe('Agent model and thinking control', () => {
@@ -25,31 +26,46 @@ describe('Agent model and thinking control', () => {
         api.models.mockImplementation(id => Promise.resolve({ source: 'dynamic', models: [id === 'openai' ? alternate : model] }));
     });
 
-    it('adjusts effort with the slider and returns to it after choosing a model', async () => {
+    it('starts the DeepSeek slider at off with four levels and maps them to vendor values', async () => {
         const pinia = createPinia();
         const picker = mount(ModelPicker, { global: { plugins: [pinia], stubs: { Teleport: true } } });
         const store = useAgentModelsStore(pinia);
+        store.select('deepseek', 'deepseek-flash');
 
         await picker.get('.model-trigger').trigger('click');
         await flushPromises();
         expect(picker.get('[role="dialog"]').attributes('aria-label')).toBe('思考强度');
         expect(picker.find('input[type="search"]').exists()).toBe(false);
-        await picker.get('input[type="range"]').setValue('1');
+        const slider = () => picker.get('input[type="range"]');
+        expect(slider().attributes('aria-valuetext')).toBe('关闭');
+        expect(store.requestSelection.effort).toBe('none');
+        expect(slider().attributes('max')).toBe('3');
+        expect(picker.findAll('.effort-ticks span')).toHaveLength(4);
+        await slider().setValue('2');
+        expect(slider().attributes('aria-valuetext')).toBe('中');
+        expect(store.requestSelection.effort).toBe('high');
+        await slider().setValue('3');
+        expect(slider().attributes('aria-valuetext')).toBe('高');
+        expect(store.requestSelection.effort).toBe('max');
+        await slider().setValue('1');
+        expect(slider().attributes('aria-valuetext')).toBe('低');
         expect(store.requestSelection.effort).toBe('low');
 
         await picker.get('.model-heading').trigger('click');
         await flushPromises();
         expect(picker.get('[role="dialog"]').attributes('aria-label')).toBe('选择模型');
-        await picker.get('input[type="search"]').setValue('OpenAI');
-        expect(picker.findAll('.model-item').map(item => item.text())).toEqual(['GPT 5.4']);
-        await picker.get('.model-item').trigger('click');
+        const options = picker.findAll('.model-item');
+        expect(options.map(item => item.text())).toEqual(['DeepSeek Flash', 'GPT 5.4']);
+        await options[1].trigger('click');
 
         expect(picker.get('[role="dialog"]').attributes('aria-label')).toBe('思考强度');
         expect(picker.get('.model-heading').text()).toContain('GPT 5.4');
         expect(store.requestSelection).toEqual({ providerId: 'openai', modelId: 'gpt-5.4', effort: null });
-        await picker.get('input[type="range"]').setValue('2');
+        expect(slider().attributes('aria-valuetext')).toBe('关闭');
+        expect(slider().attributes('max')).toBe('3');
+        await slider().setValue('2');
         expect(store.requestSelection.effort).toBe('medium');
-        expect(picker.get('input[type="range"]').attributes('aria-valuetext')).toBe('中');
+        expect(slider().attributes('aria-valuetext')).toBe('中');
 
         await picker.get('.model-heading').trigger('click');
         await picker.get('[role="dialog"]').trigger('keydown', { key: 'Escape' });
@@ -75,10 +91,52 @@ describe('Agent model and thinking control', () => {
         await flushPromises();
         expect(picker.get('.model-trigger-label').text()).toBe('Claude Sonnet 4.6');
         expect(picker.get('.model-heading').text()).toContain('Claude Sonnet 4.6');
-        expect(picker.get('.model-trigger-effort').text()).toBe('默认');
+        expect(picker.get('.model-trigger-effort').text()).toBe('关闭');
+        expect(picker.get('input[type="range"]').attributes('title')).toBe('此模型由厂商决定是否启用思考');
         await picker.get('input[type="range"]').setValue('1');
         expect(picker.get('.model-trigger-effort').text()).toBe('低');
         expect(useAgentModelsStore(pinia).requestSelection.modelId).toBe('claude-sonnet-4-6');
+    });
+
+    it('tracks between ticks while dragging and commits only on release', async () => {
+        const pinia = createPinia();
+        const store = useAgentModelsStore(pinia);
+        store.select('deepseek', model.id);
+        const picker = mount(ModelPicker, { attachTo: document.body, global: { plugins: [pinia] } });
+        await picker.get('.model-trigger').trigger('click');
+        await flushPromises();
+
+        const dialog = new DOMWrapper(document.querySelector('.model-popover'));
+        const track = dialog.get('.effort-slider');
+        const slider = dialog.get('input[type="range"]');
+        slider.element.style.setProperty('--effort-thumb-size', '30px');
+        vi.spyOn(slider.element, 'getBoundingClientRect').mockReturnValue({ left: 0, width: 230 });
+        slider.element.setPointerCapture = vi.fn();
+        const sendPointer = async (type, clientX) => {
+            slider.element.dispatchEvent(new PointerEvent(type, {
+                clientX, pointerId: 1, isPrimary: true, bubbles: true, cancelable: true
+            }));
+            await nextTick();
+        };
+
+        await sendPointer('pointerdown', 15);
+        expect(slider.element.setPointerCapture).toHaveBeenCalledWith(1);
+        await sendPointer('pointermove', 115);
+        expect(track.classes()).toContain('is-dragging');
+        expect(track.element.style.getPropertyValue('--effort-progress')).toBe('0.5');
+        expect(store.requestSelection.effort).toBe('none');
+
+        await sendPointer('pointerup', 115);
+        expect(track.classes()).not.toContain('is-dragging');
+        expect(slider.attributes('aria-valuetext')).toBe('中');
+        expect(store.requestSelection.effort).toBe('high');
+
+        await sendPointer('pointerdown', 148);
+        await sendPointer('pointermove', 205);
+        await sendPointer('pointercancel', 205);
+        expect(track.classes()).not.toContain('is-dragging');
+        expect(store.requestSelection.effort).toBe('high');
+        picker.unmount();
     });
 
     it('loads the vendor catalog on the settings page and persists a manually entered model', async () => {
@@ -109,14 +167,63 @@ describe('Agent model and thinking control', () => {
         expect(store.addManualModel('deepseek', 'unpublished-model')).toBe(false);
     });
 
-    it('sends explicit Auto only when chosen from a managed model directory', async () => {
+    it('defaults to Auto with a flat picker and keeps a saved fixed model across reloads', async () => {
         const store = useAgentModelsStore(createPinia());
-        api.providers.mockResolvedValue({ defaultProviderId: 'deepseek', managed: true, providers: [] });
-        await store.ensureProviders(true);
-        expect(store.requestSelection).toBeUndefined();
-        store.selectAuto();
         expect(store.requestSelection).toEqual({ mode: 'AUTO' });
-        store.select('deepseek', 'deepseek-chat');
-        expect(store.requestSelection).toEqual({ providerId: 'deepseek', modelId: 'deepseek-chat', effort: null });
+        const directory = await api.providers();
+        api.providers.mockResolvedValue({ ...directory, managed: true });
+        const pinia = createPinia();
+        const picker = mount(ModelPicker, {
+            attachTo: document.body,
+            global: { plugins: [pinia] }
+        });
+        const dialog = () => new DOMWrapper(document.querySelector('.model-popover'));
+        const preferences = useAgentModelsStore(pinia);
+        expect(picker.get('.model-trigger-label').text()).toBe('自动选择');
+        await picker.get('.model-trigger').trigger('click');
+        await dialog().get('.model-heading').trigger('click');
+        await flushPromises();
+
+        const options = dialog().findAll('.model-item');
+        expect(options.map(item => item.text())).toEqual(['自动选择', 'DeepSeek Flash', 'GPT 5.4']);
+        expect(options[0].attributes('aria-pressed')).toBe('true');
+        expect(dialog().find('input[type="search"]').exists()).toBe(false);
+        expect(dialog().text()).not.toContain('服务端默认');
+        expect(dialog().find('.provider-label').exists()).toBe(false);
+        expect(document.activeElement).toBe(dialog().get('.model-back').element);
+
+        await options[2].trigger('click');
+        expect(useAgentModelsStore(createPinia()).requestSelection).toEqual({
+            providerId: 'openai', modelId: 'gpt-5.4', effort: null
+        });
+        await dialog().get('.model-heading').trigger('click');
+        await dialog().get('.model-item').trigger('click');
+        expect(preferences.requestSelection).toEqual({ mode: 'AUTO' });
+        expect(useAgentModelsStore(createPinia()).requestSelection).toEqual({ mode: 'AUTO' });
+        picker.unmount();
+    });
+
+    it('sends off for the default model when the directory lacks Auto support', async () => {
+        const store = useAgentModelsStore(createPinia());
+        await store.ensureProviders();
+        expect(store.canSelectAuto).toBe(false);
+        expect(store.requestSelection).toEqual({ providerId: 'deepseek', modelId: 'deepseek-flash', effort: 'none' });
+    });
+
+    it('normalizes a saved vendor-specific effort and picks an advertised value', async () => {
+        localStorage.setItem('chat-book.agent-models.v1', JSON.stringify({
+            selection: { providerId: 'deepseek', modelId: model.id }, effort: 'max'
+        }));
+        const store = useAgentModelsStore(createPinia());
+        await store.ensureProviders();
+        expect(store.activeEffort).toBe('high');
+        expect(store.requestSelection.effort).toBe('max');
+
+        api.models.mockResolvedValue({ models: [{ ...model, efforts: ['none', 'minimal', 'max'] }] });
+        await store.loadCatalog('deepseek');
+        expect(store.activeEffort).toBe('high');
+        expect(store.requestSelection.effort).toBe('max');
+        store.selectEffort('low');
+        expect(store.requestSelection.effort).toBe('minimal');
     });
 });

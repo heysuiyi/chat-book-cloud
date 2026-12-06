@@ -151,7 +151,7 @@
   .panel-action-button:hover,
   .table-action-button:hover,
   .header-action-button:hover,
-  .pagination-button:hover {
+  .pagination-button:enabled:hover {
     background: var(--cb-control-hover-surface);
   }
 
@@ -356,6 +356,10 @@
     @apply flex flex-wrap items-center gap-2;
   }
 
+  .pagination-button {
+    @apply min-h-11;
+  }
+
   .timeline {
     @apply flex flex-col gap-4;
   }
@@ -375,7 +379,7 @@
     @apply flex min-w-0 flex-1 flex-col gap-2;
   }
 
-  .pagination-button.is-disabled {
+  .pagination-button:disabled {
     @apply pointer-events-none opacity-45;
   }
 
@@ -540,31 +544,38 @@
     @apply inline-flex h-3.5 w-3.5 rounded-full;
   }
 
-  .dialog-backdrop {
-    @apply fixed inset-0 z-50 flex items-center justify-center p-4;
-    background: var(--cb-dialog-backdrop);
-  }
-
   .dialog-panel {
-    @apply w-full max-w-2xl rounded-[28px] border p-6;
+    @apply m-auto max-w-2xl rounded-[28px] border p-6;
+
+    width: calc(100% - 2rem);
+    max-height: calc(100dvh - 2rem);
+    overflow: auto;
+    color: var(--cb-text-primary);
     border-color: var(--cb-border-subtle);
     background: var(--cb-dialog-surface);
     box-shadow: var(--cb-shadow-card);
     backdrop-filter: blur(18px);
-    -webkit-backdrop-filter: blur(18px);
   }
 
   .dialog-actions {
-    @apply mt-2 flex justify-end gap-3;
+    @apply mt-2 flex flex-wrap justify-end gap-3;
   }
 
-  .confirm-dialog-backdrop {
+  html:has(.dialog-panel[open]) {
+    overflow: hidden;
+  }
+
+  .dialog-panel::backdrop {
+    background: var(--cb-dialog-backdrop);
     backdrop-filter: blur(10px);
-    -webkit-backdrop-filter: blur(10px);
   }
 
   .confirm-dialog-panel {
-    @apply max-w-xl;
+    @apply max-w-xl p-0;
+  }
+
+  .confirm-dialog-content {
+    @apply p-6;
   }
 
   .confirm-dialog-head {

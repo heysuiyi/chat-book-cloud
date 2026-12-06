@@ -13,7 +13,6 @@ export type ConfirmDialogOptions = {
 };
 
 type ConfirmDialogRequest = {
-  id: number;
   title: string;
   description: string;
   note: string;
@@ -21,27 +20,16 @@ type ConfirmDialogRequest = {
   cancelText: string;
   badge: string;
   tone: ConfirmDialogTone;
-  triggerElement: HTMLElement | null;
   resolve: (value: boolean) => void;
 };
 
 const activeRequest = ref<ConfirmDialogRequest | null>(null);
 const pendingQueue: ConfirmDialogRequest[] = [];
 
-let requestSeed = 0;
-
 function getDefaultBadge(tone: ConfirmDialogTone) {
   if (tone === "danger") return "Sensitive Action";
   if (tone === "warning") return "Please Confirm";
   return "Confirm Action";
-}
-
-function getActiveElement() {
-  if (typeof document === "undefined" || !(document.activeElement instanceof HTMLElement)) {
-    return null;
-  }
-
-  return document.activeElement;
 }
 
 function normalizeRequest(
@@ -51,7 +39,6 @@ function normalizeRequest(
   const tone = options.tone ?? "primary";
 
   return {
-    id: ++requestSeed,
     title: options.title,
     description: options.description ?? "",
     note: options.note ?? "",
@@ -59,7 +46,6 @@ function normalizeRequest(
     cancelText: options.cancelText ?? "取消",
     badge: options.badge ?? getDefaultBadge(tone),
     tone,
-    triggerElement: getActiveElement(),
     resolve,
   };
 }
@@ -69,23 +55,12 @@ function showNextRequest() {
   activeRequest.value = pendingQueue.shift() ?? null;
 }
 
-function restoreFocus(element: HTMLElement | null) {
-  if (!element || !element.isConnected) return;
-
-  try {
-    element.focus({ preventScroll: true });
-  } catch {
-    element.focus();
-  }
-}
-
 function settleActiveRequest(value: boolean) {
   const currentRequest = activeRequest.value;
   if (!currentRequest) return;
 
   activeRequest.value = pendingQueue.shift() ?? null;
   currentRequest.resolve(value);
-  restoreFocus(currentRequest.triggerElement);
 }
 
 export function confirmAction(options: ConfirmDialogOptions) {
