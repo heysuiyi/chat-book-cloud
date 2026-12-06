@@ -52,6 +52,18 @@ public class UserFootServiceImpl extends ServiceImpl<UserFootMapper, UserFootDO>
     @Transactional
     public boolean addBrowse(Integer articleId, Integer userId) {
         if (articleId == null) return false;
+        recordBrowse(articleId, userId);
+        return true;
+    }
+
+    @Override
+    @Transactional
+    public long addBrowseAndGetViewCount(Integer articleId, Integer userId) {
+        recordBrowse(articleId, userId);
+        return getUserFootList(articleId).getViewCount();
+    }
+
+    private void recordBrowse(Integer articleId, Integer userId) {
         boolean shouldCountView = hotArticleRankService.tryAcquireViewToken(articleId, userId);
         List<ArticleStatDO> baseline = shouldCountView ? snapshotMissingStat(articleId) : List.of();
         if (userId != null && userId > 0) {
@@ -63,7 +75,6 @@ public class UserFootServiceImpl extends ServiceImpl<UserFootMapper, UserFootDO>
             articleStatMapper.changeCounts(articleId, 1, 0, 0, 0);
             hotArticleRankService.recordView(articleId);
         }
-        return true;
     }
 
     @Override

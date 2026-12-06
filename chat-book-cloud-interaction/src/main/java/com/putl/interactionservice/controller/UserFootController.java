@@ -28,8 +28,18 @@ public class UserFootController {
     @Operation(summary = "添加浏览记录")
     @PostMapping("/browse")
     public boolean addBrowse(@RequestParam Integer articleId) {
+        return userFootService.addBrowse(articleId, browseUserId());
+    }
+
+    @Operation(summary = "记录浏览并返回当前文章阅读数")
+    @PostMapping("/browse-with-count")
+    public CommonResult<Long> addBrowseAndGetViewCount(@RequestParam Integer articleId) {
+        return CommonResult.success(userFootService.addBrowseAndGetViewCount(articleId, browseUserId()));
+    }
+
+    private Integer browseUserId() {
         String userId = UserContext.getUserId();
-        return userFootService.addBrowse(articleId, userId == null ? null : Integer.parseInt(userId));
+        return userId == null ? null : Integer.parseInt(userId);
     }
 
     @Operation(summary = "更新点赞记录")

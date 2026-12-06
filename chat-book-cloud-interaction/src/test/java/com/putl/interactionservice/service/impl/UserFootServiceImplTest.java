@@ -37,9 +37,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -93,6 +95,30 @@ class UserFootServiceImplTest {
 
         verify(userFootMapper).recordArticleRead(42, 7);
         verifyNoInteractions(articleStatMapper);
+    }
+
+    @Test
+    void browseEndpointReturnsTheStoredCountForNewAndRepeatedReads() throws Exception {
+        when(userFootMapper.selectOne(any())).thenReturn(FOOT);
+        when(hotArticleRankService.tryAcquireViewToken(42, 7)).thenReturn(true, false);
+        var updated = ArticleStatDO.builder().articleId(42).viewCount(42L).build();
+        when(articleStatMapper.selectOne(any())).thenReturn(
+                ArticleStatDO.builder().articleId(42).build(), updated, updated);
+        var mvc = MockMvcBuilders.standaloneSetup(new UserFootController(service)).build();
+
+        UserContext.setUser(UserInfo.builder().userId("7").build());
+        try {
+            for (int read = 0; read < 2; read++) {
+                mvc.perform(post("/interaction/foot/browse-with-count").param("articleId", "42"))
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$.data").value(42));
+            }
+        } finally {
+            UserContext.remove();
+        }
+
+        verify(articleStatMapper).changeCounts(42, 1, 0, 0, 0);
+        verify(userFootMapper, times(2)).recordArticleRead(42, 7);
     }
 
     @Test

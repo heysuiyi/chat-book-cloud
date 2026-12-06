@@ -33,8 +33,8 @@ export function updatePraise(articleId) {
  * @param {string|number} articleId
  * @returns
  */
-export function addBrowse(articleId) {
-    return request.post(`/interaction/foot/browse`, null, { params: { articleId } });
+export function recordArticleBrowse(articleId) {
+    return request.post('/interaction/foot/browse-with-count', null, { params: { articleId } });
 }
 
 /**

@@ -1,7 +1,7 @@
-import { computed, onScopeDispose, ref } from 'vue';
+import { computed, onScopeDispose, ref, unref } from 'vue';
 import { notify } from '@/utils/feedback.js';
 import { queryArticle } from "@/views/article/_domain/article.js";
-import { addBrowse, updateCollection, updatePraise } from "@/views/article/_domain/interaction.js";
+import { recordArticleBrowse, updateCollection, updatePraise } from "@/views/article/_domain/interaction.js";
 import { checkLogin } from "@/utils/http.js";
 import { getUserBySelf, followUser, unfollowUser, getFriendRelation } from "@/views/user/_domain/user.js";
 import { PANEL_TYPE, SIDEBAR_CONFIG } from "../_utils/config.js";
@@ -13,7 +13,7 @@ export function useArticleLogic(articleIdRef) {
   const activePanel = ref(PANEL_TYPE.DEFAULT);
   /** 默认保持右侧阅读辅助面板可见 */
   const showRightPanel = ref(true);
-  const articleLoading = ref(false);
+  let articleRequestId = 0;
   const currentUser = ref(null);
   const authorRelation = ref(-1);
   const isSelfAuthor = ref(false);
@@ -25,7 +25,8 @@ export function useArticleLogic(articleIdRef) {
   ));
   const isResizing = ref(false);
 
-  const loadAuthorContext = async (authorId) => {
+  const loadAuthorContext = async (authorId, requestId) => {
+    if (requestId !== articleRequestId) return;
     authorRelation.value = -1;
     isSelfAuthor.value = false;
 
@@ -36,6 +37,7 @@ export function useArticleLogic(articleIdRef) {
 
     try {
       const self = await getUserBySelf();
+      if (requestId !== articleRequestId) return;
       currentUser.value = self || null;
 
       const currentUserId = Number(self?.userId ?? self?.id);
@@ -51,6 +53,7 @@ export function useArticleLogic(articleIdRef) {
       }
 
       const relation = await getFriendRelation(normalizedAuthorId);
+      if (requestId !== articleRequestId) return;
       authorRelation.value = Number.isFinite(Number(relation)) ? Number(relation) : -1;
     } catch (error) {
       console.error('Failed to load author relation:', error);
@@ -58,26 +61,24 @@ export function useArticleLogic(articleIdRef) {
   };
 
   const queryArticleRequest = async () => {
-    if (articleLoading.value) return;
-    articleLoading.value = true;
+    const requestId = ++articleRequestId;
+    const currentId = unref(articleIdRef);
+    if (!currentId) return;
+    const result = await queryArticle(currentId);
+    if (!result || requestId !== articleRequestId) return;
+
+    article.value = result;
+    praiseStat.value = result.praiseStat;
+    collectStat.value = result.collectStat;
+    void loadAuthorContext(result.userId, requestId);
+
     try {
-      const currentId = typeof articleIdRef === 'object' ? articleIdRef.value : articleIdRef;
-      if (!currentId) return;
-      const res = await queryArticle(currentId);
-      if (res) {
-        article.value = res;
-        praiseStat.value = article.value.praiseStat;
-        collectStat.value = article.value.collectStat;
-        await loadAuthorContext(article.value.userId);
-        try {
-          await addBrowse(currentId);
-          article.value.viewCount = (article.value.viewCount || 0) + 1;
-        } catch (error) {
-          console.error('Failed to record browse:', error);
-        }
+      const viewCount = await recordArticleBrowse(currentId);
+      if (requestId === articleRequestId && Number.isSafeInteger(viewCount) && viewCount >= 0) {
+        article.value.viewCount = viewCount;
       }
-    } finally {
-      articleLoading.value = false;
+    } catch (error) {
+      console.error('Failed to record browse:', error);
     }
   };
 
@@ -127,6 +128,7 @@ export function useArticleLogic(articleIdRef) {
     }
 
     authorActionLoading.value = true;
+    const requestId = articleRequestId;
 
     try {
       const message = authorRelation.value >= 0
@@ -137,7 +139,7 @@ export function useArticleLogic(articleIdRef) {
         notify.success(message);
       }
 
-      await loadAuthorContext(authorId);
+      await loadAuthorContext(authorId, requestId);
     } catch {
       // The request interceptor displays the failure.
     } finally {
@@ -179,7 +181,10 @@ export function useArticleLogic(articleIdRef) {
     document.body.style.userSelect = '';
   };
 
-  onScopeDispose(stopResize);
+  onScopeDispose(() => {
+    articleRequestId++;
+    stopResize();
+  });
 
   return {
     article,
