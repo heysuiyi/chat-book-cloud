@@ -221,6 +221,14 @@ CREATE DATABASE IF NOT EXISTS chat_book_chat;
 CREATE DATABASE IF NOT EXISTS chat_book_agent;
 ```
 
+### 启用文章全文搜索
+
+在已有 Article 库先应用当前版本所需的迁移，再执行 [文章搜索迁移](chat-book-cloud-article/src/main/resources/db/migrate-article-search.sql)。新环境在初始化 Article 库后执行该迁移。脚本为现有公开文章排队，并记录以后提交的正文和公开状态变更。
+
+给 Article 服务设置 `CHAT_BOOK_ARTICLE_SEARCH_ENABLED=true`、`CHAT_BOOK_ARTICLE_SEARCH_URL`、`CHAT_BOOK_ARTICLE_SEARCH_USERNAME` 和 `CHAT_BOOK_ARTICLE_SEARCH_PASSWORD_FILE`。密码通过只读文件挂载。ES 账号仅需要对 `chat-book-articles-v1` 索引的 `read`、`index`、`delete`、`create_index` 和 `view_index_metadata` 权限。
+
+Article 服务会自动创建索引并消费队列。待处理条目可在 `article_search_pending` 表检查。重新执行搜索迁移会重新排队所有公开文章。ES 暂时不可用时，搜索回退到 MySQL 的标题和摘要匹配。
+
 ### 迁移已有关注与好友关系
 
 已有独立 Social 数据库的环境，先暂停旧 Social 服务写入，再在同一 MySQL 实例执行 [关系迁移脚本](chat-book-cloud-user/src/main/resources/db/migrate-social.sql)，最后切换到新版本。脚本复制 `chat_book_social.user_follow` 中的关系状态、时间和删除标记，并按关注双方去重。重复执行会跳过已存在的关系，源表保留。全新环境直接使用 User 的建表脚本。

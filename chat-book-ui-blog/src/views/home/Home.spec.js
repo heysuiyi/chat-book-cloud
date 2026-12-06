@@ -40,15 +40,13 @@ it('keeps recommendations pageable and routes explicit filters to article search
     });
     await flushPromises();
 
-    expect(getLatestArticles).toHaveBeenCalledWith(1, 15);
     const sortButton = label => wrapper.findAll('.sort-control button').find(button => button.text() === label);
-    await sortButton('推荐').trigger('click');
-    await flushPromises();
-    expect(getSystemRecommendPage).toHaveBeenLastCalledWith(1, 15);
+    expect(getSystemRecommendPage).toHaveBeenCalledWith(1, 15);
+    expect(getLatestArticles).not.toHaveBeenCalled();
     expect(sortButton('推荐').attributes('aria-pressed')).toBe('true');
 
     const nextPage = wrapper.get('nav.pagination a');
-    expect(nextPage.attributes('href')).toBe('/?sort=recommend&page=2');
+    expect(nextPage.attributes('href')).toBe('/?page=2');
     await nextPage.trigger('click');
     await flushPromises();
     expect(getSystemRecommendPage).toHaveBeenLastCalledWith(2, 15);
@@ -68,6 +66,18 @@ it('keeps recommendations pageable and routes explicit filters to article search
     await router.push({ name: 'Home', query: { sort: 'hot' } });
     await flushPromises();
     expect(getHotPage).toHaveBeenCalledWith(1, 15);
+
+    await sortButton('最新').trigger('click');
+    await flushPromises();
+    expect(router.currentRoute.value.query).toEqual({ sort: 'latest' });
+    expect(getLatestArticles).toHaveBeenCalledWith(1, 15);
+    expect(sortButton('最新').attributes('aria-pressed')).toBe('true');
+
+    await sortButton('推荐').trigger('click');
+    await flushPromises();
+    expect(router.currentRoute.value.query).toEqual({});
+    expect(getSystemRecommendPage).toHaveBeenLastCalledWith(1, 15);
+    expect(sortButton('推荐').attributes('aria-pressed')).toBe('true');
 });
 
 it('reports foreground visibility and title clicks against the returned recommendation batch', async () => {

@@ -75,6 +75,7 @@ const legacyCategories = {
     Algorithm: CATEGORY_ENUM.ALGORITHM
 };
 const legacyTypes = { Learn: CONTENT_TYPE_ENUM.LEARN, Practice: CONTENT_TYPE_ENUM.PRACTICE };
+const defaultHomeSort = 'recommend';
 const sortOptions = [
     { value: 'recommend', label: '推荐' },
     { value: 'latest', label: '最新' },
@@ -112,12 +113,13 @@ const filters = computed(() => {
     if (legacyTypes[route.name] != null) criteria.contentType = legacyTypes[route.name];
     if (tag.value) criteria.authorTagName = tag.value;
     if (keyword.value) criteria.keyword = keyword.value;
+    const sort = canChangeSort.value
+        ? sortOptions.find(option => option.value === route.query.sort)?.value ?? defaultHomeSort
+        : 'latest';
 
     return {
         page: page.value,
-        sort: canChangeSort.value && sortOptions.some(option => option.value === route.query.sort)
-            ? route.query.sort
-            : 'latest',
+        sort,
         favorites: isFavorites.value,
         criteria,
         valid: !isBoardRoute.value || Boolean(board.value)
@@ -138,7 +140,7 @@ function changeTag(value) {
 }
 
 function changeSort(sort) {
-    router.push(currentLocation({ ...route.query, sort: sort === 'latest' ? undefined : sort, page: undefined }));
+    router.push(currentLocation({ ...route.query, sort: sort === defaultHomeSort ? undefined : sort, page: undefined }));
 }
 
 function submitSearch() {
