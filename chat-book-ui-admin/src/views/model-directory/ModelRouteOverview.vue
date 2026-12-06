@@ -17,47 +17,100 @@
       </button>
     </div>
 
-    <template v-if="rows.length">
-      <div class="route-columns route-grid" aria-hidden="true">
-        <span>默认任务</span>
-        <span>对外模型</span>
-        <span>渠道与上游模型</span>
+    <div class="route-layout" :class="{ 'has-channel-summary': channelSummary.length }">
+      <div v-if="rows.length" class="directory-section">
+        <div class="route-columns route-grid" aria-hidden="true">
+          <span>默认任务</span>
+          <span>对外模型</span>
+          <span>渠道与上游模型</span>
+        </div>
+        <ul class="route-rows" aria-label="任务、模型与渠道关系">
+          <li v-for="row in rows" :key="row.model.id" class="route-row route-grid">
+            <div class="route-tasks" :class="{ 'has-tasks': row.tasks.length }">
+              <span class="route-mobile-label" aria-hidden="true">默认任务</span>
+              <span
+                v-for="task in row.tasks"
+                :key="task.id"
+                class="directory-badge"
+                data-tone="accent"
+              >
+                {{ task.label }}
+              </span>
+              <span v-if="!row.tasks.length" class="directory-muted">无默认任务</span>
+            </div>
+            <div class="route-node route-model" :data-available="row.available">
+              <button
+                class="directory-link"
+                type="button"
+                :disabled="busy"
+                @click="emit('open-model', row.model.id)"
+              >
+                {{ row.model.displayName }}
+              </button>
+              <code v-if="row.model.displayName !== row.model.modelKey">{{
+                row.model.modelKey
+              }}</code>
+              <span class="directory-badge" :data-tone="row.tone">{{ row.label }}</span>
+            </div>
+            <ul class="route-channels" aria-label="渠道">
+              <li
+                v-for="route in row.routes"
+                :key="route.channel.id"
+                class="route-node route-channel"
+                :data-preferred="route.preferred"
+              >
+                <div class="route-channel-name">
+                  <button
+                    class="directory-link"
+                    type="button"
+                    :disabled="busy"
+                    @click="emit('open-channel', route.channel.id)"
+                  >
+                    {{ route.channel.name }}
+                  </button>
+                  <span class="directory-muted">{{
+                    route.preferred ? "首选渠道" : "其他绑定"
+                  }}</span>
+                </div>
+                <code v-if="route.binding">{{ route.binding.upstreamModelId }}</code>
+                <span class="directory-badge" :data-tone="route.tone">{{ route.label }}</span>
+              </li>
+              <li v-if="!row.hasPreferred" class="route-node route-placeholder directory-muted">
+                {{ row.model.preferredChannelId == null ? "未设置首选渠道" : "首选渠道缺失" }}
+              </li>
+            </ul>
+          </li>
+        </ul>
       </div>
-      <ul class="route-rows" aria-label="任务、模型与渠道关系">
-        <li v-for="row in rows" :key="row.model.id" class="route-row route-grid">
-          <div class="route-tasks" :class="{ 'has-tasks': row.tasks.length }">
-            <span class="route-mobile-label" aria-hidden="true">默认任务</span>
-            <span v-for="task in row.tasks" :key="task.id" class="directory-badge" data-tone="accent">
-              {{ task.label }}
-            </span>
-            <span v-if="!row.tasks.length" class="directory-muted">无默认任务</span>
-          </div>
-          <div class="route-node route-model" :data-available="row.available">
-            <button class="directory-link" type="button" :disabled="busy" @click="emit('open-model', row.model.id)">
-              {{ row.model.displayName }}
+      <p v-else class="directory-empty">当前厂商暂无模型。可在「模型」中新增。</p>
+
+      <section
+        v-if="channelSummary.length"
+        class="route-channel-summary"
+        aria-label="当前厂商的渠道概况"
+      >
+        <h5>渠道概况</h5>
+        <ul>
+          <li v-for="{ channel, modelCount } in channelSummary" :key="channel.id">
+            <button
+              class="directory-link"
+              type="button"
+              :disabled="busy"
+              @click="emit('open-channel', channel.id)"
+            >
+              {{ channel.name }}
             </button>
-            <code v-if="row.model.displayName !== row.model.modelKey">{{ row.model.modelKey }}</code>
-            <span class="directory-badge" :data-tone="row.tone">{{ row.label }}</span>
-          </div>
-          <ul class="route-channels" aria-label="渠道">
-            <li v-for="route in row.routes" :key="route.channel.id" class="route-node route-channel" :data-preferred="route.preferred">
-              <div class="route-channel-name">
-                <button class="directory-link" type="button" :disabled="busy" @click="emit('open-channel', route.channel.id)">
-                  {{ route.channel.name }}
-                </button>
-                <span class="directory-muted">{{ route.preferred ? "首选渠道" : "其他绑定" }}</span>
-              </div>
-              <code v-if="route.binding">{{ route.binding.upstreamModelId }}</code>
-              <span class="directory-badge" :data-tone="route.tone">{{ route.label }}</span>
-            </li>
-            <li v-if="!row.hasPreferred" class="route-node route-placeholder directory-muted">
-              {{ row.model.preferredChannelId == null ? "未设置首选渠道" : "首选渠道缺失" }}
-            </li>
-          </ul>
-        </li>
-      </ul>
-    </template>
-    <p v-else class="directory-empty">当前厂商暂无模型。可在「模型」中新增。</p>
+            <span class="directory-muted">{{ modelCount }} 个模型绑定</span>
+            <span
+              class="directory-badge"
+              :data-tone="!channel.enabled ? 'neutral' : channel.configured ? 'success' : 'warning'"
+            >
+              {{ !channel.enabled ? "已停用" : channel.configured ? "已配置凭证" : "缺少凭证" }}
+            </span>
+          </li>
+        </ul>
+      </section>
+    </div>
   </section>
 </template>
 
@@ -81,7 +134,22 @@ const emit = defineEmits<{
   "open-defaults": [];
 }>();
 
-const models = computed(() => props.directory.models.filter((model) => model.providerId === props.provider.id));
+const models = computed(() =>
+  props.directory.models.filter((model) => model.providerId === props.provider.id)
+);
+const channels = computed(() =>
+  props.directory.channels.filter((channel) => channel.providerId === props.provider.id)
+);
+const channelSummary = computed(() => {
+  const bindingCounts = new Map<number, number>();
+  for (const { channelId } of props.directory.bindings) {
+    bindingCounts.set(channelId, (bindingCounts.get(channelId) ?? 0) + 1);
+  }
+  return channels.value.map((channel) => ({
+    channel,
+    modelCount: bindingCounts.get(channel.id) ?? 0,
+  }));
+});
 const taskSelections = computed(() => {
   const defaults = props.directory.defaults.filter((item) => item.providerId === props.provider.id);
   return tasks.map((task) => ({
@@ -94,15 +162,16 @@ const unassignedTasks = computed(() =>
 );
 
 const rows = computed(() => {
-  const channels = props.directory.channels.filter((channel) => channel.providerId === props.provider.id);
   return models.value.map((model) => {
     const bindings = props.directory.bindings.filter((binding) => binding.modelId === model.id);
-    const routes = channels.flatMap((channel) => {
-      const binding = bindings.find((item) => item.channelId === channel.id);
-      const preferred = channel.id === model.preferredChannelId;
-      if (!binding && !preferred) return [];
-      return [{ channel, binding, preferred, ...channelStatus(channel, binding) }];
-    }).sort((left, right) => Number(right.preferred) - Number(left.preferred));
+    const routes = channels.value
+      .flatMap((channel) => {
+        const binding = bindings.find((item) => item.channelId === channel.id);
+        const preferred = channel.id === model.preferredChannelId;
+        if (!binding && !preferred) return [];
+        return [{ channel, binding, preferred, ...channelStatus(channel, binding) }];
+      })
+      .sort((left, right) => Number(right.preferred) - Number(left.preferred));
     const ready = available(model, props.directory);
     return {
       model,
@@ -122,6 +191,10 @@ function channelStatus(channel: Channel, binding?: Binding) {
   if (!channel.configured) return { label: "缺少凭证", tone: "warning" };
   if (!binding) return { label: "缺少模型绑定", tone: "warning" };
   if (!binding.enabled) return { label: "绑定已停用", tone: "neutral" };
-  return { label: verificationLabel(binding, channel), tone: bindingReady(binding, channel) ? "success" : "warning" };
+  if (binding.metadata === null) return { label: "缺少上游模型信息", tone: "warning" };
+  return {
+    label: verificationLabel(binding, channel),
+    tone: bindingReady(binding, channel) ? "success" : "warning",
+  };
 }
 </script>

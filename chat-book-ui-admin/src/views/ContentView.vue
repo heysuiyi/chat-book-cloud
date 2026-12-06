@@ -9,18 +9,12 @@
           :aria-current="(route.query.status ?? undefined) === option.status ? 'true' : undefined"
         >{{ option.label }}</RouterLink>
       </nav>
-      <div class="panel-header">
-        <div>
-          <h2>筛选文章</h2>
-        </div>
-      </div>
-      <div class="toolbar-grid">
+      <form class="toolbar-grid article-filters" role="search" aria-label="筛选文章" @submit.prevent="applyFilters">
         <label class="field">
           <span>关键词</span>
           <input
             v-model="filter.keyword"
             placeholder="搜索标题或摘要"
-            @keydown.enter="applyFilters"
           />
         </label>
         <label class="field">
@@ -40,24 +34,17 @@
             <option :value="1">实战 / 项目</option>
           </select>
         </label>
-      </div>
-      <div class="inline-actions" style="margin-top: 1rem">
-        <button class="panel-action-button primary" type="button" @click="applyFilters">
-          搜索
-        </button>
-        <button class="panel-action-button" type="button" @click="resetFilters">重置</button>
-      </div>
+        <div class="inline-actions">
+          <button class="panel-action-button primary" type="submit">搜索</button>
+          <button class="panel-action-button" type="button" @click="resetFilters">重置</button>
+        </div>
+      </form>
     </section>
 
     <template v-if="articlePage">
       <section class="panel">
-        <div class="panel-header">
-          <div>
-            <h2>文章 <span class="meta-line">· {{ articlePage.total }} 篇</span></h2>
-          </div>
-        </div>
-
-        <div class="review-bulk-bar">
+        <div class="article-list-toolbar">
+          <h2>文章 <span class="meta-line">· {{ articlePage.total }} 篇</span></h2>
           <label class="review-select-toggle">
             <input
               :checked="allSelected"
@@ -68,7 +55,7 @@
             />
             <span>当前页全选</span>
           </label>
-          <div v-if="selectedIds.length" class="inline-actions">
+          <div v-if="selectedIds.length" class="inline-actions article-batch-actions">
             <span class="pill pill-neutral">已选 {{ selectedIds.length }} 篇</span>
             <button
               class="panel-action-button"

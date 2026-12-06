@@ -340,6 +340,7 @@ function publishBlocker(model: Model, channel?: Channel) {
   );
   if (!binding) return "首选渠道缺少模型绑定";
   if (!binding.enabled) return "首选渠道的绑定已停用";
+  if (binding.metadata === null) return "首选渠道的绑定缺少上游模型信息";
   if (!verified(binding, channel)) return "首选渠道的绑定需验证";
   return "";
 }

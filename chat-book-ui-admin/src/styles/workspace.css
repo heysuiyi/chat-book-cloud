@@ -141,6 +141,15 @@
   text-decoration: underline;
 }
 
+.workspace-location h1 {
+  font-size: inherit;
+  letter-spacing: normal;
+}
+
+#workspace-actions:empty {
+  display: none;
+}
+
 .workspace-username {
   max-width: 11rem;
   overflow: hidden;
@@ -149,10 +158,8 @@
 }
 
 .workspace-main {
-  width: min(100%, 1440px);
   min-width: 0;
-  margin-inline: auto;
-  padding: clamp(14px, 2.5vw, 30px);
+  padding: clamp(12px, 1.4vw, 20px);
 }
 
 .workspace-menu-toggle {
@@ -179,35 +186,6 @@
 .admin-workspace .page-shell {
   gap: clamp(12px, 1.6vw, 20px);
   padding-bottom: 0;
-}
-
-.workspace-page-heading {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 12px;
-}
-
-.workspace-intro,
-.admin-workspace .page-hero {
-  display: grid;
-  gap: 6px;
-  padding: 4px 0;
-  border: 0;
-  background: none;
-  box-shadow: none;
-}
-
-.workspace-intro h1,
-.admin-workspace .page-hero h1 {
-  font-size: clamp(1.45rem, 2.25vw, 1.8rem);
-  line-height: 1.25;
-}
-
-.workspace-intro p {
-  color: var(--cb-text-secondary);
-  font-size: 0.875rem;
 }
 
 .admin-workspace :is(.panel, .metric-card) {
@@ -274,28 +252,25 @@
 
 .dashboard-metrics {
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  overflow: hidden;
-  border: 1px solid var(--cb-border-subtle);
-  border-radius: var(--cb-radius-card);
-  background: var(--cb-panel-surface);
+  gap: clamp(10px, 1.5vw, 18px);
 }
 
 .dashboard-metric {
   display: grid;
   align-content: start;
-  gap: 6px;
-  min-width: 0;
-  padding: 12px clamp(10px, 2vw, 20px);
-  box-shadow: inset -1px -1px var(--cb-border-subtle);
+  gap: 8px;
 }
 
-.dashboard-metric:hover,
+.dashboard-metric:first-child {
+  background: linear-gradient(135deg, var(--cb-nav-active-bg), var(--cb-panel-surface) 80%);
+}
+
+.dashboard-metric:hover {
+  border-color: var(--cb-primary);
+}
+
 .dashboard-bar-row:hover {
   background: var(--cb-control-hover-surface);
-}
-
-.dashboard-metric:focus-visible {
-  outline-offset: -3px;
 }
 
 .dashboard-metric-label {
@@ -415,11 +390,33 @@
   display: grid;
   align-items: start;
   gap: 16px;
-  grid-template-columns: clamp(230px, 25%, 300px) minmax(0, 1fr);
+  grid-template-columns: clamp(230px, 25%, 340px) minmax(0, 1fr);
 }
 
 .admin-workspace :is(.review-queue, .review-preview) {
   gap: 12px;
+}
+
+.review-preview {
+  scroll-margin-block-start: 12px;
+}
+
+@media (width > 830px) {
+  .review-queue {
+    position: sticky;
+    top: 12px;
+    max-height: calc(100dvh - 24px);
+  }
+
+  .review-queue-list {
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+  }
+}
+
+.review-queue .review-bulk-bar {
+  margin-top: 0;
 }
 
 .review-queue-list small {
@@ -451,13 +448,6 @@
   bottom: 0;
   padding-bottom: 8px;
   background: var(--cb-bg-card);
-}
-
-.review-decision-title {
-  flex: 1 1 12rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .review-decision .inline-actions {
@@ -601,6 +591,70 @@
 
 .workspace-filters .toolbar-grid {
   align-items: end;
+}
+
+.article-table {
+  min-width: 68rem;
+  table-layout: fixed;
+}
+
+.article-filters {
+  align-items: end;
+}
+
+@media (width >= 1024px) {
+  .article-filters {
+    grid-template-columns: minmax(0, 1.5fr) repeat(2, minmax(0, 1fr)) auto;
+  }
+}
+
+.article-list-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+
+.article-batch-actions {
+  margin-inline-start: auto;
+}
+
+.article-table :is(th, td) {
+  padding-inline: 12px;
+}
+
+.article-table td {
+  overflow-wrap: anywhere;
+}
+
+.article-col-select { width: 3rem; }
+.article-col-author { width: 7.5rem; }
+.article-col-category { width: 7.5rem; }
+.article-col-status { width: 5.5rem; }
+.article-col-engagement { width: 11.5rem; }
+.article-col-date { width: 9rem; }
+.article-col-actions { width: 9rem; }
+
+.article-date {
+  font-size: 0.8rem;
+  overflow-wrap: normal;
+}
+
+.article-engagement {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.article-engagement dt {
+  color: var(--cb-text-secondary);
+  font-size: 0.75rem;
+}
+
+.article-engagement dd {
+  margin-top: 2px;
+  font-weight: 600;
 }
 
 .workspace-statuses {
@@ -973,7 +1027,6 @@
 @media (width <= 830px) {
   .review-back-link {
     display: inline-flex;
-    margin-left: auto;
   }
 }
 
@@ -992,6 +1045,14 @@
 
 @media (width <= 540px) {
   .dashboard-distributions { grid-template-columns: minmax(0, 1fr); }
+
+  .dashboard-refresh .meta-line {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
 }
 
 .site-view-periods {

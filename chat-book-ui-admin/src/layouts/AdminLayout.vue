@@ -5,12 +5,13 @@
 
     <div class="workspace-frame">
       <header class="workspace-header">
-        <p class="workspace-location">
+        <div class="workspace-location">
           <RouterLink v-if="currentNav" to="/dashboard">工作台</RouterLink>
           <span v-if="currentNav" aria-hidden="true">/</span>
-          <span aria-current="page">{{ currentNav?.label ?? "工作台" }}</span>
-        </p>
+          <h1 id="workspace-page-title" aria-current="page">{{ currentNav?.label ?? "工作台" }}</h1>
+        </div>
         <div class="workspace-account">
+          <div id="workspace-actions"></div>
           <span class="workspace-avatar" aria-hidden="true">{{ username.slice(0, 1).toUpperCase() }}</span>
           <span class="workspace-username">{{ username }}</span>
           <button class="header-action-button" type="button" @click="handleLogout">退出</button>

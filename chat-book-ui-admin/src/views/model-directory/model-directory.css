@@ -1,26 +1,6 @@
-.workspace-frame:has(.directory-panel) {
-  display: flex;
-  flex-direction: column;
-}
-
-.workspace-main:has(> .directory-panel) {
-  display: flex;
-  flex: 1;
-  width: 100%;
-  padding: 0;
-}
-
 .directory-panel,
 .directory-dialog {
   color: var(--cb-text-primary);
-}
-
-.directory-panel {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 12px;
-  min-width: 0;
 }
 
 .directory-panel :is(h3, h4, h5, p),
@@ -51,34 +31,38 @@
 
 .directory-workspace {
   display: grid;
-  flex: 1;
-  grid-template-columns: clamp(148px, 13vw, 210px) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
-  min-height: 420px;
   overflow: hidden;
   background: var(--cb-panel-surface);
+  border: 1px solid var(--cb-border-subtle);
+  border-radius: var(--cb-radius-card);
+  box-shadow: var(--cb-shadow-card);
 }
 
 .directory-providers {
-  display: grid;
-  align-content: start;
-  gap: 6px;
-  padding: 16px 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  padding: 8px clamp(12px, 1.6vw, 20px);
   background: color-mix(in srgb, var(--cb-control-surface) 65%, var(--cb-panel-surface));
-  border-inline-end: 1px solid var(--cb-border-subtle);
+  border-bottom: 1px solid var(--cb-border-subtle);
 }
 
-.directory-providers h3 {
-  padding: 4px 10px;
+.directory-provider-label {
+  padding-inline-end: 8px;
   color: var(--cb-text-secondary);
   font-size: 13px;
   font-weight: 650;
 }
 
 .directory-provider {
-  display: grid;
-  gap: 4px;
-  padding: 11px 10px;
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 5px;
+  padding: 5px 9px;
   color: var(--cb-text-primary);
   text-align: start;
   background: transparent;
@@ -108,12 +92,11 @@
 
 .directory-content {
   min-width: 0;
-  padding: 20px;
+  padding: clamp(12px, 1.6vw, 20px);
 }
 
 .directory-navigation {
   margin-bottom: 14px;
-  padding-bottom: 4px;
   border-bottom: 1px solid var(--cb-border-subtle);
 }
 
@@ -207,7 +190,7 @@
 
 .directory-feedback,
 .directory-empty {
-  padding: 12px 14px;
+  padding: 10px 12px;
   color: var(--directory-tone, var(--cb-text-secondary));
   font-size: 13px;
   overflow-wrap: anywhere;
@@ -430,25 +413,246 @@
   padding-top: 8px;
 }
 
-@media (width <= 1100px) {
-  .directory-workspace {
-    grid-template-columns: 1fr;
+.route-overview {
+  --route-gap: clamp(14px, 2vw, 30px);
+  --route-wire: color-mix(in srgb, var(--cb-primary) 50%, var(--cb-border-subtle));
+  --route-anchor: 28px;
+}
+
+.route-heading {
+  flex-wrap: wrap;
+}
+
+.route-layout {
+  display: grid;
+  align-items: start;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+
+@media (width >= 1350px) {
+  .route-layout.has-channel-summary {
+    grid-template-columns: minmax(0, 1fr) clamp(160px, 14vw, 224px);
+  }
+}
+
+.route-channel-summary {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--cb-border-subtle);
+  border-radius: var(--cb-radius-base);
+  background: var(--cb-subtle-surface);
+}
+
+.directory-panel .route-channel-summary h5 {
+  padding: 10px 12px;
+}
+
+.route-channel-summary li {
+  display: grid;
+  justify-items: start;
+  gap: 3px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--cb-border-subtle);
+}
+
+.route-channel-summary .directory-link {
+  text-align: start;
+}
+
+.route-grid {
+  display: grid;
+  grid-template-columns: clamp(100px, 16%, 13rem) minmax(0, 1fr) minmax(0, 1.2fr);
+  align-items: start;
+  gap: var(--route-gap);
+}
+
+.route-columns {
+  padding: 0 10px;
+  color: var(--cb-text-secondary);
+  font-size: 0.8rem;
+  font-weight: 650;
+}
+
+.route-rows {
+  display: grid;
+  gap: 8px;
+}
+
+.route-row {
+  padding: 10px;
+  border: 1px solid var(--cb-border-subtle);
+  border-radius: var(--cb-radius-base);
+  background: var(--cb-subtle-surface);
+}
+
+.route-tasks {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-height: calc(2 * var(--route-anchor));
+}
+
+.route-tasks.has-tasks::after,
+.route-model:has(+ .route-channels .route-channel)::after,
+.route-channel::before {
+  position: absolute;
+  top: var(--route-anchor);
+  border-top: 1px solid var(--route-wire);
+  content: "";
+}
+
+.route-tasks.has-tasks::after {
+  left: 100%;
+  width: var(--route-gap);
+}
+
+.route-model::after {
+  left: 100%;
+  width: calc(var(--route-gap) / 2);
+}
+
+.route-mobile-label {
+  display: none;
+}
+
+.route-node {
+  position: relative;
+  display: grid;
+  justify-items: start;
+  align-content: center;
+  min-width: 0;
+  min-height: calc(2 * var(--route-anchor));
+  gap: 3px;
+  padding: 8px 10px;
+  border: 1px solid var(--cb-border-subtle);
+  border-radius: var(--cb-radius-base);
+  background: var(--cb-bg-card);
+  overflow-wrap: anywhere;
+}
+
+.route-node .directory-link {
+  text-align: start;
+}
+
+.route-node code {
+  color: var(--cb-text-secondary);
+  font-size: 0.75rem;
+}
+
+.route-model {
+  border-inline-start: 3px solid var(--cb-border-subtle);
+}
+
+.route-model[data-available="true"] {
+  border-inline-start-color: var(--cb-success);
+}
+
+.route-channels {
+  display: grid;
+  gap: 6px;
+}
+
+.route-channel::before {
+  right: 100%;
+  width: calc(var(--route-gap) / 2 + 1px);
+}
+
+.route-channel:not([data-preferred="true"])::before {
+  border-top-style: dashed;
+}
+
+.route-channel:has(+ .route-channel)::after,
+.route-channel ~ .route-channel::after {
+  position: absolute;
+  inset: -7px auto auto calc(-1 * var(--route-gap) / 2 - 1px);
+  height: calc(var(--route-anchor) + 7px);
+  border-left: 1px dashed var(--route-wire);
+  content: "";
+}
+
+.route-channel:has(+ .route-channel)::after {
+  height: calc(100% + 8px);
+}
+
+.route-channel:first-child:has(+ .route-channel)::after {
+  top: var(--route-anchor);
+  height: calc(100% + 1px - var(--route-anchor));
+}
+
+.route-channel[data-preferred="true"] {
+  border-color: var(--route-wire);
+}
+
+.route-channel-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 3px 8px;
+}
+
+.route-placeholder {
+  min-height: 0;
+  border-style: dashed;
+}
+
+@media (width >= 1200px) {
+  .route-model,
+  .route-channel {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: baseline;
+    gap: 1px 10px;
   }
 
-  .directory-providers {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    border-inline-end: 0;
-    border-bottom: 1px solid var(--cb-border-subtle);
+  .route-node > .directory-badge {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .route-node > code {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (width <= 800px) {
+  .route-columns,
+  .route-tasks.has-tasks::after,
+  .route-model:has(+ .route-channels .route-channel)::after,
+  .route-channel::before,
+  .route-channel::after {
+    display: none;
+  }
+
+  .route-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+
+  .route-tasks {
+    min-height: 0;
+  }
+
+  .route-mobile-label {
+    display: inline;
+    color: var(--cb-text-secondary);
+    font-size: 0.8rem;
+    font-weight: 650;
+  }
+
+  .route-mobile-label:has(~ .directory-muted) {
+    display: none;
+  }
+
+  .route-channels {
+    margin-inline-start: 10px;
+    padding-inline-start: 10px;
+    border-inline-start: 1px solid var(--route-wire);
   }
 }
 
 @media (width <= 650px) {
-  .directory-workspace {
-    min-height: 0;
-  }
-
   .directory-content {
     padding: 12px;
   }

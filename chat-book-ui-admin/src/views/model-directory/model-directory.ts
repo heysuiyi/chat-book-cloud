@@ -24,6 +24,7 @@ export type Binding = {
   modelId: number;
   upstreamModelId: string;
   enabled: boolean;
+  metadata?: object | null;
   verification: "CALL" | "CATALOG" | null;
   verifiedConnectionVersion: number | null;
   verifiedAt: string | null;
@@ -79,7 +80,13 @@ export function verificationLabel(binding: Binding, channel: Channel) {
 }
 
 export function bindingReady(binding: Binding, channel: Channel) {
-  return channel.enabled && channel.configured && binding.enabled && verified(binding, channel);
+  return (
+    channel.enabled &&
+    channel.configured &&
+    binding.enabled &&
+    binding.metadata !== null &&
+    verified(binding, channel)
+  );
 }
 
 export function available(model: Model, directory: ModelDirectory) {
@@ -89,7 +96,9 @@ export function available(model: Model, directory: ModelDirectory) {
   ) {
     return false;
   }
-  const channel = directory.channels.find((item) => item.id === model.preferredChannelId);
+  const channel = directory.channels.find(
+    (item) => item.id === model.preferredChannelId && item.providerId === model.providerId
+  );
   const binding = directory.bindings.find(
     (item) => item.modelId === model.id && item.channelId === channel?.id
   );

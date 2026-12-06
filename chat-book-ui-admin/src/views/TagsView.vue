@@ -1,14 +1,10 @@
 <template>
   <section class="page-shell">
-    <div class="workspace-intro">
-        <h1>维护标签</h1>
-        <p>文章数统计已关联的文章。可通过下方的「作者标签映射」为已有文章同步系统标签。</p>
-      </div>
-
     <section class="panel">
       <div class="panel-header">
         <div>
           <h2>系统标签 <span v-if="systemTagPage" class="meta-line">· {{ systemTagPage.total }} 个</span></h2>
+          <p class="meta-line">文章数按已关联的文章统计。</p>
         </div>
         <div class="inline-actions">
           <a class="panel-action-button" href="#author-tag-mappings">作者标签映射</a>

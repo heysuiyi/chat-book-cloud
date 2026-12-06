@@ -1,13 +1,10 @@
 <template>
-  <section class="page-shell directory-panel" aria-labelledby="directory-heading">
-    <header class="workspace-page-heading">
-      <div class="workspace-intro">
-        <h1 id="directory-heading">模型管理</h1>
-      </div>
+  <section class="page-shell directory-panel" aria-labelledby="workspace-page-title">
+    <Teleport defer to="#workspace-actions">
       <button class="panel-action-button" type="button" :disabled="busy" @click="refresh">
         {{ loading ? "读取中…" : "刷新目录" }}
       </button>
-    </header>
+    </Teleport>
     <div v-if="error" class="directory-feedback" data-tone="danger" role="alert">{{ error }}</div>
     <div v-else-if="notice" class="directory-feedback" data-tone="success" role="status">
       {{ notice }}
@@ -47,7 +44,7 @@
 
       <div v-if="directory.providers.length" class="directory-workspace">
         <nav class="directory-providers" aria-label="厂商">
-          <h3>厂商</h3>
+          <span class="directory-provider-label">厂商</span>
           <button
             v-for="provider in directory.providers"
             :key="provider.id"
@@ -71,20 +68,22 @@
         </nav>
 
         <div v-if="selectedProvider" class="directory-content">
-          <div class="directory-bar directory-navigation">
-            <nav class="directory-tabs" aria-label="厂商配置">
-              <button
-                v-for="item in views"
-                :key="item.id"
-                type="button"
-                :aria-pressed="view === item.id"
-                :disabled="busy"
-                @click="view = item.id"
-              >
-                {{ item.label }}
-              </button>
-            </nav>
-          </div>
+          <nav
+            ref="viewNavigation"
+            class="directory-tabs directory-navigation"
+            aria-label="厂商配置"
+          >
+            <button
+              v-for="item in views"
+              :key="item.id"
+              type="button"
+              :aria-pressed="view === item.id"
+              :disabled="busy"
+              @click="view = item.id"
+            >
+              {{ item.label }}
+            </button>
+          </nav>
 
           <ModelRouteOverview
             v-if="view === 'overview'"
@@ -94,7 +93,7 @@
             :busy="busy"
             @open-model="openModel"
             @open-channel="openChannel"
-            @open-defaults="view = 'defaults'"
+            @open-defaults="openView('defaults')"
           />
           <ChannelSettings
             v-if="view === 'channels'"
@@ -148,8 +147,9 @@ const views = [
   { id: "channels", label: "渠道" },
   { id: "models", label: "模型" },
   { id: "defaults", label: "任务默认项" },
-];
-const view = ref("overview");
+] as const;
+const view = ref<(typeof views)[number]["id"]>("overview");
+const viewNavigation = ref<HTMLElement>();
 const directory = ref<ModelDirectory>();
 const providerId = ref("");
 const channelId = ref<number | null>(null);
@@ -174,12 +174,18 @@ function selectProvider(id: string) {
 
 function openChannel(id: number) {
   channelId.value = id;
-  view.value = "channels";
+  void openView("channels");
 }
 
 function openModel(id: number) {
   modelId.value = id;
-  view.value = "models";
+  void openView("models");
+}
+
+async function openView(id: (typeof views)[number]["id"]) {
+  view.value = id;
+  await nextTick();
+  viewNavigation.value?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]')?.focus();
 }
 
 async function refresh() {

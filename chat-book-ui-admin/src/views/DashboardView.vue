@@ -1,19 +1,16 @@
 <template>
   <section class="page-shell dashboard">
-    <header class="workspace-page-heading">
-      <div class="workspace-intro">
-        <h1>工作台</h1>
-      </div>
+    <Teleport defer to="#workspace-actions">
       <div class="dashboard-refresh">
         <span v-if="updatedAt" class="meta-line" role="status">{{ updatedAt }} {{ hasErrors ? "部分数据已更新" : "已更新" }}</span>
         <button class="panel-action-button" :disabled="loading" type="button" @click="loadDashboard()">
           {{ loading ? "刷新中…" : "刷新数据" }}
         </button>
       </div>
-    </header>
+    </Teleport>
 
     <div class="dashboard-metrics" role="group" aria-label="关键指标">
-      <RouterLink v-for="metric in metrics" :key="metric.label" class="dashboard-metric" :to="metric.to">
+      <RouterLink v-for="metric in metrics" :key="metric.label" class="panel dashboard-metric" :to="metric.to">
         <span class="dashboard-metric-label">{{ metric.label }}<span aria-hidden="true">↗</span></span>
         <strong>{{ metric.value == null ? "—" : formatCount(metric.value) }}</strong>
         <small v-if="metric.failed">读取失败</small>
