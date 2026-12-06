@@ -211,6 +211,39 @@ class ToolApprovalRedisTest {
     }
 
     @Test
+    void publicationRetryResumesOnlyTheApprovedDraftVersion() {
+        var plans = mock(WritingPlanService.class);
+        var articles = mock(ArticleClient.class);
+        var registry = new ToolRegistry();
+        var articleTools = new ArticleTools(articles);
+        var workspace = new WorkspaceToolActions(registry, plans, articles, mock(PlanTools.class),
+                mock(DraftTools.class), new EditorTools(), articleTools);
+        var tools = new ToolExecutor(registry, mock(ToolAuthorizationService.class), second, plans, workspace,
+                mock(ToolActivityUpdates.class));
+        var session = AgentSessionDO.builder().id(SESSION).userId(8).targetDraftId(24).build();
+        when(plans.requireOwnedSession(SESSION, USER)).thenReturn(session);
+        var base = DraftDetailDTO.builder().draftId(24).articleId(42).userId(8).currentVersionNo(4).status("DRAFT").build();
+        createApproval(ArticleTools.PUBLISH_DRAFT, JsonUtil.getObjectMapper()
+                .valueToTree(WorkspaceToolActions.Arguments.forDraft(1, base)));
+        first.decide(USER, SESSION, approvalId, true);
+        assertThrows(AssertionError.class, () -> first.executeOnce(USER, SESSION, approvalId,
+                approval -> { throw new AssertionError("Worker stopped before submitting"); }));
+
+        assertTrue(tools.status(USER, SESSION, approvalId).canCheckReceipt());
+        verifyNoInteractions(articles);
+        assertThrows(IllegalArgumentException.class,
+                () -> tools.decide(USER, SESSION + 1, approvalId, true, false, null));
+        when(articles.getDraftDetail(24)).thenReturn(CommonResult.success(base));
+        var command = new WorkspaceArticleCommand(42, 24, 8, 4, Action.PUBLISH, approvalId);
+        when(articles.changeWorkspaceArticle(command)).thenReturn(CommonResult.success("PENDING_REVIEW"));
+        var result = (JsonNode) tools.decide(USER, SESSION, approvalId, true, false, null);
+        assertEquals("PENDING_REVIEW", result.path("modelResult").path("status").asText());
+        assertEquals(result, tools.decide(USER, SESSION, approvalId, true, false, null));
+        verify(articles).changeWorkspaceArticle(command);
+        verify(articles, never()).findPublicationReceipt(42, 24, 8, 4, approvalId, Action.PUBLISH);
+    }
+
+    @Test
     void deletionRequiresBothConfirmationsAndAnotherInstanceCanRecoverItsReceipt() {
         var plans = mock(WritingPlanService.class);
         var articles = mock(ArticleClient.class);

@@ -62,6 +62,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.sql.Statement;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -74,6 +75,8 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @EnabledIfEnvironmentVariable(named = "WRITING_REPAIR_MYSQL_URL", matches = ".+")
@@ -103,8 +106,23 @@ class WritingPersistenceMysqlTest {
             assertEquals(0, sql.queryForObject("SELECT status FROM article WHERE id = ?", Integer.class, articleId));
             assertNull(articles.findPublicationReceipt(articleId, draftId, 701, 1, approvalId, WorkspaceArticleCommand.Action.PUBLISH));
 
-            assertEquals("PENDING_REVIEW", articles.changeWorkspaceArticle(command));
-            assertEquals("PENDING_REVIEW", articles.changeWorkspaceArticle(command));
+            var workers = Executors.newFixedThreadPool(2);
+            var ready = new CountDownLatch(2);
+            try {
+                Callable<String> submit = () -> {
+                    ready.countDown();
+                    assertTrue(ready.await(5, TimeUnit.SECONDS));
+                    return articles.changeWorkspaceArticle(command);
+                };
+                var first = workers.submit(submit);
+                var second = workers.submit(submit);
+                assertEquals("PENDING_REVIEW", first.get(10, TimeUnit.SECONDS));
+                assertEquals("PENDING_REVIEW", second.get(10, TimeUnit.SECONDS));
+            } finally {
+                workers.shutdownNow();
+            }
+            // One validation for the rolled-back transaction, and one for the committed submission.
+            verify(tags, times(2)).getArticleAuthorTags(articleId);
             assertNull(articles.findPublicationReceipt(articleId, draftId, 702, 1, approvalId, WorkspaceArticleCommand.Action.PUBLISH));
             assertNull(articles.findPublicationReceipt(articleId, draftId, 701, 2, approvalId, WorkspaceArticleCommand.Action.PUBLISH));
             assertNull(articles.findPublicationReceipt(articleId, draftId, 701, 1, UUID.randomUUID().toString(), WorkspaceArticleCommand.Action.PUBLISH));

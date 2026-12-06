@@ -111,7 +111,8 @@ public class WorkspaceToolActions {
     }
 
     Result recoverReceipt(String tool, String userId, Integer sessionId, Arguments args, String approvalId) {
-        if (ToolApprovalService.canRepeatRead(tool)) {
+        // 送审事务用原审批去重。版本或状态变化时，执行路径只核对原回执。
+        if (ToolApprovalService.canRepeatRead(tool) || ArticleTools.PUBLISH_DRAFT.equals(tool)) {
             return execute(tool, userId, sessionId, args, null, approvalId);
         }
         if (PlanTools.writesPlan(tool)) {
