@@ -48,6 +48,7 @@ import com.putl.articleservice.api.dto.CreateDraftVersionRequest;
 import com.putl.articleservice.api.dto.DraftDetailDTO;
 import com.putl.articleservice.api.dto.SaveDraftReviewRequest;
 import com.putl.articleservice.api.dto.DraftRepairRunResult;
+import com.putl.articleservice.api.dto.ArchivedDraftReview;
 import com.putl.articleservice.api.dto.FinishDraftRepairRequest;
 import com.putl.articleservice.api.dto.StartDraftRepairRequest;
 import fun.amireux.chat.book.framework.common.pojo.CommonResult;
@@ -280,6 +281,29 @@ class DefaultDraftRevisionServiceTest {
         assertEquals(report.findings().get(0).evidence().get(0).excerptStartOffset(),
                 archived.path("excerptStartOffset").intValue());
         verify(articles, never()).createDraftVersion(any());
+    }
+
+    @Test
+    void approvedArchiveReplaysTheStoredReportWithoutAnotherModelCall() {
+        loadReviewDraft(REPLACEMENT);
+        reviewReturns(supportedReplacement());
+        String approvalId = "ff60c0eb-6728-4ba5-8988-78955ce67655";
+        var request = new ReviewDraftRequest(11, 24, 4, List.of(BENCHMARK), true);
+        when(articles.findApprovedDraftReview(24, 7, 4, approvalId))
+                .thenReturn(CommonResult.<ArchivedDraftReview>success(null));
+        when(articles.saveDraftReview(any())).thenReturn(CommonResult.success("archive-24"));
+        var report = service.reviewDraft(request, approvalId);
+        var saved = ArgumentCaptor.forClass(SaveDraftReviewRequest.class);
+        verify(articles).saveDraftReview(saved.capture());
+        assertEquals(approvalId, saved.getValue().approvalId());
+        when(articles.findApprovedDraftReview(24, 7, 4, approvalId)).thenReturn(CommonResult.success(
+                new ArchivedDraftReview("archive-24", saved.getValue().reportJson())));
+        clearInvocations(reviewExecutor);
+
+        assertEquals(report, service.recoverArchivedReview(24, 7, 4, approvalId));
+        assertEquals(report, service.reviewDraft(request, approvalId));
+        verifyNoInteractions(reviewExecutor);
+        verify(articles).saveDraftReview(any());
     }
 
     @Test

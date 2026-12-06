@@ -381,6 +381,16 @@ class WritingPersistenceMysqlTest {
                     archive.save(new SaveDraftReviewRequest(draftId, 1, 702, first.inputJson(), first.reportJson())));
             String original = archive.save(old);
             assertEquals(original, archive.save(old));
+            String approval = UUID.randomUUID().toString();
+            assertNull(archive.findApproved(draftId, 701, 1, approval));
+            var approved = new SaveDraftReviewRequest(draftId, 1, 701, first.inputJson(), first.reportJson(), approval);
+            assertEquals(original, archive.save(approved));
+            assertEquals(original, archive.save(approved));
+            var recovered = archive.findApproved(draftId, 701, 1, approval);
+            assertEquals(original, recovered.reviewId());
+            assertEquals(first.reportJson(), recovered.reportJson());
+            assertNull(archive.findApproved(draftId, 702, 1, approval));
+            assertNull(archive.findApproved(draftId, 701, 2, approval));
             var chapters = List.of(new Chapter("consumer", "消费", draftId, 1, null, null));
             var plan = new BookManuscript("queue-audit", "固定负载", List.of(), chapters,
                     List.of(new SourceRevision(RepairEvidenceFixture.SOURCE, "v1")));
@@ -393,6 +403,8 @@ class WritingPersistenceMysqlTest {
             assertEquals(Code.SOURCE_CHANGED, books.check(701, updated).issues().get(0).code());
             var second = new RepairEvidenceFixture("audit", draftId, 1, claim, claim, "v2", "新版试验录：" + claim, claim);
             assertNotEquals(original, archive.save(new SaveDraftReviewRequest(draftId, 1, 701, second.inputJson(), second.reportJson())));
+            assertNull(archive.findApproved(draftId, 701, 1, approval));
+            assertThrows(IllegalArgumentException.class, () -> archive.save(approved));
             assertTrue(books.check(701, updated).ready());
             assertEquals(1, drafts.getDraftDetail(draftId).getCurrentVersionNo());
             assertEquals(1, candidateCount(new JdbcTemplate(datasource), draftId));

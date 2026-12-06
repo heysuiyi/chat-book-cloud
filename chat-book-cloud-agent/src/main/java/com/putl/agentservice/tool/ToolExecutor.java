@@ -97,7 +97,7 @@ public class ToolExecutor {
         if (DraftTools.START_ARTICLE_DRAFT.equals(record.tool())) return decideDraft(userId, sessionId, id, approved);
         if (approved && record.status() == ToolApprovalService.Status.COMPLETED) return record.result();
         if (approved && record.status() == ToolApprovalService.Status.RUNNING
-                && ToolApprovalService.supportsReceiptRecovery(record.tool())) {
+                && ToolApprovalService.supportsReceiptRecovery(record)) {
             return approvals.recoverRunningReceipt(userId, sessionId, id,
                     approval -> workspace.recoverReceipt(approval.tool(), userId, sessionId, workspaceArguments(approval), id));
         }

@@ -1,5 +1,6 @@
 package com.putl.articleservice.api.fallback;
 
+import com.putl.articleservice.api.dto.ArchivedDraftReview;
 import com.putl.articleservice.api.ArticleClient;
 import com.putl.articleservice.api.dto.ArticleListVO;
 import com.putl.articleservice.api.dto.ArticleVO;
@@ -100,6 +101,12 @@ public class ArticleClientFallback implements FallbackFactory<ArticleClient> {
 
             @Override
             public CommonResult<DraftRepairRunResult> resumeDraftRepairAdoption(ResumeDraftRepairRequest request) {
+                return CommonResult.error(503, "文章服务暂不可用");
+            }
+
+            @Override
+            public CommonResult<ArchivedDraftReview> findApprovedDraftReview(Integer draftId, Integer userId,
+                    Integer versionNo, String approvalId) {
                 return CommonResult.error(503, "文章服务暂不可用");
             }
 

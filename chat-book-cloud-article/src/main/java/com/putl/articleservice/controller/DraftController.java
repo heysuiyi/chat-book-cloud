@@ -1,5 +1,6 @@
 package com.putl.articleservice.controller;
 
+import com.putl.articleservice.api.dto.ArchivedDraftReview;
 import com.putl.articleservice.api.dto.CreateDraftRequest;
 import com.putl.articleservice.api.dto.CreateDraftResponse;
 import com.putl.articleservice.api.dto.CreateDraftVersionRequest;
@@ -83,6 +84,13 @@ public class DraftController {
     @PostMapping("/internal/review/archive")
     public CommonResult<String> saveReview(@RequestBody SaveDraftReviewRequest request) {
         return CommonResult.success(reviewArchive.save(request));
+    }
+
+    @GetMapping("/internal/review/approved")
+    public CommonResult<ArchivedDraftReview> findApprovedDraftReview(@RequestParam("draftId") Integer draftId,
+            @RequestParam("userId") Integer userId, @RequestParam("versionNo") Integer versionNo,
+            @RequestParam("approvalId") String approvalId) {
+        return CommonResult.success(reviewArchive.findApproved(draftId, userId, versionNo, approvalId));
     }
 
     @Operation(summary = "获取草稿详情")

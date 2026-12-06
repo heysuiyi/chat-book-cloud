@@ -106,6 +106,9 @@ public class WorkspaceToolActions {
             return planTools.recoverApprovedSave(userId, sessionId, args, approvalId);
         }
         var draft = requireApprovalDraft(tool, userId, sessionId, args);
+        if (DraftTools.REVIEW_DRAFT.equals(tool)) {
+            return new Result(draftTools.recoverArchivedReview(draft, args.draftVersion(), approvalId), null);
+        }
         if (DraftTools.REPAIR_FINDING.equals(tool)) {
             return new Result(draftTools.resumeRepairAdoption(draft, args.draftVersion(), approvalId), null);
         }

@@ -33,6 +33,10 @@ public interface DraftRevisionService {
     /** 对作者指定的当前草稿快照进行只读证据审查。 */
     DraftReviewReport reviewDraft(ReviewDraftRequest request);
 
+    DraftReviewReport reviewDraft(ReviewDraftRequest request, String approvalId);
+
+    DraftReviewReport recoverArchivedReview(Integer draftId, Integer userId, Integer versionNo, String approvalId);
+
     /** 为当前已采用稿件提议待作者确认的书稿数值标注。 */
     DraftFactProposalReport proposeFacts(ProposeDraftFactsRequest request);
 

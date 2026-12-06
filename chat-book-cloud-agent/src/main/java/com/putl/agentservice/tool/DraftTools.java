@@ -126,7 +126,7 @@ public class DraftTools {
                    String approvalId, StreamingControl control) {
         return switch (tool) {
             case READ_DRAFT -> new Result(draft, null);
-            case REVIEW_DRAFT -> new Result(drafts.reviewDraft(args.review()), null);
+            case REVIEW_DRAFT -> new Result(drafts.reviewDraft(args.review(), approvalId), null);
             case REVISE_DRAFT -> new Result(revise(sessionId, args), null);
             case PRECISE_EDIT_DRAFT -> new Result(preciseEdit(sessionId, args, approvalId), null);
             case PROJECT_REVISION -> new Result(project(sessionId, args, files), null);
@@ -210,6 +210,10 @@ public class DraftTools {
 
     DraftRepairResponse recoverRepair(DraftDetailDTO draft, Integer baseVersionNo, String approvalId) {
         return drafts.recoverCompletedRepair(draft.getDraftId(), draft.getUserId(), baseVersionNo, approvalId);
+    }
+
+    DraftReviewReport recoverArchivedReview(DraftDetailDTO draft, Integer baseVersionNo, String approvalId) {
+        return drafts.recoverArchivedReview(draft.getDraftId(), draft.getUserId(), baseVersionNo, approvalId);
     }
 
     DraftRepairResponse resumeRepairAdoption(DraftDetailDTO draft, Integer baseVersionNo, String approvalId) {

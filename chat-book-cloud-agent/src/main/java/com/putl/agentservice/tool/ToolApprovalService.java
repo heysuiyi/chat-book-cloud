@@ -152,7 +152,7 @@ public class ToolApprovalService {
     ApprovalState status(String userId, Integer sessionId, String id) {
         var approval = read(userId, sessionId, id);
         return new ApprovalState(approval.status(), canRequestStop(approval),
-                approval.status() == Status.RUNNING && supportsReceiptRecovery(approval.tool()));
+                approval.status() == Status.RUNNING && supportsReceiptRecovery(approval));
     }
 
     private boolean canRequestStop(Approval approval) {
@@ -161,9 +161,12 @@ public class ToolApprovalService {
                 && approval.attemptId() != null;
     }
 
-    static boolean supportsReceiptRecovery(String tool) {
+    static boolean supportsReceiptRecovery(Approval approval) {
+        String tool = approval.tool();
         return canRepeatRead(tool) || DraftTools.PRECISE_EDIT_DRAFT.equals(tool)
-                || DraftTools.REPAIR_FINDING.equals(tool) || PlanTools.writesPlan(tool);
+                || DraftTools.REPAIR_FINDING.equals(tool) || PlanTools.writesPlan(tool)
+                || (DraftTools.REVIEW_DRAFT.equals(tool) && approval.arguments() != null
+                && approval.arguments().path("review").path("archiveForBook").asBoolean(false));
     }
 
     static boolean canRepeatRead(String tool) {
@@ -175,7 +178,7 @@ public class ToolApprovalService {
         String key = key(userId, id);
         String saved = redis.opsForValue().get(key);
         var approval = requireRecord(saved, sessionId);
-        if (!supportsReceiptRecovery(approval.tool())) {
+        if (!supportsReceiptRecovery(approval)) {
             throw new IllegalArgumentException("该工具不支持核对执行回执");
         }
         if (approval.status() == Status.COMPLETED) return approval.result();

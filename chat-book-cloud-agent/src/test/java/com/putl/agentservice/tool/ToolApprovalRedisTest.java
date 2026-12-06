@@ -27,6 +27,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mybatis.spring.SqlSessionTemplate;
 import org.mybatis.spring.transaction.SpringManagedTransactionFactory;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
@@ -369,6 +370,33 @@ class ToolApprovalRedisTest {
             failOriginal.countDown();
             finishRetry.countDown();
             workers.shutdownNow();
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void reviewReceiptRecoveryUsesTheFrozenArchiveDecision(boolean archiveForBook) {
+        var arguments = JsonUtil.getObjectMapper().createObjectNode();
+        arguments.putObject("review").put("archiveForBook", archiveForBook);
+        createApproval(DraftTools.REVIEW_DRAFT, arguments);
+        first.decide(USER, SESSION, approvalId, true);
+        assertThrows(AssertionError.class, () -> first.executeOnce(USER, SESSION, approvalId,
+                approval -> { throw new AssertionError("Worker exited before the review receipt was written"); }));
+
+        var workspace = mock(WorkspaceToolActions.class);
+        var tools = new ToolExecutor(new ToolRegistry(), mock(ToolAuthorizationService.class), second,
+                mock(WritingPlanService.class), workspace);
+        assertEquals(archiveForBook, tools.status(USER, SESSION, approvalId).canCheckReceipt());
+        if (archiveForBook) {
+            var args = JsonUtil.getObjectMapper().convertValue(arguments, WorkspaceToolActions.Arguments.class);
+            when(workspace.recoverReceipt(DraftTools.REVIEW_DRAFT, USER, SESSION, args, approvalId))
+                    .thenReturn(new WorkspaceToolActions.Result(Map.of("archiveId", "archive-24"), null));
+            var receipt = (JsonNode) tools.decide(USER, SESSION, approvalId, true, false, List.of());
+            assertEquals("archive-24", receipt.path("modelResult").path("archiveId").asText());
+        } else {
+            assertThrows(IllegalArgumentException.class,
+                    () -> tools.decide(USER, SESSION, approvalId, true, false, List.of()));
+            verifyNoInteractions(workspace);
         }
     }
 

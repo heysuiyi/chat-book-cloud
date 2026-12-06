@@ -228,6 +228,15 @@ CREATE TABLE IF NOT EXISTS article_draft_review
     UNIQUE KEY uk_draft_review_version (draft_id, version_no)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT '草稿版本当前登记的独立审稿依据';
 
+CREATE TABLE IF NOT EXISTS article_draft_review_approval
+(
+    draft_id    int NOT NULL,
+    version_no  int NOT NULL,
+    approval_id char(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    review_id   char(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    PRIMARY KEY (draft_id, version_no, approval_id)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT '关联审批和已提交的审稿归档';
+
 create table mcp_token
 (
     id             int auto_increment primary key,
