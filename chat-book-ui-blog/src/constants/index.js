@@ -9,6 +9,9 @@ export const CATEGORY_ENUM = {
     OTHER: 4,
     EVERYDAY_OBJECTS: 5,
     THINKING: 6,
+    TECHNOLOGY_DESIGN: 7,
+    BUSINESS_MODELING: 8,
+    LEARNING_METHODS: 9,
 };
 
 /**
@@ -22,6 +25,9 @@ export const CATEGORY_NAMES = {
     [CATEGORY_ENUM.OTHER]: '其他',
     [CATEGORY_ENUM.EVERYDAY_OBJECTS]: '日常事物',
     [CATEGORY_ENUM.THINKING]: '思维与决策',
+    [CATEGORY_ENUM.TECHNOLOGY_DESIGN]: '科技与设计',
+    [CATEGORY_ENUM.BUSINESS_MODELING]: '业务分析与建模',
+    [CATEGORY_ENUM.LEARNING_METHODS]: '学习方法',
 };
 
 /**

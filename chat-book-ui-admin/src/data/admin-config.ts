@@ -47,6 +47,11 @@ export const articleCategoryMap: Record<number, string> = {
   2: "MySQL",
   3: "算法",
   4: "其他",
+  5: "日常事物",
+  6: "思维与决策",
+  7: "科技与设计",
+  8: "业务分析与建模",
+  9: "学习方法",
 };
 
 export const contentTypeMap: Record<number, string> = {

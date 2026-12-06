@@ -20,6 +20,24 @@ export const articleBoards = [
         categories: [category.THINKING]
     },
     {
+        slug: 'technology-design',
+        title: CATEGORY_NAMES[category.TECHNOLOGY_DESIGN],
+        tone: 'blue',
+        categories: [category.TECHNOLOGY_DESIGN]
+    },
+    {
+        slug: 'business-modeling',
+        title: CATEGORY_NAMES[category.BUSINESS_MODELING],
+        tone: 'green',
+        categories: [category.BUSINESS_MODELING]
+    },
+    {
+        slug: 'learning-methods',
+        title: CATEGORY_NAMES[category.LEARNING_METHODS],
+        tone: 'purple',
+        categories: [category.LEARNING_METHODS]
+    },
+    {
         slug: 'other',
         title: CATEGORY_NAMES[category.OTHER],
         tone: 'neutral',
