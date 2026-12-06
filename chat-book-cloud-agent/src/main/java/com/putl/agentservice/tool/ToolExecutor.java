@@ -85,6 +85,11 @@ public class ToolExecutor {
         return !DraftTools.START_ARTICLE_DRAFT.equals(tool) && !PlanTools.writesPlan(tool);
     }
 
+    public ToolApprovalService.ApprovalState status(String userId, Integer sessionId, String id) {
+        plans.requireOwnedSession(sessionId, userId);
+        return approvals.status(userId, sessionId, id);
+    }
+
     public Object decide(String userId, Integer sessionId, String id, boolean approved,
                          boolean finalConfirmation, List<ProjectFile> files) {
         plans.requireOwnedSession(sessionId, userId);

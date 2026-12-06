@@ -1,6 +1,7 @@
 package com.putl.agentservice.api.http;
 
 import com.putl.agentservice.tool.ToolExecutor;
+import com.putl.agentservice.tool.ToolApprovalService.ApprovalState;
 import com.putl.agentservice.runtime.resource.ProjectResourceReader.ProjectFile;
 import java.util.List;
 import fun.amireux.chat.book.framework.common.context.UserContext;
@@ -25,6 +26,11 @@ public class ToolApprovalController {
     @GetMapping("/available")
     public CommonResult<Boolean> available(@RequestParam Integer sessionId, @RequestParam String approvalId) {
         return CommonResult.success(tools.isApprovalAvailable(UserContext.getUserId(), sessionId, approvalId));
+    }
+
+    @GetMapping("/status")
+    public CommonResult<ApprovalState> status(@RequestParam Integer sessionId, @RequestParam String approvalId) {
+        return CommonResult.success(tools.status(UserContext.getUserId(), sessionId, approvalId));
     }
 
     @PostMapping("/decision")

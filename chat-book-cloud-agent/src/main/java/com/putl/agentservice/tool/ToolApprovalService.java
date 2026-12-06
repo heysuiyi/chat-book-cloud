@@ -142,13 +142,22 @@ public class ToolApprovalService {
 
     boolean stopRepair(String userId, Integer sessionId, String id) {
         var approval = read(userId, sessionId, id);
-        if (approval.status() != Status.RUNNING || !DraftTools.REPAIR_FINDING.equals(approval.tool())
-                || approval.attemptId() == null) {
-            return false;
-        }
+        if (!canRequestStop(approval)) return false;
         // 停止标记只属于此执行，审批回退后同一个审批 ID 可以开始新的执行。
         cancellation.stop(DistributedRunCancellation.Kind.TOOL, userId, sessionId, approval.attemptId());
         return true;
+    }
+
+    ApprovalState status(String userId, Integer sessionId, String id) {
+        var approval = read(userId, sessionId, id);
+        return new ApprovalState(approval.status(), canRequestStop(approval),
+                approval.status() == Status.RUNNING && supportsReceiptRecovery(approval.tool()));
+    }
+
+    private boolean canRequestStop(Approval approval) {
+        // RUNNING 表示已取得执行权，不能证明对应实例仍在线。
+        return approval.status() == Status.RUNNING && DraftTools.REPAIR_FINDING.equals(approval.tool())
+                && approval.attemptId() != null;
     }
 
     static boolean supportsReceiptRecovery(String tool) {
@@ -221,5 +230,8 @@ public class ToolApprovalService {
 
     public enum Status {
         PENDING, CONFIRM_DELETION, APPROVED, DECLINED, RUNNING, COMPLETED
+    }
+
+    public record ApprovalState(Status status, boolean canRequestStop, boolean canCheckReceipt) {
     }
 }

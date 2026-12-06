@@ -24,6 +24,8 @@
 
 审批集成测试通过 `AGENT_TEST_REDIS_PORT` 连接本机 Redis。两个独立连接竞争同一审批，检查执行次数、回执和原有过期时间。动作执行期间审批过期时，迟到的完成回执无法重建该记录。
 
+工作台可通过 `GET /api/agent/tools/status` 读取同一会话的 `sessionId` 与 `approvalId` 对应的审批。结果包含保存的 `status`、是否支持发送停止信号的 `canRequestStop`，以及是否支持核对回执的 `canCheckReceipt`。`RUNNING` 只表示曾取得执行权，实例退出且没有写下结果时也会保留。查询不会续做工具；后续核对仍要通过原审批入口，按业务证据决定是否恢复。
+
 ### Markdown 计划与首稿
 
 - `read_writing_plan` 读取当前计划，包含版本和完整 Markdown。`save_writing_plan` 创建计划，`update_writing_plan` 以模型实际读到的版本更新完整文档。作者批准后，`PlanDocumentService` 在会话行锁内核对版本并追加文档。首稿关联后锁定计划。

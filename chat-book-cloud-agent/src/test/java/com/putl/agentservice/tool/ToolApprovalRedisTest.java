@@ -1,6 +1,7 @@
 package com.putl.agentservice.tool;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.putl.agentservice.api.http.ToolApprovalController;
 import com.putl.agentservice.client.engine.stream.StreamingCancelledException;
 import com.putl.agentservice.client.engine.stream.DistributedRunCancellation;
 import com.putl.agentservice.config.ModelDispatchProperties;
@@ -13,6 +14,8 @@ import com.putl.agentservice.notebook.WritingPlanService;
 import com.putl.agentservice.tool.ToolApprovalService.Status;
 import com.putl.articleservice.api.ArticleClient;
 import com.putl.articleservice.api.dto.DraftDetailDTO;
+import fun.amireux.chat.book.framework.common.context.UserContext;
+import fun.amireux.chat.book.framework.common.context.UserInfo;
 import fun.amireux.chat.book.framework.common.pojo.CommonResult;
 import fun.amireux.chat.book.framework.common.utils.JsonUtil;
 import org.apache.ibatis.mapping.Environment;
@@ -34,6 +37,7 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.springframework.transaction.annotation.EnableTransactionManagement;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import java.time.Duration;
 import java.util.List;
@@ -57,6 +61,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @EnabledIfEnvironmentVariable(named = "AGENT_TEST_REDIS_PORT", matches = "[0-9]+")
 class ToolApprovalRedisTest {
@@ -187,12 +194,13 @@ class ToolApprovalRedisTest {
         assertTrue(error.getMessage().contains("回执暂未确认"));
         assertFalse(redis.hasKey(key));
         assertFalse(second.isAvailable(USER, SESSION, approvalId));
+        assertThrows(IllegalArgumentException.class, () -> second.status(USER, SESSION, approvalId));
         assertThrows(IllegalArgumentException.class, () -> second.executeOnce(USER, SESSION, approvalId,
                 approval -> { throw new AssertionError("An expired approval cannot execute again"); }));
     }
 
     @Test
-    void anotherInstanceRecoversAnInterruptedPreciseEditThroughTheApprovalEntryPoint() {
+    void anotherInstanceInspectsAndRecoversAnInterruptedPreciseEditThroughTheApprovalEntryPoint() throws Exception {
         var plans = mock(WritingPlanService.class);
         var articles = mock(ArticleClient.class);
         var drafts = mock(DraftRevisionService.class);
@@ -208,11 +216,30 @@ class ToolApprovalRedisTest {
         var base = DraftDetailDTO.builder().draftId(24).articleId(42).userId(8).currentVersionNo(4).build();
         createApproval(DraftTools.PRECISE_EDIT_DRAFT, JsonUtil.getObjectMapper()
                 .valueToTree(WorkspaceToolActions.Arguments.forDraft(1, base)));
+        assertEquals(Status.PENDING, retryingInstance.status(USER, SESSION, approvalId).status());
         first.decide(USER, SESSION, approvalId, true);
         // Exit the action before its receipt is written, leaving Redis in RUNNING.
         assertThrows(AssertionError.class, () -> first.executeOnce(USER, SESSION, approvalId,
                 approval -> { throw new AssertionError("Worker stopped before publishing the receipt"); }));
         assertEquals(Status.RUNNING, second.read(USER, SESSION, approvalId).status());
+        var saved = redis.opsForValue().get(key);
+        var mvc = MockMvcBuilders.standaloneSetup(new ToolApprovalController(retryingInstance)).build();
+        UserContext.setUser(UserInfo.builder().userId(USER).build());
+        try {
+            mvc.perform(get("/agent/tools/status").param("sessionId", Integer.toString(SESSION)).param("approvalId", approvalId))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.status").value("RUNNING"))
+                    .andExpect(jsonPath("$.data.canRequestStop").value(false))
+                    .andExpect(jsonPath("$.data.canCheckReceipt").value(true))
+                    .andExpect(jsonPath("$.data.arguments").doesNotExist())
+                    .andExpect(jsonPath("$.data.result").doesNotExist());
+        } finally {
+            UserContext.remove();
+        }
+        assertEquals(saved, redis.opsForValue().get(key));
+        assertThrows(IllegalArgumentException.class, () -> retryingInstance.status(USER, SESSION + 1, approvalId));
+        assertThrows(IllegalArgumentException.class, () -> retryingInstance.status("9", SESSION, approvalId));
+        verifyNoInteractions(articles, drafts);
 
         var current = DraftDetailDTO.builder().draftId(24).articleId(42).userId(8).currentVersionNo(5)
                 .status("DRAFT").title("标题").content("新正文").build();
@@ -231,6 +258,9 @@ class ToolApprovalRedisTest {
         assertEquals("新正文", receipt.path("modelResult").path("content").asText());
         assertEquals(receipt, retryingInstance.decide(USER, SESSION, approvalId, true, false, List.of()));
         assertEquals(Status.COMPLETED, second.read(USER, SESSION, approvalId).status());
+        var completed = retryingInstance.status(USER, SESSION, approvalId);
+        assertEquals(Status.COMPLETED, completed.status());
+        assertFalse(completed.canCheckReceipt());
         verifyNoInteractions(drafts);
     }
 
@@ -369,6 +399,7 @@ class ToolApprovalRedisTest {
                 throw new AssertionError("A stopped repair must not finish");
             }));
             await(entered);
+            assertTrue(tools.status(USER, SESSION, approvalId).canRequestStop());
             assertThrows(IllegalArgumentException.class, () -> tools.stopRepair(USER, SESSION + 1, approvalId));
             assertEquals(1, cancelled.getCount());
             assertTrue(tools.stopRepair(USER, SESSION, approvalId));
