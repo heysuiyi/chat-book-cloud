@@ -111,7 +111,7 @@
                   :disabled="submitting"
                   :aria-label="`删除评论 #${review.id}`"
                   type="button"
-                  @click="handleDelete(review.id)"
+                  @click="handleDelete(review)"
                 >
                   删除
                 </button>
@@ -291,8 +291,11 @@ async function runAction(fn: (id: number) => Promise<void>, id: number, label: s
     message.value = `评论 #${id}${label}成功。`;
     await loadReviews();
   } catch (error) {
-    if (!disposed) {
-      actionError.value = error instanceof BrowserApiError ? error.message : "评论治理操作失败，请稍后重试。";
+    if (disposed || route.path !== "/interactions") return;
+    const apiError = error instanceof BrowserApiError ? error : null;
+    actionError.value = apiError ? `评论 #${id}：${apiError.message}` : `评论 #${id}${label}失败，请稍后重试。`;
+    if (apiError?.status === 409 || apiError?.status === 404) {
+      await loadReviews();
     }
   } finally {
     submitting.value = false;
@@ -324,7 +327,7 @@ async function handleRestore(id: number) {
   await runAction(restoreReview, id, "恢复");
 }
 
-async function handleDelete(id: number) {
+async function handleDelete({ id, status }: InteractionReview) {
   const confirmed = await confirmAction({
     title: `删除评论 #${id}`,
     description: "删除后该评论将从内容视图中移除，且不建议作为常规治理手段频繁使用。",
@@ -335,14 +338,13 @@ async function handleDelete(id: number) {
   });
 
   if (!confirmed) return;
-  await runAction(deleteReview, id, "删除");
+  await runAction((reviewId) => deleteReview(reviewId, status), id, "删除");
 }
 
 watch(
   () => route.query,
   () => {
     if (route.path !== "/interactions") return;
-    actionError.value = "";
     filter.value = {
       keyword: queryText(route.query.keyword),
       articleIdInput: queryText(route.query.articleId),

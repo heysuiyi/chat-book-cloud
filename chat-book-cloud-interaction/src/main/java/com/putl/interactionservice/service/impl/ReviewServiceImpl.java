@@ -163,38 +163,42 @@ public class ReviewServiceImpl extends ServiceImpl<ReviewMapper, ReviewDO> imple
 
     @Override
     @Transactional
-    public void deleteReview(Integer reviewId) {
-        ReviewDO review = reviewMapper.selectById(reviewId);
-        if (review == null) {
-            throw new RuntimeException("评论不存在");
-        }
-        review.setStatus(ReviewStatus.DELETED.getCode());
-        review.setUpdateTime(LocalDateTime.now());
-        reviewMapper.updateById(review);
+    public ModerationResult deleteReview(int reviewId, Integer expectedStatus) {
+        return changeReviewStatus(reviewId, expectedStatus, ReviewStatus.DELETED);
     }
 
     @Override
     @Transactional
-    public void hideReview(Integer reviewId) {
-        ReviewDO review = reviewMapper.selectById(reviewId);
-        if (review == null) {
-            throw new RuntimeException("评论不存在");
-        }
-        review.setStatus(ReviewStatus.HIDDEN.getCode());
-        review.setUpdateTime(LocalDateTime.now());
-        reviewMapper.updateById(review);
+    public ModerationResult hideReview(int reviewId) {
+        return changeReviewStatus(reviewId, ReviewStatus.NORMAL.getCode(), ReviewStatus.HIDDEN);
     }
 
     @Override
     @Transactional
-    public void restoreReview(Integer reviewId) {
-        ReviewDO review = reviewMapper.selectById(reviewId);
+    public ModerationResult restoreReview(int reviewId) {
+        return changeReviewStatus(reviewId, ReviewStatus.HIDDEN.getCode(), ReviewStatus.NORMAL);
+    }
+
+    private ModerationResult changeReviewStatus(int reviewId, Integer expectedStatus, ReviewStatus target) {
+        ReviewDO review = reviewMapper.lockReview(reviewId);
         if (review == null) {
-            throw new RuntimeException("评论不存在");
+            return ModerationResult.NOT_FOUND;
         }
-        review.setStatus(ReviewStatus.NORMAL.getCode());
-        review.setUpdateTime(LocalDateTime.now());
-        reviewMapper.updateById(review);
+        Integer currentStatus = review.getStatus();
+        if (target.getCode().equals(currentStatus)) {
+            return ModerationResult.SUCCESS;
+        }
+        boolean moderatable = ReviewStatus.NORMAL.getCode().equals(currentStatus)
+                || ReviewStatus.HIDDEN.getCode().equals(currentStatus);
+        if (!moderatable || (expectedStatus != null && !expectedStatus.equals(currentStatus))) {
+            return ModerationResult.CONFLICT;
+        }
+
+        var update = new ReviewDO();
+        update.setId(reviewId);
+        update.setStatus(target.getCode());
+        update.setUpdateTime(LocalDateTime.now());
+        return reviewMapper.updateById(update) == 1 ? ModerationResult.SUCCESS : ModerationResult.CONFLICT;
     }
 
     private Map<Integer, UserResult> getUserMap(List<Integer> userIds) {

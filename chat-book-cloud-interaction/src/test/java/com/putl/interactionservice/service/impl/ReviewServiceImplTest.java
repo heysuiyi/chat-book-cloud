@@ -12,6 +12,7 @@ import com.putl.interactionservice.enums.ReviewStatus;
 import com.putl.interactionservice.mapper.ReviewMapper;
 import com.putl.interactionservice.reading.CommentReadingService;
 import com.putl.interactionservice.service.ReviewService;
+import com.putl.interactionservice.service.ReviewService.ModerationResult;
 import com.putl.interactionservice.service.UserFootService;
 import com.putl.userservice.api.UserClient;
 import fun.amireux.chat.book.framework.common.context.UserContext;
@@ -29,6 +30,7 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -105,6 +107,49 @@ class ReviewServiceImplTest {
         assertThat(service.save(question)).isTrue();
         verify(reading).validateMention(question.getContent(), 42, 0);
         verify(reading).enqueue(org.mockito.ArgumentMatchers.argThat(row -> row.getId() == 11));
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "hide, 0, , SUCCESS, 2",
+            "hide, 2, , SUCCESS,",
+            "hide, 1, , CONFLICT,",
+            "restore, 2, , SUCCESS, 0",
+            "restore, 0, , SUCCESS,",
+            "restore, 1, , CONFLICT,",
+            "delete, 0, 0, SUCCESS, 1",
+            "delete, 2, 0, CONFLICT,",
+            "delete, 2, 2, SUCCESS, 1",
+            "delete, 2, , SUCCESS, 1",
+            "delete, 1, 2, SUCCESS,",
+            "delete, , , NOT_FOUND,"
+    })
+    void moderationChecksLockedStatusBeforeWriting(String action, Integer current, Integer expected,
+                                                    ModerationResult result, Integer updated) {
+        var reviews = mock(ReviewMapper.class);
+        if (current != null) {
+            var stored = new ReviewDO();
+            stored.setStatus(current);
+            when(reviews.lockReview(11)).thenReturn(stored);
+        }
+        when(reviews.updateById(any(ReviewDO.class))).thenReturn(1);
+        var service = new ReviewServiceImpl(reviews, mock(UserClient.class), mock(UserFootService.class),
+                mock(CommentReadingService.class));
+
+        assertThat(switch (action) {
+            case "hide" -> service.hideReview(11);
+            case "restore" -> service.restoreReview(11);
+            case "delete" -> service.deleteReview(11, expected);
+            default -> throw new AssertionError(action);
+        }).isEqualTo(result);
+
+        verify(reviews).lockReview(11);
+        if (updated == null) {
+            verify(reviews, never()).updateById(any(ReviewDO.class));
+        } else {
+            verify(reviews).updateById(argThat((ReviewDO row) ->
+                    row.getId() == 11 && updated.equals(row.getStatus()) && row.getUpdateTime() != null));
+        }
     }
 
     private ReviewVO comment(int parentId) {

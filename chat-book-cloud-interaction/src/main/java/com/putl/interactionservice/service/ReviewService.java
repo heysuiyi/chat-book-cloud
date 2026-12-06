@@ -23,11 +23,15 @@ public interface ReviewService extends IService<ReviewDO> {
     ReviewAdminStatsVO getAdminStats();
 
     /** 删除评论（软删除） */
-    void deleteReview(Integer reviewId);
+    ModerationResult deleteReview(int reviewId, Integer expectedStatus);
 
     /** 屏蔽评论 */
-    void hideReview(Integer reviewId);
+    ModerationResult hideReview(int reviewId);
 
     /** 恢复评论 */
-    void restoreReview(Integer reviewId);
+    ModerationResult restoreReview(int reviewId);
+
+    enum ModerationResult {
+        SUCCESS, NOT_FOUND, CONFLICT
+    }
 }

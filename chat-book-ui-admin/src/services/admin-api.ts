@@ -737,8 +737,9 @@ export async function getInteractionReviewsPage(params?: {
   };
 }
 
-export async function deleteReview(reviewId: number) {
-  return requestBrowser<void>(`/interaction/admin/review/${reviewId}`, { method: "DELETE" }, { redirectOnUnauthorized: true });
+export async function deleteReview(reviewId: number, expectedStatus: number) {
+  const query = new URLSearchParams({ expectedStatus: String(expectedStatus) });
+  return requestBrowser<void>(`/interaction/admin/review/${reviewId}?${query}`, { method: "DELETE" }, { redirectOnUnauthorized: true });
 }
 
 export async function hideReview(reviewId: number) {

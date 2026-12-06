@@ -2,6 +2,7 @@ package com.putl.interactionservice.controller;
 
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.putl.interactionservice.service.ReviewService;
+import com.putl.interactionservice.service.ReviewService.ModerationResult;
 import com.putl.interactionservice.controller.vo.ReviewAdminStatsVO;
 import com.putl.interactionservice.controller.vo.ReviewVO;
 import fun.amireux.chat.book.framework.common.pojo.CommonResult;
@@ -10,6 +11,8 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDateTime;
@@ -49,22 +52,30 @@ public class ReviewAdminController {
 
     @Operation(summary = "删除评论")
     @DeleteMapping("/{id}")
-    public CommonResult<Void> delete(@PathVariable Integer id) {
-        reviewService.deleteReview(id);
-        return CommonResult.success();
+    public ResponseEntity<CommonResult<Void>> delete(@PathVariable int id,
+                                                     @RequestParam(required = false) Integer expectedStatus) {
+        return moderationResponse(reviewService.deleteReview(id, expectedStatus));
     }
 
     @Operation(summary = "屏蔽评论")
     @PutMapping("/{id}/hide")
-    public CommonResult<Void> hide(@PathVariable Integer id) {
-        reviewService.hideReview(id);
-        return CommonResult.success();
+    public ResponseEntity<CommonResult<Void>> hide(@PathVariable int id) {
+        return moderationResponse(reviewService.hideReview(id));
     }
 
     @Operation(summary = "恢复评论")
     @PutMapping("/{id}/restore")
-    public CommonResult<Void> restore(@PathVariable Integer id) {
-        reviewService.restoreReview(id);
-        return CommonResult.success();
+    public ResponseEntity<CommonResult<Void>> restore(@PathVariable int id) {
+        return moderationResponse(reviewService.restoreReview(id));
+    }
+
+    private ResponseEntity<CommonResult<Void>> moderationResponse(ModerationResult result) {
+        return switch (result) {
+            case SUCCESS -> ResponseEntity.ok(CommonResult.success());
+            case NOT_FOUND -> ResponseEntity.status(HttpStatus.NOT_FOUND)
+                    .body(CommonResult.error(404, "评论已不存在。"));
+            case CONFLICT -> ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body(CommonResult.error(409, "评论状态已变化，请查看最新列表后再操作。"));
+        };
     }
 }
