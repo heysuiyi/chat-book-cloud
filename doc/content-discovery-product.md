@@ -161,3 +161,9 @@ YouTube 将「不感兴趣」作为未来推荐的负反馈，Reddit 在候选�
 登录读者可在首页推荐卡片上点击带斜线的眼睛图标，标记「不感兴趣」。保存成功后卡片原地变为「已从推荐中隐藏」，并保留「撤销」。撤销后会重新读取推荐，作品恢复正常参选。离开或刷新当前页面后，列表按已保存的偏好加载。
 
 YouTube 在首页视频操作菜单提供「不感兴趣」。Reddit 曾在首页测试隐藏后立即撤销，让误操作的读者可以恢复帖子。ChatBook 把单篇操作放在卡片旁，撤销保留在原位置，方便读者发现并恢复。 [YouTube 推荐反馈](https://support.google.com/youtube/answer/6342839) · [Reddit 隐藏与撤销实验](https://support.reddithelp.com/hc/en-us/articles/52393330268436-Changelog-August-12-2026)
+
+## 第 25 轮 · 查询自己的「不感兴趣」记录
+
+个人反馈记录按标记时间从新到旧展示，为读者离开首页之后仍能撤销提供基础。仍公开的文章可以显示标题。已经撤回或下架的文章只保留可撤销的反馈条目，后续页面使用统一的「文章已不可用」占位。
+
+YouTube 将长期管理反馈集中到 Google 活动记录，Reddit 允许在账号设置查看和调整已隐藏的社区。ChatBook 先提供个人单篇反馈的分页查询，沿用每条记录各自撤销的操作。 [YouTube 管理历史反馈](https://support.google.com/youtube/answer/6342839#clear-not-interested) · [Reddit 管理已隐藏社区](https://support.reddithelp.com/hc/en-us/articles/9810475384084-What-is-community-muting)

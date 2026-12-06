@@ -2,6 +2,7 @@ package com.putl.articleservice.service.impl;
 
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.extension.spring.MybatisSqlSessionFactoryBean;
+import com.putl.articleservice.controller.vo.ArticleNotInterestedVO;
 import com.putl.articleservice.exception.ArticleNotFoundException;
 import com.putl.articleservice.mapper.ArticleMapper;
 import com.putl.articleservice.mapper.ArticleNotInterestedMapper;
@@ -38,7 +39,8 @@ class ArticleNotInterestedMysqlTest {
                 """, Integer.class) == 0) {
             new ResourceDatabasePopulator(new ClassPathResource("db/create.sql")).execute(dataSource);
         }
-        var migration = new ResourceDatabasePopulator(new ClassPathResource("db/migrate-article-reader-not-interested.sql"));
+        var migration = new ResourceDatabasePopulator(new ClassPathResource("db/migrate-article-reader-not-interested.sql"),
+                new ClassPathResource("db/migrate-article-reader-not-interested-list.sql"));
         migration.execute(dataSource);
         migration.execute(dataSource);
         var configuration = new MybatisConfiguration();
@@ -78,11 +80,28 @@ class ArticleNotInterestedMysqlTest {
                 SELECT create_time FROM article_reader_not_interested WHERE user_id = 31 AND article_id = 9001
                 """, LocalDateTime.class)).isEqualTo(originalTime);
 
-            db.update("UPDATE article SET status = 3 WHERE id = 9001");
+            db.update("UPDATE article SET status = 3, title = 'Private revision' WHERE id = 9001");
+            db.update("UPDATE article SET title = 'Public article' WHERE id = 9004");
+            db.update("UPDATE article_reader_not_interested SET create_time = ? WHERE user_id = 31 AND article_id = 9004",
+                    originalTime);
+            var firstPage = feedback.list(31, 1, 1);
+            assertThat(firstPage.getTotal()).isEqualTo(2);
+            assertThat(firstPage.getList()).containsExactly(new ArticleNotInterestedVO(9004, originalTime, true, "Public article"));
+            var secondPage = feedback.list(31, 2, 1);
+            assertThat(secondPage.getTotal()).isEqualTo(2);
+            assertThat(secondPage.getList()).containsExactly(new ArticleNotInterestedVO(9001, originalTime, false, null));
+            assertThat(feedback.list(31, Integer.MAX_VALUE, 100).getList()).isEmpty();
+            assertThat(feedback.list(32, 1, 20).getList()).extracting(ArticleNotInterestedVO::articleId).containsExactly(9001);
+            assertThat(feedback.list(33, 1, 20).getTotal()).isZero();
+            db.update("UPDATE article SET moderation_id = 7 WHERE id = 9004");
+            assertThat(feedback.list(31, 1, 1).getList())
+                    .containsExactly(new ArticleNotInterestedVO(9004, originalTime, false, null));
+
             assertThat(feedback.isNotInterested(31, 9001)).isTrue();
             feedback.undo(31, 9001);
             feedback.undo(31, 9001);
             assertThat(feedback.isNotInterested(31, 9001)).isFalse();
+            assertThat(feedback.list(31, 1, 1).getTotal()).isEqualTo(1);
             assertThat(feedback.isNotInterested(31, 9004)).isTrue();
             assertThat(feedback.isNotInterested(32, 9001)).isTrue();
 

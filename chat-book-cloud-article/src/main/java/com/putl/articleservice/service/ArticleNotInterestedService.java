@@ -1,7 +1,9 @@
 package com.putl.articleservice.service;
 
+import com.putl.articleservice.controller.vo.ArticleNotInterestedVO;
 import com.putl.articleservice.exception.ArticleNotFoundException;
 import com.putl.articleservice.mapper.ArticleNotInterestedMapper;
+import com.putl.articleservice.utils.PageResult;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -29,6 +31,17 @@ public class ArticleNotInterestedService {
     public boolean isNotInterested(int readerId, int articleId) {
         validateArticleId(articleId);
         return feedback.contains(readerId, articleId);
+    }
+
+    @Transactional(readOnly = true)
+    public PageResult<ArticleNotInterestedVO> list(int readerId, int pageNo, int pageSize) {
+        if (pageNo < 1 || pageSize < 1 || pageSize > 100) {
+            throw new IllegalArgumentException("无效的分页参数");
+        }
+        long offset = (pageNo - 1L) * pageSize;
+        long total = feedback.count(readerId);
+        if (offset >= total) return PageResult.empty(total);
+        return new PageResult<>(feedback.selectPage(readerId, offset, pageSize), total);
     }
 
     private void validateArticleId(int articleId) {

@@ -176,7 +176,7 @@ authentication:
     - name: reader-topic-follow-api
       pattern: /api/article/reader-topics/**
     - name: article-not-interested-api
-      pattern: /api/article/recommendation-feedback/not-interested/*
+      pattern: /api/article/recommendation-feedback/not-interested/**
     - name: managed-article-page-api
       pattern: /api/article/managedArticlePage
     - name: article-moderation-notices-api
