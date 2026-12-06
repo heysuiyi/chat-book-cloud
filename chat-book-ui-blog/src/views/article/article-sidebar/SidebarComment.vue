@@ -38,7 +38,7 @@
         </div>
         <footer class="discussion-dock">
             <p class="discussion-status" role="status">{{ citationMessage || message }}</p>
-            <CommentComposer ref="composer" v-model="draft" v-model:mention="mention" :label="activeReplyId !== null ? `回复 ${replyName}` : '发表评论'"
+            <CommentComposer :key="activeReplyId ?? 0" ref="composer" v-model="draft" v-model:mention="mention" :label="activeReplyId !== null ? `回复 ${replyName}` : '发表评论'"
                 :reply="activeReplyId !== null" :locked="submitting !== null" :busy="submitting !== null"
                 :error="errorFor(activeReplyId ?? 0)" @submit="publish" @cancel="cancelReply" />
         </footer>

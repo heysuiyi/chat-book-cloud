@@ -61,16 +61,45 @@ it('sends a structured mention only after selection in the current composer', as
 
     await wrapper.get('.thread-toggle').trigger('click');
     await wrapper.get('.discussion-replies button').trigger('click');
-    await wrapper.get('.mention-control').trigger('click');
-    expect(wrapper.get('.mention-control').attributes('aria-pressed')).toBe('true');
-    expect(wrapper.text()).toContain('提问和 AI 回答将在评论区公开');
+    expect(wrapper.find('.mention-suggestion').exists()).toBe(false);
+    await wrapper.get('textarea').setValue('@');
+    expect(wrapper.get('.mention-suggestion').text()).toContain('提问和 AI 回答将在评论区公开');
+    await wrapper.get('textarea').trigger('keydown', { key: 'Escape' });
+    expect(wrapper.find('.mention-suggestion').exists()).toBe(false);
+
+    await wrapper.get('textarea').setValue('@AI');
+    await wrapper.get('.mention-suggestion').trigger('click');
+    expect(wrapper.get('.composer-field > .mention-text').text()).toBe('@AI');
+    expect(wrapper.get('textarea').element.value).toBe('');
     await wrapper.get('textarea').setValue('可以解释这一段吗？');
     await wrapper.get('form').trigger('submit');
     await flushPromises();
     expect(saveReview).toHaveBeenLastCalledWith({
         articleId: 24, parentId: 2, content: '可以解释这一段吗？', mention: 'AI'
     });
-    expect(wrapper.get('.mention-control').attributes('aria-pressed')).toBe('false');
+    expect(wrapper.find('.composer-field > .mention-text').exists()).toBe(false);
+});
+
+it('sends an unselected @AI as text and allows removing a selected mention', async () => {
+    getByArticleId.mockResolvedValue([]);
+    saveReview.mockResolvedValue(null);
+    const wrapper = mount(SidebarComment, { attachTo: document.body, props: { articleId: 24 } });
+    const input = wrapper.get('textarea');
+    await input.setValue('@AI');
+    await input.trigger('keydown', { key: 'Enter' });
+    await flushPromises();
+    expect(saveReview).toHaveBeenLastCalledWith({ articleId: 24, parentId: 0, content: '@AI' });
+
+    await input.setValue('＠');
+    await input.trigger('keydown', { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(wrapper.get('.mention-suggestion').element);
+    await wrapper.get('.mention-suggestion').trigger('click');
+    await input.trigger('keydown', { key: 'Backspace' });
+    expect(wrapper.find('.composer-field > .mention-text').exists()).toBe(false);
+    await input.setValue('继续讨论');
+    await wrapper.get('form').trigger('submit');
+    await flushPromises();
+    expect(saveReview).toHaveBeenLastCalledWith({ articleId: 24, parentId: 0, content: '继续讨论' });
 });
 
 it('retries the original comment and exposes the returned citation', async () => {
@@ -83,6 +112,7 @@ it('retries the original comment and exposes the returned citation', async () =>
     const locateCitation = vi.fn(() => true);
     const wrapper = mount(SidebarComment, { props: { articleId: 24, locateCitation } });
     await flushPromises();
+    expect(wrapper.get('.entry-text .mention-text').text()).toBe('@AI');
     const retry = wrapper.findAll('button').find(button => button.text() === '重试 AI 回答');
     await retry.trigger('click');
     await flushPromises();

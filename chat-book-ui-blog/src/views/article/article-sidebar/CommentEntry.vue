@@ -6,10 +6,9 @@
         <div class="entry-copy">
             <header>
                 <strong :class="{ 'ai-name': comment.ai }">{{ comment.username || '读者' }}</strong>
-                <span v-if="comment.aiStatus" class="ai-request">@AI</span>
             </header>
             <p v-if="compact && comment.replyToUser" class="reply-to">回复 {{ comment.replyToUser }}</p>
-            <p class="entry-text">{{ comment.content }}</p>
+            <p class="entry-text"><span v-if="comment.aiStatus" class="mention-text">@AI </span>{{ comment.content }}</p>
             <ol v-if="comment.citations?.length" class="entry-sources" aria-label="文章出处">
                 <li v-for="source in comment.citations" :key="source.paragraph">
                     <button class="ui-link" type="button" @click="$emit('citation', source)">原文第 {{ source.paragraph }} 段</button>
@@ -41,8 +40,7 @@ const statuses = {
     PENDING: 'AI 正在排队',
     RUNNING: 'AI 正在查找出处',
     FAILED: 'AI 回答失败',
-    CANCELLED: 'AI 回答已取消',
-    COMPLETED: 'AI 已回复'
+    CANCELLED: 'AI 回答已取消'
 };
 const status = computed(() => statuses[props.comment.aiStatus]);
 const dateFormatter = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short' });
@@ -61,8 +59,8 @@ const fullDate = computed(() => date.value ? dateFormatter.format(date.value) : 
 header strong, .entry-text { font-size: var(--font-size-base); }
 time, .reply-to { color: var(--text-color-secondary); font-size: var(--font-size-small); }
 .entry-text { margin-block: var(--space-1); white-space: pre-wrap; line-height: 1.6; }
-.ai-name, .ai-request { color: var(--color-primary-active); }
-.ai-request { margin-inline-start: var(--space-2); font-size: var(--font-size-small); }
+.ai-name, .mention-text { color: var(--color-primary-active); }
+.mention-text { font-weight: 650; }
 .ai-status, .entry-sources { color: var(--text-color-secondary); font-size: var(--font-size-small); }
 .entry-sources { display: grid; gap: var(--space-2); margin-block: var(--space-2); padding: var(--space-2); background: var(--bg-color-secondary); border-radius: var(--border-radius-base); list-style: none; }
 .entry-sources q { display: block; white-space: pre-wrap; }
