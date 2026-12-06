@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { getByArticleId, saveReview, flattenCommentChildren } from '../_domain/interaction.js';
+import { getByArticleId, retryReading, saveReview, flattenCommentChildren } from '../_domain/interaction.js';
 import SidebarComment from './SidebarComment.vue';
 
 vi.mock('../_domain/interaction.js', async importOriginal => ({
     ...await importOriginal(),
     getByArticleId: vi.fn(),
-    saveReview: vi.fn()
+    saveReview: vi.fn(),
+    retryReading: vi.fn()
 }));
 vi.mock('@/utils/http.js', () => ({ default: {}, checkLogin: () => true }));
 enableAutoUnmount(afterEach);
@@ -46,6 +47,50 @@ it('offers retry, publishes a nested reply, and ignores Enter during IME composi
     expect(wrapper.get('.discussion-dock textarea').element.value).toBe('未发表的评论');
     expect(threadToggle.attributes('aria-expanded')).toBe('true');
     expect(document.activeElement).toBe(replyButton.element);
+});
+
+it('sends a structured mention only after selection in the current composer', async () => {
+    getByArticleId.mockResolvedValue([example]);
+    saveReview.mockResolvedValue(null);
+    const wrapper = mount(SidebarComment, { props: { articleId: 24 } });
+    await flushPromises();
+    await wrapper.get('textarea').setValue('引用 `@AI`');
+    await wrapper.get('form').trigger('submit');
+    await flushPromises();
+    expect(saveReview).toHaveBeenLastCalledWith({ articleId: 24, parentId: 0, content: '引用 `@AI`' });
+
+    await wrapper.get('.thread-toggle').trigger('click');
+    await wrapper.get('.discussion-replies button').trigger('click');
+    await wrapper.get('.mention-control').trigger('click');
+    expect(wrapper.get('.mention-control').attributes('aria-pressed')).toBe('true');
+    expect(wrapper.text()).toContain('提问和 AI 回答将在评论区公开');
+    await wrapper.get('textarea').setValue('可以解释这一段吗？');
+    await wrapper.get('form').trigger('submit');
+    await flushPromises();
+    expect(saveReview).toHaveBeenLastCalledWith({
+        articleId: 24, parentId: 2, content: '可以解释这一段吗？', mention: 'AI'
+    });
+    expect(wrapper.get('.mention-control').attributes('aria-pressed')).toBe('false');
+});
+
+it('retries the original comment and exposes the returned citation', async () => {
+    const source = { paragraph: 2, quote: '按清单核对。' };
+    getByArticleId.mockResolvedValueOnce([{ ...example, aiStatus: 'FAILED', aiRetryable: true }])
+        .mockResolvedValue([{ ...example, aiStatus: 'COMPLETED', children: [
+            ...example.children, { id: 3, ai: true, username: 'AI 阅读助手', content: '按清单检查。', citations: [source] }
+        ] }]);
+    retryReading.mockResolvedValue(null);
+    const locateCitation = vi.fn(() => true);
+    const wrapper = mount(SidebarComment, { props: { articleId: 24, locateCitation } });
+    await flushPromises();
+    const retry = wrapper.findAll('button').find(button => button.text() === '重试 AI 回答');
+    await retry.trigger('click');
+    await flushPromises();
+    expect(retryReading).toHaveBeenCalledExactlyOnceWith(1);
+    expect(saveReview).not.toHaveBeenCalled();
+    await wrapper.get('.thread-toggle').trigger('click');
+    await wrapper.get('.entry-sources button').trigger('click');
+    expect(locateCitation).toHaveBeenCalledExactlyOnceWith(source);
 });
 
 it('keeps the comment draft when publication fails', async () => {

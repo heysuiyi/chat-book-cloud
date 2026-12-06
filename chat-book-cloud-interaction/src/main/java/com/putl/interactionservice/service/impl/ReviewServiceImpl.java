@@ -9,6 +9,7 @@ import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.putl.interactionservice.entity.ReviewDO;
 import com.putl.interactionservice.enums.ReviewStatus;
 import com.putl.interactionservice.mapper.ReviewMapper;
+import com.putl.interactionservice.reading.CommentReadingService;
 import com.putl.interactionservice.service.ReviewService;
 import com.putl.interactionservice.service.UserFootService;
 import com.putl.interactionservice.controller.vo.ReviewAdminStatsVO;
@@ -33,6 +34,7 @@ public class ReviewServiceImpl extends ServiceImpl<ReviewMapper, ReviewDO> imple
     private final ReviewMapper reviewMapper;
     private final UserClient userClient;
     private final UserFootService userFootService;
+    private final CommentReadingService reading;
 
     @Override
     public List<ReviewListVO> getByArticleId(Integer articleId) {
@@ -49,6 +51,7 @@ public class ReviewServiceImpl extends ServiceImpl<ReviewMapper, ReviewDO> imple
         List<ReviewListVO> header = new ArrayList<>();
 
         List<ReviewListVO> allComments = dos.stream().map(item -> getReviewVO(item, userMap)).toList();
+        reading.annotate(articleId, allComments, dos);
 
         for (ReviewListVO comment : allComments) {
             if (comment.getParentId() == 0) {
@@ -85,6 +88,11 @@ public class ReviewServiceImpl extends ServiceImpl<ReviewMapper, ReviewDO> imple
                 throw new IllegalArgumentException("要回复的评论不存在或不可见");
             }
         }
+        String mention = reviewVO.getMention();
+        if (mention != null) {
+            if (!"AI".equals(mention)) throw new IllegalArgumentException("未知的评论提及对象");
+            reading.validateMention(reviewVO.getContent(), articleId, parentId);
+        }
         ReviewDO bean = new ReviewDO();
         bean.setUserId(Integer.parseInt(userId));
         bean.setTextId(articleId);
@@ -93,6 +101,7 @@ public class ReviewServiceImpl extends ServiceImpl<ReviewMapper, ReviewDO> imple
         // Seed historical statistics before the new review is visible to the aggregation query.
         userFootService.recordComment(bean.getTextId(), bean.getUserId());
         if (reviewMapper.insert(bean) == 1) {
+            if (mention != null) reading.enqueue(bean);
             return true;
         }
         TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
@@ -110,6 +119,10 @@ public class ReviewServiceImpl extends ServiceImpl<ReviewMapper, ReviewDO> imple
         if (user != null) {
             rspVO.setUsername(user.getUsername());
             rspVO.setHeaderImg(user.getPhoto());
+        }
+        if (Objects.equals(item.getUserId(), CommentReadingService.AI_USER_ID)) {
+            rspVO.setAi(true);
+            rspVO.setUsername(CommentReadingService.AI_NAME);
         }
         rspVO.setChildren(new ArrayList<>());
         return rspVO;
@@ -185,7 +198,8 @@ public class ReviewServiceImpl extends ServiceImpl<ReviewMapper, ReviewDO> imple
     }
 
     private Map<Integer, UserResult> getUserMap(List<Integer> userIds) {
-        if (userIds == null || userIds.isEmpty()) {
+        userIds = userIds.stream().filter(id -> id != null && id > 0).toList();
+        if (userIds.isEmpty()) {
             return Collections.emptyMap();
         }
         Map<Integer, UserResult> userMap = new HashMap<>();
@@ -215,6 +229,9 @@ public class ReviewServiceImpl extends ServiceImpl<ReviewMapper, ReviewDO> imple
         if (user != null) {
             vo.setUsername(user.getUsername());
             vo.setHeaderImg(user.getPhoto());
+        }
+        if (Objects.equals(item.getUserId(), CommentReadingService.AI_USER_ID)) {
+            vo.setUsername(CommentReadingService.AI_NAME);
         }
         return vo;
     }

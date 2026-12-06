@@ -10,7 +10,8 @@
             <UiRequestState v-else-if="!comments.length" message="还没有评论，欢迎分享你的看法。" />
             <ul v-if="comments.length" class="discussion-list" role="list" aria-label="评论列表">
                 <li v-for="comment in comments" :key="comment.id" class="discussion-thread">
-                    <CommentEntry :comment="comment">
+                    <CommentEntry :comment="comment" :retrying="retrying" :retry-error="retryError"
+                        @retry="retryAnswer" @citation="openCitation">
                         <button type="button" class="ui-link" :disabled="submitting !== null"
                             @click="startReply(comment, comment, $event)">回复
                         </button>
@@ -18,7 +19,8 @@
                     <ul v-if="comment.children.length" v-show="comment.expanded" :id="`${headingId}-replies-${comment.id}`"
                         class="discussion-replies" role="list" aria-label="回复列表">
                         <li v-for="reply in comment.children" :key="reply.id">
-                            <CommentEntry :comment="reply" compact>
+                            <CommentEntry :comment="reply" compact :retrying="retrying" :retry-error="retryError"
+                                @retry="retryAnswer" @citation="openCitation">
                                 <button type="button" class="ui-link" :disabled="submitting !== null"
                                     @click="startReply(reply, comment, $event)">回复
                                 </button>
@@ -35,8 +37,8 @@
             </ul>
         </div>
         <footer class="discussion-dock">
-            <p class="discussion-status" role="status">{{ message }}</p>
-            <CommentComposer ref="composer" v-model="draft" :label="activeReplyId !== null ? `回复 ${replyName}` : '发表评论'"
+            <p class="discussion-status" role="status">{{ citationMessage || message }}</p>
+            <CommentComposer ref="composer" v-model="draft" v-model:mention="mention" :label="activeReplyId !== null ? `回复 ${replyName}` : '发表评论'"
                 :reply="activeReplyId !== null" :locked="submitting !== null" :busy="submitting !== null"
                 :error="errorFor(activeReplyId ?? 0)" @submit="publish" @cancel="cancelReply" />
         </footer>
@@ -52,20 +54,32 @@ import CommentEntry from './CommentEntry.vue';
 
 const props = defineProps({
     articleId: { type: [Number, String], required: true },
-    showTitle: { type: Boolean, default: true }
+    showTitle: { type: Boolean, default: true },
+    locateCitation: Function
 });
 const headingId = useId();
 const {
     mainCommentContent, replyContent, activeReplyId, comments, totalComments, loading, loadError,
-    submitting, submissionError, message, loadComments, setReply, submitComment
+    submitting, submissionError, message, loadComments, setReply, submitComment,
+    mainMention, replyMention, retrying, retryError, retryAnswer
 } = useSidebarComment(toRef(props, 'articleId'));
 let replyTrigger;
 const composer = ref(null);
 const replyThreadId = ref(null);
 const replyName = ref('');
+const citationMessage = ref('');
+
+function openCitation(source) {
+    citationMessage.value = props.locateCitation?.(source) ? '' : '当前版本中找不到该段，仍可在评论中查看原文摘录。';
+}
 const draft = computed({
     get: () => activeReplyId.value === null ? mainCommentContent.value : replyContent.value,
     set: value => { (activeReplyId.value === null ? mainCommentContent : replyContent).value = value; }
+});
+
+const mention = computed({
+    get: () => activeReplyId.value === null ? mainMention.value : replyMention.value,
+    set: value => { (activeReplyId.value === null ? mainMention : replyMention).value = value; }
 });
 
 function errorFor(id) {
@@ -97,6 +111,7 @@ function cancelReply() {
 }
 
 async function publish() {
+    citationMessage.value = '';
     const id = activeReplyId.value ?? 0;
     const threadId = replyThreadId.value;
     if (!await submitComment(id)) return;

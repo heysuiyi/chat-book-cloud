@@ -4,6 +4,7 @@ import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.cloud.client.discovery.EnableDiscoveryClient;
 import org.springframework.cloud.openfeign.EnableFeignClients;
+import org.springframework.scheduling.annotation.EnableScheduling;
 
 /**
  * 互动服务应用启动类
@@ -14,7 +15,8 @@ import org.springframework.cloud.openfeign.EnableFeignClients;
  */
 @SpringBootApplication(scanBasePackages = "com.putl")
 @EnableDiscoveryClient
-@EnableFeignClients(basePackages = {"com.putl.articleservice.api", "com.putl.userservice.api"})
+@EnableScheduling
+@EnableFeignClients(basePackages = {"com.putl.articleservice.api", "com.putl.userservice.api", "com.putl.interactionservice.reading"})
 public class InteractionServiceApplication {
     
     /**

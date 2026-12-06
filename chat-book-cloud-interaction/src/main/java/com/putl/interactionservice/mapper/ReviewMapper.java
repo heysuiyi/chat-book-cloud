@@ -10,6 +10,9 @@ import org.apache.ibatis.annotations.Select;
 @Mapper
 public interface ReviewMapper extends BaseMapper<ReviewDO> {
 
+    @Select("SELECT * FROM review WHERE id = #{id} FOR UPDATE")
+    ReviewDO lockReview(int id);
+
     @Select("""
         SELECT COUNT(*) AS totalCount,
                COUNT(CASE WHEN status = #{normal} THEN 1 END) AS normalCount,

@@ -14,6 +14,9 @@ spring:
           default:
             connectTimeout: 1000
             readTimeout: 3000
+          commentReadingAgent:
+            connectTimeout: 1000
+            readTimeout: 90000
 
 resilience4j:
   bulkhead:

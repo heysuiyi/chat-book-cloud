@@ -43,7 +43,7 @@
 
 <script setup>
 import UiOverlay from '@/components/ui/UiOverlay.vue';
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from "vue-router";
 import RichTextViewer from "@/components/common/rich-text/RichTextViewer.vue";
 import { buildRichTextHtml } from "@/components/common/rich-text/content-pipeline.js";
@@ -115,8 +115,31 @@ const activePanelProps = computed(() => {
         };
     }
 
-    return { articleId: articleId.value, showTitle: !isCompact.value };
+    return { articleId: articleId.value, showTitle: !isCompact.value, locateCitation };
 });
+
+function locateCitation({ paragraph, quote }) {
+    const selector = 'p,h1,h2,h3,h4,h5,h6,li,dt,dd,pre,th,td,figcaption';
+    const hidden = 'script,style,template,noscript,[hidden],[aria-hidden="true"]';
+    const content = contentRef.value?.firstElementChild;
+    if (!content) return false;
+    const blocks = Array.from(content.querySelectorAll(selector))
+        .filter(block => !block.closest(hidden) && !block.querySelector(selector) && block.textContent.trim());
+    const normalize = text => text.replace(/\s+/g, ' ').trim();
+    const containsQuote = block => normalize(block.innerText || block.textContent).includes(normalize(quote));
+    const numbered = blocks[paragraph - 1];
+    const matches = (blocks.length ? blocks : [content]).filter(containsQuote);
+    const target = numbered && containsQuote(numbered) ? numbered : matches.length === 1 ? matches[0] : null;
+    if (!target) return false;
+    if (isCompact.value) showRightPanel.value = false;
+    void nextTick(() => {
+        target.setAttribute('tabindex', '-1');
+        target.addEventListener('blur', () => target.removeAttribute('tabindex'), { once: true });
+        target.focus({ preventScroll: true });
+        target.scrollIntoView({ block: 'center' });
+    });
+    return true;
+}
 
 const activePanelComponent = computed(() => componentMap[activePanel.value] || ArticleViewerToc);
 const activePanelKey = computed(() => `${activePanel.value}-${articleId.value}`);

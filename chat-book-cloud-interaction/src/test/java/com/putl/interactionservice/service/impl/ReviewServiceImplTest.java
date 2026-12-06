@@ -10,6 +10,7 @@ import com.putl.interactionservice.controller.vo.ReviewVO;
 import com.putl.interactionservice.entity.ReviewDO;
 import com.putl.interactionservice.enums.ReviewStatus;
 import com.putl.interactionservice.mapper.ReviewMapper;
+import com.putl.interactionservice.reading.CommentReadingService;
 import com.putl.interactionservice.service.ReviewService;
 import com.putl.interactionservice.service.UserFootService;
 import com.putl.userservice.api.UserClient;
@@ -61,7 +62,7 @@ class ReviewServiceImplTest {
             assertThat(reply.getTextId()).isEqualTo(42);
             return 1;
         });
-        var service = new ReviewServiceImpl(reviews, mock(UserClient.class), mock(UserFootService.class));
+        var service = new ReviewServiceImpl(reviews, mock(UserClient.class), mock(UserFootService.class), mock(CommentReadingService.class));
 
         assertThat(service.save(comment(37))).isTrue();
     }
@@ -77,11 +78,33 @@ class ReviewServiceImplTest {
             parent.setStatus(status);
             when(reviews.selectById(37)).thenReturn(parent);
         }
-        var service = new ReviewServiceImpl(reviews, mock(UserClient.class), stats);
+        var service = new ReviewServiceImpl(reviews, mock(UserClient.class), stats, mock(CommentReadingService.class));
 
         assertThatThrownBy(() -> service.save(comment(37))).isInstanceOf(IllegalArgumentException.class);
         verifyNoInteractions(stats);
         verify(reviews, never()).insert(any(ReviewDO.class));
+    }
+
+    @Test
+    void onlyStructuredMentionEnqueuesReading() {
+        ReviewMapper reviews = mock(ReviewMapper.class);
+        var reading = mock(CommentReadingService.class);
+        when(reviews.insert(any(ReviewDO.class))).thenAnswer(call -> {
+            ReviewDO saved = call.getArgument(0);
+            saved.setId(11);
+            return 1;
+        });
+        var service = new ReviewServiceImpl(reviews, mock(UserClient.class), mock(UserFootService.class), reading);
+        var plain = comment(0);
+        plain.setContent("引用：`@AI`");
+        assertThat(service.save(plain)).isTrue();
+        verifyNoInteractions(reading);
+
+        var question = comment(0);
+        question.setMention("AI");
+        assertThat(service.save(question)).isTrue();
+        verify(reading).validateMention(question.getContent(), 42, 0);
+        verify(reading).enqueue(org.mockito.ArgumentMatchers.argThat(row -> row.getId() == 11));
     }
 
     private ReviewVO comment(int parentId) {
@@ -102,7 +125,7 @@ class ReviewServiceImplTest {
             assertThat(query.getParamNameValuePairs().values()).contains(ReviewStatus.NORMAL.getCode());
             return List.of();
         });
-        var service = new ReviewServiceImpl(reviews, mock(UserClient.class), mock(UserFootService.class));
+        var service = new ReviewServiceImpl(reviews, mock(UserClient.class), mock(UserFootService.class), mock(CommentReadingService.class));
 
         assertThat(service.getByArticleId(42)).isEmpty();
     }
@@ -112,7 +135,7 @@ class ReviewServiceImplTest {
         ReviewService reviews = mock(ReviewService.class);
         ArticleClient articles = mock(ArticleClient.class);
         when(articles.selectIds(List.of(42))).thenReturn(CommonResult.success(List.of()));
-        var controller = new ReviewController(reviews, articles);
+        var controller = new ReviewController(reviews, articles, mock(CommentReadingService.class));
 
         assertThat(controller.getByArticleId(42).getData()).isEmpty();
         verifyNoInteractions(reviews);

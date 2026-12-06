@@ -29,6 +29,8 @@ public class AuthenticationFilter implements GlobalFilter, Ordered {
 
     private static final List<PathPattern> INTERNAL_API_PATHS = List.of(
             PathPatternParser.defaultInstance.parse("/api/interaction/internal/**"),
+            PathPatternParser.defaultInstance.parse("/api/article/internal/comment-reading/**"),
+            PathPatternParser.defaultInstance.parse("/api/agent/internal/comment-reading/**"),
             PathPatternParser.defaultInstance.parse("/api/article/queryCount"),
             PathPatternParser.defaultInstance.parse("/api/article/queryPendingReviewCount")
     );

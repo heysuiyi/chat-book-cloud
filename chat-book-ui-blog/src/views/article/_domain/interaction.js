@@ -49,6 +49,10 @@ export function saveReview(params) {
     return request.post(`/interaction/review/save`, params);
 }
 
+export function retryReading(commentId) {
+    return request.post(`/interaction/review/${commentId}/reading/retry`);
+}
+
 /**
  * 获取互动通知（点赞/收藏/评论/浏览量
  * @returns {Promise<NotificationVO[]>}

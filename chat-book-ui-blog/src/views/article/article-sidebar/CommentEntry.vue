@@ -5,14 +5,25 @@
         </UiAvatar>
         <div class="entry-copy">
             <header>
-                <strong>{{ comment.username || '读者' }}</strong>
+                <strong :class="{ 'ai-name': comment.ai }">{{ comment.username || '读者' }}</strong>
+                <span v-if="comment.aiStatus" class="ai-request">@AI</span>
             </header>
             <p v-if="compact && comment.replyToUser" class="reply-to">回复 {{ comment.replyToUser }}</p>
             <p class="entry-text">{{ comment.content }}</p>
+            <ol v-if="comment.citations?.length" class="entry-sources" aria-label="文章出处">
+                <li v-for="source in comment.citations" :key="source.paragraph">
+                    <button class="ui-link" type="button" @click="$emit('citation', source)">原文第 {{ source.paragraph }} 段</button>
+                    <q>{{ source.quote }}</q>
+                </li>
+            </ol>
+            <p v-if="status" class="ai-status" role="status">{{ status }}</p>
             <footer class="entry-actions">
                 <time v-if="date" :datetime="date.toISOString()">{{ fullDate }}</time>
                 <slot />
+                <button v-if="comment.aiRetryable" type="button" class="ui-link" :disabled="retrying !== null"
+                    @click="$emit('retry', comment.id)">{{ retrying === comment.id ? '正在重试…' : '重试 AI 回答' }}</button>
             </footer>
+            <p v-if="retryError?.id === comment.id" class="ai-status" role="alert">{{ retryError.text }}</p>
         </div>
     </article>
 </template>
@@ -21,7 +32,19 @@
 import { computed } from 'vue';
 import UiAvatar from '@/components/ui/UiAvatar.vue';
 
-const props = defineProps({ comment: { type: Object, required: true }, compact: Boolean });
+const props = defineProps({
+    comment: { type: Object, required: true }, compact: Boolean,
+    retrying: { type: Number, default: null }, retryError: Object
+});
+defineEmits(['citation', 'retry']);
+const statuses = {
+    PENDING: 'AI 正在排队',
+    RUNNING: 'AI 正在查找出处',
+    FAILED: 'AI 回答失败',
+    CANCELLED: 'AI 回答已取消',
+    COMPLETED: 'AI 已回复'
+};
+const status = computed(() => statuses[props.comment.aiStatus]);
 const dateFormatter = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short' });
 const date = computed(() => {
     if (!props.comment.createTime) return null;
@@ -38,5 +61,10 @@ const fullDate = computed(() => date.value ? dateFormatter.format(date.value) : 
 header strong, .entry-text { font-size: var(--font-size-base); }
 time, .reply-to { color: var(--text-color-secondary); font-size: var(--font-size-small); }
 .entry-text { margin-block: var(--space-1); white-space: pre-wrap; line-height: 1.6; }
+.ai-name, .ai-request { color: var(--color-primary-active); }
+.ai-request { margin-inline-start: var(--space-2); font-size: var(--font-size-small); }
+.ai-status, .entry-sources { color: var(--text-color-secondary); font-size: var(--font-size-small); }
+.entry-sources { display: grid; gap: var(--space-2); margin-block: var(--space-2); padding: var(--space-2); background: var(--bg-color-secondary); border-radius: var(--border-radius-base); list-style: none; }
+.entry-sources q { display: block; white-space: pre-wrap; }
 .entry-actions :deep(button) { min-height: var(--control-height-small); font-size: var(--font-size-small); }
 </style>

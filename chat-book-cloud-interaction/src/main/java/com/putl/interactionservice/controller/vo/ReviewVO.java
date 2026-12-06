@@ -24,6 +24,9 @@ public class ReviewVO {
     @Schema(description = "评论内容")
     private String content;
 
+    @Schema(description = "显式选择的评论助手，允许值 AI")
+    private String mention;
+
     @Schema(description = "评论状态：0-正常，1-已删除，2-已屏蔽")
     private Integer status;
 

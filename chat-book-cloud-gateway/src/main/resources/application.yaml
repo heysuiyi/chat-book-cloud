@@ -209,6 +209,10 @@ authentication:
       pattern: /api/interaction/foot/collection
     - name: interaction-comment-api
       pattern: /api/interaction/foot/comment
+    - name: interaction-comment-save-api
+      pattern: /api/interaction/review/save
+    - name: interaction-comment-reading-retry-api
+      pattern: /api/interaction/review/*/reading/retry
     - name: interaction-history-api
       pattern: /api/interaction/foot/getHistory
     - name: interaction-notification-api
