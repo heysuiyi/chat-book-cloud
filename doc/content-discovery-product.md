@@ -65,3 +65,9 @@ Google Search Console 将结构化数据的有效项数量与具体排查入口�
 | 理解原理 | 主要讲清概念、机制或取舍 | [Deployment 概念说明](https://kubernetes.io/docs/concepts/workloads/controllers/deployment/) |
 
 任务标签需能在作品中找到对应依据。现有文章类型、历史写作目的标签与新任务目录分别保留。首轮仅在已有共同主题的相关推荐里返回双方都绑定的任务。比如，同为「完成操作」的 Redis 和 Kubernetes 文章不会因此成为相关推荐。
+
+## 第 9 轮 · 在相关推荐中显示用途
+
+在详情页的推荐卡片上分别展示「共同主题」和「共同用途」。例如「共同主题 · Redis」告诉读者联系在哪，「共同用途 · 排查故障」帮助读者判断下一篇能不能继续解决眼前的问题。只显示双方已有记录的用途。只有主题证据的卡片照常显示主题。
+
+Reddit 在推荐内容旁提供匹配依据，TikTok 把技术信号转换为读者可以理解的说明。ChatBook 用直接可核对的目录标签呈现两条短说明。下一步可比较不同说明覆盖下的点击行为，并通过样本访谈确认读者是否区分了主题和用途。 [Reddit 推荐说明](https://support.reddithelp.com/hc/en-us/articles/23511859482388-Reddit-s-Approach-to-Content-Recommendations) · [TikTok 推荐说明](https://newsroom.tiktok.com/learn-why-a-video-is-recommended-for-you?lang=en)
