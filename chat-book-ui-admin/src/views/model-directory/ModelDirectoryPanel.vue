@@ -85,7 +85,7 @@
 
           <ModelRouteOverview
             v-if="view === 'overview'"
-            :key="providerId"
+            :key="`overview:${providerId}`"
             :directory="directory"
             :provider="selectedProvider"
             :busy="busy"
@@ -94,8 +94,8 @@
             @open-defaults="openView('defaults')"
           />
           <ChannelSettings
-            v-if="view === 'channels'"
-            :key="providerId"
+            v-else-if="view === 'channels'"
+            :key="`channels:${providerId}`"
             v-model:selected-id="channelId"
             :directory="directory"
             :provider="selectedProvider"
@@ -105,8 +105,8 @@
             @open-model="openModel"
           />
           <ModelSettings
-            v-if="view === 'models'"
-            :key="providerId"
+            v-else-if="view === 'models'"
+            :key="`models:${providerId}`"
             v-model:selected-id="modelId"
             :directory="directory"
             :provider="selectedProvider"
@@ -116,8 +116,8 @@
             @open-channel="openChannel"
           />
           <ProviderSettings
-            v-if="view === 'defaults'"
-            :key="providerId"
+            v-else-if="view === 'defaults'"
+            :key="`defaults:${providerId}`"
             :directory="directory"
             :provider="selectedProvider"
             :busy="busy"
