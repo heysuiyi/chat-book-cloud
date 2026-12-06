@@ -167,8 +167,7 @@
 </template>
 
 <script setup lang="ts">
-import DOMPurify from "dompurify";
-import MarkdownIt from "markdown-it";
+import { renderReviewContent } from "@/services/review-content";
 import { computed, nextTick, ref, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import AdminFormDialog from "@/components/shared/AdminFormDialog.vue";
@@ -221,7 +220,6 @@ const contentLoading = ref(false);
 const contentError = ref("");
 const contentRetry = ref(0);
 const busy = computed(() => submitting.value || loading.value || loadFailed.value);
-const markdown = new MarkdownIt({ html: true, linkify: true });
 let requestId = 0;
 
 const focusedArticle = computed(() => {
@@ -416,21 +414,9 @@ watch([focusedArticle, contentRetry], async ([article], _previous, onCleanup) =>
   const request = new AbortController();
   onCleanup(() => request.abort());
   try {
-    const { content, contentFormat } = await getReviewArticleContent(article.id, request.signal);
-    if (request.signal.aborted || !content?.trim()) return;
-
-    const html = contentFormat === "MARKDOWN" ? markdown.render(content) : content;
-    contentHtml.value = DOMPurify.sanitize(html, {
-      ALLOWED_TAGS: [
-        "a", "audio", "blockquote", "br", "caption", "code", "del", "div", "em", "figcaption", "figure",
-        "h1", "h2", "h3", "h4", "h5", "h6", "hr", "img", "li", "mark", "ol", "p", "pre", "s",
-        "source", "span", "strong", "sub", "sup", "table", "tbody", "td", "tfoot", "th", "thead", "tr",
-        "u", "ul", "video",
-      ],
-      ALLOWED_ATTR: ["alt", "colspan", "controls", "href", "rowspan", "src", "start", "title", "type"],
-      ALLOW_ARIA_ATTR: false,
-      ALLOW_DATA_ATTR: false,
-    }).trim();
+    const content = await getReviewArticleContent(article.id, request.signal);
+    if (request.signal.aborted) return;
+    contentHtml.value = renderReviewContent(content);
   } catch (error) {
     if (!request.signal.aborted) {
       contentError.value = error instanceof BrowserApiError ? error.message : "正文读取失败，请重试。";

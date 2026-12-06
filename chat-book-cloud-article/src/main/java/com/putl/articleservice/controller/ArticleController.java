@@ -17,6 +17,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -39,6 +40,30 @@ public class ArticleController {
     public CommonResult<List<ArticleModerationNotice>> getModerationNotices() {
         return CommonResult.success(moderation.getAuthorNotices());
     }
+
+    @PostMapping("/moderation-reviews")
+    public CommonResult<Void> requestModerationReview(@RequestBody ModerationReviewRequest request) {
+        moderation.requestReview(request.articleId(), request.moderationId(), request.reason());
+        return CommonResult.success();
+    }
+
+    public record ModerationReviewRequest(Integer articleId, Integer moderationId, String reason) {}
+
+    @GetMapping("/{articleId}/moderation-revisions/{moderationId}")
+    public CommonResult<ArticleModerationService.RevisionContent> getModerationRevisionBase(@PathVariable Integer articleId,
+                                                                                            @PathVariable Integer moderationId) {
+        return CommonResult.success(moderation.getRevisionBase(articleId, moderationId));
+    }
+
+    @PostMapping("/{articleId}/moderation-revisions/{moderationId}")
+    public CommonResult<Void> submitModerationRevision(@PathVariable Integer articleId, @PathVariable Integer moderationId,
+                                                       @RequestBody ModerationRevisionRequest request) {
+        moderation.submitRevision(articleId, moderationId, new ArticleModerationService.RevisionContent(
+                request.title(), request.summary(), request.content(), request.contentFormat()), request.reason());
+        return CommonResult.success();
+    }
+
+    public record ModerationRevisionRequest(String title, String summary, String content, String contentFormat, String reason) {}
 
     @Operation(summary = "保存草稿")
     @PostMapping("/saveDraft")

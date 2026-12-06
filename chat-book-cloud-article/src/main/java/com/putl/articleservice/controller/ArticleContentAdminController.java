@@ -2,6 +2,7 @@ package com.putl.articleservice.controller;
 
 import com.putl.articleservice.controller.dto.AdminArticlePageRequestDTO;
 import com.putl.articleservice.controller.vo.ArticleListVO;
+import com.putl.articleservice.controller.vo.ArticleReviewContentVO;
 import com.putl.articleservice.service.ArticlePageService;
 import com.putl.articleservice.service.ArticleModerationService;
 import com.putl.articleservice.utils.PageResult;
@@ -42,6 +43,8 @@ public class ArticleContentAdminController {
             @RequestParam(defaultValue = "10") Integer pageSize,
             @RequestParam(required = false) Integer status,
             @RequestParam(required = false) Boolean moderated,
+            @RequestParam(required = false) Boolean reviewPending,
+            @RequestParam(required = false) Boolean revisionPending,
             @RequestParam(required = false) Integer category,
             @RequestParam(required = false) Integer contentType,
             @RequestParam(required = false) Integer userId,
@@ -52,6 +55,8 @@ public class ArticleContentAdminController {
                 .pageSize(pageSize)
                 .status(status)
                 .moderated(moderated)
+                .reviewPending(reviewPending)
+                .revisionPending(revisionPending)
                 .category(category)
                 .contentType(contentType)
                 .userId(userId)
@@ -77,6 +82,32 @@ public class ArticleContentAdminController {
         return CommonResult.success();
     }
 
+    @GetMapping("/{articleId}/moderation-reviews/{moderationId}/content")
+    public CommonResult<ArticleReviewContentVO> getModerationReviewContent(@PathVariable Integer articleId,
+                                                                           @PathVariable Integer moderationId) {
+        return CommonResult.success(moderation.getReviewContent(articleId, moderationId));
+    }
+
+    @PutMapping("/{articleId}/moderation-reviews/{moderationId}")
+    public CommonResult<Void> decideModerationReview(@PathVariable Integer articleId, @PathVariable Integer moderationId,
+                                                     @RequestBody ReviewDecision request) {
+        moderation.decideReview(articleId, moderationId, request.approved(), request.reason());
+        return CommonResult.success();
+    }
+
+    @GetMapping("/{articleId}/moderation-revisions/{moderationId}/{revisionId}")
+    public CommonResult<ArticleModerationService.RevisionContent> getModerationRevision(@PathVariable Integer articleId,
+            @PathVariable Integer moderationId, @PathVariable Integer revisionId) {
+        return CommonResult.success(moderation.getRevisionForReview(articleId, moderationId, revisionId));
+    }
+
+    @PutMapping("/{articleId}/moderation-revisions/{moderationId}/{revisionId}")
+    public CommonResult<Void> decideModerationRevision(@PathVariable Integer articleId, @PathVariable Integer moderationId,
+            @PathVariable Integer revisionId, @RequestBody ReviewDecision request) {
+        moderation.decideRevision(articleId, moderationId, revisionId, request.approved(), request.reason());
+        return CommonResult.success();
+    }
+
     // ==================== 批量操作 ====================
 
     @Operation(summary = "批量下架")
@@ -88,6 +119,7 @@ public class ArticleContentAdminController {
 
     public record Suspension(@NotBlank @Size(max = 500) String reason) {}
     public record Restoration(@NotNull @Positive Integer moderationId) {}
+    public record ReviewDecision(Boolean approved, String reason) {}
     public record BatchSuspension(@NotEmpty @Size(max = 100) List<@NotNull @Positive Integer> articleIds,
                                   @NotBlank @Size(max = 500) String reason) {}
 }

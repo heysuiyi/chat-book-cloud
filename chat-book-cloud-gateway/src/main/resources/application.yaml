@@ -177,6 +177,10 @@ authentication:
       pattern: /api/article/managedArticlePage
     - name: article-moderation-notices-api
       pattern: /api/article/moderation-notices
+    - name: article-moderation-reviews-api
+      pattern: /api/article/moderation-reviews
+    - name: article-moderation-revisions-api
+      pattern: /api/article/*/moderation-revisions/*
     - name: creator-dashboard-api
       pattern: /api/article/creator/dashboard
     - name: book-manuscript-api

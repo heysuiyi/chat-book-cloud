@@ -200,6 +200,18 @@ export function getArticleModerationNotices() {
     return request.get('/article/moderation-notices');
 }
 
+export function requestArticleModerationReview(articleId, moderationId, reason) {
+    return request.post('/article/moderation-reviews', { articleId, moderationId, reason });
+}
+
+export function getModerationRevisionBase(articleId, moderationId) {
+    return request.get(`/article/${articleId}/moderation-revisions/${moderationId}`);
+}
+
+export function submitModerationRevision(articleId, moderationId, revision) {
+    return request.post(`/article/${articleId}/moderation-revisions/${moderationId}`, revision);
+}
+
 /**
  * 获取用户草稿箱文章列?
  * @param {number} pageNo

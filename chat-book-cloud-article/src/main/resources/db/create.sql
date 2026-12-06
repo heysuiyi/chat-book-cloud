@@ -39,8 +39,15 @@ create table article_moderation
     create_time        datetime not null,
     restored_by        int null,
     restored_at        datetime null,
+    review_request     varchar(500) null,
+    review_requested_at datetime null,
+    review_approved    boolean null,
+    review_reason      varchar(500) null,
+    reviewer_id        int null,
+    reviewed_at        datetime null,
     key idx_moderation_author_time (author_id, create_time, id),
     key idx_moderation_author_restore (author_id, restored_at, id),
+    key idx_moderation_author_review (author_id, reviewed_at, id),
     key idx_moderation_article (article_id, id)
 );
 
@@ -53,6 +60,26 @@ CREATE TABLE IF NOT EXISTS article_publication_approval (
     result_status varchar(32) NOT NULL,
     PRIMARY KEY (article_id, approval_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT '工作台提交发布的审批回执';
+
+CREATE TABLE IF NOT EXISTS article_moderation_revision (
+    id                INT AUTO_INCREMENT PRIMARY KEY,
+    moderation_id     INT NOT NULL,
+    article_id        INT NOT NULL,
+    author_id         INT NOT NULL,
+    title             VARCHAR(48) NOT NULL,
+    summary           VARCHAR(255) NOT NULL,
+    content           LONGTEXT NOT NULL,
+    content_format    VARCHAR(8) NOT NULL,
+    submission_reason VARCHAR(500) NOT NULL,
+    submitted_at      DATETIME NOT NULL,
+    approved          BOOLEAN NULL,
+    review_reason     VARCHAR(500) NULL,
+    reviewer_id       INT NULL,
+    reviewed_at       DATETIME NULL,
+    KEY idx_moderation_revision_decision (moderation_id, id),
+    KEY idx_moderation_revision_queue (reviewed_at, moderation_id),
+    KEY idx_moderation_revision_author (author_id, reviewed_at, id)
+);
 
 create table author_tag
 (

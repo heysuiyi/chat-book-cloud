@@ -149,6 +149,21 @@ export type ContentArticle = {
   moderationId?: number | null;
   moderationReason?: string | null;
   moderatedAt?: string | null;
+  moderationReview?: {
+    request: string;
+    requestedAt: string;
+    approved: boolean | null;
+    reason: string | null;
+    reviewedAt: string | null;
+  } | null;
+  moderationRevision?: {
+    id: number;
+    submissionReason: string;
+    submittedAt: string;
+    approved: boolean | null;
+    reason: string | null;
+    reviewedAt: string | null;
+  } | null;
   praiseCount: number;
   commentCount: number;
   viewCount: number;
@@ -162,6 +177,8 @@ export type ContentPageParams = {
   pageSize?: number;
   status?: number | null;
   moderated?: boolean;
+  reviewPending?: boolean;
+  revisionPending?: boolean;
   category?: number | null;
   contentType?: number | null;
   userId?: number | null;

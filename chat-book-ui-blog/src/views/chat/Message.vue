@@ -38,7 +38,10 @@ const tabs = [
     { name: 'favorites', label: '收藏', empty: '暂无收藏通知', actions: ['COLLECT'] },
     { name: 'follows', label: '关注', empty: '暂无关注通知', actions: ['FOLLOW', 'MUTUAL_FOLLOW'] },
     { name: 'views', label: '浏览', empty: '暂无浏览通知', actions: ['BROWSE'] },
-    { name: 'moderation', label: '内容治理', empty: '暂无内容治理通知', actions: ['ARTICLE_SUSPENDED', 'ARTICLE_RESTORED'] }
+    { name: 'moderation', label: '内容治理', empty: '暂无内容治理通知', actions: [
+        'ARTICLE_SUSPENDED', 'ARTICLE_RESTORED', 'ARTICLE_REVIEW_APPROVED', 'ARTICLE_REVIEW_REJECTED',
+        'ARTICLE_REVISION_APPROVED', 'ARTICLE_REVISION_REJECTED'
+    ] }
 ];
 const activeTab = ref('all');
 const messages = ref([]);

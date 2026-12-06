@@ -1,18 +1,22 @@
 package com.putl.articleservice.service.impl;
 
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.spring.MybatisSqlSessionFactoryBean;
 import com.putl.articleservice.controller.vo.ArticleListVO;
+import com.putl.articleservice.controller.dto.AdminArticlePageRequestDTO;
 import com.putl.articleservice.controller.vo.ArticleModerationNotice;
 import com.putl.articleservice.enums.ArticleStatus;
 import com.putl.articleservice.exception.BusinessException;
 import com.putl.articleservice.mapper.ArticleInfoMapper;
 import com.putl.articleservice.mapper.ArticleMapper;
 import com.putl.articleservice.mapper.ArticleModerationMapper;
+import com.putl.articleservice.mapper.ArticleModerationRevisionMapper;
 import com.putl.articleservice.mapper.ArticleReviewLogMapper;
 import com.putl.articleservice.mapper.HomeRecommendationMapper;
 import com.putl.articleservice.mapper.entity.ArticleDO;
+import com.putl.articleservice.mapper.entity.ArticleInfoDO;
 import com.putl.articleservice.service.ArticleListCacheService;
 import com.putl.articleservice.service.ArticleModerationService;
 import com.putl.articleservice.service.ArticlePageService;
@@ -61,7 +65,9 @@ class ArticleModerationMysqlTest {
     void moderationSurvivesWithdrawalAndProtectsPublicResultsAndCachedRankings() throws Exception {
         var dataSource = new DriverManagerDataSource(System.getenv("ARTICLE_MODERATION_MYSQL_URL"),
                 System.getenv("ARTICLE_MODERATION_MYSQL_USER"), System.getenv("ARTICLE_MODERATION_MYSQL_PASSWORD"));
-        var migration = new ResourceDatabasePopulator(new ClassPathResource("db/migrate-article-moderation.sql"));
+        var migration = new ResourceDatabasePopulator(new ClassPathResource("db/migrate-article-moderation.sql"),
+                new ClassPathResource("db/migrate-article-moderation-review.sql"),
+                new ClassPathResource("db/migrate-article-moderation-revision.sql"));
         migration.execute(dataSource);
         migration.execute(dataSource);
 
@@ -71,13 +77,19 @@ class ArticleModerationMysqlTest {
         factory.setMapperLocations(new ClassPathResource("mapper/ArticleMapper.xml"));
         var sessions = factory.getObject();
         sessions.getConfiguration().addMapper(ArticleModerationMapper.class);
+        sessions.getConfiguration().addMapper(ArticleModerationRevisionMapper.class);
+        sessions.getConfiguration().addMapper(ArticleInfoMapper.class);
         var template = new SqlSessionTemplate(sessions);
         var articles = template.getMapper(ArticleMapper.class);
         var records = template.getMapper(ArticleModerationMapper.class);
+        var revisions = template.getMapper(ArticleModerationRevisionMapper.class);
+        var contents = template.getMapper(ArticleInfoMapper.class);
         var transactions = new TransactionTemplate(new DataSourceTransactionManager(dataSource));
         var invalidation = mock(ArticleListCacheService.class);
-        var moderation = new ArticleModerationService(articles, records, invalidation);
+        var workspaceDrafts = mock(DraftService.class);
+        var moderation = new ArticleModerationService(articles, contents, records, revisions, invalidation, workspaceDrafts);
         var pages = new ArticlePagePageServiceImpl();
+        ReflectionTestUtils.setField(pages, "moderation", moderation);
         var following = mock(HomeRecommendationFollowing.class, returnsFirstArg());
         ReflectionTestUtils.setField(pages, "homeRecommendationFollowing", following);
         ReflectionTestUtils.setField(pages, "homeRecommendationDiscovery",
@@ -155,6 +167,108 @@ class ArticleModerationMysqlTest {
         transactions.executeWithoutResult(status -> moderation.restore(stillPublished.getId(), secondDecision));
         assertThat(pages.selectIds(List.of(stillPublished.getId()))).extracting(ArticleListVO::getId)
                 .containsExactly(stillPublished.getId());
+
+        Integer articleId = stillPublished.getId();
+        transactions.executeWithoutResult(status -> moderation.suspend(List.of(articleId), "需要确认来源"));
+        Integer reviewId = articles.selectById(articleId).getModerationId();
+        assertThatThrownBy(() -> transactions.executeWithoutResult(status -> moderation.requestReview(articleId, reviewId, "有来源")))
+                .isInstanceOf(BusinessException.class).hasMessageContaining("自己的文章");
+        signIn(authorId);
+        transactions.executeWithoutResult(status -> moderation.requestReview(articleId, reviewId, "来源在正文"));
+        assertThatThrownBy(() -> transactions.executeWithoutResult(status -> moderation.requestReview(articleId, reviewId, "重复")))
+                .isInstanceOf(BusinessException.class).hasMessageContaining("已申请");
+        signIn(9);
+        var pending = AdminArticlePageRequestDTO.builder().pageNo(1).pageSize(10).reviewPending(true).build();
+        assertThat(pages.getAdminFullPage(pending).getList()).anyMatch(article ->
+                articleId.equals(article.getId()) && "来源在正文".equals(article.getModerationReview().request()));
+        assertThatThrownBy(() -> transactions.executeWithoutResult(status -> moderation.restore(articleId, reviewId)))
+                .isInstanceOf(BusinessException.class).hasMessageContaining("复审");
+        transactions.executeWithoutResult(status -> moderation.decideReview(articleId, reviewId, true, "已确认来源"));
+        assertThat(articles.selectById(articleId).isPubliclyVisible()).isTrue();
+        assertThat(pages.getAdminFullPage(pending).getList()).noneMatch(article -> articleId.equals(article.getId()));
+        assertThatThrownBy(() -> transactions.executeWithoutResult(status -> moderation.decideReview(articleId, reviewId, false, "过期")))
+                .isInstanceOf(BusinessException.class);
+        signIn(authorId);
+        assertThat(moderation.getAuthorNotices()).anyMatch(notice ->
+                "ARTICLE_REVIEW_APPROVED".equals(notice.actionType()) && "已确认来源".equals(notice.reason()));
+
+        signIn(9);
+        transactions.executeWithoutResult(status -> moderation.suspend(List.of(articleId), "另一条处置"));
+        Integer nextReviewId = articles.selectById(articleId).getModerationId();
+        signIn(authorId);
+        transactions.executeWithoutResult(status -> moderation.requestReview(articleId, nextReviewId, "请求复核"));
+        signIn(9);
+        transactions.executeWithoutResult(status -> moderation.decideReview(articleId, nextReviewId, false, "仍存在问题"));
+        assertThat(articles.selectById(articleId).isPubliclyVisible()).isFalse();
+        assertThat(records.selectById(nextReviewId).getReviewApproved()).isFalse();
+        signIn(authorId);
+        assertThat(moderation.getAuthorNotices()).anyMatch(notice ->
+                "ARTICLE_REVIEW_REJECTED".equals(notice.actionType()) && "仍存在问题".equals(notice.reason()));
+
+        contents.insert(ArticleInfoDO.builder().articleId(articleId).userId(authorId)
+                .title(stillPublished.getTitle()).content("旧正文").contentFormat("MARKDOWN").build());
+        assertThat(transactions.execute(status -> moderation.getRevisionBase(articleId, nextReviewId)).content())
+                .isEqualTo("旧正文");
+        var rejectedDraft = new ArticleModerationService.RevisionContent("第一稿", "摘要一", "第一稿正文", "MARKDOWN");
+        transactions.executeWithoutResult(status -> moderation.submitRevision(articleId, nextReviewId, rejectedDraft, "补充来源"));
+        var firstRevision = revisions.findLatestSummaries(List.of(nextReviewId)).get(0).getId();
+        assertThatThrownBy(() -> transactions.executeWithoutResult(status ->
+                moderation.submitRevision(articleId, nextReviewId, rejectedDraft, "重复提交"))).isInstanceOf(BusinessException.class);
+        assertThat(pages.selectIds(List.of(articleId))).isEmpty();
+        assertThat(articles.selectById(articleId).getTitle()).isEqualTo(stillPublished.getTitle());
+        signIn(9);
+        var pendingRevisions = AdminArticlePageRequestDTO.builder().pageNo(1).pageSize(10).revisionPending(true).build();
+        assertThat(pages.getAdminFullPage(pendingRevisions).getList()).anyMatch(row -> articleId.equals(row.getId())
+                && firstRevision.equals(row.getModerationRevision().id()));
+        var frozen = transactions.execute(status -> moderation.getRevisionForReview(articleId, nextReviewId, firstRevision));
+        assertThat(frozen).isEqualTo(rejectedDraft);
+        transactions.executeWithoutResult(status -> moderation.decideRevision(articleId, nextReviewId, firstRevision, false, "出处不完整"));
+        assertThat(pages.selectIds(List.of(articleId))).isEmpty();
+
+        signIn(authorId);
+        var revisionBase = transactions.execute(status -> moderation.getRevisionBase(articleId, nextReviewId));
+        assertThat(revisionBase).isEqualTo(rejectedDraft);
+        var approvedDraft = new ArticleModerationService.RevisionContent("通过的标题", "通过的摘要", "通过的正文", "MARKDOWN");
+        transactions.executeWithoutResult(status -> moderation.submitRevision(articleId, nextReviewId, approvedDraft, "补全出处"));
+        var secondRevision = revisions.findLatestSummaries(List.of(nextReviewId)).get(0).getId();
+        transactions.executeWithoutResult(status -> authorActions.transitionOwnedArticle(articleId, false));
+        signIn(9);
+        assertThatThrownBy(() -> transactions.executeWithoutResult(status ->
+                moderation.decideRevision(articleId, nextReviewId, firstRevision, true, "过期决议"))).isInstanceOf(BusinessException.class);
+        transactions.executeWithoutResult(status -> moderation.decideRevision(articleId, nextReviewId, secondRevision, true, "来源确认"));
+        assertThat(articles.selectById(articleId).getStatus()).isEqualTo(ArticleStatus.UNPUBLISHED);
+        assertThat(articles.selectById(articleId).getTitle()).isEqualTo(approvedDraft.title());
+        assertThat(contents.selectOne(Wrappers.<ArticleInfoDO>lambdaQuery()
+                .eq(ArticleInfoDO::getArticleId, articleId)).getContent()).isEqualTo(approvedDraft.content());
+        assertThat(pages.selectIds(List.of(articleId))).isEmpty();
+        assertThat(pages.getAdminFullPage(pendingRevisions).getList()).noneMatch(row -> articleId.equals(row.getId()));
+        signIn(authorId);
+        assertThat(moderation.getAuthorNotices()).anyMatch(notice ->
+                "ARTICLE_REVISION_APPROVED".equals(notice.actionType()) && "来源确认".equals(notice.reason()));
+
+        int draftId = authorId;
+        var publicAfterReview = ArticleDO.builder().userId(authorId).workspaceDraftId(draftId)
+                .title(title + "-resume").status(ArticleStatus.PUBLISHED).build();
+        articles.insert(publicAfterReview);
+        var resumeId = publicAfterReview.getId();
+        signIn(9);
+        transactions.executeWithoutResult(status -> moderation.suspend(List.of(resumeId), "需补充出处"));
+        var resumeModerationId = articles.selectById(resumeId).getModerationId();
+        signIn(authorId);
+        transactions.executeWithoutResult(status -> moderation.submitRevision(resumeId, resumeModerationId, approvedDraft, "补全出处"));
+        var resumeRevisionId = revisions.findLatestSummaries(List.of(resumeModerationId)).get(0).getId();
+        signIn(9);
+        when(workspaceDrafts.currentVersion(draftId)).thenReturn(4);
+        transactions.executeWithoutResult(status ->
+                moderation.decideRevision(resumeId, resumeModerationId, resumeRevisionId, true, "来源确认"));
+        verify(workspaceDrafts).saveEditorVersion(draftId, authorId, 4, approvedDraft.title(), approvedDraft.summary(), approvedDraft.content());
+        var approvedPublicPage = pages.selectIds(List.of(resumeId));
+        assertThat(approvedPublicPage).extracting(ArticleListVO::getTitle).containsExactly(approvedDraft.title());
+        cacheManager.getCache("hotArticleListCache").put("hot:1:10", new PageResult<>(
+                List.of(ArticleListVO.builder().id(resumeId).title(publicAfterReview.getTitle()).build()), 1L));
+        when(hotPages.getHotPage(1, 10)).thenReturn(new PageResult<>(approvedPublicPage, 1L));
+        assertThat(new ArticleListCacheServiceImpl(hotPages, articles, cacheManager).getHotPage(1, 10).getList())
+                .extracting(ArticleListVO::getTitle).containsExactly(approvedDraft.title());
     }
 
     private static void signIn(int id) {

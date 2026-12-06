@@ -22,6 +22,9 @@ public class AdminArticlePageRequestDTO {
 
     private Boolean moderated;
 
+    private Boolean reviewPending;
+    private Boolean revisionPending;
+
     @Schema(description = "分类ID筛选")
     private Integer category;
 

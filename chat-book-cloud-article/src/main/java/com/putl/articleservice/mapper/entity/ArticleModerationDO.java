@@ -21,4 +21,10 @@ public class ArticleModerationDO {
     private LocalDateTime createTime;
     private Integer restoredBy;
     private LocalDateTime restoredAt;
+    private String reviewRequest;
+    private LocalDateTime reviewRequestedAt;
+    private Boolean reviewApproved;
+    private String reviewReason;
+    private Integer reviewerId;
+    private LocalDateTime reviewedAt;
 }

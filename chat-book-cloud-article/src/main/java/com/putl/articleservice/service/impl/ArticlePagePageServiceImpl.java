@@ -618,11 +618,15 @@ public class ArticlePagePageServiceImpl extends BaseAbstractArticle implements A
             if (targetStatus != null) {
                 wrapper.eq(ArticleDO::getStatus, targetStatus);
             }
-        } else {
+        } else if (!Boolean.TRUE.equals(request.getReviewPending()) && !Boolean.TRUE.equals(request.getRevisionPending())) {
             wrapper.ne(ArticleDO::getStatus, ArticleStatus.DELETED);
         }
         wrapper.isNotNull(Boolean.TRUE.equals(request.getModerated()), ArticleDO::getModerationId);
         wrapper.isNull(Boolean.FALSE.equals(request.getModerated()), ArticleDO::getModerationId);
+        wrapper.inSql(Boolean.TRUE.equals(request.getReviewPending()), ArticleDO::getModerationId,
+                "SELECT id FROM article_moderation WHERE review_requested_at IS NOT NULL AND reviewed_at IS NULL");
+        wrapper.inSql(Boolean.TRUE.equals(request.getRevisionPending()), ArticleDO::getModerationId,
+                "SELECT moderation_id FROM article_moderation_revision WHERE reviewed_at IS NULL");
         wrapper.eq(request.getCategory() != null, ArticleDO::getCategory, request.getCategory());
         wrapper.eq(request.getContentType() != null, ArticleDO::getContentType, request.getContentType());
         wrapper.eq(request.getUserId() != null, ArticleDO::getUserId, request.getUserId());

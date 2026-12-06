@@ -14,7 +14,10 @@ import org.springframework.cache.CacheManager;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.stereotype.Service;
 
+import java.util.Objects;
+import java.util.Map;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 
 /**
  * 文章列表首页缓存服务实现
@@ -64,9 +67,16 @@ public class ArticleListCacheServiceImpl implements ArticleListCacheService {
             @SuppressWarnings("unchecked")
             var page = (PageResult<ArticleListVO>) raw;
             var ids = page.getList().stream().map(ArticleListVO::getId).distinct().toList();
-            if (!ids.isEmpty() && articleMapper.selectCount(Wrappers.<ArticleDO>lambdaQuery()
+            Map<Integer, ArticleDO> publicArticles = ids.isEmpty() ? Map.of() : articleMapper.selectList(Wrappers.<ArticleDO>lambdaQuery()
+                    .select(ArticleDO::getId, ArticleDO::getTitle, ArticleDO::getAbstractText)
                     .in(ArticleDO::getId, ids).eq(ArticleDO::getStatus, ArticleStatus.PUBLISHED)
-                    .isNull(ArticleDO::getModerationId)) == ids.size()) {
+                    .isNull(ArticleDO::getModerationId)).stream()
+                    .collect(Collectors.toMap(ArticleDO::getId, article -> article));
+            if (publicArticles.size() == ids.size() && page.getList().stream().allMatch(cachedArticle -> {
+                var article = publicArticles.get(cachedArticle.getId());
+                return article != null && Objects.equals(article.getTitle(), cachedArticle.getTitle())
+                        && Objects.equals(article.getAbstractText(), cachedArticle.getAbstractText());
+            })) {
                 return page;
             }
             cache.evict(key);

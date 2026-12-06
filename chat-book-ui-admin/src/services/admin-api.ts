@@ -614,6 +614,8 @@ export async function getContentArticlesPage(params?: ContentPageParams): Promis
   searchParams.set("pageSize", String(pageSize));
   if (params?.status != null) searchParams.set("status", String(params.status));
   if (params?.moderated != null) searchParams.set("moderated", String(params.moderated));
+  if (params?.reviewPending) searchParams.set("reviewPending", "true");
+  if (params?.revisionPending) searchParams.set("revisionPending", "true");
   if (params?.category != null) searchParams.set("category", String(params.category));
   if (params?.contentType != null) searchParams.set("contentType", String(params.contentType));
   if (params?.userId != null) searchParams.set("userId", String(params.userId));
@@ -639,6 +641,35 @@ export async function restoreArticle(articleId: number, moderationId: number) {
   return requestBrowser<void>(`/article/admin/${articleId}/restore`, {
     method: "PUT",
     body: JSON.stringify({ moderationId }),
+  }, { redirectOnUnauthorized: true });
+}
+
+export function getModerationReviewContent(articleId: number, moderationId: number, signal: AbortSignal) {
+  return requestBrowser<ReviewArticleContent>(`/article/admin/${articleId}/moderation-reviews/${moderationId}/content`, {
+    method: "GET",
+    signal,
+  }, { redirectOnUnauthorized: true });
+}
+
+export function decideModerationReview(articleId: number, moderationId: number, approved: boolean, reason: string) {
+  return requestBrowser<void>(`/article/admin/${articleId}/moderation-reviews/${moderationId}`, {
+    method: "PUT",
+    body: JSON.stringify({ approved, reason }),
+  }, { redirectOnUnauthorized: true });
+}
+
+export function getModerationRevision(articleId: number, moderationId: number, revisionId: number, signal: AbortSignal) {
+  return requestBrowser<ReviewArticleContent & { title: string; summary: string }>(
+    `/article/admin/${articleId}/moderation-revisions/${moderationId}/${revisionId}`,
+    { method: "GET", signal }, { redirectOnUnauthorized: true }
+  );
+}
+
+export function decideModerationRevision(articleId: number, moderationId: number, revisionId: number,
+  approved: boolean, reason: string) {
+  return requestBrowser<void>(`/article/admin/${articleId}/moderation-revisions/${moderationId}/${revisionId}`, {
+    method: "PUT",
+    body: JSON.stringify({ approved, reason }),
   }, { redirectOnUnauthorized: true });
 }
 

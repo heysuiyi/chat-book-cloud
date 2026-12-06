@@ -5,8 +5,8 @@
         <RouterLink
           v-for="option in statusOptions"
           :key="option.label"
-          :to="{ path: '/articles/content', query: { ...route.query, page: undefined, status: option.status, moderated: option.moderated } }"
-          :aria-current="(route.query.status ?? undefined) === option.status && (route.query.moderated ?? undefined) === option.moderated ? 'true' : undefined"
+          :to="{ path: '/articles/content', query: { ...route.query, page: undefined, status: option.status, moderated: option.moderated, reviewPending: option.reviewPending, revisionPending: option.revisionPending } }"
+          :aria-current="isCurrentFilter(option) ? 'true' : undefined"
         >{{ option.label }}</RouterLink>
       </nav>
       <form class="toolbar-grid article-filters" role="search" aria-label="筛选文章" @submit.prevent="applyFilters">
@@ -157,10 +157,18 @@
                   </span>
                   <div v-if="article.moderationId != null" class="title-cell">
                     <span v-if="article.status === 3">作者也已撤回</span>
-                    <span v-if="article.moderatedAt">{{ article.moderatedAt }}</span>
-                    <details v-if="article.moderationReason">
-                      <summary>查看原因</summary>
-                      <p class="whitespace-pre-wrap [overflow-wrap:anywhere]">{{ article.moderationReason }}</p>
+                    <span v-if="article.moderationReview">{{ article.moderationReview.reviewedAt ? "原处置申诉完成" : "待处理申诉" }}</span>
+                    <span v-if="article.moderationRevision">{{ article.moderationRevision.reviewedAt ? "修订稿已退回" : "待审核修订稿" }}</span>
+                    <details>
+                      <summary>处置详情</summary>
+                      <p v-if="article.moderatedAt">下架时间 {{ article.moderatedAt }}</p>
+                      <p class="whitespace-pre-wrap [overflow-wrap:anywhere]">下架原因 {{ article.moderationReason || "未记录" }}</p>
+                      <p v-if="article.moderationReview?.reviewedAt" class="whitespace-pre-wrap [overflow-wrap:anywhere]">
+                        复审维持下架 {{ article.moderationReview.reason }}
+                      </p>
+                      <p v-if="article.moderationRevision?.reviewedAt" class="whitespace-pre-wrap [overflow-wrap:anywhere]">
+                        修订稿退回原因 {{ article.moderationRevision.reason }}
+                      </p>
                     </details>
                   </div>
                 </td>
@@ -187,7 +195,7 @@
                       治理下架
                     </button>
                     <button
-                      v-if="article.moderationId != null && (article.status === 2 || article.status === 3)"
+                      v-if="article.moderationId != null && !article.moderationReview && !article.moderationRevision && (article.status === 2 || article.status === 3)"
                       class="table-action-button"
                       :disabled="submitting"
                       type="button"
@@ -195,6 +203,14 @@
                     >
                       解除下架
                     </button>
+                    <button
+                      v-if="article.moderationId != null && article.moderationReview && !article.moderationReview.reviewedAt"
+                      class="table-action-button primary" type="button" @click="openReview(article)"
+                    >处理申诉</button>
+                    <button
+                      v-if="article.moderationRevision && !article.moderationRevision.reviewedAt"
+                      class="table-action-button primary" type="button" @click="openReview(article, article.moderationRevision.id)"
+                    >审核修订稿</button>
                   </div>
                 </td>
               </tr>
@@ -221,6 +237,8 @@
       @retry="loadContent"
     />
     <RequestStatePanel v-else-if="!articlePage" state="loading" title="正在读取文章…" />
+    <ModerationReviewDialog v-if="reviewing" :article="reviewing.article" :revision-id="reviewing.revisionId"
+      @close="reviewing = null" @decided="reviewDecided" />
   </section>
 </template>
 
@@ -228,6 +246,7 @@
 import { computed, ref, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import AdminTableRegion from "@/components/shared/AdminTableRegion.vue";
+import ModerationReviewDialog from "@/components/shared/ModerationReviewDialog.vue";
 import PaginationControls from "@/components/shared/PaginationControls.vue";
 import WorkspaceFilters from "@/components/shared/WorkspaceFilters.vue";
 import { confirmAction, confirmWithReason } from "@/composables/useConfirmDialog";
@@ -250,16 +269,27 @@ const selectedIds = ref<number[]>([]);
 const submitting = ref(false);
 const message = ref("");
 const errorMessage = ref("");
+const reviewing = ref<{ article: ContentArticle & { moderationId: number }; revisionId?: number } | null>(null);
 
-const statusOptions: { label: string; status?: string; moderated?: string }[] = [
+type StatusOption = { label: string; status?: string; moderated?: string; reviewPending?: string; revisionPending?: string };
+const statusOptions: StatusOption[] = [
   { label: "全部", status: undefined },
   { label: "公开中", status: "2", moderated: "false" },
   { label: "治理下架", moderated: "true" },
+  { label: "待处理申诉", reviewPending: "true" },
+  { label: "待审核修订稿", revisionPending: "true" },
   { label: "作者已撤回", status: "3", moderated: "false" },
   { label: "待审核", status: "1" },
   { label: "草稿", status: "0" },
   { label: "已删除", status: "-1" },
 ] as const;
+
+function isCurrentFilter(option: StatusOption) {
+  return (route.query.status ?? undefined) === option.status
+    && (route.query.moderated ?? undefined) === option.moderated
+    && (route.query.reviewPending ?? undefined) === option.reviewPending
+    && (route.query.revisionPending ?? undefined) === option.revisionPending;
+}
 
 function queryNumber(value: unknown) {
   return typeof value === "string" && value.trim() && Number.isFinite(Number(value)) ? Number(value) : null;
@@ -270,6 +300,8 @@ function filtersFromRoute(): ContentPageParams {
     keyword: typeof route.query.keyword === "string" ? route.query.keyword : "",
     status: queryNumber(route.query.status),
     moderated: route.query.moderated === "true" ? true : route.query.moderated === "false" ? false : undefined,
+    reviewPending: route.query.reviewPending === "true",
+    revisionPending: route.query.revisionPending === "true",
     category: queryNumber(route.query.category),
     contentType: queryNumber(route.query.contentType),
   };
@@ -297,6 +329,8 @@ function buildQuery(nextPage: number) {
   if (nextPage > 1) q.page = String(nextPage);
   if (filter.value.status != null) q.status = String(filter.value.status);
   if (filter.value.moderated != null) q.moderated = String(filter.value.moderated);
+  if (filter.value.reviewPending) q.reviewPending = "true";
+  if (filter.value.revisionPending) q.revisionPending = "true";
   if (filter.value.category != null) q.category = String(filter.value.category);
   if (filter.value.contentType != null) q.contentType = String(filter.value.contentType);
   if (filter.value.keyword) q.keyword = filter.value.keyword;
@@ -400,6 +434,16 @@ async function handleRestore(article: ContentArticle) {
 
   if (!confirmed) return;
   await runAction(() => restoreArticle(article.id, moderationId), "解除下架");
+}
+
+function openReview(article: ContentArticle, revisionId?: number) {
+  if (article.moderationId != null) reviewing.value = { article: { ...article, moderationId: article.moderationId }, revisionId };
+}
+
+async function reviewDecided() {
+  reviewing.value = null;
+  message.value = "复审结果已通知作者。";
+  await loadContent();
 }
 
 async function handleBatchUnpublish() {
