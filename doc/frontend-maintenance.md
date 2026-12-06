@@ -19,6 +19,8 @@
 
 [用户端分页](../chat-book-ui-blog/src/components/ui/UiPagination.vue)和[后台分页](../chat-book-ui-admin/src/components/shared/PaginationControls.vue)都接收用于导航区域命名的 `label`，用「列表名称 + 分页」区分同页的分页区域。两端都用状态区域向屏幕阅读器播报页码与总条数，上一页和下一页在对应边界禁用。用户端支持直接选择页码，管理后台使用后端返回的页数与总量。
 
+确认操作通过各端的公共入口发起。管理后台调用 [confirmAction](../chat-book-ui-admin/src/composables/useConfirmDialog.ts)，由 [ConfirmDialogHost](../chat-book-ui-admin/src/components/shared/ConfirmDialogHost.vue) 按请求顺序显示。用户端由 [UiFeedback](../chat-book-ui-blog/src/components/ui/UiFeedback.vue) 和 [UiOverlay](../chat-book-ui-blog/src/components/ui/UiOverlay.vue) 显示确认内容。两端都使用原生模态对话框防止焦点进入背景，确认时初始焦点落在取消按钮。后台对话框的说明和备注会一起提供给屏幕阅读器。
+
 ## 验证与历史清理
 
 - 用户端在 `chat-book-ui-blog` 运行 `npm run build` 和 `npm exec -- vitest run`。

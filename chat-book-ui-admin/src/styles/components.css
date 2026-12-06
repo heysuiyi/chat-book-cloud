@@ -562,13 +562,26 @@
     @apply mt-2 flex justify-end gap-3;
   }
 
-  .confirm-dialog-backdrop {
+  html:has(.confirm-dialog-panel[open]) {
+    overflow: hidden;
+  }
+
+  .confirm-dialog-panel::backdrop {
+    background: var(--cb-dialog-backdrop);
     backdrop-filter: blur(10px);
-    -webkit-backdrop-filter: blur(10px);
   }
 
   .confirm-dialog-panel {
-    @apply max-w-xl;
+    @apply m-auto max-w-xl p-0;
+
+    width: calc(100% - 2rem);
+    max-height: calc(100dvh - 2rem);
+    overflow: auto;
+    color: var(--cb-text-primary);
+  }
+
+  .confirm-dialog-content {
+    @apply p-6;
   }
 
   .confirm-dialog-head {
@@ -620,7 +633,7 @@
   }
 
   .confirm-dialog-actions {
-    @apply mt-6;
+    @apply mt-6 flex-wrap;
   }
 
   .skeleton-block {
