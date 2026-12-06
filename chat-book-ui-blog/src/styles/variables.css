@@ -193,17 +193,6 @@
     --section-heading-weight: 700;
 
     /* Shared Auth Tokens */
-    --auth-socials-margin: 10px 0 20px;
-    --auth-socials-gap: 16px;
-    --auth-social-size: 40px;
-    --auth-social-border: #ddd;
-    --auth-social-bg: #fff;
-    --auth-social-color: #6b7280;
-    --auth-social-transition: all 0.3s;
-    --auth-social-hover-color: #6366f1;
-    --auth-social-hover-border: #6366f1;
-    --auth-social-hover-bg: #fff;
-    --auth-social-hover-transform: translateY(-2px);
 
     --auth-caption-margin: 0 0 20px;
     --auth-caption-size: 12px;

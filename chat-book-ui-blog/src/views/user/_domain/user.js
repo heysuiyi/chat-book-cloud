@@ -71,8 +71,17 @@ export function uploadAvatar(file) {
     });
 }
 
+export async function getOAuthProviders() {
+    const response = await fetch(`${API_CONFIG.baseURL.replace(/\/$/, '')}/api/user/account/oauth2/providers`, {
+        credentials: 'omit'
+    });
+    if (!response.ok) return [];
+    const result = await response.json();
+    return Array.isArray(result.data) ? result.data : [];
+}
+
 export function oauthLogin(provider) {
-    window.location.href = `${API_CONFIG.baseURL}/api/user/oauth2/authorization/${provider}`;
+    window.location.href = `${API_CONFIG.baseURL.replace(/\/$/, '')}/api/user/oauth2/authorization/${provider}`;
 }
 
 /**

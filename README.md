@@ -189,7 +189,7 @@ chat-book-cloud/
 | `GOOGLE_CLIENT_ID` | Google OAuth2 登录 | 启用 Google 登录时必需 |
 | `GOOGLE_CLIENT_SECRET` | Google OAuth2 登录 | 启用 Google 登录时必需 |
 | `OAUTH2_PUBLIC_BASE_URL` | 对外访问 OAuth 网关的地址，如 `https://putl.online` | 自定义部署域名时配置 |
-| `OAUTH2_SUCCESS_REDIRECT_URL` | OAuth2 成功后跳转地址 | 推荐配置 |
+| `OAUTH2_SUCCESS_REDIRECT_URL` | OAuth2 完成后返回的博客登录页，成功和失败共用 | 推荐配置 |
 | `QQ_SMTP` | 邮箱验证码的 SMTP 授权码 | 发送验证码时必需 |
 | `ANTHROPIC_API_KEY` / `DEEPSEEK_API_KEY` / `OPENAI_API_KEY` / `MINIMAX_API_KEY` | 供一次性导入尚未录入后台的旧凭证 | 仅迁移旧环境时使用 |
 | `AGENT_MODEL_REDIS_SCOPE` | 共享厂商许可和取消标记的 Redis 范围 | 共用厂商配额的 Agent 实例设置相同值 |
@@ -489,7 +489,7 @@ npm run build
 
 - User 提供注册、登录、验证码和会话管理。前端通过网关访问 `/api/user/account/**`。
 - 首次部署合并后的 User 服务时，旧的刷新令牌会失效，已有会话在下次需要续期时重新登录。
-- Google 登录走 `/api/user/oauth2/authorization/google`。Google OAuth 客户端需登记实际访问域名下的 `/api/user/oauth2/callback/google`。Vite 本地开发默认使用 `http://localhost:8080/api/user/oauth2/callback/google`。Compose 从 `OAUTH2_PUBLIC_BASE_URL` 读取公开地址。
+- 博客通过 `/api/user/account/oauth2/providers` 查询已配置的登录提供方，再显示 Google 登录入口。Google OAuth 客户端需登记实际访问域名下的 `/api/user/oauth2/callback/google`。Vite 本地开发默认使用 `http://localhost:8080/api/user/oauth2/callback/google`。Compose 从 `OAUTH2_PUBLIC_BASE_URL` 读取公开地址。将 `OAUTH2_SUCCESS_REDIRECT_URL` 指向用户发起登录的博客站点的 `/login`，以便返回原页面。
 
 - Gateway 负责校验 JWT 并透传用户信息 Header
 - 业务服务通过 `UserContextFilter` 建立当前用户上下文

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { RouterView } from 'vue-router';
 import router from '@/router/index.js';
 import { resolveLoginReturn } from '@/router/login-return.js';
-import { login, loginByEmailCode, oauthLogin, signUp } from './_domain/user.js';
+import { getOAuthProviders, login, loginByEmailCode, oauthLogin, signUp } from './_domain/user.js';
 
 vi.mock('@/layouts/BlogLayout.vue', () => ({ default: { template: '<router-view />' } }));
 vi.mock('@/views/home/Home.vue', () => ({ default: { template: '<main>首页</main>' } }));
@@ -15,6 +15,7 @@ vi.mock('./_domain/user.js', () => ({
     loginByEmailCode: vi.fn(),
     signUp: vi.fn(),
     captcha: vi.fn(),
+    getOAuthProviders: vi.fn(),
     oauthLogin: vi.fn()
 }));
 
@@ -26,6 +27,7 @@ beforeEach(async () => {
     localStorage.clear();
     sessionStorage.clear();
     vi.clearAllMocks();
+    getOAuthProviders.mockResolvedValue([]);
     vi.stubGlobal('scrollTo', vi.fn());
     await router.replace('/');
 });
@@ -59,8 +61,10 @@ it.each([
 });
 
 it('Google 登录跳转前保存目标，回调成功后恢复原页面并清除回调参数', async () => {
+    getOAuthProviders.mockResolvedValue(['google']);
     const wrapper = await visit(destination);
-    await wrapper.get('.c-auth-layout__form--sign-in [data-tooltip="Google 登录"] a').trigger('click');
+    await flushPromises();
+    await wrapper.get('.c-auth-layout__form--sign-in .c-auth-google').trigger('click');
     expect(oauthLogin).toHaveBeenCalledWith('google');
     wrapper.unmount();
     await visit({ name: 'Login', query: tokens });
@@ -68,6 +72,41 @@ it('Google 登录跳转前保存目标，回调成功后恢复原页面并清除
     expect(router.currentRoute.value.fullPath).toBe(destination);
     expect(localStorage.getItem('refreshToken')).toBe(tokens.refreshToken);
     expect(sessionStorage.length).toBe(0);
+});
+
+it('授权失败后提示用户，邮箱登录仍返回原页面', async () => {
+    getOAuthProviders.mockResolvedValue(['google']);
+    const before = await visit(destination);
+    await flushPromises();
+    await before.get('.c-auth-layout__form--sign-in .c-auth-google').trigger('click');
+    before.unmount();
+
+    const after = await visit({ name: 'Login', query: { error: 'oauth_failed' } });
+    await flushPromises();
+    expect(after.get('[role="alert"]').text()).toContain('Google 登录未完成');
+    expect(router.currentRoute.value.query).toEqual({ next: destination });
+    expect(sessionStorage.length).toBe(0);
+
+    login.mockResolvedValueOnce(tokens);
+    await after.get('.c-auth-layout__form--sign-in form').trigger('submit');
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe(destination);
+});
+
+it('只显示服务端启用的 Google 入口', async () => {
+    getOAuthProviders.mockResolvedValue(['github', 'wechat']);
+    const wrapper = await visit('/login');
+    await flushPromises();
+    expect(wrapper.find('.c-auth-google').exists()).toBe(false);
+    expect(wrapper.text()).not.toMatch(/GitHub|微信/);
+});
+
+it('能力查询失败时邮箱表单可继续使用', async () => {
+    getOAuthProviders.mockRejectedValueOnce(new Error('offline'));
+    const wrapper = await visit('/login');
+    await flushPromises();
+    expect(wrapper.find('.c-auth-google').exists()).toBe(false);
+    expect(wrapper.get('.c-auth-layout__form--sign-in input[type="email"]').isVisible()).toBe(true);
 });
 
 it('直接访问登录页时回到首页', async () => {

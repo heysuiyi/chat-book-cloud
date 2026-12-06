@@ -6,9 +6,11 @@ import com.putl.userservice.security.oauth.OAuthUserResolver;
 import com.putl.userservice.security.oauth.OAuthUserResolverFactory;
 import com.putl.userservice.service.command.OAuthLoginCommand;
 import com.putl.userservice.service.AuthApplicationService;
+import fun.amireux.chat.book.framework.common.exceptions.AuthenticationException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import org.springframework.beans.factory.annotation.Value;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken;
 import org.springframework.security.oauth2.core.user.OAuth2User;
@@ -18,21 +20,13 @@ import org.springframework.stereotype.Component;
 import java.io.IOException;
 
 @Component
+@RequiredArgsConstructor
+@Slf4j
 public class OAuth2LoginSuccessHandler implements AuthenticationSuccessHandler {
 
     private final OAuthUserResolverFactory oAuthUserResolverFactory;
     private final AuthApplicationService authApplicationService;
-
-    @Value("${oauth2.success.redirect-url:http://localhost:5173/login}")
-    private String redirectUrl;
-
-    public OAuth2LoginSuccessHandler(
-            OAuthUserResolverFactory oAuthUserResolverFactory,
-            AuthApplicationService authApplicationService
-    ) {
-        this.oAuthUserResolverFactory = oAuthUserResolverFactory;
-        this.authApplicationService = authApplicationService;
-    }
+    private final OAuth2LoginRedirect loginRedirect;
 
     @Override
     public void onAuthenticationSuccess(
@@ -43,17 +37,19 @@ public class OAuth2LoginSuccessHandler implements AuthenticationSuccessHandler {
         OAuth2AuthenticationToken oauthToken = (OAuth2AuthenticationToken) authentication;
         OAuth2User oauth2User = oauthToken.getPrincipal();
         String provider = oauthToken.getAuthorizedClientRegistrationId();
+        LoginVO loginVO;
         try {
             OAuthUserResolver resolver = oAuthUserResolverFactory.getResolver(provider);
             OAuthLoginCommand command = resolver.resolve(oauth2User.getAttributes());
-            LoginVO loginVO = authApplicationService.login(command);
-
-            // 前端现有回调协议仍保持不变。
-            response.sendRedirect(redirectUrl
-                    + "?accessToken=" + loginVO.getAccessToken()
-                    + "&refreshToken=" + loginVO.getRefreshToken());
-        } catch (OAuthResolveException ex) {
-            response.sendRedirect(redirectUrl + "?error=" + ex.getErrorCode());
+            loginVO = authApplicationService.login(command);
+        } catch (OAuthResolveException | AuthenticationException ex) {
+            loginRedirect.failed(response);
+            return;
+        } catch (RuntimeException ex) {
+            log.warn("Unable to create an application session after OAuth login", ex);
+            loginRedirect.failed(response);
+            return;
         }
+        loginRedirect.succeeded(response, loginVO);
     }
 }

@@ -43,6 +43,7 @@ public class AuthenticationFilter implements GlobalFilter, Ordered {
             "/api/user/account/captcha",
             "/api/user/account/refresh",
             "/api/user/account/logout",
+            "/api/user/account/oauth2/providers",
             "/api/user/oauth2/authorization/google",
             "/api/user/oauth2/callback/google"
     );

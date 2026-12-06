@@ -1,9 +1,3 @@
-.c-auth-socials {
-    margin: var(--auth-socials-margin);
-    display: flex;
-    gap: var(--auth-socials-gap);
-}
-
 .c-auth-page {
     position: relative;
     display: flex;
@@ -186,24 +180,31 @@
     margin-top: 10px;
 }
 
-.c-auth-social {
-    border: 1px solid var(--auth-social-border);
-    border-radius: 50%;
+.c-auth-google {
+    min-height: 40px;
+    margin: 12px 0 10px;
+    padding: 0 12px;
+    border: 1px solid #747775;
+    border-radius: 4px;
     display: inline-flex;
     justify-content: center;
     align-items: center;
-    width: var(--auth-social-size);
-    height: var(--auth-social-size);
-    color: var(--auth-social-color);
-    transition: var(--auth-social-transition);
-    background: var(--auth-social-bg);
+    gap: 10px;
+    background: #fff;
+    color: #1f1f1f;
+    font-size: 14px;
+    font-weight: 500;
+    cursor: pointer;
 }
 
-.c-auth-social:hover {
-    color: var(--auth-social-hover-color);
-    border-color: var(--auth-social-hover-border);
-    background: var(--auth-social-hover-bg);
-    transform: var(--auth-social-hover-transform);
+.c-auth-google:hover {
+    background: #f8faff;
+}
+
+.c-auth-oauth-error {
+    margin: 6px 0 10px;
+    color: var(--auth-caption-color);
+    font-size: var(--auth-caption-size);
 }
 
 .c-auth-caption {
