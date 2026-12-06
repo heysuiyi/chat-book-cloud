@@ -6,25 +6,91 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.putl.articleservice.api.ArticleClient;
 import com.putl.interactionservice.controller.ReviewController;
+import com.putl.interactionservice.controller.vo.ReviewVO;
 import com.putl.interactionservice.entity.ReviewDO;
 import com.putl.interactionservice.enums.ReviewStatus;
 import com.putl.interactionservice.mapper.ReviewMapper;
 import com.putl.interactionservice.service.ReviewService;
 import com.putl.interactionservice.service.UserFootService;
 import com.putl.userservice.api.UserClient;
+import fun.amireux.chat.book.framework.common.context.UserContext;
+import fun.amireux.chat.book.framework.common.context.UserInfo;
 import fun.amireux.chat.book.framework.common.pojo.CommonResult;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class ReviewServiceImplTest {
+
+    @BeforeEach
+    void setUser() {
+        UserContext.setUser(UserInfo.builder().userId("8").build());
+    }
+
+    @AfterEach
+    void clearUser() {
+        UserContext.remove();
+    }
+
+    @Test
+    void repliesKeepTheDirectParentInsteadOfTheRootComment() {
+        var parent = new ReviewDO();
+        parent.setId(37);
+        parent.setParentId(12);
+        parent.setTextId(42);
+        parent.setStatus(ReviewStatus.NORMAL.getCode());
+        ReviewMapper reviews = mock(ReviewMapper.class);
+        when(reviews.selectById(37)).thenReturn(parent);
+        when(reviews.insert(any(ReviewDO.class))).thenAnswer(call -> {
+            ReviewDO reply = call.getArgument(0);
+            assertThat(reply.getParentId()).isEqualTo(37);
+            assertThat(reply.getTextId()).isEqualTo(42);
+            return 1;
+        });
+        var service = new ReviewServiceImpl(reviews, mock(UserClient.class), mock(UserFootService.class));
+
+        assertThat(service.save(comment(37))).isTrue();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"43,0", "42,1", "42,2", "0,0"})
+    void rejectedParentsDoNotCreateCommentsOrChangeStatistics(int article, int status) {
+        ReviewMapper reviews = mock(ReviewMapper.class);
+        var stats = mock(UserFootService.class);
+        if (article != 0) {
+            var parent = new ReviewDO();
+            parent.setTextId(article);
+            parent.setStatus(status);
+            when(reviews.selectById(37)).thenReturn(parent);
+        }
+        var service = new ReviewServiceImpl(reviews, mock(UserClient.class), stats);
+
+        assertThatThrownBy(() -> service.save(comment(37))).isInstanceOf(IllegalArgumentException.class);
+        verifyNoInteractions(stats);
+        verify(reviews, never()).insert(any(ReviewDO.class));
+    }
+
+    private ReviewVO comment(int parentId) {
+        var comment = new ReviewVO();
+        comment.setArticleId(42);
+        comment.setParentId(parentId);
+        comment.setContent("文章里的维护成本是怎么计算的？");
+        return comment;
+    }
 
     @Test
     void publicCommentsQueryRequiresNormalStatus() {

@@ -112,6 +112,10 @@
 
 `BookDraftService` 已提供书稿计划预览、章节生成和前置章节证据复验。`BookManuscriptService` 支持按固定章节版本检查、冻结与导出书稿。演示大纲仍是下一种表达形式的验证目标，待用同一批资料对照文章与演示大纲的工具反馈和恢复行为。 [Agent 章节入口](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/api/http/BookDraftController.java) · [Article 书稿入口](../chat-book-cloud-article/src/main/java/com/putl/articleservice/controller/BookManuscriptController.java)
 
+### 阅读页答疑
+
+阅读页答疑以评论中的显式提及为入口，模型只读公开文章与当前问题所需的评论，回答由评论服务发到触发它的消息下。阅读侧使用独立的工具范围。 [文章评论区的阅读 Harness](article-discussion-harness.md)
+
 ## 首版验收
 
 1. 同一组带版本的素材分别产出文章候选与演示大纲，复用同一套 Loop、工具反馈和运行状态。

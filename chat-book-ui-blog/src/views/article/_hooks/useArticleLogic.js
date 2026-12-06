@@ -94,15 +94,6 @@ export function useArticleLogic(articleIdRef) {
     }
   };
 
-  const handleAiChat = () => {
-    if (activePanel.value === PANEL_TYPE.AI && showRightPanel.value) {
-      showRightPanel.value = false;
-    } else {
-      showRightPanel.value = true;
-      activePanel.value = PANEL_TYPE.AI;
-    }
-  };
-
   const openDefaultPanel = () => {
     if (activePanel.value === PANEL_TYPE.DEFAULT && showRightPanel.value) {
       showRightPanel.value = false;
@@ -202,7 +193,6 @@ export function useArticleLogic(articleIdRef) {
     queryArticleRequest,
     handleLike,
     handleComment,
-    handleAiChat,
     handleFavorite,
     handleFollow,
     openDefaultPanel,

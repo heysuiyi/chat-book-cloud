@@ -10,7 +10,7 @@
                     :is-following="isFollowing" :follow-label="followLabel"
                     :reading-progress="readingProgress" @handleLike="handleLike"
                     @handleFavorite="handleFavorite" @handleComment="handleComment"
-                    @handleFollow="handleFollow" @handleAiChat="handleAiChat"
+                    @handleFollow="handleFollow"
                     @openDefaultPanel="openDefaultPanel" />
 
                 <div ref="contentRef" class="article-content">
@@ -48,7 +48,6 @@ import RichTextViewer from "@/components/common/rich-text/RichTextViewer.vue";
 import { buildRichTextHtml } from "@/components/common/rich-text/content-pipeline.js";
 import ArticleViewerToc from '@/views/article/components/ArticleViewerToc.vue';
 import SidebarComment from '@/views/article/article-sidebar/SidebarComment.vue';
-import SidebarAI from '@/views/article/article-sidebar/SidebarAI.vue';
 import ArticleTagCard from "@/views/article/components/ArticleTagCard.vue";
 import RelatedCard from "@/views/article/components/RelatedCard.vue";
 import ArticleActions from "@/views/article/components/ArticleActions.vue";
@@ -66,8 +65,7 @@ const contentRef = ref(null);
 
 const componentMap = {
     [PANEL_TYPE.DEFAULT]: ArticleViewerToc,
-    [PANEL_TYPE.COMMENT]: SidebarComment,
-    [PANEL_TYPE.AI]: SidebarAI
+    [PANEL_TYPE.COMMENT]: SidebarComment
 };
 
 const {
@@ -84,7 +82,6 @@ const {
     queryArticleRequest,
     handleLike,
     handleComment,
-    handleAiChat,
     handleFavorite,
     handleFollow,
     openDefaultPanel
@@ -127,7 +124,6 @@ const activePanelTitle = computed(() => {
     switch (activePanel.value) {
         case PANEL_TYPE.DEFAULT: return '目录';
         case PANEL_TYPE.COMMENT: return '评论';
-        case PANEL_TYPE.AI: return 'AI 助手';
         default: return '阅读工具';
     }
 });

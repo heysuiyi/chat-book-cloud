@@ -17,7 +17,7 @@
 
 <script setup>
 import { computed } from 'vue';
-import { List, MessageCircle, Star, ThumbsUp, UserRound, WandSparkles } from '@/components/ui/icons.js';
+import { List, MessageCircle, Star, ThumbsUp, UserRound } from '@/components/ui/icons.js';
 import { PANEL_TYPE } from '../_utils/config.js';
 
 const props = defineProps({
@@ -32,7 +32,7 @@ const props = defineProps({
     readingProgress: { type: Number, default: 0 }
 });
 
-defineEmits(['handleLike', 'handleFavorite', 'handleComment', 'handleFollow', 'handleAiChat', 'openDefaultPanel']);
+defineEmits(['handleLike', 'handleFavorite', 'handleComment', 'handleFollow', 'openDefaultPanel']);
 
 const isPanelOpen = (panel) => props.showRightPanel && props.activePanel === panel;
 const actions = computed(() => [
@@ -40,7 +40,6 @@ const actions = computed(() => [
     { label: '点赞', icon: ThumbsUp, event: 'handleLike', pressed: Boolean(props.praiseStat) },
     { label: '收藏', icon: Star, event: 'handleFavorite', pressed: Boolean(props.collectStat) },
     { label: '评论', icon: MessageCircle, event: 'handleComment', expanded: isPanelOpen(PANEL_TYPE.COMMENT) },
-    { label: 'AI', icon: WandSparkles, event: 'handleAiChat', expanded: isPanelOpen(PANEL_TYPE.AI) },
     ...(!props.isSelfAuthor ? [{
         label: props.followLabel, icon: UserRound, event: 'handleFollow',
         pressed: props.isFollowing, disabled: props.authorActionLoading

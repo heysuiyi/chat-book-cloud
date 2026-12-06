@@ -7,5 +7,4 @@ export const SIDEBAR_CONFIG = {
 export const PANEL_TYPE = {
   DEFAULT: 'default',
   COMMENT: 'comment',
-  AI: 'ai'
 };
