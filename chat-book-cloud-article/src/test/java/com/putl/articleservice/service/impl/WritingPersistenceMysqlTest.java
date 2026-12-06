@@ -13,7 +13,6 @@ import com.putl.articleservice.api.dto.FinishDraftRepairRequest;
 import com.putl.articleservice.api.dto.StartDraftRepairRequest;
 import com.putl.articleservice.api.dto.SaveDraftReviewRequest;
 import com.putl.articleservice.api.dto.WorkspaceArticleCommand;
-import com.putl.articleservice.mapper.AdminOperationLogMapper;
 import com.putl.articleservice.mapper.ArticleBookEditionMapper;
 import com.putl.articleservice.mapper.ArticleDraftMapper;
 import com.putl.articleservice.mapper.ArticleDraftRepairRunMapper;
@@ -719,7 +718,7 @@ class WritingPersistenceMysqlTest {
         context.registerBean(UserClient.class, () -> mock(UserClient.class));
         context.registerBean(SystemTagService.class, () -> mock(SystemTagService.class));
         context.registerBean(ArticleService.class, () -> new ArticleServiceImpl(context.getBean(ArticleMapper.class),
-                mock(ArticleInfoMapper.class), mock(ArticleReviewLogMapper.class), mock(AdminOperationLogMapper.class),
+                mock(ArticleInfoMapper.class), mock(ArticleReviewLogMapper.class),
                 context.getBean(InteractionClient.class), context.getBean(UserClient.class), mock(ArticleTagService.class),
                 context.getBean(AuthorTagService.class), context.getBean(SystemTagService.class), context.getBean(DraftService.class)));
         context.registerBean(BookManuscriptService.class, () -> new BookManuscriptService(

@@ -35,6 +35,7 @@
                     <UiRequestState v-else-if="!posts.length" :message="emptyMessage" />
                     <ul v-else ref="articleList" class="activity-list" aria-label="文章列表">
                         <ArticleListCard v-for="post in posts" :key="post.id" :post="post"
+                            :recommendation-id="recommendationId"
                             :data-recommended-article-id="recommendationId ? post.id : null"
                             @open-article="recordRecommendationClick(post.id)" />
                     </ul>

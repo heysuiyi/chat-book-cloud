@@ -20,6 +20,7 @@ import java.util.UUID;
 
 import static com.putl.articleservice.service.HomeRecommendationTracking.Event.CLICK;
 import static com.putl.articleservice.service.HomeRecommendationTracking.Event.IMPRESSION;
+import static com.putl.articleservice.service.HomeRecommendationTracking.Event.QUALIFIED_READ;
 import static org.assertj.core.api.Assertions.assertThat;
 
 @EnabledIfEnvironmentVariable(named = "ARTICLE_RECOMMENDATION_MYSQL_URL", matches = ".+")
@@ -32,6 +33,10 @@ class HomeRecommendationTrackingMysqlTest {
         var migration = new ResourceDatabasePopulator(new ClassPathResource("db/migrate-article-home-recommendation.sql"));
         migration.execute(dataSource);
         migration.execute(dataSource);
+        var qualifiedReadMigration = new ResourceDatabasePopulator(
+                new ClassPathResource("db/migrate-article-home-recommendation-read.sql"));
+        qualifiedReadMigration.execute(dataSource);
+        qualifiedReadMigration.execute(dataSource);
 
         var configuration = new MybatisConfiguration();
         configuration.addMapper(HomeRecommendationMapper.class);
@@ -62,24 +67,30 @@ class HomeRecommendationTrackingMysqlTest {
             assertThat(quickClick.get("page_position")).isEqualTo(2);
             assertThat(quickClick.get("clicked_at")).isNotNull();
             assertThat(quickClick.get("impression_at")).isNull();
+            assertThat(quickClick.get("qualified_read_at")).isNull();
 
             tracking.recordEvent(batch, 17, IMPRESSION);
+            tracking.recordEvent(batch, 17, QUALIFIED_READ);
             tracking.recordEvent(batch, 17, CLICK);
             var seenAndClicked = item(db, batch, 17);
             assertThat(seenAndClicked.get("impression_at")).isNotNull();
             assertThat(seenAndClicked.get("clicked_at")).isNotNull();
+            assertThat(seenAndClicked.get("qualified_read_at")).isNotNull();
 
             var firstEvent = Timestamp.valueOf("2026-01-01 12:00:00");
             db.update("""
-                UPDATE article_home_recommendation_item SET impression_at = ?, clicked_at = ?
+                UPDATE article_home_recommendation_item SET impression_at = ?, clicked_at = ?, qualified_read_at = ?
                 WHERE recommendation_id = ? AND article_id = ?
-                """, firstEvent, firstEvent, batch.toString(), 17);
+                """, firstEvent, firstEvent, firstEvent, batch.toString(), 17);
             var beforeRetry = item(db, batch, 17);
             tracking.recordEvent(batch, 17, CLICK);
             tracking.recordEvent(batch, 17, IMPRESSION);
             tracking.recordEvent(batch, 99, CLICK);
+            tracking.recordEvent(batch, 17, QUALIFIED_READ);
+            tracking.recordEvent(batch, 99, QUALIFIED_READ);
             assertThat(item(db, batch, 17)).isEqualTo(beforeRetry);
             assertThat(item(db, otherBatch, 17).get("clicked_at")).isNull();
+            assertThat(item(db, otherBatch, 17).get("qualified_read_at")).isNull();
             assertThat(db.queryForObject("""
                 SELECT COUNT(*) FROM article_home_recommendation_item WHERE recommendation_id = ?
                 """, Integer.class, batch.toString())).isEqualTo(2);
@@ -91,7 +102,7 @@ class HomeRecommendationTrackingMysqlTest {
 
     private Map<String, Object> item(JdbcTemplate db, UUID batchId, int articleId) {
         return db.queryForMap("""
-            SELECT page_no, page_position, returned_at, impression_at, clicked_at
+            SELECT page_no, page_position, returned_at, impression_at, clicked_at, qualified_read_at
             FROM article_home_recommendation_item WHERE recommendation_id = ? AND article_id = ?
             """, batchId.toString(), articleId);
     }

@@ -1,18 +1,8 @@
 import { watch } from 'vue';
-import { API_CONFIG } from '@/config/index.js';
+import { reportRecommendationEvent } from '@/views/article/_domain/homeRecommendation.js';
 
 const MIN_VISIBLE_RATIO = 0.5;
 const MIN_VISIBLE_TIME_MS = 1000;
-
-function reportRecommendationEvent(recommendationId, articleId, event) {
-    const body = new URLSearchParams({ recommendationId, articleId, event });
-    void fetch(`${API_CONFIG.baseURL}/api/article/homeRecommendationEvent`, {
-        method: 'POST',
-        credentials: 'omit',
-        keepalive: true,
-        body
-    }).catch(() => {});
-}
 
 export function useHomeRecommendationTracking(articleList, recommendationId) {
     watch([articleList, recommendationId], ([list, batchId], _, onCleanup) => {

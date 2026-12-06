@@ -33,4 +33,10 @@ public interface HomeRecommendationMapper {
         WHERE recommendation_id = #{batchId} AND article_id = #{articleId} AND clicked_at IS NULL
         """)
     void recordClick(@Param("batchId") String batchId, @Param("articleId") int articleId);
+
+    @Update("""
+        UPDATE article_home_recommendation_item SET qualified_read_at = CURRENT_TIMESTAMP(3)
+        WHERE recommendation_id = #{batchId} AND article_id = #{articleId} AND qualified_read_at IS NULL
+        """)
+    void recordQualifiedRead(@Param("batchId") String batchId, @Param("articleId") int articleId);
 }

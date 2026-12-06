@@ -53,6 +53,7 @@ import { boardForCategory, boardLocation } from '../_domain/boards.js';
 const props = defineProps({
     post: { type: Object, required: true },
     to: [String, Object],
+    recommendationId: String,
     heading: { type: String, default: 'h2' },
     detailed: Boolean,
     timestamp: String,
@@ -63,7 +64,11 @@ defineEmits(['open-article']);
 
 const defaultCovers = ['software', 'everyday', 'thinking', 'other'];
 const destination = computed(() => props.to ?? (props.post.id != null
-    ? { name: 'Article', params: { id: props.post.id } }
+    ? {
+        name: 'Article',
+        params: { id: props.post.id },
+        state: props.recommendationId ? { homeRecommendationId: props.recommendationId } : undefined
+    }
     : null));
 const postBoard = computed(() => boardForCategory(props.post.category));
 const cover = computed(() => typeof props.post.cover === 'string' ? props.post.cover.trim() : '');

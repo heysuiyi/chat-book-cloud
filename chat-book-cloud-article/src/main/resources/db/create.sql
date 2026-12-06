@@ -262,6 +262,7 @@ CREATE TABLE IF NOT EXISTS article_home_recommendation_item
     returned_at       DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
     impression_at     DATETIME(3) NULL,
     clicked_at        DATETIME(3) NULL,
+    qualified_read_at DATETIME(3) NULL,
     PRIMARY KEY (recommendation_id, article_id),
     KEY idx_home_recommendation_returned (returned_at),
     KEY idx_home_recommendation_article_returned (article_id, returned_at)

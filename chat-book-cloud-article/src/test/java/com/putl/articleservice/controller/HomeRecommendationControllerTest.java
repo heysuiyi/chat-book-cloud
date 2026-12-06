@@ -52,6 +52,7 @@ class HomeRecommendationControllerTest {
 
         recordEvent(batchId.getValue(), "CLICK");
         recordEvent(batchId.getValue(), "IMPRESSION");
+        recordEvent(batchId.getValue(), "QUALIFIED_READ");
         mvc.perform(post("/article/homeRecommendationEvent").param("recommendationId", "invalid")
                         .param("articleId", "42").param("event", "CLICK"))
                 .andExpect(status().isBadRequest());
@@ -60,6 +61,7 @@ class HomeRecommendationControllerTest {
                 .andExpect(status().isBadRequest());
         verify(trackingRows).recordClick(batchId.getValue(), 42);
         verify(trackingRows).recordImpression(batchId.getValue(), 42);
+        verify(trackingRows).recordQualifiedRead(batchId.getValue(), 42);
         verifyNoMoreInteractions(trackingRows);
     }
 

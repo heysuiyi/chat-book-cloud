@@ -39,10 +39,11 @@ public class HomeRecommendationTracking {
         switch (event) {
             case IMPRESSION -> recommendations.recordImpression(batchId, articleId);
             case CLICK -> recommendations.recordClick(batchId, articleId);
+            case QUALIFIED_READ -> recommendations.recordQualifiedRead(batchId, articleId);
         }
     }
 
     public enum Event {
-        IMPRESSION, CLICK
+        IMPRESSION, CLICK, QUALIFIED_READ
     }
 }
