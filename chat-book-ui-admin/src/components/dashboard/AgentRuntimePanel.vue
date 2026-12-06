@@ -28,21 +28,21 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
-import { getAgentRuntime } from "@/services/admin-api";
+import { computed } from "vue";
 import type { AgentRuntimeSnapshot } from "@/types/admin";
 
-const props = defineProps<{ refreshKey: number }>();
-const snapshot = ref<AgentRuntimeSnapshot>();
-const loading = ref(false);
-const failed = ref(false);
+const { snapshot, loading, failed } = defineProps<{
+  snapshot?: AgentRuntimeSnapshot;
+  loading: boolean;
+  failed: boolean;
+}>();
 const time = new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", hour: "2-digit", minute: "2-digit", second: "2-digit" });
 const percent = new Intl.NumberFormat("zh-CN", { style: "percent", maximumFractionDigits: 1 });
 const memory = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 1 });
 const formatMemory = (bytes: number) => `${memory.format(bytes / 1048576)} MiB`;
 
 const metrics = computed(() => {
-  const value = snapshot.value;
+  const value = snapshot;
   if (!value) return [];
   const { dispatch, heapUsedBytes, heapMaxBytes, processCpuLoad } = value;
   return [
@@ -61,19 +61,4 @@ function formatUptime(seconds: number) {
   if (hours) return `${hours} 小时 ${minutes} 分钟`;
   return minutes ? `${minutes} 分钟` : `${seconds} 秒`;
 }
-
-watch(() => props.refreshKey, async (_, __, onCleanup) => {
-  const controller = new AbortController();
-  onCleanup(() => controller.abort());
-  loading.value = true;
-  failed.value = false;
-  try {
-    const result = await getAgentRuntime(controller.signal);
-    if (!controller.signal.aborted) snapshot.value = result;
-  } catch {
-    if (!controller.signal.aborted) failed.value = true;
-  } finally {
-    if (!controller.signal.aborted) loading.value = false;
-  }
-}, { immediate: true });
 </script>

@@ -21,7 +21,7 @@
 
     <p v-if="error" class="form-message error" role="alert">
       暂时无法读取流量数据。
-      <button class="inline-link" type="button" @click="loadStats">重试</button>
+      <button class="inline-link" type="button" @click="emit('retry')">重试</button>
     </p>
     <p v-else-if="!stats" class="dashboard-chart-empty" role="status">正在读取流量数据…</p>
 
@@ -124,21 +124,22 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { getSitePageViewStats } from "@/services/admin-api";
 import type { SitePageViewStats } from "@/types/admin";
 
-const props = defineProps<{ refreshKey: number }>();
+const { stats, loading, error } = defineProps<{
+  stats?: SitePageViewStats;
+  loading: boolean;
+  error: boolean;
+}>();
+const emit = defineEmits<{ retry: [] }>();
+const days = defineModel<7 | 30>("days", { required: true });
 const periods = [7, 30] as const;
-const days = ref<(typeof periods)[number]>(7);
-const stats = ref<SitePageViewStats>();
 const trendMetrics = [
   { id: "views", label: "PV", description: "PV · 页面打开次数" },
   { id: "uniqueVisitors", label: "UV", description: "UV · 按浏览器去重的访客数" },
 ] as const;
 const trendMetric = ref<(typeof trendMetrics)[number]["id"]>("views");
 const selectedDate = ref("");
-const loading = ref(false);
-const error = ref(false);
 const format = new Intl.NumberFormat("zh-CN").format;
 
 const pageLabels: Record<string, string> = {
@@ -171,19 +172,18 @@ const pageLabels: Record<string, string> = {
 };
 
 const showVisitors = computed(
-  () => trendMetric.value === "uniqueVisitors" && stats.value?.uniqueVisitors != null
+  () => trendMetric.value === "uniqueVisitors" && stats?.uniqueVisitors != null
 );
 const unit = computed(() => (showVisitors.value ? "位访客" : "次浏览"));
 const trend = computed(
   () =>
-    stats.value?.daily.map((day) => ({
+    stats?.daily.map((day) => ({
       date: day.date,
       value: showVisitors.value ? (day.uniqueVisitors ?? 0) : day.views,
     })) ?? []
 );
 const maxValue = computed(() => Math.max(1, ...trend.value.map((day) => day.value)));
 const selectedDay = computed(() => trend.value.find((day) => day.date === selectedDate.value));
-let requestId = 0;
 
 function formatCount(value?: number) {
   return value == null ? "—" : format(value);
@@ -195,22 +195,8 @@ function shortDate(date?: string) {
   return `${Number(month)} 月 ${Number(day)} 日`;
 }
 
-async function loadStats() {
-  const request = ++requestId;
-  loading.value = true;
-  error.value = false;
-  stats.value = undefined;
-  try {
-    const result = await getSitePageViewStats(days.value);
-    if (request !== requestId) return;
-    stats.value = result;
-    selectedDate.value = result.daily[result.daily.length - 1]?.date ?? "";
-  } catch {
-    if (request === requestId) error.value = true;
-  } finally {
-    if (request === requestId) loading.value = false;
-  }
-}
-
-watch([days, () => props.refreshKey], loadStats, { immediate: true });
+watch(() => stats, (result) => {
+  const daily = result?.daily ?? [];
+  selectedDate.value = daily[daily.length - 1]?.date ?? "";
+}, { immediate: true });
 </script>

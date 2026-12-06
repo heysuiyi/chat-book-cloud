@@ -1279,12 +1279,15 @@
 }
 
 @media (width <= 540px) {
+  .dashboard-refresh {
+    display: grid;
+    justify-items: end;
+    gap: 0;
+  }
+
   .dashboard-refresh .meta-line {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
+    order: 1;
+    text-align: end;
   }
 }
 

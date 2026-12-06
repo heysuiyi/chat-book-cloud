@@ -399,8 +399,8 @@ export function getCurrentAdminUser(options?: {
   return requestBrowser<CurrentAdminUser>("/user/bySelf", { method: "GET" }, options);
 }
 
-export function getSitePageViewStats(days: 7 | 30) {
-  return requestBrowser<SitePageViewStats>(`/interaction/admin/page-view/stats?days=${days}`, { method: "GET" });
+export function getSitePageViewStats(days: 7 | 30, signal: AbortSignal) {
+  return requestBrowser<SitePageViewStats>(`/interaction/admin/page-view/stats?days=${days}`, { signal });
 }
 
 export async function getInteractionReviewStats(): Promise<InteractionReviewStats> {

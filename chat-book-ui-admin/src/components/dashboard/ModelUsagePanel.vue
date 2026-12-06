@@ -66,32 +66,25 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { RouterLink, useRoute, useRouter } from "vue-router";
-import { getModelUsage } from "@/services/admin-api";
+import { RouterLink } from "vue-router";
 import type { ModelUsageDay, ModelUsageStats } from "@/types/admin";
 
-const props = defineProps<{ refreshKey: number }>();
-const route = useRoute();
-const router = useRouter();
+const { stats, loading, failed } = defineProps<{
+  stats?: ModelUsageStats;
+  loading: boolean;
+  failed: boolean;
+}>();
+const days = defineModel<7 | 30>("days", { required: true });
 const periods = [7, 30] as const;
-const days = computed({
-  get: () => (route.query.usageDays === "30" ? 30 : 7),
-  set: (period: (typeof periods)[number]) => {
-    void router.push({ query: { ...route.query, usageDays: period === 7 ? undefined : period }, hash: route.hash });
-  },
-});
-const stats = ref<ModelUsageStats>();
 const selectedDate = ref("");
-const loading = ref(false);
-const failed = ref(false);
 const format = new Intl.NumberFormat("zh-CN").format;
 const compactFormat = new Intl.NumberFormat("zh-CN", { notation: "compact", maximumFractionDigits: 1 }).format;
 
-const selectedDay = computed(() => stats.value?.daily.find((day) => day.date === selectedDate.value));
-const maxTokens = computed(() => Math.max(1, ...(stats.value?.daily.map((day) => day.inputTokens + day.outputTokens) ?? [])));
+const selectedDay = computed(() => stats?.daily.find((day) => day.date === selectedDate.value));
+const maxTokens = computed(() => Math.max(1, ...(stats?.daily.map((day) => day.inputTokens + day.outputTokens) ?? [])));
 const total = computed(() => {
   const result = { inputTokens: 0, outputTokens: 0, calls: 0, callsWithUsage: 0 };
-  for (const day of stats.value?.daily ?? []) {
+  for (const day of stats?.daily ?? []) {
     result.inputTokens += day.inputTokens;
     result.outputTokens += day.outputTokens;
     result.calls += day.calls;
@@ -117,22 +110,9 @@ function dayLabel(day: ModelUsageDay) {
   return `${date} · 输入 ${format(day.inputTokens)} · 输出 ${format(day.outputTokens)}`;
 }
 
-watch([days, () => props.refreshKey], async ([period], _, onCleanup) => {
-  const controller = new AbortController();
-  onCleanup(() => controller.abort());
-  loading.value = true;
-  failed.value = false;
-  stats.value = undefined;
-  try {
-    const result = await getModelUsage(period, controller.signal);
-    if (controller.signal.aborted) return;
-    stats.value = result;
-    selectedDate.value = result.daily[result.daily.length - 1]?.date ?? "";
-  } catch {
-    if (!controller.signal.aborted) failed.value = true;
-  } finally {
-    if (!controller.signal.aborted) loading.value = false;
-  }
+watch(() => stats, (result) => {
+  const daily = result?.daily ?? [];
+  selectedDate.value = daily[daily.length - 1]?.date ?? "";
 }, { immediate: true });
 </script>
 

@@ -2,16 +2,14 @@
   <section class="page-shell dashboard">
     <Teleport defer to="#workspace-actions">
       <div class="dashboard-refresh">
-        <span v-if="updatedAt" class="meta-line" role="status">
-          {{ updatedAt }} {{ hasErrors ? "部分数据已更新" : "已更新" }}
-        </span>
+        <span class="meta-line" role="status">{{ refreshMessage }}</span>
         <button
           class="panel-action-button"
-          :disabled="loading || modelLoading"
+          :disabled="refreshing"
           type="button"
           @click="refreshWorkspace"
         >
-          {{ loading ? "刷新中…" : "刷新数据" }}
+          {{ refreshing ? "刷新中…" : failedCount ? "重试失败项" : "刷新数据" }}
         </button>
       </div>
     </Teleport>
@@ -33,7 +31,7 @@
       <section
         class="panel dashboard-resource-summary"
         aria-labelledby="dashboard-resource-summary"
-        :aria-busy="modelLoading"
+        :aria-busy="modelState === 'loading'"
       >
         <div class="dashboard-panel-heading">
           <h2 id="dashboard-resource-summary">AI 资源</h2>
@@ -41,7 +39,7 @@
             >模型配置 <span aria-hidden="true">→</span></RouterLink
           >
         </div>
-        <p v-if="modelFailed" class="form-message error" role="alert">暂时无法读取模型统计。</p>
+        <p v-if="modelState === 'error'" class="form-message error" role="alert">暂时无法读取模型统计。</p>
         <p v-else-if="!modelStats" class="meta-line" role="status">正在读取模型统计…</p>
         <dl v-else class="dashboard-model-stats">
           <div v-for="stat in modelStats" :key="stat.label">
@@ -53,13 +51,29 @@
     </div>
 
     <div class="dashboard-content">
-      <SitePageViewsPanel id="dashboard-traffic" :refresh-key="refreshKey" />
+      <SitePageViewsPanel
+        id="dashboard-traffic"
+        v-model:days="trafficDays"
+        :stats="trafficStats"
+        :loading="trafficState === 'loading'"
+        :error="trafficState === 'error'"
+        @retry="trafficRequest.reload"
+      />
 
       <div id="dashboard-resource-details" class="dashboard-token-usage">
-        <ModelUsagePanel :refresh-key="refreshKey" />
+        <ModelUsagePanel
+          v-model:days="usageDays"
+          :stats="usageStats"
+          :loading="usageState === 'loading'"
+          :failed="usageState === 'error'"
+        />
       </div>
 
-      <AgentRuntimePanel :refresh-key="refreshKey" />
+      <AgentRuntimePanel
+        :snapshot="runtimeSnapshot"
+        :loading="runtimeState === 'loading'"
+        :failed="runtimeState === 'error'"
+      />
 
       <section class="panel dashboard-status" aria-labelledby="dashboard-status">
         <div class="dashboard-panel-heading">
@@ -101,7 +115,7 @@
             >投稿审核 <span aria-hidden="true">→</span></RouterLink
           >
         </div>
-        <p v-if="errors.queue" class="form-message error" role="alert">暂时无法读取待审文章。</p>
+        <p v-if="reviewState === 'error'" class="form-message error" role="alert">暂时无法读取待审文章。</p>
         <p v-else-if="!reviewPage" class="meta-line" role="status">正在读取待审文章…</p>
         <p v-else-if="!reviewPage.list.length" class="dashboard-activity-empty">
           当前没有待审核的文章。
@@ -129,16 +143,16 @@
             查看已发布 <span aria-hidden="true">→</span>
           </RouterLink>
         </div>
-        <p v-if="errors.articles" class="form-message error" role="alert">
+        <p v-if="publishedState === 'error'" class="form-message error" role="alert">
           暂时无法读取已发布文章。
         </p>
-        <p v-else-if="!articleCounts" class="meta-line" role="status">正在读取已发布文章…</p>
-        <p v-else-if="!articleCounts.recent.length" class="dashboard-activity-empty">
+        <p v-else-if="!publishedPage" class="meta-line" role="status">正在读取已发布文章…</p>
+        <p v-else-if="!publishedPage.list.length" class="dashboard-activity-empty">
           暂无已发布文章。
         </p>
         <div v-else class="workspace-rows">
           <RouterLink
-            v-for="article in articleCounts.recent"
+            v-for="article in publishedPage.list"
             :key="article.id"
             class="workspace-row"
             :to="{ path: '/articles/content', query: { status: 2, keyword: article.title } }"
@@ -159,7 +173,7 @@
             >账号操作日志 <span aria-hidden="true">→</span></RouterLink
           >
         </div>
-        <p v-if="errors.audit" class="form-message error" role="alert">暂时无法读取账号操作。</p>
+        <p v-if="auditState === 'error'" class="form-message error" role="alert">暂时无法读取账号操作。</p>
         <p v-else-if="!auditPage" class="meta-line" role="status">正在读取操作记录…</p>
         <p v-else-if="!auditPage.list.length" class="dashboard-activity-empty">
           暂无账号操作记录。
@@ -182,77 +196,109 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from "vue";
-import { RouterLink } from "vue-router";
+import { computed, onMounted, ref, watch } from "vue";
+import { RouterLink, useRoute, useRouter } from "vue-router";
 import AgentRuntimePanel from "@/components/dashboard/AgentRuntimePanel.vue";
 import ModelUsagePanel from "@/components/dashboard/ModelUsagePanel.vue";
 import SitePageViewsPanel from "@/components/dashboard/SitePageViewsPanel.vue";
+import { useDashboardRequest } from "@/components/dashboard/useDashboardRequest";
 import { articleStatusMap, auditActionLabels } from "@/data/admin-config";
 import {
   getAdminOperationLogsPage,
+  getAgentRuntime,
   getContentArticlesPage,
   getInteractionReviewStats,
+  getModelUsage,
   getReviewArticlesPage,
+  getSitePageViewStats,
   getUsersPage,
   requestModelDirectory,
 } from "@/services/admin-api";
-import type {
-  AdminOperationLog,
-  ContentArticle,
-  InteractionReviewStats,
-  PaginatedResult,
-  ReviewArticle,
-} from "@/types/admin";
 import { available, type ModelDirectory } from "./model-directory/model-directory";
 
-const reviewPage = ref<PaginatedResult<ReviewArticle>>();
-const auditPage = ref<PaginatedResult<AdminOperationLog>>();
-const accountCount = ref<number>();
-const commentStats = ref<InteractionReviewStats>();
-const articleCounts = ref<{
-  published: number;
-  draft: number;
-  deleted: number;
-  recent: ContentArticle[];
-}>();
-const modelDirectory = ref<ModelDirectory>();
-const errors = reactive({
-  articles: false,
-  comments: false,
-  queue: false,
-  accounts: false,
-  audit: false,
+const route = useRoute();
+const router = useRouter();
+const trafficDays = ref<7 | 30>(7);
+const usageDays = computed({
+  get: () => (route.query.usageDays === "30" ? 30 : 7),
+  set: (period: 7 | 30) => {
+    void router.push({
+      query: { ...route.query, usageDays: period === 7 ? undefined : period },
+      hash: route.hash,
+    });
+  },
 });
-const modelLoading = ref(false);
-const modelFailed = ref(false);
-const loading = ref(false);
-const refreshKey = ref(0);
+
+const publishedRequest = useDashboardRequest(() => getContentArticlesPage({ pageSize: 3, status: 2 }));
+const draftRequest = useDashboardRequest(() => getContentArticlesPage({ pageSize: 1, status: 0 }));
+const deletedRequest = useDashboardRequest(() => getContentArticlesPage({ pageSize: 1, status: -1 }));
+const commentRequest = useDashboardRequest(getInteractionReviewStats);
+const reviewRequest = useDashboardRequest(() => getReviewArticlesPage({ page: 1, size: 3 }));
+const auditRequest = useDashboardRequest(() =>
+  getAdminOperationLogsPage({ page: 1, size: 3, targetType: "USER" })
+);
+const accountRequest = useDashboardRequest(async () => (await getUsersPage({ page: 1, size: 1 })).total);
+const modelRequest = useDashboardRequest(() => requestModelDirectory<ModelDirectory>());
+const trafficRequest = useDashboardRequest((signal) => getSitePageViewStats(trafficDays.value, signal));
+const usageRequest = useDashboardRequest((signal) => getModelUsage(usageDays.value, signal));
+const runtimeRequest = useDashboardRequest(getAgentRuntime);
+const { data: publishedPage, state: publishedState } = publishedRequest;
+const { data: commentStats, state: commentState } = commentRequest;
+const { data: reviewPage, state: reviewState } = reviewRequest;
+const { data: auditPage, state: auditState } = auditRequest;
+const { data: accountCount, state: accountState } = accountRequest;
+const { data: modelDirectory, state: modelState } = modelRequest;
+const { data: trafficStats, state: trafficState } = trafficRequest;
+const { data: usageStats, state: usageState } = usageRequest;
+const { data: runtimeSnapshot, state: runtimeState } = runtimeRequest;
+const requests = [
+  publishedRequest,
+  draftRequest,
+  deletedRequest,
+  commentRequest,
+  reviewRequest,
+  auditRequest,
+  accountRequest,
+  modelRequest,
+  trafficRequest,
+  usageRequest,
+  runtimeRequest,
+];
+
+const refreshing = computed(() => requests.some(({ state }) => state.value === "loading"));
+const failedRequests = computed(() => requests.filter(({ state }) => state.value === "error"));
+const failedCount = computed(() => failedRequests.value.length);
 const updatedAt = ref("");
-const hasErrors = computed(() => modelFailed.value || Object.values(errors).some(Boolean));
 const countFormat = new Intl.NumberFormat("zh-CN");
 const shareFormat = new Intl.NumberFormat("zh-CN", { style: "percent", maximumFractionDigits: 1 });
 const timeFormat = new Intl.DateTimeFormat("zh-CN", { hour: "2-digit", minute: "2-digit" });
+const refreshMessage = computed(() => {
+  if (refreshing.value) return "";
+  if (failedCount.value === requests.length) return "数据刷新失败";
+  if (failedCount.value) return `部分数据已更新，${failedCount.value} 项读取失败`;
+  return updatedAt.value ? `${updatedAt.value} 已更新` : "";
+});
 
 const metrics = computed(() => [
   {
     label: "已发布文章",
-    count: articleCounts.value?.published,
-    failed: errors.articles,
+    count: publishedPage.value?.total,
+    failed: publishedState.value === "error",
     to: { path: "/articles/content", query: { status: 2 } },
   },
   {
     label: "待审核文章",
     count: reviewPage.value?.total,
-    failed: errors.queue,
+    failed: reviewState.value === "error",
     to: "/articles/review",
   },
   {
     label: "评论总数",
     count: commentStats.value?.totalCount,
-    failed: errors.comments,
+    failed: commentState.value === "error",
     to: "/interactions",
   },
-  { label: "平台账号", count: accountCount.value, failed: errors.accounts, to: "/users" },
+  { label: "平台账号", count: accountCount.value, failed: accountState.value === "error", to: "/users" },
 ]);
 
 const modelStats = computed(() => {
@@ -267,11 +313,14 @@ const modelStats = computed(() => {
 });
 
 const articleRows = computed(() => {
-  if (!articleCounts.value || !reviewPage.value) return [];
-  const { published, draft, deleted } = articleCounts.value;
+  const published = publishedPage.value?.total;
+  const draft = draftRequest.data.value?.total;
+  const deleted = deletedRequest.data.value?.total;
+  const pending = reviewPage.value?.total;
+  if (published == null || draft == null || deleted == null || pending == null) return [];
   return [
     { status: 2, count: published, tone: "is-primary" },
-    { status: 1, count: reviewPage.value.total, tone: "is-warn" },
+    { status: 1, count: pending, tone: "is-warn" },
     { status: 0, count: draft, tone: "is-muted" },
     { status: -1, count: deleted, tone: "is-removed" },
   ].map((row) => ({
@@ -303,7 +352,9 @@ const distributions = computed(() => [
     to: "/articles/content",
     rows: articleRows.value,
     total: articleTotal.value,
-    failed: errors.articles || errors.queue,
+    failed: [publishedRequest, draftRequest, deletedRequest, reviewRequest].some(
+      ({ state }) => state.value === "error"
+    ),
   },
   {
     label: "评论",
@@ -311,7 +362,7 @@ const distributions = computed(() => [
     to: "/interactions",
     rows: commentRows.value,
     total: commentTotal.value,
-    failed: errors.comments,
+    failed: commentState.value === "error",
   },
 ]);
 
@@ -327,107 +378,18 @@ function formatShare(count: number, total: number) {
   return shareFormat.format(total > 0 ? count / total : 0);
 }
 
-async function getArticleCounts() {
-  const [published, draft, deleted] = await Promise.all(
-    [2, 0, -1].map((status) => getContentArticlesPage({ pageSize: status === 2 ? 3 : 1, status }))
-  );
-  return {
-    published: published.total,
-    draft: draft.total,
-    deleted: deleted.total,
-    recent: published.list,
-  };
-}
-
-async function loadSection<T>(
-  section: keyof typeof errors,
-  request: Promise<T>,
-  apply: (data: T) => void
-) {
-  try {
-    apply(await request);
-  } catch {
-    errors[section] = true;
-  }
-}
-
-async function loadDashboard() {
-  if (loading.value) return;
-  loading.value = true;
-  updatedAt.value = "";
-  Object.assign(errors, {
-    articles: false,
-    comments: false,
-    queue: false,
-    accounts: false,
-    audit: false,
-  });
-  reviewPage.value = undefined;
-  commentStats.value = undefined;
-  articleCounts.value = undefined;
-  accountCount.value = undefined;
-  auditPage.value = undefined;
-
-  try {
-    await Promise.all([
-      loadSection("articles", getArticleCounts(), (result) => {
-        articleCounts.value = result;
-      }),
-      loadSection("comments", getInteractionReviewStats(), (result) => {
-        commentStats.value = result;
-      }),
-      loadSection("accounts", getUsersPage({ page: 1, size: 1 }), (result) => {
-        accountCount.value = result.total;
-      }),
-      loadSection(
-        "audit",
-        getAdminOperationLogsPage({ page: 1, size: 3, targetType: "USER" }),
-        (result) => {
-          auditPage.value = result;
-        }
-      ),
-      loadSection("queue", getReviewArticlesPage({ page: 1, size: 3 }), (result) => {
-        reviewPage.value = result;
-      }),
-    ]);
-
-    if (
-      reviewPage.value ||
-      commentStats.value ||
-      articleCounts.value ||
-      auditPage.value ||
-      accountCount.value != null
-    ) {
-      updatedAt.value = timeFormat.format(Date.now());
-    }
-  } finally {
-    loading.value = false;
-  }
-}
-
-async function loadModels() {
-  if (modelLoading.value) return;
-  modelLoading.value = true;
-  modelFailed.value = false;
-  try {
-    modelDirectory.value = await requestModelDirectory<ModelDirectory>();
-  } catch {
-    modelFailed.value = true;
-  } finally {
-    modelLoading.value = false;
-  }
-}
-
 function refreshWorkspace() {
-  refreshKey.value++;
-  void loadDashboard();
-  void loadModels();
+  if (refreshing.value) return;
+  const targets = failedCount.value ? failedRequests.value : requests;
+  for (const request of targets) void request.reload();
 }
 
-onMounted(() => {
-  void loadDashboard();
-  void loadModels();
+watch(refreshing, (busy) => {
+  if (!busy && !failedCount.value) updatedAt.value = timeFormat.format(Date.now());
 });
+watch(trafficDays, trafficRequest.reload);
+watch(usageDays, usageRequest.reload);
+onMounted(refreshWorkspace);
 </script>
 
 <style scoped>
