@@ -225,11 +225,15 @@ public class DefaultAgentChatService implements AgentChatService {
                         int callNumber = ++previewState.modelCallNumber;
                         run.observeReasoningSummary((id, delta) -> activity.appendSummary(
                                 "summary:" + callNumber + ":" + id, delta));
+                        run.observeReasoningState(active -> activity.setThinking("thinking:" + callNumber, active));
                     }
                     return chunk -> handleStreamingChunk(chunk, previewConsumer, previewState);
                 }, preflight.resources(), streamingControl);
-        if (streamingControl instanceof AgentRunControl run) run.observeReasoningSummary(null);
-        activity.finishSummaries();
+        if (streamingControl instanceof AgentRunControl run) {
+            run.observeReasoningSummary(null);
+            run.observeReasoningState(null);
+        }
+        activity.finishThinking();
         measurements.chatModelCalls = turn.draftRead() ? 2 : 1;
         SceneDecision routedScene = turn.scene();
         AiInvocationResult<AgentAssistantMessage> aiReply = turn.reply();
@@ -626,7 +630,7 @@ public class DefaultAgentChatService implements AgentChatService {
 
     private DraftDetailDTO readDraftForChat(AgentSessionDO session, DraftDetailDTO preflight,
                                             ChatMeasurements measurements, ChatActivity activity) {
-        activity.finishSummaries();
+        activity.finishThinking();
         activity.update(new ChatActivity.Item("read-draft", "tool", "读取当前稿件", "running", null, null));
         DraftDetailDTO draft = readDraftForModel(session, preflight, measurements);
         activity.update(new ChatActivity.Item("read-draft", "tool", "读取当前稿件",

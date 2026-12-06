@@ -107,6 +107,21 @@ describe('ChatController', () => {
         mockStore.submitMessageDraft.mockImplementation(() => { mockStore.messageDraft = ''; });
     });
 
+    it('shows thinking progress without a reasoning summary', async () => {
+        const item = { id: 'thinking:1', kind: 'thinking', title: '思考', status: 'running' };
+        mockStore.visibleMessages = [{
+            id: 1, role: 'assistant', messageType: 'text', streaming: true,
+            content: '', activity: { items: [item] }
+        }];
+        const wrapper = mount(ChatController);
+
+        expect(wrapper.get('.activity-summary').text()).toBe('正在思考…');
+        expect(wrapper.find('.reasoning').exists()).toBe(false);
+        mockStore.visibleMessages[0].activity.items[0].status = 'completed';
+        await wrapper.vm.$nextTick();
+        expect(wrapper.get('.activity-summary').text()).toBe('已完成思考');
+    });
+
     it('shows the current session title without the old scene badge', () => {
         mockStore.sessionHeading = '城市骑行记录';
         const wrapper = mount(ChatController);

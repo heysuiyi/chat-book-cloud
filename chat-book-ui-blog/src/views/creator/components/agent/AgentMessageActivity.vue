@@ -54,6 +54,9 @@ const heading = computed(() => {
     if (approved) return `已批准 · ${approved.title}`;
     const issue = items.value.findLast(item => item.status === 'failed' || item.status === 'stopped');
     if (issue) return `${issue.title} · ${statuses[issue.status]}`;
+    if (items.value.length > 0 && items.value.every(item => item.kind === 'thinking' && item.status === 'completed')) {
+        return '已完成思考';
+    }
     if (props.streaming) return '本轮过程';
     if (Number.isFinite(props.activity.durationMs)) {
         const duration = props.activity.durationMs < 1000 ? '不到 1 秒' : `${Math.round(props.activity.durationMs / 1000)} 秒`;

@@ -427,6 +427,33 @@ class DefaultAgentChatServiceTest {
                 completion.path("finalMessage").path("payload").path("contextUsage"));
     }
 
+    @Test
+    void publishesAndPersistsThinkingStateWithoutAReasoningSummary() {
+        when(modelTaskGateway.chat(any(), any(), any())).thenAnswer(call -> {
+            StreamingControl control = call.getArgument(2);
+            control.onReasoningState(true);
+            control.onReasoningState(false);
+            return new AiInvocationResult<>(AgentAssistantMessage.builder()
+                    .messageType(AgentMessageTypeConstants.TEXT).content("答复").build(), 1, 1, 1, "test");
+        });
+        var request = new AgentChatRequest();
+        request.setSessionId(101);
+        request.setContent("解释一下");
+
+        service.chatByWebSocket("u-1", request);
+
+        ArgumentCaptor<Object> events = ArgumentCaptor.forClass(Object.class);
+        verify(messagePublisher, times(5)).sendToUser(anyString(), events.capture());
+        var active = JsonUtil.parseTree(String.valueOf(events.getAllValues().get(1)))
+                .path("data").path("change").path("item");
+        assertEquals("thinking", active.path("kind").asText());
+        assertEquals("running", active.path("status").asText());
+        var saved = JsonUtil.parseTree(String.valueOf(events.getValue())).path("data")
+                .path("finalMessage").path("payload").path("activity").path("items").path(0);
+        assertEquals("completed", saved.path("status").asText());
+        assertFalse(saved.hasNonNull("detail"));
+    }
+
     private AiInvocationResult<AgentAssistantMessage> requestDraftRead() {
         return new AiInvocationResult<>(AgentAssistantMessage.builder()
                 .messageType(AgentMessageTypeConstants.READ_CURRENT_DRAFT).build(), 1, 1, 1, "test");

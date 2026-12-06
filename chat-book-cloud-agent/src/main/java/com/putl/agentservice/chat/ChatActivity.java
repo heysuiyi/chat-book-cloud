@@ -30,9 +30,13 @@ final class ChatActivity {
         observer.accept(new Change(++revision, new Item(id, "reasoning", "思考摘要", "running", null, null), delta));
     }
 
-    void finishSummaries() {
+    void setThinking(String id, boolean active) {
+        update(new Item(id, "thinking", "思考", active ? "running" : "completed", null, null));
+    }
+
+    void finishThinking() {
         for (Item item : List.copyOf(items.values())) {
-            if ("reasoning".equals(item.kind()) && "running".equals(item.status())) {
+            if (("reasoning".equals(item.kind()) || "thinking".equals(item.kind())) && "running".equals(item.status())) {
                 update(new Item(item.id(), item.kind(), item.title(), "completed", item.detail(), null));
             }
         }

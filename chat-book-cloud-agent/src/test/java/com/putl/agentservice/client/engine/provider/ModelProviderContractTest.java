@@ -23,6 +23,8 @@ import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
@@ -200,13 +202,18 @@ class ModelProviderContractTest {
         assertTrue(seen.isEmpty());
     }
 
-    @Test
-    void deepSeekStreamsVisibleTextAndUsageOnly() {
+    @ParameterizedTest
+    @ValueSource(strings = {"deepseek-flash", "deepseek-v4-pro"})
+    void deepSeekSignalsThinkingWithoutStreamingReasoningText(String model) {
         var executor = new DeepSeekModelProvider(properties, json);
-        var chunks = new ArrayList<String>();
-        var response = executor.executeStream(ModelRequest.builder().model("deepseek-flash")
-                .maxOutputTokens(100).addUserMessage("write").build(), chunks::add, StreamingControl.noop());
-        assertEquals(List.of("visible", " ", "text"), chunks);
+        var events = new ArrayList<String>();
+        var control = new AgentRunControl("user", 1, "request");
+        control.observeReasoningState(active -> events.add(active ? "thinking" : "finished"));
+        control.observeReasoningSummary((id, delta) -> events.add(delta));
+        var response = executor.executeStream(ModelRequest.builder().model(model).effort("high", "native")
+                .maxOutputTokens(100).addUserMessage("write").build(), events::add, control);
+        assertEquals("high", seen.get(0).body().path("reasoning_effort").asText());
+        assertEquals(List.of("thinking", "finished", "visible", " ", "text"), events);
         assertEquals("visible text", response.getData());
         assertEquals(2, response.getTokenInput());
         assertEquals(3, response.getTokenOutput());
@@ -396,7 +403,11 @@ class ModelProviderContractTest {
             result = "{\"output\":[{\"content\":[{\"type\":\"output_text\",\"text\":\"visible\"}]}]}";
         } else if (path.equals("/deepseek/chat/completions") && stream) {
             result = """
-                data: {"choices":[{"delta":{"reasoning_content":"hidden","content":"visible"}}]}
+                data: {"choices":[{"delta":{"reasoning_content":"hidden"}}]}
+
+                data: {"choices":[{"delta":{"reasoning_content":"more hidden reasoning"}}]}
+
+                data: {"choices":[{"delta":{"content":"visible"}}]}
 
                 data: {"choices":[{"delta":{"content":" "}}]}
 

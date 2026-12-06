@@ -16,6 +16,7 @@ public class AgentRunControl implements StreamingControl {
     private volatile String remoteCancellationKey;
     private volatile Consumer<ModelDispatchStatus> observer = ignored -> {};
     private volatile BiConsumer<String, String> summaryObserver;
+    private volatile Consumer<Boolean> reasoningObserver;
 
     public AgentRunControl(String userId, Integer sessionId, String requestId) {
         this.userId = userId;
@@ -38,6 +39,16 @@ public class AgentRunControl implements StreamingControl {
 
     public void observeReasoningSummary(BiConsumer<String, String> observer) {
         summaryObserver = observer;
+    }
+
+    public void observeReasoningState(Consumer<Boolean> observer) {
+        reasoningObserver = observer;
+    }
+
+    @Override
+    public void onReasoningState(boolean active) {
+        var observer = reasoningObserver;
+        if (observer != null && !isCancelled()) observer.accept(active);
     }
 
     @Override
