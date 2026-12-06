@@ -14,15 +14,18 @@ public interface HomeRecommendationMapper {
 
     @Insert("""
         <script>
-        INSERT INTO article_home_recommendation_item (recommendation_id, article_id, page_no, page_position)
+        INSERT INTO article_home_recommendation_item
+            (recommendation_id, article_id, surface, source_article_id, explanation, page_no, page_position)
         VALUES
-        <foreach collection="articleIds" item="articleId" index="position" separator=",">
-            (#{batchId}, #{articleId}, #{pageNo}, #{position} + 1)
+        <foreach collection="items" item="item" index="position" separator=",">
+            (#{batchId}, #{item.articleId}, #{surface}, #{sourceArticleId,jdbcType=INTEGER}, #{item.explanation},
+             #{pageNo}, #{position} + 1)
         </foreach>
         </script>
         """)
-    void insertReturnedItems(@Param("batchId") String batchId, @Param("pageNo") int pageNo,
-                             @Param("articleIds") List<Integer> articleIds);
+    void insertReturnedItems(@Param("batchId") String batchId, @Param("surface") Surface surface,
+                             @Param("sourceArticleId") Integer sourceArticleId, @Param("pageNo") int pageNo,
+                             @Param("items") List<ReturnedItem> items);
 
     @Update("""
         UPDATE article_home_recommendation_item SET impression_at = CURRENT_TIMESTAMP(3)
@@ -38,7 +41,8 @@ public interface HomeRecommendationMapper {
 
     @Update("""
         UPDATE article_home_recommendation_item SET qualified_read_at = CURRENT_TIMESTAMP(3)
-        WHERE recommendation_id = #{batchId} AND article_id = #{articleId} AND qualified_read_at IS NULL
+        WHERE recommendation_id = #{batchId} AND article_id = #{articleId} AND surface = 'HOME'
+          AND qualified_read_at IS NULL
         """)
     void recordQualifiedRead(@Param("batchId") String batchId, @Param("articleId") int articleId);
 
@@ -46,7 +50,7 @@ public interface HomeRecommendationMapper {
         <script>
         SELECT article_id AS articleId, COUNT(*) AS impressionCount
         FROM article_home_recommendation_item
-        WHERE returned_at &gt;= #{since}
+        WHERE surface = 'HOME' AND returned_at &gt;= #{since}
           AND impression_at IS NOT NULL
           AND article_id IN
           <foreach collection="articleIds" item="articleId" open="(" separator="," close=")">
@@ -59,4 +63,10 @@ public interface HomeRecommendationMapper {
                                                     @Param("since") LocalDateTime since);
 
     record ArticleImpressions(int articleId, long impressionCount) {}
+
+    record ReturnedItem(Integer articleId, Explanation explanation) {}
+
+    enum Surface { HOME, RELATED_ARTICLE }
+
+    enum Explanation { NONE, TOPIC, TOPIC_AND_TASK }
 }

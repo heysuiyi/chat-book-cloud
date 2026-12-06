@@ -8,11 +8,11 @@ import com.putl.articleservice.controller.dto.RelatedPageRequestDTO;
 import com.putl.articleservice.controller.dto.SearchPageRequestDTO;
 import com.putl.articleservice.controller.dto.TagPageRequestDTO;
 import com.putl.articleservice.controller.vo.ArticleListVO;
-import com.putl.articleservice.controller.vo.HomeRecommendationPage;
+import com.putl.articleservice.controller.vo.TrackedRecommendationPage;
 import com.putl.articleservice.service.ArticleListCacheService;
 import com.putl.articleservice.service.ArticlePageService;
-import com.putl.articleservice.service.HomeRecommendationTracking;
-import com.putl.articleservice.service.HomeRecommendationTracking.Event;
+import com.putl.articleservice.service.ArticleRecommendationTracking;
+import com.putl.articleservice.service.ArticleRecommendationTracking.Event;
 import com.putl.articleservice.utils.PageResult;
 import fun.amireux.chat.book.framework.common.context.UserContext;
 import fun.amireux.chat.book.framework.common.pojo.CommonResult;
@@ -42,7 +42,7 @@ public class ArticlePageController {
 
     private final ArticlePageService articlePageService;
     private final ArticleListCacheService articleListCacheService;
-    private final HomeRecommendationTracking recommendationTracking;
+    private final ArticleRecommendationTracking recommendationTracking;
 
     @Operation(summary = "获取热门文章列表")
     @PostMapping("/hotPage")
@@ -70,14 +70,14 @@ public class ArticlePageController {
 
     @Operation(summary = "获取系统推荐文章列表")
     @PostMapping("/systemRecommendPage")
-    public CommonResult<HomeRecommendationPage> getSystemRecommendPage(@Valid @RequestBody PageRequestDTO request) {
+    public CommonResult<TrackedRecommendationPage> getSystemRecommendPage(@Valid @RequestBody PageRequestDTO request) {
         var page = articlePageService.getSystemRecommendPage(request.getPageNo(), request.getPageSize());
-        return CommonResult.success(recommendationTracking.recordReturnedPage(request.getPageNo(), page));
+        return CommonResult.success(recommendationTracking.recordHomePage(request.getPageNo(), page));
     }
 
-    @Operation(summary = "记录首页推荐曝光或点击")
-    @PostMapping("/homeRecommendationEvent")
-    public CommonResult<Void> recordHomeRecommendationEvent(
+    @Operation(summary = "记录推荐曝光或点击")
+    @PostMapping({"/homeRecommendationEvent", "/relatedRecommendationEvent"})
+    public CommonResult<Void> recordRecommendationEvent(
             @RequestParam UUID recommendationId, @RequestParam int articleId, @RequestParam Event event) {
         if (articleId <= 0) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "无效的文章 ID");
@@ -170,7 +170,8 @@ public class ArticlePageController {
 
     @Operation(summary = "相关推荐文章列表")
     @PostMapping("/relatedPage")
-    public CommonResult<PageResult<ArticleListVO>> getRelatedPage(@Valid @RequestBody RelatedPageRequestDTO request) {
-        return CommonResult.success(articlePageService.relatedPage(request.getArticleId(), request.getPageNo(), request.getPageSize()));
+    public CommonResult<TrackedRecommendationPage> getRelatedPage(@Valid @RequestBody RelatedPageRequestDTO request) {
+        var page = articlePageService.relatedPage(request.getArticleId(), request.getPageNo(), request.getPageSize());
+        return CommonResult.success(recommendationTracking.recordRelatedPage(request.getArticleId(), request.getPageNo(), page));
     }
 }
