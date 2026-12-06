@@ -55,13 +55,8 @@ public class UserFootServiceImpl extends ServiceImpl<UserFootMapper, UserFootDO>
         boolean shouldCountView = hotArticleRankService.tryAcquireViewToken(articleId, userId);
         List<ArticleStatDO> baseline = shouldCountView ? snapshotMissingStat(articleId) : List.of();
         if (userId != null && userId > 0) {
-            UserFootDO foot = ensureUserFoot(articleId, userId);
-            if (foot == null || foot.getReadStat() == null || foot.getReadStat() == 0) {
-                userFootMapper.update(articleFootUpdate(articleId, userId)
-                    .and(w -> w.isNull(UserFootDO::getReadStat).or().eq(UserFootDO::getReadStat, 0))
-                    .set(UserFootDO::getReadStat, 1)
-                    .set(UserFootDO::getUpdateTime, LocalDateTime.now()));
-            }
+            ensureUserFoot(articleId, userId);
+            userFootMapper.recordArticleRead(articleId, userId);
         }
         if (shouldCountView) {
             insertMissingStats(baseline);
@@ -185,7 +180,7 @@ public class UserFootServiceImpl extends ServiceImpl<UserFootMapper, UserFootDO>
             .eq(UserFootDO::getUserId, userId)
             .eq(UserFootDO::getDocumentType, ARTICLE_DOCUMENT_TYPE)
             .eq(UserFootDO::getReadStat, 1)
-            .orderByDesc(UserFootDO::getUpdateTime, UserFootDO::getCreateTime, UserFootDO::getId));
+            .orderByDesc(UserFootDO::getLastReadTime, UserFootDO::getId));
         if (pages.getRecords().isEmpty()) {
             return CommonResult.success(new HistoryPageVO(List.of(), pages.hasNext()));
         }
@@ -265,7 +260,7 @@ public class UserFootServiceImpl extends ServiceImpl<UserFootMapper, UserFootDO>
             throw new IllegalArgumentException("articleId/userId is null");
         }
         UserFootDO foot = userFootMapper.selectOne(articleFootQuery(articleId, userId)
-            .select(UserFootDO::getId, UserFootDO::getReadStat, UserFootDO::getCommentStat));
+            .select(UserFootDO::getId, UserFootDO::getCommentStat));
         if (foot == null) {
             ArticleVO article = getArticleDetail(articleId);
             Integer authorId = article == null ? null : article.getUserId();

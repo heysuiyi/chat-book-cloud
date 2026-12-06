@@ -24,8 +24,8 @@ public class InteractionClientFallback implements FallbackFactory<InteractionCli
 
         return new InteractionClient() {
             @Override
-            public boolean addBrowse(Integer articleId, Integer userId) {
-                log.warn("[InteractionClient] addBrowse fallback, articleId: {}, userId: {}", articleId, userId);
+            public boolean addBrowse(Integer articleId) {
+                log.warn("[InteractionClient] addBrowse fallback, articleId: {}", articleId);
                 return false;
             }
 

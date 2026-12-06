@@ -85,6 +85,17 @@ class UserFootServiceImplTest {
     }
 
     @Test
+    void aRereadUpdatesHistoryEvenWhenItDoesNotCountAsAnotherView() {
+        when(userFootMapper.selectOne(any())).thenReturn(FOOT);
+        when(hotArticleRankService.tryAcquireViewToken(42, 7)).thenReturn(false);
+
+        assertThat(service.addBrowse(42, 7)).isTrue();
+
+        verify(userFootMapper).recordArticleRead(42, 7);
+        verifyNoInteractions(articleStatMapper);
+    }
+
+    @Test
     void getUserFootListByArticleIdsShouldBackfillMissingArticleStat() {
         Integer existingArticleId = 24;
         Integer missingArticleId = 25;

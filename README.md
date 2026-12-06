@@ -233,6 +233,8 @@ Article 服务会自动创建索引并消费队列。待处理条目可在 `arti
 
 已有独立 Social 数据库的环境，先暂停旧 Social 服务写入，再在同一 MySQL 实例执行 [关系迁移脚本](chat-book-cloud-user/src/main/resources/db/migrate-social.sql)，最后切换到新版本。脚本复制 `chat_book_social.user_follow` 中的关系状态、时间和删除标记，并按关注双方去重。重复执行会跳过已存在的关系，源表保留。全新环境直接使用 User 的建表脚本。
 
+已有 Interaction 库在升级前执行 [浏览时间迁移](chat-book-cloud-interaction/src/main/resources/db/migrate-interaction-last-read-time.sql)。历史足迹以迁移前的活动时间估算旧记录的最后浏览时间，新浏览会记录独立时间。全新环境使用 Interaction 的建表脚本。
+
 ## 快速开始
 
 ### 方式一：本地分模块启动

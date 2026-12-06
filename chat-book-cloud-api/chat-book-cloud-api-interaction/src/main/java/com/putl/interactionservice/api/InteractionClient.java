@@ -22,7 +22,7 @@ import java.util.List;
 public interface InteractionClient {
 
     @PostMapping("/interaction/foot/browse")
-    boolean addBrowse(@RequestParam("articleId") Integer articleId, @RequestParam("userId") Integer userId);
+    boolean addBrowse(@RequestParam("articleId") Integer articleId);
 
     @PostMapping("/interaction/foot/praise")
     CommonResult<Integer> updatePraise(@RequestParam("articleId") Integer articleId);

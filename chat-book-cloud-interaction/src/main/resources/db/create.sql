@@ -60,6 +60,7 @@ create table user_foot
     praise_stat      int      default 0                 null comment '点赞状态 0-未点赞 1-已点赞',
     create_time      datetime default CURRENT_TIMESTAMP null comment '创建时间',
     update_time      datetime default CURRENT_TIMESTAMP null on update CURRENT_TIMESTAMP comment '更新时间',
+    last_read_time   datetime(6)                        null comment '最近浏览文章时间',
     constraint uk_user_document
         unique (user_id, document_id, document_type)
 )
@@ -73,6 +74,9 @@ create index idx_foot_document_type
 
 create index idx_foot_user_history
     on user_foot (user_id, document_type, read_stat, update_time, create_time, id);
+
+create index idx_foot_user_last_read
+    on user_foot (user_id, document_type, read_stat, last_read_time, id);
 
 create index idx_foot_user_collection
     on user_foot (user_id, document_type, collection_stat, document_id);

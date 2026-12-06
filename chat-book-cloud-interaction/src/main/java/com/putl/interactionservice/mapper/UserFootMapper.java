@@ -7,6 +7,7 @@ import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
+import org.apache.ibatis.annotations.Update;
 
 import java.util.List;
 
@@ -46,4 +47,13 @@ public interface UserFootMapper extends BaseMapper<UserFootDO> {
         """)
     void insertMissingArticleFoot(@Param("articleId") Integer articleId, @Param("userId") Integer userId,
                                   @Param("authorId") Integer authorId);
+
+    @Update("""
+        UPDATE user_foot
+        SET update_time = CASE WHEN read_stat = 1 THEN update_time ELSE CURRENT_TIMESTAMP END,
+            read_stat = 1,
+            last_read_time = GREATEST(COALESCE(last_read_time, CURRENT_TIMESTAMP(6)), CURRENT_TIMESTAMP(6))
+        WHERE user_id = #{userId} AND document_id = #{articleId} AND document_type = 1
+        """)
+    void recordArticleRead(@Param("articleId") Integer articleId, @Param("userId") Integer userId);
 }
