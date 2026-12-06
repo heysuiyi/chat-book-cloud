@@ -58,7 +58,7 @@ public class PlanTools {
         return Arguments.forPlan(document.version(), markdown);
     }
 
-    Result execute(String tool, String userId, Integer sessionId, Arguments args) {
+    Result execute(String tool, String userId, Integer sessionId, Arguments args, String approvalId) {
         var plan = documents.currentInSession(sessionId, userId);
         registry.requireAvailable(tool, Resources.forPlan(plan));
         var current = plan.document();
@@ -66,8 +66,12 @@ public class PlanTools {
             throw new IllegalArgumentException("写作计划已变化，请重新发起操作");
         }
         var result = READ_WRITING_PLAN.equals(tool) ? current
-                : documents.save(sessionId, userId, args.planVersion(), args.markdown());
+                : documents.save(sessionId, userId, args.planVersion(), args.markdown(), approvalId);
         return new Result(result, null);
+    }
+
+    Result recoverApprovedSave(String userId, Integer sessionId, Arguments args, String approvalId) {
+        return new Result(documents.recoverApprovedSave(sessionId, userId, args.planVersion(), args.markdown(), approvalId), null);
     }
 
     boolean hasPlan(Integer sessionId, String userId) {

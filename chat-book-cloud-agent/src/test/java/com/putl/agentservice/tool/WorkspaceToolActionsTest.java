@@ -4,9 +4,11 @@ import com.putl.agentservice.draft.DraftRevisionService;
 import com.putl.agentservice.draft.ProjectCandidateConfirmation;
 import com.putl.agentservice.model.dto.AdoptDraftVersionRequest;
 import com.putl.agentservice.model.dto.PreciseDraftEdit;
+import com.putl.agentservice.model.dto.RepairDraftRequest;
 import com.putl.agentservice.mapper.entity.AgentSessionDO;
 import com.putl.agentservice.model.vo.AgentAssistantMessage.DraftToolCall;
 import com.putl.agentservice.model.vo.DraftOptimizeResponse;
+import com.putl.agentservice.model.vo.DraftRepairResponse;
 import com.putl.agentservice.model.vo.WritingNotebook;
 import com.putl.agentservice.enums.NotebookMode;
 import com.putl.agentservice.notebook.PlanDocumentService;
@@ -18,17 +20,23 @@ import fun.amireux.chat.book.framework.common.pojo.CommonResult;
 import fun.amireux.chat.book.framework.common.utils.JsonUtil;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class WorkspaceToolActionsTest {
+
+    private static final String APPROVAL_ID = "8970b8ab-95b8-47a1-88d8-f18fb2314ccd";
 
     private final WritingPlanService plans = mock(WritingPlanService.class);
     private final ArticleClient articles = mock(ArticleClient.class);
@@ -42,40 +50,141 @@ class WorkspaceToolActionsTest {
             new EditorTools(), articleTools);
 
     @Test
+    void preflightMeasuresTheClientCallAndMissingBindingDoesNotReadArticle() {
+        var document = new PlanDocumentService.Document(0, "");
+        when(documents.current(12, "8")).thenReturn(document);
+        var unbound = AgentSessionDO.builder().id(12).userId(8).build();
+        var elapsed = new ArrayList<Long>();
+
+        assertEquals(ToolRegistry.DraftState.UNBOUND, actions.preflight("8", unbound, null, elapsed::add).resources().draftState());
+        assertEquals(0, elapsed.size());
+
+        var deleted = draft(6);
+        deleted.setStatus("DELETED");
+        var unowned = draft(7);
+        unowned.setUserId(9);
+        when(articles.getDraftDetail(24)).thenReturn(CommonResult.success(draft(4)),
+                CommonResult.success(draft(5)), CommonResult.success(deleted), CommonResult.success(unowned))
+                .thenThrow(new IllegalArgumentException("unavailable"));
+        var bound = AgentSessionDO.builder().id(12).userId(8).targetDraftId(24).build();
+
+        var first = actions.preflight("8", bound, null, elapsed::add);
+        assertEquals(ToolRegistry.DraftState.DRAFT, first.resources().draftState());
+        assertEquals(4, first.draft().getCurrentVersionNo());
+        assertEquals(5, actions.preflight("8", bound, null, elapsed::add).draft().getCurrentVersionNo());
+        var removed = actions.preflight("8", bound, null, elapsed::add);
+        assertEquals(ToolRegistry.DraftState.DELETED, removed.resources().draftState());
+        assertNull(removed.draft());
+        var rejected = actions.preflight("8", bound, null, elapsed::add);
+        assertEquals(ToolRegistry.DraftState.UNAVAILABLE, rejected.resources().draftState());
+        assertNull(rejected.draft());
+        var failed = actions.preflight("8", bound, null, elapsed::add);
+        assertEquals(ToolRegistry.DraftState.UNAVAILABLE, failed.resources().draftState());
+        assertNull(failed.draft());
+        assertEquals(5, elapsed.size());
+    }
+
+    @Test
+    void preflightReusesOnlyTheReadableDraftBoundToThisOwnerAndSession() {
+        when(documents.current(12, "8")).thenReturn(new PlanDocumentService.Document(0, ""));
+        var session = AgentSessionDO.builder().id(12).userId(8).targetDraftId(24).build();
+        var snapshot = draft(4);
+        var elapsed = new ArrayList<Long>();
+
+        var reused = actions.preflight("8", session, snapshot, elapsed::add);
+        assertEquals(true, reused.reusedToolResultDraft());
+        assertEquals(4, reused.draft().getCurrentVersionNo());
+        assertEquals(0, elapsed.size());
+        verifyNoInteractions(articles);
+
+        when(articles.getDraftDetail(24)).thenReturn(CommonResult.success(draft(5)));
+        var differentDraft = draft(9);
+        differentDraft.setDraftId(25);
+        var differentOwner = draft(9);
+        differentOwner.setUserId(9);
+        var deleted = draft(9);
+        deleted.setStatus("DELETED");
+
+        for (var rejected : java.util.List.of(differentDraft, differentOwner, deleted)) {
+            var refreshed = actions.preflight("8", session, rejected, elapsed::add);
+            assertEquals(false, refreshed.reusedToolResultDraft());
+            assertEquals(5, refreshed.draft().getCurrentVersionNo());
+        }
+        assertEquals(3, elapsed.size());
+    }
+
+    @Test
     void approvalBindsTheCurrentDraftAndRejectsAVersionChangeBeforeExecution() {
         var session = ownedSession();
         when(plans.snapshot(session)).thenReturn(new WritingNotebook(NotebookMode.WRITING, 1, null));
         when(articles.getDraftDetail(24)).thenReturn(CommonResult.success(draft(4)), CommonResult.success(draft(5)));
 
-        var args = actions.bind("8", 12, new DraftToolCall(DraftTools.REVIEW_DRAFT, null));
+        var args = actions.bind("8", 12, new DraftToolCall(DraftTools.REVIEW_DRAFT, null), ignored -> {});
 
         assertEquals(4, args.draftVersion());
-        assertThrows(IllegalArgumentException.class, () -> actions.execute(DraftTools.REVIEW_DRAFT, "8", 12, args, null));
+        assertThrows(IllegalArgumentException.class, () -> actions.execute(DraftTools.REVIEW_DRAFT, "8", 12, args, null, APPROVAL_ID));
         verifyNoInteractions(drafts);
     }
 
     @Test
-    void preciseEditFreezesTheReplacementAndAdoptsTheCandidateAgainstTheApprovedVersion() {
+    void preciseEditRetriesAdoptionWithTheSameApprovalAndStopsAfterTheBaseChanges() {
         var session = ownedSession();
         when(plans.snapshot(session)).thenReturn(new WritingNotebook(NotebookMode.WRITING, 1, null));
-        when(articles.getDraftDetail(24)).thenReturn(CommonResult.success(draft(4)));
+        when(articles.getDraftDetail(24)).thenReturn(CommonResult.success(draft(4)),
+                CommonResult.success(draft(4)), CommonResult.success(draft(4)), CommonResult.success(draft(6)));
+        when(articles.matchesCurrentConfirmation(24, 8, 4, 6, APPROVAL_ID)).thenReturn(CommonResult.success(false));
         var call = JsonUtil.parseObject("""
                 {"name":"precise_edit_draft","originalText":"正文","replacement":"新正文"}
                 """, DraftToolCall.class);
         var edit = new PreciseDraftEdit("正文", "新正文");
         var response = DraftOptimizeResponse.builder().draftId(24).baseVersionNo(4).candidateVersionNo(5).build();
-        when(drafts.preciseEdit(12, 24, 4, edit)).thenReturn(response);
+        when(drafts.preciseEdit(12, 24, 4, edit, APPROVAL_ID)).thenReturn(response);
 
-        var args = actions.bind("8", 12, call);
+        var args = actions.bind("8", 12, call, ignored -> {});
         assertEquals(edit, args.preciseEdit());
         verifyNoInteractions(drafts);
-        assertEquals(response, actions.execute(call.name(), "8", 12, args, null).modelResult());
         var adopt = new AdoptDraftVersionRequest();
         adopt.setSessionId(12);
         adopt.setDraftId(24);
         adopt.setBaseVersionNo(4);
         adopt.setVersionNo(5);
+        doThrow(new IllegalStateException("采用暂时不可用")).doNothing().when(drafts).adoptVersion(adopt);
+
+        assertThrows(IllegalStateException.class, () -> actions.execute(call.name(), "8", 12, args, null, APPROVAL_ID));
+        assertEquals(response, actions.execute(call.name(), "8", 12, args, null, APPROVAL_ID).modelResult());
+        assertThrows(IllegalArgumentException.class, () -> actions.execute(call.name(), "8", 12, args, null, APPROVAL_ID));
+        verify(drafts, times(2)).preciseEdit(12, 24, 4, edit, APPROVAL_ID);
+        verify(drafts, times(2)).adoptVersion(adopt);
+    }
+
+    @Test
+    void preciseEditRecoversTheReceiptWhenAdoptionCommittedBeforeTheResponseWasLost() {
+        var session = ownedSession();
+        when(plans.snapshot(session)).thenReturn(new WritingNotebook(NotebookMode.WRITING, 1, null));
+        var adopted = draft(5);
+        adopted.setContent("新正文");
+        when(articles.getDraftDetail(24)).thenReturn(CommonResult.success(draft(4)),
+                CommonResult.success(draft(4)), CommonResult.success(adopted));
+        when(articles.matchesCurrentConfirmation(24, 8, 4, 5, APPROVAL_ID)).thenReturn(CommonResult.success(true));
+        var call = JsonUtil.parseObject("""
+                {"name":"precise_edit_draft","originalText":"正文","replacement":"新正文"}
+                """, DraftToolCall.class);
+        var args = actions.bind("8", 12, call, ignored -> {});
+        var response = DraftOptimizeResponse.builder().draftId(24).baseVersionNo(4).candidateVersionNo(5)
+                .title(adopted.getTitle()).summary(adopted.getSummary()).content("新正文").build();
+        when(drafts.preciseEdit(12, 24, 4, args.preciseEdit(), APPROVAL_ID)).thenReturn(response);
+        var adopt = new AdoptDraftVersionRequest();
+        adopt.setSessionId(12);
+        adopt.setDraftId(24);
+        adopt.setBaseVersionNo(4);
+        adopt.setVersionNo(5);
+        doThrow(new IllegalStateException("采用响应丢失")).when(drafts).adoptVersion(adopt);
+
+        assertThrows(IllegalStateException.class, () -> actions.execute(call.name(), "8", 12, args, null, APPROVAL_ID));
+        assertEquals(response, actions.execute(call.name(), "8", 12, args, null, APPROVAL_ID).modelResult());
+        verify(drafts).preciseEdit(12, 24, 4, args.preciseEdit(), APPROVAL_ID);
         verify(drafts).adoptVersion(adopt);
+        verify(articles).matchesCurrentConfirmation(24, 8, 4, 5, APPROVAL_ID);
     }
 
     @Test
@@ -85,8 +194,8 @@ class WorkspaceToolActionsTest {
         var draft = draft(4);
         when(articles.getDraftDetail(24)).thenReturn(CommonResult.success(draft));
 
-        var args = actions.bind("8", 12, new DraftToolCall(EditorTools.OPEN_DRAFT_EDITOR, null));
-        var result = actions.execute(EditorTools.OPEN_DRAFT_EDITOR, "8", 12, args, null);
+        var args = actions.bind("8", 12, new DraftToolCall(EditorTools.OPEN_DRAFT_EDITOR, null), ignored -> {});
+        var result = actions.execute(EditorTools.OPEN_DRAFT_EDITOR, "8", 12, args, null, APPROVAL_ID);
 
         assertEquals(draft, result.editorDraft());
         verifyNoInteractions(drafts);
@@ -100,11 +209,11 @@ class WorkspaceToolActionsTest {
         pending.setStatus("PENDING_REVIEW");
         when(articles.getDraftDetail(24)).thenReturn(CommonResult.success(draft(4)), CommonResult.success(pending));
 
-        var args = actions.bind("8", 12, new DraftToolCall(DraftTools.DELETE_DRAFT, null));
+        var args = actions.bind("8", 12, new DraftToolCall(DraftTools.DELETE_DRAFT, null), ignored -> {});
 
-        assertThrows(IllegalArgumentException.class, () -> actions.execute(DraftTools.DELETE_DRAFT, "8", 12, args, null));
+        assertThrows(IllegalArgumentException.class, () -> actions.execute(DraftTools.DELETE_DRAFT, "8", 12, args, null, APPROVAL_ID));
         assertThrows(IllegalArgumentException.class,
-                () -> actions.bind("8", 12, new DraftToolCall(DraftTools.DELETE_DRAFT, null)));
+                () -> actions.bind("8", 12, new DraftToolCall(DraftTools.DELETE_DRAFT, null), ignored -> {}));
     }
 
     @Test
@@ -113,9 +222,9 @@ class WorkspaceToolActionsTest {
         when(documents.currentInSession(12, "8")).thenReturn(new PlanDocumentService.SessionPlan(document, true));
         var tool = PlanTools.READ_WRITING_PLAN;
 
-        var args = actions.bind("8", 12, new DraftToolCall(tool, null));
+        var args = actions.bind("8", 12, new DraftToolCall(tool, null), ignored -> {});
 
-        assertEquals(document, actions.execute(tool, "8", 12, args, null).modelResult());
+        assertEquals(document, actions.execute(tool, "8", 12, args, null, APPROVAL_ID).modelResult());
         verifyNoInteractions(articles, drafts);
     }
 
@@ -124,16 +233,16 @@ class WorkspaceToolActionsTest {
         var current = new PlanDocumentService.Document(2, "# 原计划");
         var updated = new PlanDocumentService.Document(3, "# 修改后的计划");
         when(documents.currentInSession(12, "8")).thenReturn(new PlanDocumentService.SessionPlan(current, false));
-        when(documents.save(12, "8", 2, updated.markdown())).thenReturn(updated);
+        when(documents.save(12, "8", 2, updated.markdown(), APPROVAL_ID)).thenReturn(updated);
         var call = JsonUtil.parseObject("""
                 {"name":"update_writing_plan","basePlanVersion":2,"markdown":"# 修改后的计划"}
                 """, DraftToolCall.class);
 
-        var args = actions.bind("8", 12, call);
-        verify(documents, never()).save(12, "8", 2, updated.markdown());
+        var args = actions.bind("8", 12, call, ignored -> {});
+        verify(documents, never()).save(12, "8", 2, updated.markdown(), APPROVAL_ID);
 
-        assertEquals(updated, actions.execute(call.name(), "8", 12, args, null).modelResult());
-        verify(documents).save(12, "8", 2, updated.markdown());
+        assertEquals(updated, actions.execute(call.name(), "8", 12, args, null, APPROVAL_ID).modelResult());
+        verify(documents).save(12, "8", 2, updated.markdown(), APPROVAL_ID);
     }
 
     @Test
@@ -146,11 +255,11 @@ class WorkspaceToolActionsTest {
                 {"name":"update_writing_plan","basePlanVersion":2,"markdown":"# 拟修改内容"}
                 """, DraftToolCall.class);
 
-        var args = actions.bind("8", 12, call);
+        var args = actions.bind("8", 12, call, ignored -> {});
 
-        assertThrows(IllegalArgumentException.class, () -> actions.execute(call.name(), "8", 12, args, null));
-        assertThrows(IllegalArgumentException.class, () -> actions.bind("8", 12, call));
-        verify(documents, never()).save(12, "8", 2, call.markdown());
+        assertThrows(IllegalArgumentException.class, () -> actions.execute(call.name(), "8", 12, args, null, APPROVAL_ID));
+        assertThrows(IllegalArgumentException.class, () -> actions.bind("8", 12, call, ignored -> {}));
+        verify(documents, never()).save(12, "8", 2, call.markdown(), APPROVAL_ID);
     }
 
     @Test
@@ -161,10 +270,10 @@ class WorkspaceToolActionsTest {
         var call = JsonUtil.parseObject("""
                 {"name":"update_writing_plan","basePlanVersion":2,"markdown":"# 拟修改内容"}
                 """, DraftToolCall.class);
-        var args = actions.bind("8", 12, call);
+        var args = actions.bind("8", 12, call, ignored -> {});
 
-        assertThrows(IllegalArgumentException.class, () -> actions.execute(call.name(), "8", 12, args, null));
-        verify(documents, never()).save(12, "8", 2, call.markdown());
+        assertThrows(IllegalArgumentException.class, () -> actions.execute(call.name(), "8", 12, args, null, APPROVAL_ID));
+        verify(documents, never()).save(12, "8", 2, call.markdown(), APPROVAL_ID);
     }
 
     @Test
@@ -176,12 +285,42 @@ class WorkspaceToolActionsTest {
         when(articles.changeWorkspaceArticle(command)).thenReturn(CommonResult.success("PENDING_REVIEW"));
         var tool = ArticleTools.PUBLISH_DRAFT;
 
-        var args = actions.bind("8", 12, new DraftToolCall(tool, null));
+        var args = actions.bind("8", 12, new DraftToolCall(tool, null), ignored -> {});
 
         assertEquals(Map.of("articleId", 42, "status", "PENDING_REVIEW"),
-                actions.execute(tool, "8", 12, args, null).modelResult());
+                actions.execute(tool, "8", 12, args, null, APPROVAL_ID).modelResult());
         verify(articles).changeWorkspaceArticle(command);
         verifyNoInteractions(drafts);
+    }
+
+    @Test
+    void repairRecoveryResumesOnlyTheAdoptionForTheBoundApproval() {
+        ownedSession();
+        when(articles.getDraftDetail(24)).thenReturn(CommonResult.success(draft(4)),
+                CommonResult.success(draft(4)), CommonResult.success(draft(5)));
+        var args = JsonUtil.parseObject("""
+                {"draftId":24,"draftVersion":4,"repair":{"sessionId":12,"draftId":24,"baseVersionNo":4,"replacement":"新正文"}}
+                """, WorkspaceToolActions.Arguments.class);
+        var request = new RepairDraftRequest(12, 24, 4, null, "新正文", null, null, APPROVAL_ID);
+        var result = new DraftRepairResponse(APPROVAL_ID, 24, 4, 5, "新正文", null,
+                DraftRepairResponse.Verification.VERIFIED, null);
+        when(drafts.repairDraft(request)).thenReturn(result);
+        when(drafts.recoverCompletedRepair(24, 8, 4, APPROVAL_ID)).thenReturn(result);
+        when(drafts.resumeRepairAdoption(24, 8, 4, APPROVAL_ID)).thenReturn(result);
+
+        var tool = DraftTools.REPAIR_FINDING;
+        assertEquals(result, actions.execute(tool, "8", 12, args, null, APPROVAL_ID).modelResult());
+        assertEquals(result, actions.recoverReceipt(tool, "8", 12, args, APPROVAL_ID).modelResult());
+        assertEquals(result, actions.execute(tool, "8", 12, args, null, APPROVAL_ID).modelResult());
+        var adopt = new AdoptDraftVersionRequest();
+        adopt.setSessionId(12);
+        adopt.setDraftId(24);
+        adopt.setBaseVersionNo(4);
+        adopt.setVersionNo(5);
+        verify(drafts).repairDraft(request);
+        verify(drafts).adoptVersion(adopt);
+        verify(drafts).recoverCompletedRepair(24, 8, 4, APPROVAL_ID);
+        verify(drafts).resumeRepairAdoption(24, 8, 4, APPROVAL_ID);
     }
 
     private AgentSessionDO ownedSession() {

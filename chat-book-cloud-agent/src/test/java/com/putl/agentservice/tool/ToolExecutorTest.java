@@ -36,13 +36,13 @@ class ToolExecutorTest {
 
     @Test
     void registersOnlyKnownActionsAndDoesNotWriteAPlanWhenProposed() {
-        assertThrows(IllegalArgumentException.class, () -> tools.propose(new DraftToolCall("publish_article", null), "8", 12));
+        assertThrows(IllegalArgumentException.class, () -> tools.propose(new DraftToolCall("publish_article", null), "8", 12, ignored -> {}));
         var document = new PlanDocumentService.Document(3, "# 文章主题\n\n## 从案例展开");
         var plan = PlanDocumentService.forWriting(document.markdown());
         when(approvals.request("8", DRAFT, 12, 3, JsonUtil.getObjectMapper().valueToTree(plan))).thenReturn("approval");
         when(workspace.currentPlan(12, "8")).thenReturn(document);
 
-        var proposal = tools.propose(new DraftToolCall(DRAFT, null), "8", 12);
+        var proposal = tools.propose(new DraftToolCall(DRAFT, null), "8", 12, ignored -> {});
 
         verify(authorization).requireDraftProposal("8", 12, plan);
         verifyNoInteractions(plans);
@@ -68,7 +68,20 @@ class ToolExecutorTest {
         when(approvals.read("8", 12, "approval")).thenReturn(new ToolApprovalService.Approval(
                 PlanTools.READ_WRITING_PLAN, 12, 4, null, ToolApprovalService.Status.COMPLETED, result));
 
-        assertTrue(tools.resultForModel("8", 12, "approval").contains("## 最后一节"));
+        var replayed = tools.resultForModel("8", 12, "approval", ignored -> {});
+        assertTrue(replayed.content().contains("## 最后一节"));
+        assertNull(replayed.draft());
+        verifyNoInteractions(workspace);
+    }
+
+    @Test
+    void doesNotReadADraftWhenAResultHasNotBeenApproved() {
+        when(approvals.read("8", 12, "approval")).thenReturn(new ToolApprovalService.Approval(
+                DRAFT, 12, 0, ARGUMENTS, ToolApprovalService.Status.PENDING));
+
+        assertThrows(IllegalArgumentException.class, () -> tools.resultForModel("8", 12, "approval", ignored -> {}));
+
+        verifyNoInteractions(workspace);
     }
 
     @Test

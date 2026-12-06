@@ -12,6 +12,7 @@ import org.mockito.ArgumentCaptor;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -38,6 +39,31 @@ class DraftRevisionVersionTest {
         verify(versions).insert(saved.capture());
         assertEquals(2, saved.getValue().getBaseVersionNo());
         assertEquals(0, saved.getValue().getAdopted());
+    }
+
+    @Test
+    void repeatsConfirmedCandidateWithoutAnotherInsertAndRejectsChangedContent() {
+        when(drafts.selectOne(any())).thenReturn(ArticleDraftDO.builder()
+                .id(10).userId(7).currentVersionNo(2).build());
+        var saved = ArgumentCaptor.forClass(ArticleDraftVersionDO.class);
+        when(versions.insert(saved.capture())).thenReturn(1);
+        when(versions.selectOne(any())).thenReturn(null, ArticleDraftVersionDO.builder().versionNo(2).build())
+                .thenAnswer(ignored -> saved.getValue());
+        var request = new CreateDraftVersionRequest();
+        request.setDraftId(10);
+        request.setUserId(7);
+        request.setBaseVersionNo(2);
+        request.setConfirmationId("8970b8ab-95b8-47a1-88d8-f18fb2314ccd");
+        request.setSourceType("AI_EDIT");
+        request.setContent("获批的正文");
+
+        assertEquals(3, service.createDraftVersion(request).getVersionNo());
+        var replay = service.createDraftVersion(request);
+        assertEquals(3, replay.getVersionNo());
+        assertTrue(replay.isReused());
+        request.setContent("不同的正文");
+        assertThrows(IllegalArgumentException.class, () -> service.createDraftVersion(request));
+        verify(versions).insert(any(ArticleDraftVersionDO.class));
     }
 
     @Test

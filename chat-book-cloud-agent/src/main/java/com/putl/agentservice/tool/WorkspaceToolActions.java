@@ -1,5 +1,6 @@
 package com.putl.agentservice.tool;
 
+import com.putl.agentservice.draft.DraftDetailRead;
 import com.putl.agentservice.enums.DraftEditMode;
 import com.putl.agentservice.mapper.entity.AgentSessionDO;
 import com.putl.agentservice.model.dto.PreciseDraftEdit;
@@ -7,6 +8,7 @@ import com.putl.agentservice.model.dto.ProposeDraftFactsRequest.Fact;
 import com.putl.agentservice.model.dto.RepairDraftRequest;
 import com.putl.agentservice.model.dto.ReviewDraftRequest;
 import com.putl.agentservice.model.vo.AgentAssistantMessage.DraftToolCall;
+import com.putl.agentservice.model.vo.DraftOptimizeResponse;
 import com.putl.agentservice.model.vo.WritingPlan;
 import com.putl.agentservice.notebook.PlanDocumentService;
 import com.putl.agentservice.notebook.WritingPlanService;
@@ -16,12 +18,17 @@ import com.putl.agentservice.tool.ToolRegistry.Resource;
 import com.putl.agentservice.tool.ToolRegistry.Resources;
 import com.putl.articleservice.api.ArticleClient;
 import com.putl.articleservice.api.dto.DraftDetailDTO;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.UUID;
+import java.util.concurrent.TimeUnit;
+import java.util.function.LongConsumer;
 
 /** 解析会话资源，冻结审批目标，并把操作分派到所属资源。 */
+@Slf4j
 @Component
 public class WorkspaceToolActions {
 
@@ -44,13 +51,13 @@ public class WorkspaceToolActions {
         this.articleTools = articleTools;
     }
 
-    public Arguments bind(String userId, Integer sessionId, DraftToolCall call) {
+    public Arguments bind(String userId, Integer sessionId, DraftToolCall call, LongConsumer elapsedNanos) {
         var resource = registry.resourceOf(call.name());
         if (resource == Resource.PLAN_DOCUMENT) {
             return planTools.bind(userId, sessionId, call);
         }
         var session = plans.requireOwnedSession(sessionId, userId);
-        var draft = requireDraft(session);
+        var draft = requireDraft(session, elapsedNanos);
         registry.requireAvailable(call.name(), Resources.forDraft(draft, false));
         var notebook = plans.snapshot(session);
         if (resource == Resource.DRAFT) {
@@ -59,59 +66,116 @@ public class WorkspaceToolActions {
         return Arguments.forDraft(notebook.planVersion(), draft);
     }
 
-    public Result execute(String tool, String userId, Integer sessionId, Arguments args, List<ProjectFile> files) {
+    public Result execute(String tool, String userId, Integer sessionId, Arguments args, List<ProjectFile> files,
+                          String approvalId) {
         var resource = registry.resourceOf(tool);
         if (resource == Resource.PLAN_DOCUMENT) {
-            return planTools.execute(tool, userId, sessionId, args);
+            return planTools.execute(tool, userId, sessionId, args, approvalId);
         }
 
-        var draft = requireDraft(sessionId, userId);
-        // 确认期间可能发生保存、下架或删除。重新解析后才允许各资源处理已确认的操作。
-        registry.requireAvailable(tool, Resources.forDraft(draft, false));
-        if (!Objects.equals(draft.getDraftId(), args.draftId())
-                || !Objects.equals(draft.getCurrentVersionNo(), args.draftVersion())
-                || (args.article() != null && !Objects.equals(args.article().articleId(), draft.getArticleId()))) {
+        var draft = requireApprovalDraft(tool, userId, sessionId, args);
+        if (!Objects.equals(draft.getCurrentVersionNo(), args.draftVersion())) {
+            if (DraftTools.PRECISE_EDIT_DRAFT.equals(tool)) {
+                return recoverPreciseEdit(draft, args.draftVersion(), approvalId);
+            }
+            if (DraftTools.REPAIR_FINDING.equals(tool)) {
+                return new Result(draftTools.recoverRepair(draft, args.draftVersion(), approvalId), null);
+            }
             throw new IllegalArgumentException("草稿版本已变化，请重新发起操作");
         }
 
         return switch (resource) {
-            case DRAFT -> draftTools.execute(tool, sessionId, draft, args, files);
+            case DRAFT -> draftTools.execute(tool, sessionId, draft, args, files, approvalId);
             case EDITOR -> editorTools.open(draft);
             case ARTICLE -> articleTools.execute(tool, draft);
             case PLAN_DOCUMENT -> throw new IllegalStateException("计划文档应由计划工具执行");
         };
     }
 
-    public Resources resources(String userId, AgentSessionDO session) {
+    Result recoverReceipt(String tool, String userId, Integer sessionId, Arguments args, String approvalId) {
+        if (PlanTools.writesPlan(tool)) {
+            return planTools.recoverApprovedSave(userId, sessionId, args, approvalId);
+        }
+        var draft = requireApprovalDraft(tool, userId, sessionId, args);
+        if (DraftTools.REPAIR_FINDING.equals(tool)) {
+            return new Result(draftTools.resumeRepairAdoption(draft, args.draftVersion(), approvalId), null);
+        }
+        return recoverPreciseEdit(draft, args.draftVersion(), approvalId);
+    }
+
+    private DraftDetailDTO requireApprovalDraft(String tool, String userId, Integer sessionId, Arguments args) {
+        var draft = requireDraft(sessionId, userId, nanos -> log.info(
+                "Article draft detail read for tool approval. tool={}, elapsedMs={}", tool, TimeUnit.NANOSECONDS.toMillis(nanos)));
+        // 确认期间可能发生保存、下架或删除，恢复回执也要重新核对资源绑定。
+        registry.requireAvailable(tool, Resources.forDraft(draft, false));
+        if (!Objects.equals(draft.getDraftId(), args.draftId())
+                || (args.article() != null && !Objects.equals(args.article().articleId(), draft.getArticleId()))) {
+            throw new IllegalArgumentException("草稿版本已变化，请重新发起操作");
+        }
+        return draft;
+    }
+
+    private Result recoverPreciseEdit(DraftDetailDTO draft, Integer baseVersionNo, String approvalId) {
+        // 只有 Article 确认此审批的候选仍是当前版本，才从已读取的同版快照恢复回执。
+        var match = articles.matchesCurrentConfirmation(draft.getDraftId(), draft.getUserId(), baseVersionNo,
+                draft.getCurrentVersionNo(), UUID.fromString(approvalId).toString());
+        if (match == null || !match.isSuccess()) {
+            throw new IllegalStateException("暂时无法核对精确改稿的采用结果，请重试");
+        }
+        if (!Boolean.TRUE.equals(match.getData())) {
+            throw new IllegalArgumentException("草稿版本已变化，请重新发起操作");
+        }
+        return new Result(DraftOptimizeResponse.builder()
+                .draftId(draft.getDraftId()).baseVersionNo(baseVersionNo).candidateVersionNo(draft.getCurrentVersionNo())
+                .title(draft.getTitle()).summary(draft.getSummary()).content(draft.getContent()).build(), null);
+    }
+
+    public DraftPreflight preflight(String userId, AgentSessionDO session, DraftDetailDTO toolResultDraft,
+                                    LongConsumer elapsedNanos) {
         boolean hasPlan = planTools.hasPlan(session.getId(), userId);
         if (session.getTargetDraftId() == null) {
-            return new Resources(hasPlan, DraftState.UNBOUND, false);
+            return new DraftPreflight(new Resources(hasPlan, DraftState.UNBOUND, false), null, false);
+        }
+        // 只复用本轮工具回执中与当前会话绑定一致的可读稿件。
+        if (matchesBoundDraft(session, toolResultDraft)
+                && DraftState.fromArticleStatus(toolResultDraft.getStatus()).isReadable()) {
+            return new DraftPreflight(Resources.forDraft(toolResultDraft, hasPlan), toolResultDraft, true);
         }
         try {
-            return Resources.forDraft(requireDraft(session), hasPlan);
+            var draft = requireDraft(session, elapsedNanos);
+            var resources = Resources.forDraft(draft, hasPlan);
+            return new DraftPreflight(resources, resources.canReadDraft() ? draft : null, false);
         } catch (IllegalArgumentException unavailable) {
             // 无法读取已绑定的稿件时继续保留绑定，防止重复创建首稿。
-            return new Resources(hasPlan, DraftState.UNAVAILABLE, false);
+            return new DraftPreflight(new Resources(hasPlan, DraftState.UNAVAILABLE, false), null, false);
         }
     }
 
-    public DraftDetailDTO requireDraft(Integer sessionId, String userId) {
-        return requireDraft(plans.requireOwnedSession(sessionId, userId));
+    /** 已授权的预检数据仅交给本轮聊天；审批仍须独立读取。 */
+    public record DraftPreflight(Resources resources, DraftDetailDTO draft, boolean reusedToolResultDraft) {
     }
 
-    private DraftDetailDTO requireDraft(AgentSessionDO session) {
+    public DraftDetailDTO requireDraft(Integer sessionId, String userId, LongConsumer elapsedNanos) {
+        return requireDraft(plans.requireOwnedSession(sessionId, userId), elapsedNanos);
+    }
+
+    private DraftDetailDTO requireDraft(AgentSessionDO session, LongConsumer elapsedNanos) {
         Integer draftId = session.getTargetDraftId();
         if (draftId == null) {
             throw new IllegalArgumentException("当前会话尚未关联草稿");
         }
-        var result = articles.getDraftDetail(draftId);
+        var result = DraftDetailRead.fetch(articles, draftId, elapsedNanos);
         var draft = result == null || !result.isSuccess() ? null : result.getData();
-        if (draft == null || !Objects.equals(draftId, draft.getDraftId())
-                || !Objects.equals(session.getUserId(), draft.getUserId())
-                || draft.getCurrentVersionNo() == null || draft.getCurrentVersionNo() <= 0) {
+        if (!matchesBoundDraft(session, draft)) {
             throw new IllegalArgumentException("当前稿件无法读取或没有访问权限");
         }
         return draft;
+    }
+
+    private boolean matchesBoundDraft(AgentSessionDO session, DraftDetailDTO draft) {
+        return draft != null && Objects.equals(session.getTargetDraftId(), draft.getDraftId())
+                && session.getUserId() != null && Objects.equals(session.getUserId(), draft.getUserId())
+                && draft.getCurrentVersionNo() != null && draft.getCurrentVersionNo() > 0;
     }
 
     public PlanDocumentService.Document currentPlan(Integer sessionId, String userId) {

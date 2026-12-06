@@ -26,7 +26,8 @@ public interface DraftRevisionService {
      */
     DraftOptimizeResponse optimizeDraft(OptimizeDraftRequest request);
 
-    DraftOptimizeResponse preciseEdit(Integer sessionId, Integer draftId, Integer baseVersionNo, PreciseDraftEdit edit);
+    DraftOptimizeResponse preciseEdit(Integer sessionId, Integer draftId, Integer baseVersionNo, PreciseDraftEdit edit,
+                                           String approvalId);
 
     /** 对作者指定的当前草稿快照进行只读证据审查。 */
     DraftReviewReport reviewDraft(ReviewDraftRequest request);
@@ -36,6 +37,10 @@ public interface DraftRevisionService {
 
     /** 复验作者的定点修复，通过后保存待采用候选。 */
     DraftRepairResponse repairDraft(RepairDraftRequest request);
+
+    DraftRepairResponse recoverCompletedRepair(Integer draftId, Integer userId, Integer baseVersionNo, String approvalId);
+
+    DraftRepairResponse resumeRepairAdoption(Integer draftId, Integer userId, Integer baseVersionNo, String approvalId);
 
     ArticleSummaryResponse extractSummary(ExtractSummaryRequest request);
 

@@ -9,6 +9,7 @@ import com.putl.articleservice.api.dto.DraftRepairRunResult;
 import com.putl.articleservice.api.dto.DraftVersionAdoptRequest;
 import com.putl.articleservice.api.dto.FinishDraftRepairRequest;
 import com.putl.articleservice.api.dto.StartDraftRepairRequest;
+import com.putl.articleservice.api.dto.ResumeDraftRepairRequest;
 import com.putl.articleservice.mapper.ArticleDraftMapper;
 import com.putl.articleservice.mapper.ArticleDraftRepairRunMapper;
 import com.putl.articleservice.mapper.ArticleDraftVersionMapper;
@@ -209,6 +210,46 @@ public class DraftServiceImpl implements DraftService {
         return repairResult(run);
     }
 
+    @Override
+    @Transactional
+    public DraftRepairRunResult findCompletedDraftRepair(Integer draftId, Integer userId, Integer baseVersionNo,
+                                                        String operationId) {
+        var draft = lockDraft(draftId);
+        var run = completedRepairRun(draft, userId, baseVersionNo, operationId);
+        if (run == null) return null;
+        // 保存候选与采用是分开的。共用草稿行锁，核对候选仍是当前版本。
+        var candidate = run.getCandidateVersionNo();
+        return candidate == null || candidate.equals(draft.getCurrentVersionNo()) ? repairResult(run) : null;
+    }
+
+    @Override
+    @Transactional
+    public DraftRepairRunResult resumeDraftRepairAdoption(ResumeDraftRepairRequest request) {
+        if (request == null || request.draftId() == null || request.userId() == null || request.baseVersionNo() == null
+                || !StringUtils.hasText(request.operationId())) {
+            throw new IllegalArgumentException("缺少续做定点修复所需的审批信息");
+        }
+        var draft = lockDraft(request.draftId());
+        var run = completedRepairRun(draft, request.userId(), request.baseVersionNo(), request.operationId());
+        if (run == null) return null;
+        var candidate = run.getCandidateVersionNo();
+        if (candidate != null && !candidate.equals(draft.getCurrentVersionNo())) {
+            if (!Objects.equals(draft.getCurrentVersionNo(), run.getBaseVersionNo())) return null;
+            // 重试只采用此审批已保存的候选，在原基准的行锁内完成。
+            adoptVersion(draft, candidate, run.getBaseVersionNo());
+        }
+        return repairResult(run);
+    }
+
+    private ArticleDraftRepairRunDO completedRepairRun(ArticleDraftDO draft, Integer userId, Integer baseVersionNo,
+                                                      String operationId) {
+        if (!Objects.equals(draft.getUserId(), userId)) {
+            return null;
+        }
+        var run = lockRepairRun(draft.getId(), operationId);
+        return run != null && run.getResultJson() != null && Objects.equals(run.getBaseVersionNo(), baseVersionNo) ? run : null;
+    }
+
     private ArticleDraftRepairRunDO lockRepairRun(Integer draftId, String operationId) {
         return repairRuns.selectOne(Wrappers.<ArticleDraftRepairRunDO>lambdaQuery()
                 .eq(ArticleDraftRepairRunDO::getDraftId, draftId)
@@ -285,11 +326,15 @@ public class DraftServiceImpl implements DraftService {
     @Transactional
     public void adoptVersion(DraftVersionAdoptRequest request) {
         ArticleDraftDO draft = lockDraft(request.getDraftId());
+        adoptVersion(draft, request.getVersionNo(), request.getBaseVersionNo());
+    }
+
+    private void adoptVersion(ArticleDraftDO draft, Integer versionNo, Integer baseVersionNo) {
         ArticleDraftVersionDO version = articleDraftVersionMapper.selectOne(Wrappers.<ArticleDraftVersionDO>lambdaQuery()
                 .eq(ArticleDraftVersionDO::getDraftId, draft.getId())
-                .eq(ArticleDraftVersionDO::getVersionNo, request.getVersionNo()));
+                .eq(ArticleDraftVersionDO::getVersionNo, versionNo));
         if (version == null || version.getBaseVersionNo() == null
-                || !Objects.equals(version.getBaseVersionNo(), request.getBaseVersionNo())) {
+                || !Objects.equals(version.getBaseVersionNo(), baseVersionNo)) {
             throw new IllegalArgumentException("候选不存在或基准版本不匹配");
         }
         if (Objects.equals(draft.getCurrentVersionNo(), version.getVersionNo())) {
@@ -299,6 +344,23 @@ public class DraftServiceImpl implements DraftService {
 
         articleProjection.updateDraft(draft.getId(), version.getTitle(), version.getSummary(), version.getContent());
         promote(draft.getId(), version);
+    }
+
+    @Override
+    @Transactional
+    public boolean matchesCurrentConfirmation(Integer draftId, Integer userId, Integer baseVersionNo,
+                                              Integer versionNo, String confirmationId) {
+        // 与采用和编辑保存共用草稿行锁，保证当前版号与候选采用状态来自同一次检查。
+        var draft = lockDraft(draftId);
+        if (!Objects.equals(draft.getUserId(), userId) || !Objects.equals(draft.getCurrentVersionNo(), versionNo)) {
+            return false;
+        }
+        return articleDraftVersionMapper.selectCount(Wrappers.<ArticleDraftVersionDO>lambdaQuery()
+                .eq(ArticleDraftVersionDO::getDraftId, draftId)
+                .eq(ArticleDraftVersionDO::getVersionNo, versionNo)
+                .eq(ArticleDraftVersionDO::getBaseVersionNo, baseVersionNo)
+                .eq(ArticleDraftVersionDO::getConfirmationId, confirmationId)
+                .eq(ArticleDraftVersionDO::getAdopted, 1)) > 0;
     }
 
     @Override

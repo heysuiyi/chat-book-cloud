@@ -11,6 +11,7 @@ import com.putl.articleservice.api.dto.DraftRepairRunResult;
 import com.putl.articleservice.api.dto.DraftVersionAdoptRequest;
 import com.putl.articleservice.api.dto.FinishDraftRepairRequest;
 import com.putl.articleservice.api.dto.StartDraftRepairRequest;
+import com.putl.articleservice.api.dto.ResumeDraftRepairRequest;
 import com.putl.articleservice.api.dto.SaveDraftReviewRequest;
 import fun.amireux.chat.book.framework.common.pojo.CommonResult;
 import lombok.extern.slf4j.Slf4j;
@@ -89,6 +90,23 @@ public class ArticleClientFallback implements FallbackFactory<ArticleClient> {
             public CommonResult<Void> adoptDraftVersion(DraftVersionAdoptRequest request) {
                 log.warn("[ArticleClient] adoptDraftVersion fallback, request: {}", request);
                 return CommonResult.error(500, "Article service unavailable");
+            }
+
+            @Override
+            public CommonResult<DraftRepairRunResult> findCompletedDraftRepair(Integer draftId, Integer userId,
+                    Integer baseVersionNo, String operationId) {
+                return CommonResult.error(503, "文章服务暂不可用");
+            }
+
+            @Override
+            public CommonResult<DraftRepairRunResult> resumeDraftRepairAdoption(ResumeDraftRepairRequest request) {
+                return CommonResult.error(503, "文章服务暂不可用");
+            }
+
+            @Override
+            public CommonResult<Boolean> matchesCurrentConfirmation(Integer draftId, Integer userId,
+                    Integer baseVersionNo, Integer versionNo, String confirmationId) {
+                return CommonResult.error(503, "文章服务暂不可用");
             }
 
             @Override

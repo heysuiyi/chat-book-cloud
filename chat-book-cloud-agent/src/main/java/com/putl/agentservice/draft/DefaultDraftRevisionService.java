@@ -29,6 +29,7 @@ import com.putl.articleservice.api.dto.CreateDraftResponse;
 import com.putl.articleservice.api.dto.CreateDraftVersionRequest;
 import com.putl.articleservice.api.dto.DraftDetailDTO;
 import com.putl.articleservice.api.dto.DraftRepairRunResult;
+import com.putl.articleservice.api.dto.ResumeDraftRepairRequest;
 import com.putl.articleservice.api.dto.DraftVersionAdoptRequest;
 import com.putl.articleservice.api.dto.FinishDraftRepairRequest;
 import com.putl.articleservice.api.dto.StartDraftRepairRequest;
@@ -88,13 +89,21 @@ public class DefaultDraftRevisionService implements DraftRevisionService {
     }
 
     @Override
-    public DraftOptimizeResponse preciseEdit(Integer sessionId, Integer draftId, Integer baseVersionNo, PreciseDraftEdit edit) {
+    public DraftOptimizeResponse preciseEdit(Integer sessionId, Integer draftId, Integer baseVersionNo, PreciseDraftEdit edit,
+                                           String approvalId) {
+        if (!StringUtils.hasText(approvalId)) {
+            throw new IllegalArgumentException("精确改稿缺少工具审批 ID");
+        }
         DraftDetailDTO draft = requireBaseDraft(sessionId, draftId, baseVersionNo);
         var candidate = new ArticleDraftResult();
         candidate.setTitle(draft.getTitle());
         candidate.setSummary(draft.getSummary());
         candidate.setContent(edit.applyTo(draft.getContent()));
-        var saved = saveCandidate(candidateRequest(draft, candidate, "精确修改"));
+        var versionRequest = candidateRequest(draft, candidate, "精确修改");
+        // 与 Redis 审批键使用同一个 UUID 表示，候选保存后可按审批重放原版号。
+        versionRequest.setConfirmationId(UUID.fromString(approvalId).toString());
+        versionRequest.setUserId(draft.getUserId());
+        var saved = saveCandidate(versionRequest);
         return DraftOptimizeResponse.builder()
                 .draftId(saved.getDraftId())
                 .baseVersionNo(baseVersionNo)
@@ -192,6 +201,28 @@ public class DefaultDraftRevisionService implements DraftRevisionService {
         var finished = requireRepairResult(articleClient.finishDraftRepair(new FinishDraftRepairRequest(draft.getDraftId(),
                 operationId, JsonUtil.toJsonString(preview), candidate)), "无法提交修复运行结果");
         return completedRepair(finished);
+    }
+
+    @Override
+    public DraftRepairResponse recoverCompletedRepair(Integer draftId, Integer userId, Integer baseVersionNo, String approvalId) {
+        return requireCompletedRepair(articleClient.findCompletedDraftRepair(
+                draftId, userId, baseVersionNo, UUID.fromString(approvalId).toString()));
+    }
+
+    @Override
+    public DraftRepairResponse resumeRepairAdoption(Integer draftId, Integer userId, Integer baseVersionNo, String approvalId) {
+        return requireCompletedRepair(articleClient.resumeDraftRepairAdoption(new ResumeDraftRepairRequest(
+                draftId, userId, baseVersionNo, UUID.fromString(approvalId).toString())));
+    }
+
+    private DraftRepairResponse requireCompletedRepair(CommonResult<DraftRepairRunResult> result) {
+        if (result == null || !result.isSuccess()) {
+            throw new IllegalStateException("暂时无法核对定点修复结果，请重试");
+        }
+        if (result.getData() == null) {
+            throw new IllegalArgumentException("暂未确认定点修复已完成，或候选已不是当前版本");
+        }
+        return completedRepair(result.getData());
     }
 
     private String operationId(String suppliedId, String inputJson) {

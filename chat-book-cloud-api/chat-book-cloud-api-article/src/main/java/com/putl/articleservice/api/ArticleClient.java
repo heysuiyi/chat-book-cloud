@@ -10,6 +10,7 @@ import com.putl.articleservice.api.dto.DraftRepairRunResult;
 import com.putl.articleservice.api.dto.DraftVersionAdoptRequest;
 import com.putl.articleservice.api.dto.FinishDraftRepairRequest;
 import com.putl.articleservice.api.dto.StartDraftRepairRequest;
+import com.putl.articleservice.api.dto.ResumeDraftRepairRequest;
 import com.putl.articleservice.api.dto.SaveDraftReviewRequest;
 import com.putl.articleservice.api.dto.WorkspaceArticleCommand;
 import com.putl.articleservice.api.dto.WorkspaceArticleItem;
@@ -96,6 +97,14 @@ public interface ArticleClient {
     @PostMapping("/draft/internal/repair/finish")
     CommonResult<DraftRepairRunResult> finishDraftRepair(@RequestBody FinishDraftRepairRequest request);
 
+    @GetMapping("/draft/internal/repair/completed")
+    CommonResult<DraftRepairRunResult> findCompletedDraftRepair(@RequestParam("draftId") Integer draftId,
+            @RequestParam("userId") Integer userId, @RequestParam("baseVersionNo") Integer baseVersionNo,
+            @RequestParam("operationId") String operationId);
+
+    @PostMapping("/draft/internal/repair/resume-adoption")
+    CommonResult<DraftRepairRunResult> resumeDraftRepairAdoption(@RequestBody ResumeDraftRepairRequest request);
+
     @PostMapping("/draft/internal/review/archive")
     CommonResult<String> saveDraftReview(@RequestBody SaveDraftReviewRequest request);
 
@@ -116,6 +125,11 @@ public interface ArticleClient {
      */
     @PostMapping("/draft/internal/version/adopt")
     CommonResult<Void> adoptDraftVersion(@RequestBody DraftVersionAdoptRequest request);
+
+    @GetMapping("/draft/internal/version/current-confirmation")
+    CommonResult<Boolean> matchesCurrentConfirmation(@RequestParam("draftId") Integer draftId,
+            @RequestParam("userId") Integer userId, @RequestParam("baseVersionNo") Integer baseVersionNo,
+            @RequestParam("versionNo") Integer versionNo, @RequestParam("confirmationId") String confirmationId);
 
     @PostMapping("/draft/internal/article/status")
     CommonResult<String> changeWorkspaceArticle(@RequestBody WorkspaceArticleCommand command);

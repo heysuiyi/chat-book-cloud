@@ -8,6 +8,7 @@ import com.putl.articleservice.api.dto.DraftRepairRunResult;
 import com.putl.articleservice.api.dto.DraftVersionAdoptRequest;
 import com.putl.articleservice.api.dto.FinishDraftRepairRequest;
 import com.putl.articleservice.api.dto.StartDraftRepairRequest;
+import com.putl.articleservice.api.dto.ResumeDraftRepairRequest;
 import com.putl.articleservice.api.dto.SaveDraftReviewRequest;
 import com.putl.articleservice.api.dto.WorkspaceArticleCommand;
 import com.putl.articleservice.service.DraftService;
@@ -67,6 +68,18 @@ public class DraftController {
         return CommonResult.success(draftService.finishDraftRepair(request));
     }
 
+    @GetMapping("/internal/repair/completed")
+    public CommonResult<DraftRepairRunResult> findCompletedDraftRepair(@RequestParam("draftId") Integer draftId,
+            @RequestParam("userId") Integer userId, @RequestParam("baseVersionNo") Integer baseVersionNo,
+            @RequestParam("operationId") String operationId) {
+        return CommonResult.success(draftService.findCompletedDraftRepair(draftId, userId, baseVersionNo, operationId));
+    }
+
+    @PostMapping("/internal/repair/resume-adoption")
+    public CommonResult<DraftRepairRunResult> resumeDraftRepairAdoption(@RequestBody ResumeDraftRepairRequest request) {
+        return CommonResult.success(draftService.resumeDraftRepairAdoption(request));
+    }
+
     @PostMapping("/internal/review/archive")
     public CommonResult<String> saveReview(@RequestBody SaveDraftReviewRequest request) {
         return CommonResult.success(reviewArchive.save(request));
@@ -83,5 +96,13 @@ public class DraftController {
     public CommonResult<Void> adopt(@RequestBody DraftVersionAdoptRequest request) {
         draftService.adoptVersion(request);
         return CommonResult.success();
+    }
+
+    @GetMapping("/internal/version/current-confirmation")
+    public CommonResult<Boolean> matchesCurrentConfirmation(@RequestParam("draftId") Integer draftId,
+            @RequestParam("userId") Integer userId, @RequestParam("baseVersionNo") Integer baseVersionNo,
+            @RequestParam("versionNo") Integer versionNo, @RequestParam("confirmationId") String confirmationId) {
+        return CommonResult.success(
+                draftService.matchesCurrentConfirmation(draftId, userId, baseVersionNo, versionNo, confirmationId));
     }
 }

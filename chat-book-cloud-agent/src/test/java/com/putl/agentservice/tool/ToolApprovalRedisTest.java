@@ -1,0 +1,335 @@
+package com.putl.agentservice.tool;
+
+import com.putl.agentservice.chat.ToolActivityUpdates;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.putl.agentservice.draft.DraftRevisionService;
+import com.putl.agentservice.draft.ProjectCandidateConfirmation;
+import com.putl.agentservice.mapper.PlanDocuments;
+import com.putl.agentservice.mapper.entity.AgentSessionDO;
+import com.putl.agentservice.notebook.PlanDocumentService;
+import com.putl.agentservice.notebook.WritingPlanService;
+import com.putl.agentservice.tool.ToolApprovalService.Status;
+import com.putl.articleservice.api.ArticleClient;
+import com.putl.articleservice.api.dto.DraftDetailDTO;
+import fun.amireux.chat.book.framework.common.pojo.CommonResult;
+import fun.amireux.chat.book.framework.common.utils.JsonUtil;
+import org.apache.ibatis.mapping.Environment;
+import org.apache.ibatis.session.Configuration;
+import org.apache.ibatis.session.SqlSessionFactoryBuilder;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.mybatis.spring.SqlSessionTemplate;
+import org.mybatis.spring.transaction.SpringManagedTransactionFactory;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
+import org.springframework.transaction.annotation.EnableTransactionManagement;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorCompletionService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+@EnabledIfEnvironmentVariable(named = "AGENT_TEST_REDIS_PORT", matches = "[0-9]+")
+class ToolApprovalRedisTest {
+    private static final String USER = "8";
+    private static final int SESSION = 12;
+
+    private LettuceConnectionFactory firstConnection;
+    private LettuceConnectionFactory secondConnection;
+    private StringRedisTemplate redis;
+    private ToolApprovalService first;
+    private ToolApprovalService second;
+    private String approvalId;
+    private String key;
+
+    @BeforeEach
+    void openTwoClients() {
+        int port = Integer.parseInt(System.getenv("AGENT_TEST_REDIS_PORT"));
+        firstConnection = connect(port);
+        secondConnection = connect(port);
+        redis = new StringRedisTemplate(firstConnection);
+        first = new ToolApprovalService(redis);
+        second = new ToolApprovalService(new StringRedisTemplate(secondConnection));
+    }
+
+    private void createApproval(String tool, JsonNode arguments) {
+        approvalId = first.request(USER, tool, SESSION, 4, arguments);
+        key = "chatbook:tool-approval:v1:" + USER + ":" + approvalId;
+    }
+
+    @AfterEach
+    void closeClientsAndRemoveOnlyTheTestApproval() {
+        try {
+            if (key != null) redis.delete(key);
+        } finally {
+            if (firstConnection != null) firstConnection.destroy();
+            if (secondConnection != null) secondConnection.destroy();
+        }
+    }
+
+    @Test
+    void oneClientExecutesAndBothCanReplayTheReceiptWithoutExtendingTheTtl() throws Exception {
+        createApproval(DraftTools.REVISE_DRAFT, null);
+        long initialTtl = redis.getExpire(key, TimeUnit.SECONDS);
+        assertTrue(initialTtl > 0 && initialTtl <= Duration.ofMinutes(30).toSeconds());
+        assertTrue(redis.expire(key, Duration.ofMinutes(1)));
+        first.decide(USER, SESSION, approvalId, true);
+        var calls = new AtomicInteger();
+        var callersReady = new CountDownLatch(2);
+        var start = new CountDownLatch(1);
+        var releaseAction = new CountDownLatch(1);
+        var workers = Executors.newFixedThreadPool(2);
+        var outcomes = new ExecutorCompletionService<JsonNode>(workers);
+        try {
+            for (var client : List.of(first, second)) {
+                outcomes.submit(() -> {
+                    callersReady.countDown();
+                    await(start);
+                    return client.executeOnce(USER, SESSION, approvalId, approval -> {
+                        calls.incrementAndGet();
+                        await(releaseAction);
+                        return Map.of("version", 5);
+                    });
+                });
+            }
+
+            await(callersReady);
+            start.countDown();
+            // Keep the winning action in flight until the competing call has returned.
+            var rejected = outcomes.poll(5, TimeUnit.SECONDS);
+            assertNotNull(rejected, "The competing caller should return while the action is running");
+            var error = assertThrows(ExecutionException.class, rejected::get);
+            assertInstanceOf(IllegalArgumentException.class, error.getCause());
+            assertEquals(Status.RUNNING, second.read(USER, SESSION, approvalId).status());
+            assertThrows(IllegalArgumentException.class, () -> second.recoverRunningReceipt(USER, SESSION, approvalId,
+                    approval -> { throw new AssertionError("Recovery requires a supported tool"); }));
+            releaseAction.countDown();
+
+            var completed = outcomes.poll(5, TimeUnit.SECONDS);
+            assertNotNull(completed, "The winning caller should publish a receipt");
+            var result = completed.get().path("version").asInt();
+            assertEquals(5, result);
+            for (var client : List.of(first, second)) {
+                var replay = client.executeOnce(USER, SESSION, approvalId,
+                        approval -> { throw new AssertionError("A completed approval cannot execute again"); });
+                assertEquals(result, replay.path("version").asInt());
+            }
+            assertEquals(1, calls.get());
+            long finalTtl = redis.getExpire(key, TimeUnit.SECONDS);
+            assertTrue(finalTtl > 0 && finalTtl <= Duration.ofMinutes(1).toSeconds());
+        } finally {
+            start.countDown();
+            releaseAction.countDown();
+            workers.shutdownNow();
+        }
+    }
+
+    @Test
+    void aLateReceiptCannotRecreateAnApprovalThatExpiredDuringExecution() {
+        createApproval(DraftTools.REVISE_DRAFT, null);
+        first.decide(USER, SESSION, approvalId, true);
+
+        var error = assertThrows(IllegalStateException.class, () -> first.executeOnce(USER, SESSION, approvalId, approval -> {
+            assertTrue(redis.expire(key, Duration.ofMillis(100)));
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            while (Boolean.TRUE.equals(redis.hasKey(key)) && System.nanoTime() < deadline) {
+                try {
+                    Thread.sleep(10);
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                    throw new AssertionError(ex);
+                }
+            }
+            assertFalse(redis.hasKey(key));
+            return Map.of("version", 5);
+        }));
+
+        assertTrue(error.getMessage().contains("回执暂未确认"));
+        assertFalse(redis.hasKey(key));
+        assertFalse(second.isAvailable(USER, SESSION, approvalId));
+        assertThrows(IllegalArgumentException.class, () -> second.executeOnce(USER, SESSION, approvalId,
+                approval -> { throw new AssertionError("An expired approval cannot execute again"); }));
+    }
+
+    @Test
+    void anotherInstanceRecoversAnInterruptedPreciseEditThroughTheApprovalEntryPoint() {
+        var plans = mock(WritingPlanService.class);
+        var articles = mock(ArticleClient.class);
+        var drafts = mock(DraftRevisionService.class);
+        var registry = new ToolRegistry();
+        var planTools = new PlanTools(mock(PlanDocumentService.class), registry);
+        var articleTools = new ArticleTools(articles);
+        var workspace = new WorkspaceToolActions(registry, plans, articles, planTools,
+                new DraftTools(drafts, mock(ProjectCandidateConfirmation.class), second, planTools, articleTools),
+                new EditorTools(), articleTools);
+        var retryingInstance = new ToolExecutor(registry, mock(ToolAuthorizationService.class), second, plans, workspace, mock(ToolActivityUpdates.class));
+        when(plans.requireOwnedSession(SESSION, USER)).thenReturn(
+                AgentSessionDO.builder().id(SESSION).userId(8).targetDraftId(24).build());
+        var base = DraftDetailDTO.builder().draftId(24).articleId(42).userId(8).currentVersionNo(4).build();
+        createApproval(DraftTools.PRECISE_EDIT_DRAFT, JsonUtil.getObjectMapper()
+                .valueToTree(WorkspaceToolActions.Arguments.forDraft(1, base)));
+        first.decide(USER, SESSION, approvalId, true);
+        // Exit the action before its receipt is written, leaving Redis in RUNNING.
+        assertThrows(AssertionError.class, () -> first.executeOnce(USER, SESSION, approvalId,
+                approval -> { throw new AssertionError("Worker stopped before publishing the receipt"); }));
+        assertEquals(Status.RUNNING, second.read(USER, SESSION, approvalId).status());
+
+        var current = DraftDetailDTO.builder().draftId(24).articleId(42).userId(8).currentVersionNo(5)
+                .status("DRAFT").title("标题").content("新正文").build();
+        when(articles.getDraftDetail(24)).thenReturn(CommonResult.success(current));
+        when(articles.matchesCurrentConfirmation(24, 8, 4, 5, approvalId))
+                .thenReturn(CommonResult.success(false), CommonResult.success(true));
+
+        assertThrows(IllegalArgumentException.class,
+                () -> retryingInstance.decide(USER, SESSION + 1, approvalId, true, false, List.of()));
+        assertThrows(IllegalArgumentException.class,
+                () -> retryingInstance.decide(USER, SESSION, approvalId, true, false, List.of()));
+        assertEquals(Status.RUNNING, second.read(USER, SESSION, approvalId).status());
+
+        var receipt = (JsonNode) retryingInstance.decide(USER, SESSION, approvalId, true, false, List.of());
+        assertEquals(5, receipt.path("modelResult").path("candidateVersionNo").asInt());
+        assertEquals("新正文", receipt.path("modelResult").path("content").asText());
+        assertEquals(receipt, retryingInstance.decide(USER, SESSION, approvalId, true, false, List.of()));
+        assertEquals(Status.COMPLETED, second.read(USER, SESSION, approvalId).status());
+        verifyNoInteractions(drafts);
+    }
+
+    @Test
+    void originalCallerReadsTheReceiptWhenAnotherInstanceAlreadyRecoveredIt() {
+        createApproval(DraftTools.PRECISE_EDIT_DRAFT, null);
+        first.decide(USER, SESSION, approvalId, true);
+        var receipt = first.executeOnce(USER, SESSION, approvalId, approval -> {
+            var recovered = second.recoverRunningReceipt(USER, SESSION, approvalId, saved -> Map.of("version", 5));
+            assertEquals(5, recovered.path("version").asInt());
+            return Map.of("version", 5);
+        });
+        assertEquals(receipt, second.read(USER, SESSION, approvalId).result());
+        redis.expire(key, Duration.ZERO);
+        assertThrows(IllegalArgumentException.class, () -> second.recoverRunningReceipt(USER, SESSION, approvalId,
+                approval -> { throw new AssertionError("Expired approvals cannot be recovered"); }));
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "WRITING_CHECKPOINT_MYSQL_URL", matches = ".+")
+    void planApprovalRecoveryUsesOnlyTheCommittedReceiptAndReturnsItsHistoricalVersion() {
+        var datasource = new DriverManagerDataSource(System.getenv("WRITING_CHECKPOINT_MYSQL_URL"),
+                System.getenv("WRITING_CHECKPOINT_MYSQL_USER"), System.getenv("WRITING_CHECKPOINT_MYSQL_PASSWORD"));
+        var migration = new ResourceDatabasePopulator(new ClassPathResource("db/migrate-agent-plan-document.sql"));
+        migration.execute(datasource);
+        migration.execute(datasource);
+        var sql = new JdbcTemplate(datasource);
+        int sessionId = ThreadLocalRandom.current().nextInt(100_000, Integer.MAX_VALUE);
+        sql.update("INSERT INTO agent_session(id, user_id, scene_type) VALUES (?, ?, 'DRAFT')", sessionId, 8);
+        var plans = mock(WritingPlanService.class);
+        when(plans.requireOwnedSession(sessionId, USER)).thenReturn(
+                AgentSessionDO.builder().id(sessionId).userId(8).build());
+        try (var context = new AnnotationConfigApplicationContext()) {
+            var config = new Configuration(new Environment("plan-approval-test", new SpringManagedTransactionFactory(), datasource));
+            config.addMapper(PlanDocuments.class);
+            var template = new SqlSessionTemplate(new SqlSessionFactoryBuilder().build(config));
+            var transactions = new DataSourceTransactionManager(datasource);
+            context.register(PlanTransactions.class);
+            context.registerBean(DataSourceTransactionManager.class, () -> transactions);
+            context.registerBean(PlanDocumentService.class, () -> new PlanDocumentService(plans, template.getMapper(PlanDocuments.class)));
+            context.refresh();
+            var documents = context.getBean(PlanDocumentService.class);
+
+            var registry = new ToolRegistry();
+            var articles = mock(ArticleClient.class);
+            var drafts = mock(DraftRevisionService.class);
+            var planTools = new PlanTools(documents, registry);
+            var articleTools = new ArticleTools(articles);
+            var workspace = new WorkspaceToolActions(registry, plans, articles, planTools,
+                    new DraftTools(drafts, mock(ProjectCandidateConfirmation.class), second, planTools, articleTools),
+                    new EditorTools(), articleTools);
+            var retryingInstance = new ToolExecutor(registry, mock(ToolAuthorizationService.class), second, plans, workspace, mock(ToolActivityUpdates.class));
+
+            String initial = "# 原计划";
+            String createApprovalId = UUID.randomUUID().toString();
+            var created = documents.save(sessionId, USER, 0, initial, createApprovalId);
+            assertEquals(created, documents.recoverApprovedSave(sessionId, USER, 0, initial, createApprovalId));
+            assertThrows(IllegalArgumentException.class,
+                    () -> documents.recoverApprovedSave(sessionId, USER, 0, initial, UUID.randomUUID().toString()));
+            var args = WorkspaceToolActions.Arguments.forPlan(1, initial);
+            var tool = PlanTools.UPDATE_WRITING_PLAN;
+            approvalId = first.request(USER, tool, sessionId, 1, JsonUtil.getObjectMapper().valueToTree(args));
+            key = "chatbook:tool-approval:v1:" + USER + ":" + approvalId;
+            first.decide(USER, sessionId, approvalId, true);
+
+            var interruption = new AssertionError("Worker stopped after the plan transaction committed");
+            assertSame(interruption, assertThrows(AssertionError.class, () -> first.executeOnce(USER, sessionId, approvalId, approval -> {
+                new TransactionTemplate(transactions).executeWithoutResult(status -> {
+                    documents.save(sessionId, USER, 1, "# 回滚的修改", approvalId);
+                    status.setRollbackOnly();
+                });
+                assertThrows(IllegalArgumentException.class,
+                        () -> retryingInstance.decide(USER, sessionId, approvalId, true, false, List.of()));
+                assertEquals(1, documents.current(sessionId, USER).version());
+                workspace.execute(tool, USER, sessionId, args, null, approvalId);
+                throw interruption;
+            })));
+            assertEquals(Status.RUNNING, second.read(USER, sessionId, approvalId).status());
+            assertThrows(IllegalArgumentException.class,
+                    () -> documents.recoverApprovedSave(sessionId, USER, 0, initial, approvalId));
+            documents.save(sessionId, USER, 1, "# 新版计划", UUID.randomUUID().toString());
+            sql.update("UPDATE agent_session SET target_draft_id = 24 WHERE id = ?", sessionId);
+
+            var receipt = (JsonNode) retryingInstance.decide(USER, sessionId, approvalId, true, false, List.of());
+            assertEquals(1, receipt.path("modelResult").path("version").asInt());
+            assertEquals(initial, receipt.path("modelResult").path("markdown").asText());
+            assertEquals(2, documents.current(sessionId, USER).version());
+            assertEquals(receipt, retryingInstance.decide(USER, sessionId, approvalId, true, false, List.of()));
+            verifyNoInteractions(articles, drafts);
+        } finally {
+            sql.update("DELETE FROM agent_plan_document WHERE session_id = ?", sessionId);
+            sql.update("DELETE FROM agent_session WHERE id = ?", sessionId);
+        }
+    }
+
+    @EnableTransactionManagement
+    static class PlanTransactions {
+    }
+
+    private static LettuceConnectionFactory connect(int port) {
+        var connection = new LettuceConnectionFactory("127.0.0.1", port);
+        connection.afterPropertiesSet();
+        return connection;
+    }
+
+    private static void await(CountDownLatch latch) {
+        try {
+            assertTrue(latch.await(10, TimeUnit.SECONDS), "Timed out waiting for another test caller");
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new AssertionError(ex);
+        }
+    }
+}

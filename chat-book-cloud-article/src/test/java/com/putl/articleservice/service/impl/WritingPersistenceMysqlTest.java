@@ -8,6 +8,7 @@ import com.putl.articleservice.api.dto.CreateDraftRequest;
 import com.putl.articleservice.api.dto.CreateDraftVersionRequest;
 import com.putl.articleservice.api.dto.DraftRepairRunResult;
 import com.putl.articleservice.api.dto.DraftVersionAdoptRequest;
+import com.putl.articleservice.api.dto.ResumeDraftRepairRequest;
 import com.putl.articleservice.api.dto.FinishDraftRepairRequest;
 import com.putl.articleservice.api.dto.StartDraftRepairRequest;
 import com.putl.articleservice.api.dto.SaveDraftReviewRequest;
@@ -57,6 +58,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -107,6 +109,8 @@ class WritingPersistenceMysqlTest {
         try (var restarted = serviceContext(datasource)) {
             var service = restarted.getBean(DraftService.class);
             assertEquals(new DraftRepairRunResult(null, null), service.startDraftRepair(start));
+            var resume = new ResumeDraftRepairRequest(draftId, 7, 2, operation);
+            assertNull(service.resumeDraftRepairAdoption(resume));
             var gate = new CountDownLatch(1);
             var workers = Executors.newFixedThreadPool(2);
             try {
@@ -124,12 +128,53 @@ class WritingPersistenceMysqlTest {
                 workers.shutdownNow();
             }
             assertEquals(1, candidateCount(sql, draftId));
+            assertNull(service.findCompletedDraftRepair(draftId, 7, 2, operation));
+            assertNull(service.resumeDraftRepairAdoption(new ResumeDraftRepairRequest(draftId, 8, 2, operation)));
+            assertNull(service.resumeDraftRepairAdoption(new ResumeDraftRepairRequest(draftId, 7, 3, operation)));
+            assertNull(service.resumeDraftRepairAdoption(new ResumeDraftRepairRequest(draftId, 7, 2, UUID.randomUUID().toString())));
+            assertEquals(2, service.getDraftDetail(draftId).getCurrentVersionNo());
+            var completed = new DraftRepairRunResult(finish.resultJson(), 3);
+            var resumeReaders = Executors.newFixedThreadPool(2);
+            var resumeGate = new CountDownLatch(1);
+            try {
+                var first = resumeReaders.submit(() -> {
+                    resumeGate.await();
+                    return service.resumeDraftRepairAdoption(resume);
+                });
+                var second = resumeReaders.submit(() -> {
+                    resumeGate.await();
+                    return service.resumeDraftRepairAdoption(resume);
+                });
+                resumeGate.countDown();
+                assertEquals(completed, first.get(20, TimeUnit.SECONDS));
+                assertEquals(completed, second.get(20, TimeUnit.SECONDS));
+            } finally {
+                resumeReaders.shutdownNow();
+            }
             var adopted = new DraftVersionAdoptRequest();
             adopted.setDraftId(draftId);
             adopted.setBaseVersionNo(2);
             adopted.setVersionNo(3);
             service.adoptVersion(adopted);
-            assertEquals(new DraftRepairRunResult(finish.resultJson(), 3), service.startDraftRepair(start));
+            org.mockito.Mockito.verify(restarted.getBean(WorkspaceArticleProjection.class))
+                    .updateDraft(draftId, "稿件", null, "新内容");
+            assertEquals(1, candidateCount(sql, draftId));
+            assertEquals(completed, service.startDraftRepair(start));
+            assertEquals(completed, service.findCompletedDraftRepair(draftId, 7, 2, operation));
+            assertNull(service.findCompletedDraftRepair(draftId, 8, 2, operation));
+            assertNull(service.findCompletedDraftRepair(draftId, 7, 3, operation));
+            assertNull(service.findCompletedDraftRepair(draftId, 7, 2, UUID.randomUUID().toString()));
+
+            String unresolvedId = UUID.randomUUID().toString();
+            service.startDraftRepair(new StartDraftRepairRequest(draftId, 3, unresolvedId, "{}"));
+            var unresolved = service.finishDraftRepair(new FinishDraftRepairRequest(draftId, unresolvedId,
+                    "{\"status\":\"UNRESOLVED\"}", null));
+            service.saveEditorVersion(draftId, 7, 3, "作者另存", "", "作者编辑");
+            assertNull(service.findCompletedDraftRepair(draftId, 7, 2, operation));
+            assertNull(service.resumeDraftRepairAdoption(resume));
+            assertEquals(unresolved, service.findCompletedDraftRepair(draftId, 7, 3, unresolvedId));
+            assertEquals(unresolved, service.resumeDraftRepairAdoption(new ResumeDraftRepairRequest(draftId, 7, 3, unresolvedId)));
+            assertEquals(4, service.getDraftDetail(draftId).getCurrentVersionNo());
         }
     }
 
@@ -161,7 +206,13 @@ class WritingPersistenceMysqlTest {
             }
             assertEquals(2, candidateCount(sql, draftId));
             assertEquals(1, drafts.getDraftDetail(draftId).getCurrentVersionNo());
+            var confirmationId = request.getConfirmationId();
+            assertFalse(drafts.matchesCurrentConfirmation(draftId, 701, 1, version, confirmationId));
             adopt(drafts, draftId, 1, version);
+            assertTrue(drafts.matchesCurrentConfirmation(draftId, 701, 1, version, confirmationId));
+            assertFalse(drafts.matchesCurrentConfirmation(draftId, 701, 1, version, UUID.randomUUID().toString()));
+            assertFalse(drafts.matchesCurrentConfirmation(draftId, 702, 1, version, confirmationId));
+            assertFalse(drafts.matchesCurrentConfirmation(draftId, 701, version, version, confirmationId));
             assertEquals(version, drafts.createDraftVersion(request).getVersionNo());
             request.setUserId(702);
             assertThrows(IllegalArgumentException.class, () -> drafts.createDraftVersion(request));
@@ -171,6 +222,10 @@ class WritingPersistenceMysqlTest {
             request.setConfirmationId(UUID.randomUUID().toString());
             assertThrows(IllegalArgumentException.class, () -> drafts.createDraftVersion(request));
             assertEquals(2, candidateCount(sql, draftId));
+            var newer = drafts.saveEditorVersion(draftId, 701, version, "作者另存", "", "作者编辑");
+            assertFalse(drafts.matchesCurrentConfirmation(draftId, 701, 1, version, confirmationId));
+            assertFalse(drafts.matchesCurrentConfirmation(draftId, 701, 1, newer, confirmationId));
+            assertEquals(newer, drafts.getDraftDetail(draftId).getCurrentVersionNo());
         }
     }
 
@@ -511,8 +566,10 @@ class WritingPersistenceMysqlTest {
         var context = new AnnotationConfigApplicationContext();
         context.register(Transactions.class);
         context.registerBean(DataSourceTransactionManager.class, () -> new DataSourceTransactionManager(datasource));
+        context.registerBean(WorkspaceArticleProjection.class, () -> org.mockito.Mockito.mock(WorkspaceArticleProjection.class));
         context.registerBean(DraftService.class, () -> new DraftServiceImpl(template.getMapper(ArticleDraftMapper.class),
-                template.getMapper(ArticleDraftVersionMapper.class), template.getMapper(ArticleDraftRepairRunMapper.class), org.mockito.Mockito.mock(WorkspaceArticleProjection.class)));
+                template.getMapper(ArticleDraftVersionMapper.class), template.getMapper(ArticleDraftRepairRunMapper.class),
+                context.getBean(WorkspaceArticleProjection.class)));
         context.registerBean(BookManuscriptService.class, () -> new BookManuscriptService(
                 template.getMapper(ArticleDraftMapper.class), template.getMapper(ArticleBookEditionMapper.class),
                 new BookEvidenceTrace(template.getMapper(ArticleDraftRepairRunMapper.class),

@@ -12,6 +12,7 @@ import com.putl.agentservice.model.dto.ProposeDraftFactsRequest.Fact;
 import com.putl.agentservice.model.dto.RepairDraftRequest;
 import com.putl.agentservice.model.dto.ReviewDraftRequest;
 import com.putl.agentservice.model.vo.AgentAssistantMessage.DraftToolCall;
+import com.putl.agentservice.model.vo.DraftRepairResponse;
 import com.putl.agentservice.model.vo.DraftReviewReport;
 import com.putl.agentservice.model.vo.WritingNotebook;
 import com.putl.agentservice.model.vo.WritingPlan;
@@ -29,6 +30,7 @@ import org.springframework.util.StringUtils;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.UUID;
 
 import static com.putl.agentservice.tool.ToolRegistry.Resource.DRAFT;
 import static com.putl.agentservice.tool.ToolRegistry.register;
@@ -119,16 +121,17 @@ public class DraftTools {
                 instruction, mode, null, facts, repair, review, null, ArticleTarget.from(draft), preciseEdit);
     }
 
-    Result execute(String tool, Integer sessionId, DraftDetailDTO draft, Arguments args, List<ProjectFile> files) {
+    Result execute(String tool, Integer sessionId, DraftDetailDTO draft, Arguments args, List<ProjectFile> files,
+                   String approvalId) {
         return switch (tool) {
             case READ_DRAFT -> new Result(draft, null);
             case REVIEW_DRAFT -> new Result(drafts.reviewDraft(args.review()), null);
             case REVISE_DRAFT -> new Result(revise(sessionId, args), null);
-            case PRECISE_EDIT_DRAFT -> new Result(preciseEdit(sessionId, args), null);
+            case PRECISE_EDIT_DRAFT -> new Result(preciseEdit(sessionId, args, approvalId), null);
             case PROJECT_REVISION -> new Result(project(sessionId, args, files), null);
             case ANNOTATE_FACTS -> new Result(drafts.proposeFacts(
                     new ProposeDraftFactsRequest(sessionId, args.draftId(), args.draftVersion(), args.facts())), null);
-            case REPAIR_FINDING -> new Result(repair(sessionId, args), null);
+            case REPAIR_FINDING -> new Result(repair(sessionId, args, approvalId), null);
             case DELETE_DRAFT -> articleTools.changeStatus(draft, Action.DELETE_DRAFT);
             default -> throw new IllegalArgumentException("此草稿工具当前不可用");
         };
@@ -164,8 +167,8 @@ public class DraftTools {
         return response;
     }
 
-    private Object preciseEdit(Integer sessionId, Arguments args) {
-        var response = drafts.preciseEdit(sessionId, args.draftId(), args.draftVersion(), args.preciseEdit());
+    private Object preciseEdit(Integer sessionId, Arguments args, String approvalId) {
+        var response = drafts.preciseEdit(sessionId, args.draftId(), args.draftVersion(), args.preciseEdit(), approvalId);
         adoptVersion(sessionId, args, response.getCandidateVersionNo());
         return response;
     }
@@ -189,10 +192,23 @@ public class DraftTools {
         return new ProjectOutcome(saved, prepared.preview().review(), prepared.preview().candidate());
     }
 
-    private Object repair(Integer sessionId, Arguments args) {
-        var response = drafts.repairDraft(args.repair());
+    private Object repair(Integer sessionId, Arguments args, String approvalId) {
+        var request = args.repair();
+        // 审批 ID 关联本次复验结果，区分内容相同的不同审批。
+        var operationId = UUID.fromString(approvalId).toString();
+        var response = drafts.repairDraft(new RepairDraftRequest(request.sessionId(), request.draftId(),
+                request.baseVersionNo(), request.target(), request.replacement(), request.evidence(),
+                request.evidenceFingerprint(), operationId));
         if (response.candidateVersionNo() != null) adoptVersion(sessionId, args, response.candidateVersionNo());
         return response;
+    }
+
+    DraftRepairResponse recoverRepair(DraftDetailDTO draft, Integer baseVersionNo, String approvalId) {
+        return drafts.recoverCompletedRepair(draft.getDraftId(), draft.getUserId(), baseVersionNo, approvalId);
+    }
+
+    DraftRepairResponse resumeRepairAdoption(DraftDetailDTO draft, Integer baseVersionNo, String approvalId) {
+        return drafts.resumeRepairAdoption(draft.getDraftId(), draft.getUserId(), baseVersionNo, approvalId);
     }
 
     private void adoptVersion(Integer sessionId, Arguments args, Integer version) {
