@@ -53,9 +53,9 @@
     </div>
 
     <div class="dashboard-content">
-      <SitePageViewsPanel :refresh-key="refreshKey" />
+      <SitePageViewsPanel id="dashboard-traffic" :refresh-key="refreshKey" />
 
-      <div id="dashboard-resource-details" ref="resourceDetails" class="dashboard-token-usage">
+      <div id="dashboard-resource-details" class="dashboard-token-usage">
         <ModelUsagePanel :refresh-key="refreshKey" />
       </div>
 
@@ -182,8 +182,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from "vue";
-import { RouterLink, useRoute } from "vue-router";
+import { computed, onMounted, reactive, ref } from "vue";
+import { RouterLink } from "vue-router";
 import AgentRuntimePanel from "@/components/dashboard/AgentRuntimePanel.vue";
 import ModelUsagePanel from "@/components/dashboard/ModelUsagePanel.vue";
 import SitePageViewsPanel from "@/components/dashboard/SitePageViewsPanel.vue";
@@ -225,8 +225,6 @@ const errors = reactive({
 });
 const modelLoading = ref(false);
 const modelFailed = ref(false);
-const route = useRoute();
-const resourceDetails = ref<HTMLElement>();
 const loading = ref(false);
 const refreshKey = ref(0);
 const updatedAt = ref("");
@@ -425,14 +423,6 @@ function refreshWorkspace() {
   void loadDashboard();
   void loadModels();
 }
-
-watch(
-  [() => route.hash, resourceDetails],
-  ([hash, details]) => {
-    if (hash === "#dashboard-resource-details") details?.scrollIntoView({ block: "start" });
-  },
-  { flush: "post" }
-);
 
 onMounted(() => {
   void loadDashboard();

@@ -48,9 +48,15 @@ const currentNav = computed(() => findCurrentNav(route.path));
 const username = computed(() => authStore.user?.username || "管理员");
 
 watch(
-  () => route.path,
-  () => {
-    if (mainContent.value && !route.hash) mainContent.value.scrollTop = 0;
+  [mainContent, () => route.path, () => route.hash],
+  ([main, , hash]) => {
+    if (!main) return;
+    const section = hash && main.ownerDocument.getElementById(hash.slice(1));
+    if (section && main.contains(section)) {
+      section.scrollIntoView({ block: "start" });
+    } else {
+      main.scrollTop = 0;
+    }
   },
   { flush: "post" },
 );

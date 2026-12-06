@@ -14,7 +14,9 @@
           :aria-pressed="days === period"
           @click="days = period"
         >近 {{ period }} 天</button>
-        <RouterLink class="inline-link" to="/model-usage">查看明细 →</RouterLink>
+        <RouterLink class="inline-link" :to="{ path: '/model-usage', query: { days } }">
+          查看明细 <span aria-hidden="true">→</span>
+        </RouterLink>
       </div>
     </div>
 
@@ -64,13 +66,20 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { RouterLink } from "vue-router";
+import { RouterLink, useRoute, useRouter } from "vue-router";
 import { getModelUsage } from "@/services/admin-api";
 import type { ModelUsageDay, ModelUsageStats } from "@/types/admin";
 
 const props = defineProps<{ refreshKey: number }>();
+const route = useRoute();
+const router = useRouter();
 const periods = [7, 30] as const;
-const days = ref<(typeof periods)[number]>(7);
+const days = computed({
+  get: () => (route.query.usageDays === "30" ? 30 : 7),
+  set: (period: (typeof periods)[number]) => {
+    void router.push({ query: { ...route.query, usageDays: period === 7 ? undefined : period }, hash: route.hash });
+  },
+});
 const stats = ref<ModelUsageStats>();
 const selectedDate = ref("");
 const loading = ref(false);

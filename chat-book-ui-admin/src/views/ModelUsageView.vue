@@ -202,6 +202,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
+import { useRoute, useRouter } from "vue-router";
 import ModelUsageTrend from "@/components/dashboard/ModelUsageTrend.vue";
 import AdminTableRegion from "@/components/shared/AdminTableRegion.vue";
 import RequestStatePanel from "@/components/shared/RequestStatePanel.vue";
@@ -219,7 +220,14 @@ const views = [
   { id: "channels", label: "按渠道" },
   { id: "cache", label: "缓存明细" },
 ] as const;
-const days = ref<(typeof periods)[number]["days"]>(7);
+const route = useRoute();
+const router = useRouter();
+const days = computed({
+  get: () => periods.find((period) => String(period.days) === route.query.days)?.days ?? 7,
+  set: (period: (typeof periods)[number]["days"]) => {
+    void router.push({ query: { ...route.query, days: period }, hash: route.hash });
+  },
+});
 const view = ref<(typeof views)[number]["id"]>("models");
 const providerId = ref("");
 const channelId = ref<number | null>(null);

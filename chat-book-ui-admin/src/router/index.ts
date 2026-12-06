@@ -39,9 +39,9 @@ const router = createRouter({
       meta: { requiresAuth: true },
       children: [
         { path: "dashboard", component: DashboardView },
-        { path: "dashboard/traffic", redirect: "/dashboard" },
+        { path: "dashboard/traffic", redirect: { path: "/dashboard", hash: "#dashboard-traffic" } },
         { path: "dashboard/resources", redirect: { path: "/dashboard", hash: "#dashboard-resource-details" } },
-        { path: "dashboard/model-channels", redirect: "/dashboard" },
+        { path: "dashboard/model-channels", redirect: "/agent-models" },
         { path: "users", component: UsersView },
         { path: "users/audit", component: UserAuditView },
         { path: "articles/review", component: ArticleReviewView },
