@@ -51,3 +51,17 @@ Reddit 将帖子分类标签作为多种内容信号之一，并向读者解释�
 主题覆盖率统计有至少一个启用主题的公开文章，可匹配率则统计至少还有另一篇公开文章共享该主题的文章。两者都按文章计数。分别看全站、分类和首页公共基线最近 150 篇，可判断标签缺失集中在旧内容还是仍影响近期候选。
 
 Google Search Console 将结构化数据的有效项数量与具体排查入口放在一起。Reddit 的分类标签也可以表达主题、内容形式等不同含义。ChatBook 按这两点同时提供总体计数和缺口样本，主题信号先解决内容可归类和可关联的问题。对于主题相同但读者目的不同的问题，再评估是否需要独立的读者任务信号。 [Google 结构化数据监控](https://developers.google.com/search/docs/appearance/structured-data/dataset#monitor-rich-results-with-search-console) · [Reddit 帖子分类标签](https://support.reddithelp.com/hc/en-us/articles/15484545678996-Post-Flair)
+
+## 第 8 轮 · 读者任务
+
+主题描述作品讲什么，读者任务描述读者希望从这份作品完成什么。同为 Kubernetes 应用发布，跟着演练、执行线上变更和查命令参数各有不同的使用方式。Diátaxis 按用户需求区分教程、操作指南、参考和解释。YouTube 的教育视频设置也区分概念概览、操作指导和问题演练。ChatBook 采用可同时标注图文和视频的五种任务。 [Diátaxis 需求分类](https://diataxis.fr/map/) · [YouTube 教育视频设置](https://support.google.com/youtube/answer/57404)
+
+| 读者任务 | 标注依据 | Kubernetes 公开样例 |
+| --- | --- | --- |
+| 动手学习 | 有引导练习和可验证的学习结果 | [滚动更新演练](https://kubernetes.io/docs/tutorials/kubernetes-basics/update/update-intro/) |
+| 完成操作 | 有明确操作目标、前置条件和验收步骤 | [无停机更新 Deployment](https://kubernetes.io/docs/tasks/run-application/update-deployment-rolling/) |
+| 排查故障 | 从异常现象进入，提供定位或恢复办法 | [应用故障排查](https://kubernetes.io/docs/tasks/debug/debug-application/) |
+| 查阅参考 | 便于查找命令、参数、适用范围或返回值 | [kubectl rollout 命令参考](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_rollout/) |
+| 理解原理 | 主要讲清概念、机制或取舍 | [Deployment 概念说明](https://kubernetes.io/docs/concepts/workloads/controllers/deployment/) |
+
+任务标签需能在作品中找到对应依据。现有文章类型、历史写作目的标签与新任务目录分别保留。首轮仅在已有共同主题的相关推荐里返回双方都绑定的任务。比如，同为「完成操作」的 Redis 和 Kubernetes 文章不会因此成为相关推荐。

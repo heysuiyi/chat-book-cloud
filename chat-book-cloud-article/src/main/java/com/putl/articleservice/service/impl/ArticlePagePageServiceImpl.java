@@ -6,18 +6,18 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.putl.articleservice.controller.dto.AdminArticlePageRequestDTO;
 import com.putl.articleservice.controller.dto.MultiFilterPageRequestDTO;
 import com.putl.articleservice.controller.vo.ArticleListVO;
+import com.putl.articleservice.controller.vo.MatchedReaderTaskVO;
 import com.putl.articleservice.controller.vo.MatchedTopicVO;
 import com.putl.articleservice.enums.ArticleStatus;
 import com.putl.articleservice.service.ArticleModerationService;
 import com.putl.articleservice.service.ArticleSearchIndex;
 import com.putl.articleservice.exception.BusinessException;
 import com.putl.articleservice.mapper.entity.ArticleDO;
-import com.putl.articleservice.mapper.dto.RelatedArticleTopic;
+import com.putl.articleservice.mapper.dto.RelatedArticleSignal;
 import com.putl.articleservice.service.ArticlePageService;
 import com.putl.articleservice.service.AuthorTagService;
 import com.putl.articleservice.service.HomeRecommendationDiscovery;
 import com.putl.articleservice.service.HomeRecommendationFollowing;
-import com.putl.articleservice.service.SystemTagService;
 import com.putl.articleservice.utils.PageResult;
 import com.putl.articleservice.utils.TagNameUtils;
 import com.putl.interactionservice.api.InteractionClient;
@@ -75,9 +75,6 @@ public class ArticlePagePageServiceImpl extends BaseAbstractArticle implements A
 
     @Resource
     private AuthorTagService authorTagService;
-
-    @Resource
-    private SystemTagService systemTagService;
 
     @Resource
     private RedisTemplate<String, Object> redisTemplate;
@@ -726,8 +723,8 @@ public class ArticlePagePageServiceImpl extends BaseAbstractArticle implements A
         int currentPage = pageNo == null || pageNo < 1 ? 1 : pageNo;
         int size = pageSize == null || pageSize < 1 ? 10 : pageSize;
         List<String> authorTags = authorTagService.getArticleAuthorTags(articleId);
-        List<String> systemTags = systemTagService.getArticleSystemTags(articleId);
-        if (authorTags.isEmpty() && systemTags.isEmpty()) {
+        boolean hasSystemTags = articleMapper.hasRelatedSystemTags(articleId);
+        if (authorTags.isEmpty() && !hasSystemTags) {
             return toBean(currentPage, size, Wrappers.<ArticleDO>lambdaQuery()
                     .eq(ArticleDO::getStatus, ArticleStatus.PUBLISHED)
                     .isNull(ArticleDO::getModerationId)
@@ -743,17 +740,25 @@ public class ArticlePagePageServiceImpl extends BaseAbstractArticle implements A
         page.setCountId("countRelatedArticles");
         articleMapper.selectRelatedPage(page, currentArticle, authorTagNames, authorTags);
         PageResult<ArticleListVO> result = toBean(new PageResult<>(page.getRecords(), page.getTotal()));
-        if (!systemTags.isEmpty() && !result.getList().isEmpty()) {
-            attachMatchedTopics(articleId, result.getList());
+        if (hasSystemTags && !result.getList().isEmpty()) {
+            attachRelatedSignals(articleId, result.getList());
         }
         return result;
     }
 
-    private void attachMatchedTopics(Integer sourceId, List<ArticleListVO> candidates) {
+    private void attachRelatedSignals(Integer sourceId, List<ArticleListVO> candidates) {
         List<Integer> candidateIds = candidates.stream().map(ArticleListVO::getId).toList();
-        Map<Integer, List<MatchedTopicVO>> topicsByArticle = articleMapper.selectRelatedTopics(sourceId, candidateIds).stream()
-                .collect(Collectors.groupingBy(RelatedArticleTopic::articleId, Collectors.mapping(
-                        topic -> new MatchedTopicVO(topic.topicId(), topic.code(), topic.name()), Collectors.toList())));
-        candidates.forEach(candidate -> candidate.setMatchedTopics(topicsByArticle.get(candidate.getId())));
+        Map<Integer, List<RelatedArticleSignal>> signalsByArticle = articleMapper.selectRelatedSignals(sourceId, candidateIds)
+                .stream().collect(Collectors.groupingBy(RelatedArticleSignal::articleId));
+        for (ArticleListVO candidate : candidates) {
+            List<RelatedArticleSignal> signals = signalsByArticle.getOrDefault(candidate.getId(), List.of());
+            List<MatchedTopicVO> topics = signals.stream().filter(signal -> "topic".equals(signal.dimension()))
+                    .map(signal -> new MatchedTopicVO(signal.tagId(), signal.code(), signal.name())).toList();
+            if (!topics.isEmpty()) {
+                candidate.setMatchedTopics(topics);
+                candidate.setMatchedReaderTasks(signals.stream().filter(signal -> "reader_task".equals(signal.dimension()))
+                        .map(signal -> new MatchedReaderTaskVO(signal.tagId(), signal.code(), signal.name())).toList());
+            }
+        }
     }
 }

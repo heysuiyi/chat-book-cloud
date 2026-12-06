@@ -4,7 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.Wrapper;
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.baomidou.mybatisplus.core.toolkit.Constants;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import com.putl.articleservice.mapper.dto.RelatedArticleTopic;
+import com.putl.articleservice.mapper.dto.RelatedArticleSignal;
 import com.putl.articleservice.mapper.entity.ArticleDO;
 import com.putl.articleservice.utils.PageResult;
 import org.apache.ibatis.annotations.Mapper;
@@ -56,8 +56,10 @@ public interface ArticleMapper extends BaseMapper<ArticleDO> {
                                      @Param("authorTagNames") List<String> authorTagNames,
                                      @Param("authorTags") List<String> authorTags);
 
-    List<RelatedArticleTopic> selectRelatedTopics(@Param("sourceId") Integer sourceId,
-                                                  @Param("candidateIds") List<Integer> candidateIds);
+    boolean hasRelatedSystemTags(@Param("articleId") Integer articleId);
+
+    List<RelatedArticleSignal> selectRelatedSignals(@Param("sourceId") Integer sourceId,
+                                                    @Param("candidateIds") List<Integer> candidateIds);
 
     default PageResult<ArticleDO> selectCustomizePage(Page<ArticleDO> page, @Param(Constants.WRAPPER) Wrapper<ArticleDO> queryWrapper) {
         Page<ArticleDO> pageDO = selectPage(page, queryWrapper);

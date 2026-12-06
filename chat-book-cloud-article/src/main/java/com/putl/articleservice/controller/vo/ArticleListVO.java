@@ -60,6 +60,10 @@ public class ArticleListVO implements Serializable {
     @Schema(description = "与当前文章共享的启用系统主题")
     private List<MatchedTopicVO> matchedTopics;
 
+    @JsonInclude(JsonInclude.Include.NON_EMPTY)
+    @Schema(description = "与当前文章共享且有共同主题支持的启用读者任务")
+    private List<MatchedReaderTaskVO> matchedReaderTasks;
+
     @Schema(description = "发布状态：0-草稿 1-待审核 2-已发布 3-作者已撤回 -1-已删除")
     private Integer status;
 

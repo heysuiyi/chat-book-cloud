@@ -42,6 +42,16 @@
         JOIN article_system_tag_rel candidate_tag ON candidate_tag.system_tag_id = source_tag.system_tag_id
     </sql>
 
+    <select id="hasRelatedSystemTags" resultType="boolean">
+        SELECT EXISTS (
+            SELECT 1
+            FROM article_system_tag_rel relation
+            JOIN system_tag tag ON tag.id = relation.system_tag_id
+            WHERE relation.article_id = #{articleId} AND tag.status = 'ACTIVE'
+              AND tag.dimension != 'reader_task'
+        )
+    </select>
+
     <sql id="sharedTagMatches">
         <if test="!authorTagNames.isEmpty()">
             SELECT r.article_id, CASE WHEN CAST(t.name AS BINARY) IN
@@ -55,7 +65,7 @@
         </if>
         SELECT candidate_tag.article_id, 2 AS points
         <include refid="sharedActiveSystemTags"/>
-        WHERE source_tag.article_id = #{source.id}
+        WHERE source_tag.article_id = #{source.id} AND topic.dimension != 'reader_task'
     </sql>
 
     <select id="selectRelatedPage" resultType="com.putl.articleservice.mapper.entity.ArticleDO">
@@ -74,10 +84,10 @@
                  a.create_time DESC, a.id DESC
     </select>
 
-    <select id="selectRelatedTopics" resultType="com.putl.articleservice.mapper.dto.RelatedArticleTopic">
-        SELECT candidate_tag.article_id AS articleId, topic.id AS topicId, topic.code, topic.name
+    <select id="selectRelatedSignals" resultType="com.putl.articleservice.mapper.dto.RelatedArticleSignal">
+        SELECT candidate_tag.article_id AS articleId, topic.id AS tagId, topic.code, topic.name, topic.dimension
         <include refid="sharedActiveSystemTags"/>
-        WHERE source_tag.article_id = #{sourceId} AND topic.dimension = 'topic'
+        WHERE source_tag.article_id = #{sourceId} AND topic.dimension IN ('topic', 'reader_task')
         AND candidate_tag.article_id IN
         <foreach collection="candidateIds" item="id" open="(" separator="," close=")">#{id}</foreach>
         ORDER BY candidate_tag.article_id, topic.sort, topic.id
