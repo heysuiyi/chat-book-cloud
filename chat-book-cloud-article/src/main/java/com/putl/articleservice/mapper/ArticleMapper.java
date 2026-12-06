@@ -24,13 +24,42 @@ import java.util.List;
 @Mapper
 public interface ArticleMapper extends BaseMapper<ArticleDO> {
 
+    String EXCLUDE_NOT_INTERESTED = """
+            AND NOT EXISTS (
+                SELECT 1 FROM article_reader_not_interested feedback
+                WHERE feedback.user_id = #{readerId} AND feedback.article_id = candidate.id
+            )
+            """;
+
     @Select("""
-            SELECT * FROM article
-            WHERE status = 2 AND moderation_id IS NULL
-            ORDER BY discovery_published_at DESC, id DESC
+            <script>
+            SELECT candidate.* FROM article candidate
+            WHERE candidate.status = 2 AND candidate.moderation_id IS NULL
+            <if test="readerId != null">
+            """ + EXCLUDE_NOT_INTERESTED + """
+            </if>
+            ORDER BY candidate.discovery_published_at DESC, candidate.id DESC
             LIMIT #{limit}
+            </script>
             """)
-    List<ArticleDO> selectHomeRecommendationCandidates(@Param("limit") int limit);
+    List<ArticleDO> selectHomeRecommendationCandidates(@Param("readerId") Integer readerId, @Param("limit") int limit);
+
+    @Select("""
+            <script>
+            SELECT candidate.* FROM article candidate
+            WHERE candidate.status = 2 AND candidate.moderation_id IS NULL
+              AND candidate.create_time &gt;= #{since}
+              AND candidate.user_id IN
+              <foreach collection="authorIds" item="authorId" open="(" separator="," close=")">
+                  #{authorId}
+              </foreach>
+            """ + EXCLUDE_NOT_INTERESTED + """
+            ORDER BY candidate.create_time DESC, candidate.id DESC
+            LIMIT #{limit}
+            </script>
+            """)
+    List<ArticleDO> selectFollowedAuthorCandidates(@Param("readerId") int readerId, @Param("authorIds") List<Integer> authorIds,
+                                                   @Param("since") LocalDateTime since, @Param("limit") int limit);
 
     @Select("""
             SELECT candidate.* FROM article candidate
@@ -41,13 +70,14 @@ public interface ArticleMapper extends BaseMapper<ArticleDO> {
                   FROM article_reader_topic_follow follow
                   JOIN system_tag topic ON topic.id = follow.system_tag_id
                   JOIN article_system_tag_rel relation ON relation.system_tag_id = topic.id
-                  WHERE follow.user_id = #{userId} AND relation.article_id = candidate.id
+                  WHERE follow.user_id = #{readerId} AND relation.article_id = candidate.id
                     AND topic.dimension = 'topic' AND topic.status = 'ACTIVE'
               )
+            """ + EXCLUDE_NOT_INTERESTED + """
             ORDER BY candidate.discovery_published_at DESC, candidate.id DESC
             LIMIT #{limit}
             """)
-    List<ArticleDO> selectFollowedTopicCandidates(@Param("userId") int userId, @Param("since") LocalDateTime since,
+    List<ArticleDO> selectFollowedTopicCandidates(@Param("readerId") int readerId, @Param("since") LocalDateTime since,
                                                   @Param("now") LocalDateTime now, @Param("limit") int limit);
 
     @Select("""

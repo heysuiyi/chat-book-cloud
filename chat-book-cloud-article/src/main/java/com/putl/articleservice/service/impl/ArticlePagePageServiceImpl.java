@@ -439,11 +439,12 @@ public class ArticlePagePageServiceImpl extends BaseAbstractArticle implements A
 
     @Override
     public HomeRecommendationPage getSystemRecommendPage(Integer pageNo, Integer pageSize) {
-        List<ArticleDO> recentArticles = articleMapper.selectHomeRecommendationCandidates(HOME_RECOMMENDATION_CANDIDATE_LIMIT);
+        String userId = UserContext.getUserId();
+        Integer readerId = userId == null ? null : Integer.valueOf(userId);
+        List<ArticleDO> recentArticles = articleMapper.selectHomeRecommendationCandidates(readerId, HOME_RECOMMENDATION_CANDIDATE_LIMIT);
         long offset = (pageNo - 1L) * pageSize;
         LocalDateTime now = LocalDateTime.now();
         var candidates = new LinkedHashMap<Integer, HomeCandidate>();
-        String userId = UserContext.getUserId();
         if (userId != null && !recentArticles.isEmpty()) {
             addHomeCandidates(candidates, homeRecommendationFollowing.selectFollowedAuthors(userId, now), Source.FOLLOWED_AUTHOR);
             addHomeCandidates(candidates, homeRecommendationFollowing.selectFollowedTopics(userId, now), Source.FOLLOWED_TOPIC);

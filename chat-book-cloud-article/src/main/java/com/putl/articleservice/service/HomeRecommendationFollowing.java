@@ -1,9 +1,6 @@
 package com.putl.articleservice.service;
 
-import com.baomidou.mybatisplus.core.toolkit.Wrappers;
-import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.putl.articleservice.controller.vo.MatchedTopicVO;
-import com.putl.articleservice.enums.ArticleStatus;
 import com.putl.articleservice.mapper.ArticleMapper;
 import com.putl.articleservice.mapper.dto.FollowedTopicMatch;
 import com.putl.articleservice.mapper.entity.ArticleDO;
@@ -71,14 +68,9 @@ public class HomeRecommendationFollowing {
 
         List<ArticleDO> recent;
         try {
-            recent = articles.selectPage(new Page<ArticleDO>(1, FOLLOWED_ARTICLE_SCAN_LIMIT, false),
-                    Wrappers.<ArticleDO>lambdaQuery()
-                            .in(ArticleDO::getUserId, authorIds)
-                            .eq(ArticleDO::getStatus, ArticleStatus.PUBLISHED)
-                            .isNull(ArticleDO::getModerationId)
-                            .ge(ArticleDO::getCreateTime, now.minusDays(FOLLOWED_ARTICLE_LOOKBACK_DAYS))
-                            .orderByDesc(ArticleDO::getCreateTime, ArticleDO::getId)).getRecords();
-        } catch (DataAccessException error) {
+            recent = articles.selectFollowedAuthorCandidates(Integer.parseInt(userId), authorIds,
+                    now.minusDays(FOLLOWED_ARTICLE_LOOKBACK_DAYS), FOLLOWED_ARTICLE_SCAN_LIMIT);
+        } catch (DataAccessException | NumberFormatException error) {
             log.warn("Failed to load followed authors' recommendation candidates", error);
             return List.of();
         }

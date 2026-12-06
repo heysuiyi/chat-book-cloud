@@ -41,7 +41,8 @@ class ReaderTopicFollowMysqlTest {
                 """, Integer.class) == 0) {
             new ResourceDatabasePopulator(new ClassPathResource("db/create.sql")).execute(dataSource);
         }
-        var migration = new ResourceDatabasePopulator(new ClassPathResource("db/migrate-article-reader-topic-follow.sql"));
+        var migration = new ResourceDatabasePopulator(new ClassPathResource("db/migrate-article-reader-topic-follow.sql"),
+                new ClassPathResource("db/migrate-article-reader-not-interested.sql"));
         migration.execute(dataSource);
         migration.execute(dataSource);
         var configuration = new MybatisConfiguration();

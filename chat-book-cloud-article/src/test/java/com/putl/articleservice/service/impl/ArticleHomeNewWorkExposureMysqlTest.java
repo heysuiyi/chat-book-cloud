@@ -72,7 +72,7 @@ class ArticleHomeNewWorkExposureMysqlTest {
                 WHERE id = 2
                 """);
             db.update("UPDATE article SET first_published_at = create_time, update_time = CURRENT_TIMESTAMP WHERE id = 6");
-            var candidates = articles.selectHomeRecommendationCandidates(4);
+            var candidates = articles.selectHomeRecommendationCandidates(null, 4);
             assertThat(candidates).extracting(ArticleDO::getId).containsExactly(5, 3, 2, 1);
             assertThat(candidates.get(2).getFirstPublishedAt()).isAfter(candidates.get(2).getCreateTime());
             db.update("""

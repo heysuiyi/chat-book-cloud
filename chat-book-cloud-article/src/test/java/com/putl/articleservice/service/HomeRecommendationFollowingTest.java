@@ -1,19 +1,12 @@
 package com.putl.articleservice.service;
 
-import com.baomidou.mybatisplus.core.MybatisConfiguration;
-import com.baomidou.mybatisplus.core.conditions.Wrapper;
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
-import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.putl.articleservice.enums.ArticleStatus;
 import com.putl.articleservice.mapper.ArticleMapper;
 import com.putl.articleservice.mapper.entity.ArticleDO;
 import com.putl.userservice.api.UserClient;
 import com.putl.userservice.api.dto.FollowingPage;
 import fun.amireux.chat.book.framework.common.pojo.CommonResult;
 import fun.amireux.chat.book.framework.common.utils.InternalTokenUtil;
-import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataAccessResourceFailureException;
@@ -23,7 +16,6 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -43,25 +35,13 @@ class HomeRecommendationFollowingTest {
 
     @Test
     void recalls_other_public_articles_once_per_followed_author() throws Exception {
-        TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), "test"), ArticleDO.class);
         var relationPage = new ObjectMapper().readValue("""
                 {"items":[{"userId":10,"username":"first","following":true},
                           {"userId":20},{"userId":30},{"userId":40}],"nextCursor":100}
                 """, FollowingPage.class);
         when(users.getFollowingFirstPage("7", signature())).thenReturn(CommonResult.success(relationPage));
-        when(articles.selectPage(any(Page.class), any(Wrapper.class))).thenAnswer(call -> {
-            Page<ArticleDO> candidates = call.getArgument(0);
-            LambdaQueryWrapper<?> criteria = call.getArgument(1);
-            assertThat(candidates.getSize()).isEqualTo(30L);
-            assertThat(candidates.searchCount()).isFalse();
-            assertThat(criteria.getSqlSegment()).contains("user_id IN", "status =", "moderation_id IS NULL",
-                    "create_time >=", "create_time DESC", "id DESC");
-            assertThat(criteria.getParamNameValuePairs().values())
-                    .contains(10, 20, 30, 40, ArticleStatus.PUBLISHED, NOW.minusDays(14));
-            candidates.setRecords(List.of(article(101, 10), article(99, 10), article(95, 20),
-                    article(94, 30), article(93, 40)));
-            return candidates;
-        });
+        when(articles.selectFollowedAuthorCandidates(7, List.of(10, 20, 30, 40), NOW.minusDays(14), 30))
+                .thenReturn(List.of(article(101, 10), article(99, 10), article(95, 20), article(94, 30), article(93, 40)));
 
         assertThat(following.selectFollowedAuthors("7", NOW)).extracting(ArticleDO::getId)
                 .containsExactly(101, 95, 94);

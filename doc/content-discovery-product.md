@@ -149,3 +149,9 @@ Medium 公开说明会利用作品主题与读者兴趣匹配，并在作品统�
 读者可以针对一篇公开文章保存或撤销「不感兴趣」。这是一项个人推荐偏好，按读者与文章分别保存。下一轮将根据这项偏好过滤该读者的首页推荐，再提供对应的卡片操作。
 
 YouTube 分开处理作品「不感兴趣」和「不推荐频道」，并提供清除反馈的入口。TikTok 允许读者从单条内容表达不感兴趣。ChatBook 先支持可撤销的单篇反馈，保留以后增加作者或主题级偏好的空间。 [YouTube 管理推荐反馈](https://support.google.com/youtube/answer/6342839) · [TikTok 推荐信号](https://newsroom.tiktok.com/how-tik-tok-recommends-video-for-you?lang=en)
+
+## 第 23 轮 · 首页落实单篇推荐偏好
+
+登录读者标记「不感兴趣」后，该文章从下一次首页推荐请求的公共候选、关注作者候选和关注主题候选中排除。撤销后，作品恢复参选资格。过滤只作用于该读者的首页推荐，同一篇文章仍可被其他读者推荐。
+
+YouTube 将「不感兴趣」作为未来推荐的负反馈，Reddit 在候选生成后过滤用户已屏蔽的内容。ChatBook 先将明确的单篇偏好落实为候选资格，剩余文章继续参与原有排序与新作探索。 [YouTube 推荐信号](https://support.google.com/youtube/answer/16089387) · [Reddit 候选过滤](https://support.reddithelp.com/hc/en-us/articles/23511859482388-Reddit-s-Approach-to-Content-Recommendations)

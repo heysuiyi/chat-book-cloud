@@ -129,7 +129,7 @@ class ArticlePagePageServiceImplTest {
     @Test
     void systemRecommendationsInterleavePublicCategoriesBeforePaging() {
         stubRankedArticleMapping();
-        when(articleMapper.selectHomeRecommendationCandidates(150)).thenReturn(List.of(
+        when(articleMapper.selectHomeRecommendationCandidates(null, 150)).thenReturn(List.of(
                 recommendedArticle(5, 1), recommendedArticle(4, 1), recommendedArticle(3, 2),
                 recommendedArticle(2, null), recommendedArticle(1, 2)));
 
@@ -154,7 +154,7 @@ class ArticlePagePageServiceImplTest {
         var followedCandidate = recommendedArticle(42, 1);
         var topicCandidate = recommendedArticle(31, 2);
         var underexposedCandidate = ArticleDO.builder().id(23).createTime(recent).build();
-        when(articleMapper.selectHomeRecommendationCandidates(150)).thenReturn(List.of(
+        when(articleMapper.selectHomeRecommendationCandidates(7, 150)).thenReturn(List.of(
                 recommendedArticle(8, 1), followedCandidate, topicCandidate, underexposedCandidate));
         when(homeRecommendationFollowing.selectFollowedTopics(eq("7"), any()))
                 .thenReturn(List.of(followedCandidate, topicCandidate));
@@ -168,10 +168,15 @@ class ArticlePagePageServiceImplTest {
         try {
             var page = service.getSystemRecommendPage(1, 15);
             assertThat(page.list()).extracting(ArticleListVO::getId).containsExactly(42, 23, 31, 8);
+            assertThat(page.total()).isEqualTo(4);
             assertThat(page.sources()).hasSize(4).containsEntry(42, Source.FOLLOWED_AUTHOR)
                     .containsEntry(31, Source.FOLLOWED_TOPIC).containsEntry(23, Source.PUBLIC)
                     .containsEntry(8, Source.PUBLIC);
             assertThat(page.followedTopics()).hasSize(1).containsEntry(31, List.of(topic));
+            var secondPage = service.getSystemRecommendPage(2, 2);
+            assertThat(secondPage.total()).isEqualTo(page.total());
+            assertThat(secondPage.list()).extracting(ArticleListVO::getId).containsExactly(8, 23);
+            assertThat(secondPage.sources()).containsOnlyKeys(8, 23);
         } finally {
             UserContext.remove();
         }
@@ -181,7 +186,7 @@ class ArticlePagePageServiceImplTest {
     void fits_discovery_into_the_requested_page_without_changing_its_membership() {
         stubRankedArticleMapping();
         LocalDateTime recent = LocalDateTime.now().minusHours(2);
-        when(articleMapper.selectHomeRecommendationCandidates(150))
+        when(articleMapper.selectHomeRecommendationCandidates(null, 150))
                 .thenReturn(List.of(8, 7, 6, 5, 4, 3, 2, 1).stream()
                         .map(id -> ArticleDO.builder().id(id).category(1).status(ArticleStatus.PUBLISHED)
                                 .createTime(recent).build())
