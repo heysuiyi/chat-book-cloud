@@ -242,6 +242,10 @@
   white-space: nowrap;
 }
 
+.directory-selectable-row > td:not(:last-child) {
+  cursor: pointer;
+}
+
 .directory-table td > :is(code, .directory-muted) {
   display: block;
   margin-top: 2px;

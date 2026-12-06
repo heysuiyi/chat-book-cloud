@@ -27,7 +27,9 @@
           <tr
             v-for="{ channel, bindingCount, blocker } in rows"
             :key="channel.id"
+            :class="{ 'directory-selectable-row': !busy }"
             :data-selected="selected?.id === channel.id"
+            @click="selectChannel(channel.id)"
           >
             <td>
               <button
@@ -35,7 +37,6 @@
                 type="button"
                 :disabled="busy"
                 :aria-pressed="selected?.id === channel.id"
-                @click="selectedId = channel.id"
               >
                 {{ channel.name }}
               </button>
@@ -55,7 +56,7 @@
               <span v-if="blocker" class="directory-muted">{{ blocker }}</span>
             </td>
             <td>{{ bindingCount }}</td>
-            <td>
+            <td @click.stop>
               <div class="directory-inline directory-row-actions">
                 <button
                   class="directory-link"
@@ -651,6 +652,10 @@ watch([tab, () => selected.value?.id, () => selected.value?.connectionVersion], 
 
 function channelBindings(id?: number) {
   return props.directory.bindings.filter((binding) => binding.channelId === id);
+}
+
+function selectChannel(id: number) {
+  if (!props.busy) selectedId.value = id;
 }
 
 function enableBlocker(channel: Channel, bindings: Binding[]) {
