@@ -107,3 +107,9 @@ Google 的文章结构化数据将首次发布时间和最近修改时间分别�
 首页推荐按首次公开时间召回公共候选，并用同一时间判断作品是否处于七天新作窗口。旧草稿首次公开后可以进入候选，撤回重发沿用原首发时间。首曝耗时与首日零曝光也从首发开始计算。缺少首发记录的历史文章继续使用创建时间。
 
 YouTube 的发布接口将公开时间与上传时间区分开，Hype 在作品发布后的短期窗口提供发现机会。ChatBook 将时间口径用于首页公共候选和现有探索位，保留每页的位置和曝光门槛。 [YouTube Data API 修订记录](https://developers.google.com/youtube/data/revision_history) · [YouTube Hype](https://support.google.com/youtube/answer/15509925)
+
+## 第 16 轮 · 读者主动关注主题
+
+登录读者可以关注、取消关注和查看自己已关注的系统主题。关系按目录 ID 保存，主题改名后仍保留关注。被停用或改为其他维度的主题暂时从有效关注中隐藏，恢复为启用主题后重新出现。删除主题时同步删除对应关系。
+
+Medium 允许读者管理主动关注的主题、作者和出版物。Reddit 的首页同时使用用户订阅与其他推荐信号。ChatBook 将主题关注作为读者主动声明的兴趣，复用内容模型的主题目录 ID。先提供关系与接口，读者界面和首页匹配随后接入。 [Medium 推荐偏好](https://help.medium.com/hc/en-us/articles/224488047-Refine-recommendations) · [Reddit 推荐信号](https://support.reddithelp.com/hc/en-us/articles/23511859482388-Reddit-s-Approach-to-Content-Recommendations)

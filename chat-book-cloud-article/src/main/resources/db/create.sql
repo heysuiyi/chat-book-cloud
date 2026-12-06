@@ -127,6 +127,16 @@ create table system_tag
     key idx_system_tag_dimension_status (dimension, status)
 ) comment '系统标签表' row_format = DYNAMIC;
 
+CREATE TABLE IF NOT EXISTS article_reader_topic_follow
+(
+    user_id       INT      NOT NULL,
+    system_tag_id INT      NOT NULL,
+    create_time   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (user_id, system_tag_id),
+    KEY idx_reader_topic_follow_tag (system_tag_id),
+    CONSTRAINT fk_reader_topic_follow_tag FOREIGN KEY (system_tag_id) REFERENCES system_tag(id) ON DELETE CASCADE
+) COMMENT '读者主动关注的系统主题';
+
 create table article_system_tag_rel
 (
     id             int auto_increment primary key,
