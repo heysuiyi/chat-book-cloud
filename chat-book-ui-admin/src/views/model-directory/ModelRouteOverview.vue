@@ -1,65 +1,81 @@
 <template>
-  <section class="directory-section route-overview" aria-labelledby="route-heading">
-    <header class="directory-bar route-heading">
-      <h4 id="route-heading">{{ provider.displayName }} 路由</h4>
-      <div class="directory-inline" aria-label="路由统计">
-        <span class="directory-badge" :data-tone="provider.enabled ? 'success' : 'neutral'">
-          {{ provider.enabled ? "厂商已启用" : "厂商已下架" }}
-        </span>
-        <span class="directory-muted">{{ availableCount }} / {{ rows.length }} 个模型配置可用</span>
-      </div>
+  <section class="route-overview" aria-labelledby="route-heading">
+    <header class="route-heading directory-inline">
+      <h2 id="route-heading">{{ provider.displayName }} 路由</h2>
+      <span class="directory-badge" :data-tone="provider.enabled ? 'success' : 'neutral'">
+        {{ provider.enabled ? "厂商已启用" : "厂商已下架" }}
+      </span>
     </header>
 
-    <div v-if="unassignedTasks.length" class="directory-feedback directory-bar" data-tone="warning">
+    <dl class="route-metrics">
+      <div>
+        <dt>可用模型</dt>
+        <dd>
+          {{ availableCount }} <small>/ {{ rows.length }}</small>
+        </dd>
+      </div>
+      <div>
+        <dt>已设置默认模型的任务</dt>
+        <dd>
+          {{ tasks.length - unassignedTasks.length }} <small>/ {{ tasks.length }}</small>
+        </dd>
+      </div>
+      <div>
+        <dt>渠道</dt>
+        <dd>{{ channelSummary.length }}</dd>
+      </div>
+    </dl>
+
+    <div
+      v-if="unassignedTasks.length"
+      class="directory-feedback directory-inline route-warning"
+      data-tone="warning"
+    >
       <p>未设置有效默认模型 · {{ unassignedTasks.map((task) => task.label).join("、") }}</p>
       <button class="directory-link" type="button" :disabled="busy" @click="emit('open-defaults')">
         设置任务默认项
       </button>
     </div>
 
-    <div class="route-layout" :class="{ 'has-channel-summary': channelSummary.length }">
-      <div v-if="rows.length" class="directory-section">
-        <div class="route-columns route-grid" aria-hidden="true">
-          <span>默认任务</span>
-          <span>对外模型</span>
-          <span>渠道与上游模型</span>
-        </div>
-        <ul class="route-rows" aria-label="任务、模型与渠道关系">
-          <li v-for="row in rows" :key="row.model.id" class="route-row route-grid">
-            <div class="route-tasks" :class="{ 'has-tasks': row.tasks.length }">
-              <span class="route-mobile-label" aria-hidden="true">默认任务</span>
-              <span
-                v-for="task in row.tasks"
-                :key="task.id"
-                class="directory-badge"
-                data-tone="accent"
-              >
+    <div v-if="rows.length" class="route-matrix">
+      <div class="route-columns route-grid" aria-hidden="true">
+        <span>对外模型</span>
+        <span>默认任务</span>
+        <span>渠道与上游模型</span>
+      </div>
+      <ul class="route-rows" role="list" aria-label="模型路由">
+        <li v-for="row in rows" :key="row.model.id" class="route-row route-grid">
+          <div class="route-model">
+            <button
+              class="directory-link"
+              type="button"
+              :disabled="busy"
+              @click="emit('open-model', row.model.id)"
+            >
+              {{ row.model.displayName }}
+            </button>
+            <code v-if="row.model.displayName !== row.model.modelKey">{{ row.model.modelKey }}</code>
+            <span class="directory-badge" :data-tone="row.tone">{{ row.label }}</span>
+          </div>
+          <div class="route-group" role="group" aria-label="默认任务">
+            <span class="route-mobile-label" aria-hidden="true">默认任务</span>
+            <div class="directory-inline">
+              <span v-for="task in row.tasks" :key="task.id" class="directory-badge" data-tone="accent">
                 {{ task.label }}
               </span>
               <span v-if="!row.tasks.length" class="directory-muted">无默认任务</span>
             </div>
-            <div class="route-node route-model" :data-available="row.available">
-              <button
-                class="directory-link"
-                type="button"
-                :disabled="busy"
-                @click="emit('open-model', row.model.id)"
-              >
-                {{ row.model.displayName }}
-              </button>
-              <code v-if="row.model.displayName !== row.model.modelKey">{{
-                row.model.modelKey
-              }}</code>
-              <span class="directory-badge" :data-tone="row.tone">{{ row.label }}</span>
-            </div>
-            <ul class="route-channels" aria-label="渠道">
+          </div>
+          <div class="route-group">
+            <span class="route-mobile-label" aria-hidden="true">渠道与上游模型</span>
+            <ul class="route-channels" role="list" aria-label="渠道与上游模型">
               <li
                 v-for="route in row.routes"
                 :key="route.channel.id"
-                class="route-node route-channel"
+                class="route-channel"
                 :data-preferred="route.preferred"
               >
-                <div class="route-channel-name">
+                <div class="route-channel-name directory-inline">
                   <button
                     class="directory-link"
                     type="button"
@@ -68,49 +84,49 @@
                   >
                     {{ route.channel.name }}
                   </button>
-                  <span class="directory-muted">{{
-                    route.preferred ? "首选渠道" : "其他绑定"
-                  }}</span>
+                  <span class="directory-muted">{{ route.preferred ? "首选" : "其他绑定" }}</span>
                 </div>
-                <code v-if="route.binding">{{ route.binding.upstreamModelId }}</code>
+                <code v-if="route.binding" class="route-upstream">{{
+                  route.binding.upstreamModelId
+                }}</code>
                 <span class="directory-badge" :data-tone="route.tone">{{ route.label }}</span>
               </li>
-              <li v-if="!row.hasPreferred" class="route-node route-placeholder directory-muted">
+              <li v-if="!row.hasPreferred" class="route-channel directory-muted">
                 {{ row.model.preferredChannelId == null ? "未设置首选渠道" : "首选渠道缺失" }}
               </li>
             </ul>
-          </li>
-        </ul>
-      </div>
-      <p v-else class="directory-empty">当前厂商暂无模型。可在「模型」中新增。</p>
-
-      <section
-        v-if="channelSummary.length"
-        class="route-channel-summary"
-        aria-label="当前厂商的渠道概况"
-      >
-        <h5>渠道概况</h5>
-        <ul>
-          <li v-for="{ channel, modelCount } in channelSummary" :key="channel.id">
-            <button
-              class="directory-link"
-              type="button"
-              :disabled="busy"
-              @click="emit('open-channel', channel.id)"
-            >
-              {{ channel.name }}
-            </button>
-            <span class="directory-muted">{{ modelCount }} 个模型绑定</span>
-            <span
-              class="directory-badge"
-              :data-tone="!channel.enabled ? 'neutral' : channel.configured ? 'success' : 'warning'"
-            >
-              {{ !channel.enabled ? "已停用" : channel.configured ? "已配置凭证" : "缺少凭证" }}
-            </span>
-          </li>
-        </ul>
-      </section>
+          </div>
+        </li>
+      </ul>
     </div>
+    <p v-else class="directory-empty">当前厂商暂无模型。可在「模型」中新增。</p>
+
+    <section
+      v-if="channelSummary.length"
+      class="route-channel-summary"
+      aria-labelledby="route-channels-heading"
+    >
+      <h3 id="route-channels-heading">渠道概况</h3>
+      <ul role="list">
+        <li v-for="{ channel, modelCount } in channelSummary" :key="channel.id">
+          <button
+            class="directory-link"
+            type="button"
+            :disabled="busy"
+            @click="emit('open-channel', channel.id)"
+          >
+            {{ channel.name }}
+          </button>
+          <span class="directory-muted">{{ modelCount }} 个模型绑定</span>
+          <span
+            class="directory-badge"
+            :data-tone="!channel.enabled ? 'neutral' : channel.configured ? 'success' : 'warning'"
+          >
+            {{ !channel.enabled ? "已停用" : channel.configured ? "已配置凭证" : "缺少凭证" }}
+          </span>
+        </li>
+      </ul>
+    </section>
   </section>
 </template>
 

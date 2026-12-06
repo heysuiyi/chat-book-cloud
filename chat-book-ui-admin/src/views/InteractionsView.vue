@@ -1,11 +1,14 @@
 <template>
-  <section class="page-shell">
+  <section class="page-shell moderation-page">
     <section class="panel">
       <nav class="workspace-statuses" aria-label="按评论状态查看">
         <RouterLink
           v-for="option in statusOptions"
           :key="option.label"
-          :to="{ path: '/interactions', query: { ...route.query, page: undefined, status: option.status } }"
+          :to="{
+            path: '/interactions',
+            query: { ...route.query, page: undefined, status: option.status },
+          }"
           :aria-current="(route.query.status ?? undefined) === option.status ? 'true' : undefined"
         >
           {{ option.label }}
@@ -13,21 +16,24 @@
         </RouterLink>
       </nav>
 
-      <form class="workspace-filters" @submit.prevent="applyFilters">
-        <div class="toolbar-grid">
-          <label class="field">
-            <span>关键词</span>
-            <input v-model="filter.keyword" placeholder="搜索评论内容" />
-          </label>
-          <label class="field">
-            <span>文章 ID</span>
-            <input v-model="filter.articleIdInput" placeholder="输入文章 ID" type="number" min="1" />
-          </label>
-          <label class="field">
-            <span>用户 ID</span>
-            <input v-model="filter.userIdInput" placeholder="输入用户 ID" type="number" min="1" />
-          </label>
-        </div>
+      <form
+        class="moderation-filters"
+        role="search"
+        aria-label="筛选评论"
+        @submit.prevent="applyFilters"
+      >
+        <label class="field">
+          <span>关键词</span>
+          <input v-model="filter.keyword" placeholder="搜索评论内容" />
+        </label>
+        <label class="field">
+          <span>文章 ID</span>
+          <input v-model="filter.articleIdInput" placeholder="输入文章 ID" type="number" min="1" />
+        </label>
+        <label class="field">
+          <span>用户 ID</span>
+          <input v-model="filter.userIdInput" placeholder="输入用户 ID" type="number" min="1" />
+        </label>
         <div class="inline-actions">
           <button class="panel-action-button primary" type="submit">搜索</button>
           <button class="panel-action-button" type="button" @click="resetFilters">清空筛选</button>
@@ -39,9 +45,9 @@
     <p v-if="reviewPage && errorMessage" class="form-message error" role="alert">{{ errorMessage }}</p>
 
     <section v-if="reviewPage" class="panel" aria-labelledby="comment-results">
-      <div class="panel-header">
-        <h2 id="comment-results">评论</h2>
-        <span class="meta-line">{{ reviewPage.total }} 条</span>
+      <div class="moderation-results">
+        <h2 id="comment-results">评论列表</h2>
+        <span class="meta-line" role="status">共 {{ reviewPage.total }} 条</span>
       </div>
 
       <RequestStatePanel
@@ -50,49 +56,87 @@
         description="可以清空筛选，或试试其他关键词。"
       />
 
-      <div v-else>
-        <article v-for="review in reviewPage.list" :key="review.id" class="comment-entry">
-          <header>
-            <div>
-              <strong>{{ review.username || "未知用户" }}</strong>
-              <p class="meta-line">UID {{ review.userId }} · {{ review.createTime }}</p>
+      <ul v-else class="moderation-list" role="list">
+        <li v-for="review in reviewPage.list" :key="review.id">
+          <article class="moderation-entry" :aria-label="`评论 #${review.id}`">
+            <div class="moderation-copy">
+              <p class="moderation-text">{{ review.content }}</p>
+              <div class="moderation-byline">
+                <strong>{{ review.username || "未知用户" }}</strong>
+                <span>UID {{ review.userId }}</span>
+                <span>{{ review.createTime }}</span>
+              </div>
+              <div class="moderation-byline">
+                <RouterLink
+                  class="inline-link"
+                  :to="{ path: '/interactions', query: { articleId: review.articleId } }"
+                  >文章 #{{ review.articleId }} 的评论</RouterLink
+                >
+                <span>评论 #{{ review.id }}</span>
+                <span v-if="review.parentId">回复 #{{ review.parentId }}</span>
+              </div>
             </div>
-            <span :class="['pill', review.status === 0 ? 'pill-safe' : review.status === 1 ? 'pill-danger' : 'pill-warn']">
-              {{ reviewStatusMap[review.status] ?? "未知" }}
-            </span>
-          </header>
-
-          <p class="comment-text">{{ review.content }}</p>
-
-          <footer>
-            <div class="inline-actions meta-line">
-              <span>评论 #{{ review.id }}</span>
-              <span v-if="review.parentId">回复 #{{ review.parentId }}</span>
-              <RouterLink
-                class="inline-link"
-                :to="{ path: '/interactions', query: { articleId: review.articleId } }"
-              >文章 #{{ review.articleId }} 的评论</RouterLink>
+            <div class="moderation-controls">
+              <span
+                :class="[
+                  'pill',
+                  review.status === 0 ? 'pill-safe' : review.status === 1 ? 'pill-danger' : 'pill-warn',
+                ]"
+              >
+                {{ reviewStatusMap[review.status] ?? "未知" }}
+              </span>
+              <div v-if="review.status !== 1" class="inline-actions">
+                <button
+                  v-if="review.status === 0"
+                  class="table-action-button"
+                  :disabled="submitting"
+                  :aria-label="`屏蔽评论 #${review.id}`"
+                  type="button"
+                  @click="handleHide(review.id)"
+                >
+                  屏蔽
+                </button>
+                <button
+                  v-if="review.status === 2"
+                  class="table-action-button primary"
+                  :disabled="submitting"
+                  :aria-label="`恢复评论 #${review.id}`"
+                  type="button"
+                  @click="handleRestore(review.id)"
+                >
+                  恢复
+                </button>
+                <button
+                  class="table-action-button danger"
+                  :disabled="submitting"
+                  :aria-label="`删除评论 #${review.id}`"
+                  type="button"
+                  @click="handleDelete(review.id)"
+                >
+                  删除
+                </button>
+              </div>
             </div>
-
-            <div class="inline-actions">
-              <button v-if="review.status === 0" class="table-action-button" :disabled="submitting" type="button" @click="handleHide(review.id)">屏蔽</button>
-              <button v-if="review.status === 2" class="table-action-button primary" :disabled="submitting" type="button" @click="handleRestore(review.id)">恢复</button>
-              <button v-if="review.status !== 1" class="table-action-button danger" :disabled="submitting" type="button" @click="handleDelete(review.id)">删除</button>
-            </div>
-          </footer>
-        </article>
-      </div>
+          </article>
+        </li>
+      </ul>
 
       <PaginationControls
-        label="互动记录分页"
+        v-if="reviewPage.totalPages > 1"
+        label="评论列表分页"
         :page="reviewPage.pageNo"
         :total="reviewPage.total"
         :total-pages="reviewPage.totalPages"
         @change="handlePageChange"
       />
     </section>
-    <RequestStatePanel v-else-if="errorMessage" state="error" title="评论列表加载失败"
-      :description="errorMessage" @retry="loadReviews" />
+    <RequestStatePanel
+      v-else-if="errorMessage"
+      state="error"
+      title="评论列表加载失败"
+      :description="errorMessage"
+      @retry="loadReviews"
+    />
     <RequestStatePanel v-else state="loading" title="正在读取评论…" />
   </section>
 </template>
@@ -284,3 +328,91 @@ watch(
   { immediate: true }
 );
 </script>
+
+<style scoped>
+.moderation-page {
+  width: min(100%, 76rem);
+  margin-inline: auto;
+}
+
+.moderation-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: end;
+  gap: 12px;
+}
+
+.moderation-results,
+.moderation-byline,
+.moderation-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+
+.moderation-results {
+  justify-content: space-between;
+}
+
+.moderation-list {
+  display: grid;
+  gap: 8px;
+}
+
+.moderation-entry {
+  display: grid;
+  gap: 12px;
+  padding: clamp(12px, 2vw, 18px);
+  border-radius: var(--cb-radius-base);
+  background: var(--cb-workspace-table-stripe);
+}
+
+.moderation-entry:focus-within {
+  background: var(--cb-workspace-table-hover);
+}
+
+.moderation-copy {
+  display: grid;
+  min-width: 0;
+  gap: 5px;
+}
+
+.moderation-text {
+  margin-bottom: 4px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.moderation-byline {
+  color: var(--cb-text-secondary);
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+}
+
+.moderation-byline strong {
+  color: var(--cb-text-primary);
+}
+
+@media (width >= 700px) {
+  .moderation-filters {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .moderation-entry {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+  }
+
+  .moderation-controls {
+    justify-content: flex-end;
+  }
+}
+
+@media (width >= 1100px) {
+  .moderation-filters {
+    grid-template-columns: minmax(0, 1.5fr) repeat(2, minmax(0, 1fr)) auto;
+  }
+}
+</style>

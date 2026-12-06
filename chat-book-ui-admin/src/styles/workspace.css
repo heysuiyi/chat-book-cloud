@@ -399,6 +399,7 @@
 
 .review-preview {
   scroll-margin-block-start: 12px;
+  overflow-wrap: anywhere;
 }
 
 @media (width > 830px) {
@@ -497,10 +498,6 @@
   accent-color: var(--cb-primary);
 }
 
-.review-preview {
-  overflow-wrap: anywhere;
-}
-
 .review-preview-heading,
 .review-preview-body,
 .review-context {
@@ -515,8 +512,7 @@
   border-top: 1px solid var(--cb-border-subtle);
 }
 
-.review-preview-body > p,
-.comment-text {
+.review-preview-body > p {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   line-height: 1.75;
@@ -674,28 +670,6 @@
 .workspace-statuses a[aria-current="true"] {
   color: var(--cb-nav-active-text);
   background: var(--cb-nav-active-bg);
-}
-
-.comment-entry {
-  display: grid;
-  gap: 10px;
-  border-top: 1px solid var(--cb-border-subtle);
-  padding-block: 14px;
-}
-
-.comment-entry header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.comment-entry footer {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
 }
 
 .login-workspace {
