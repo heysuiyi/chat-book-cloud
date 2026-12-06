@@ -12,6 +12,7 @@ import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Select;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
 /**
@@ -29,6 +30,24 @@ public interface ArticleMapper extends BaseMapper<ArticleDO> {
             LIMIT #{limit}
             """)
     List<ArticleDO> selectHomeRecommendationCandidates(@Param("limit") int limit);
+
+    @Select("""
+            SELECT candidate.* FROM article candidate
+            WHERE candidate.status = 2 AND candidate.moderation_id IS NULL
+              AND candidate.discovery_published_at BETWEEN #{since} AND #{now}
+              AND EXISTS (
+                  SELECT 1
+                  FROM article_reader_topic_follow follow
+                  JOIN system_tag topic ON topic.id = follow.system_tag_id
+                  JOIN article_system_tag_rel relation ON relation.system_tag_id = topic.id
+                  WHERE follow.user_id = #{userId} AND relation.article_id = candidate.id
+                    AND topic.dimension = 'topic' AND topic.status = 'ACTIVE'
+              )
+            ORDER BY candidate.discovery_published_at DESC, candidate.id DESC
+            LIMIT #{limit}
+            """)
+    List<ArticleDO> selectFollowedTopicCandidates(@Param("userId") int userId, @Param("since") LocalDateTime since,
+                                                  @Param("now") LocalDateTime now, @Param("limit") int limit);
 
     @Select("""
             SELECT p.result_status FROM article_publication_approval p

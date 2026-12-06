@@ -5,7 +5,9 @@ import com.baomidou.mybatisplus.extension.spring.MybatisSqlSessionFactoryBean;
 import com.putl.articleservice.controller.vo.FollowedTopicVO;
 import com.putl.articleservice.controller.vo.ReaderTopicOptionVO;
 import com.putl.articleservice.exception.BusinessException;
+import com.putl.articleservice.mapper.ArticleMapper;
 import com.putl.articleservice.mapper.ReaderTopicFollowMapper;
+import com.putl.articleservice.mapper.entity.ArticleDO;
 import com.putl.articleservice.service.ReaderTopicFollowService;
 import org.apache.ibatis.session.LocalCacheScope;
 import org.junit.jupiter.api.Test;
@@ -44,11 +46,13 @@ class ReaderTopicFollowMysqlTest {
         // Separate requests would not share a session cache across these JDBC catalog updates.
         configuration.setLocalCacheScope(LocalCacheScope.STATEMENT);
         configuration.addMapper(ReaderTopicFollowMapper.class);
+        configuration.addMapper(ArticleMapper.class);
         var factory = new MybatisSqlSessionFactoryBean();
         factory.setDataSource(dataSource);
         factory.setConfiguration(configuration);
-        var mapper = new SqlSessionTemplate(factory.getObject()).getMapper(ReaderTopicFollowMapper.class);
-        var follows = new ReaderTopicFollowService(mapper);
+        var sqlSession = new SqlSessionTemplate(factory.getObject());
+        var follows = new ReaderTopicFollowService(sqlSession.getMapper(ReaderTopicFollowMapper.class));
+        var articles = sqlSession.getMapper(ArticleMapper.class);
 
         var transactions = new TransactionTemplate(new DataSourceTransactionManager(dataSource));
         transactions.executeWithoutResult(status -> {
@@ -78,9 +82,11 @@ class ReaderTopicFollowMysqlTest {
             assertThat(follows.listTopicOptions(33)).filteredOn(topic -> topic.id() >= 8001)
                     .containsExactly(new ReaderTopicOptionVO(8001, "Example topic", "", false));
 
+            verifyTopicRecall(db, follows, articles);
+
             db.update("UPDATE system_tag SET status = 'DISABLED' WHERE id = 8001");
             assertThat(follows.listFollowedTopics(31)).isEmpty();
-            assertThat(follows.listTopicOptions(31)).noneMatch(topic -> topic.id() >= 8001);
+            assertThat(follows.listTopicOptions(31)).noneMatch(topic -> topic.id() == 8001);
             follows.unfollowTopic(31, 8001);
             follows.unfollowTopic(31, 8001);
             db.update("UPDATE system_tag SET status = 'ACTIVE', name = 'Renamed topic' WHERE id = 8001");
@@ -94,5 +100,50 @@ class ReaderTopicFollowMysqlTest {
             assertThat(db.queryForObject("SELECT COUNT(*) FROM article_reader_topic_follow WHERE system_tag_id = 8001",
                     Integer.class)).isZero();
         });
+    }
+
+    private void verifyTopicRecall(JdbcTemplate db, ReaderTopicFollowService follows, ArticleMapper articles) {
+        db.update("INSERT INTO article (id, user_id, status) VALUES (8110, 9, 2)");
+        assertThat(db.queryForObject("""
+                SELECT COUNT(*) FROM article WHERE id = 8110 AND discovery_published_at = create_time
+                """, Integer.class)).isEqualTo(1);
+        db.update("""
+                INSERT INTO system_tag (id, name, code, dimension) VALUES
+                    (8004, 'Example topic', 'TEST_SAME_NAME', 'topic'),
+                    (8005, 'Another topic', 'TEST_ANOTHER_TOPIC', 'topic')
+                """);
+        db.update("""
+                INSERT INTO article (id, user_id, status, moderation_id, create_time, first_published_at) VALUES
+                    (8101, 9, 2, NULL, '2026-03-01', '2026-12-06 12:00:00'),
+                    (8102, 9, 2, NULL, '2026-12-05', NULL),
+                    (8103, 9, 2, NULL, '2026-12-04', NULL),
+                    (8104, 9, 2, NULL, '2026-12-03', NULL),
+                    (8105, 9, 2, NULL, '2026-12-06 13:00:00', NULL),
+                    (8106, 9, 2, 1,    '2026-12-06 13:00:00', NULL),
+                    (8107, 9, 0, NULL, '2026-12-06 13:00:00', NULL),
+                    (8108, 9, 2, NULL, '2026-11-01', NULL),
+                    (8109, 9, 2, NULL, '2026-12-07', NULL)
+                """);
+        db.update("""
+                INSERT INTO article_system_tag_rel (article_id, system_tag_id) VALUES
+                    (8101, 8001), (8101, 8005), (8102, 8001), (8103, 8001), (8104, 8005),
+                    (8105, 8004), (8106, 8001), (8107, 8001), (8108, 8001), (8109, 8001)
+                """);
+        var now = LocalDateTime.parse("2026-12-06T16:00:00");
+        var since = now.minusDays(14);
+        follows.followTopic(41, 8001);
+        follows.followTopic(41, 8005);
+
+        assertThat(articles.selectFollowedTopicCandidates(41, since, now, 3)).extracting(ArticleDO::getId)
+                .containsExactly(8101, 8102, 8103);
+        assertThat(articles.selectFollowedTopicCandidates(42, since, now, 3)).isEmpty();
+
+        follows.unfollowTopic(41, 8001);
+        assertThat(articles.selectFollowedTopicCandidates(41, since, now, 3)).extracting(ArticleDO::getId)
+                .containsExactly(8101, 8104);
+        db.update("UPDATE system_tag SET status = 'DISABLED' WHERE id = 8005");
+        assertThat(articles.selectFollowedTopicCandidates(41, since, now, 3)).isEmpty();
+        db.update("UPDATE system_tag SET status = 'ACTIVE', dimension = 'reader_task' WHERE id = 8005");
+        assertThat(articles.selectFollowedTopicCandidates(41, since, now, 3)).isEmpty();
     }
 }

@@ -18,7 +18,10 @@ create table article
     status        tinyint      default 0                 not null comment '文章状态 0-草稿、1待审核、2已发布、3作者撤回、-1删除',
     create_time   datetime     default CURRENT_TIMESTAMP not null comment '创建时间',
     first_published_at datetime null comment '首次公开时间',
-    discovery_published_at datetime GENERATED ALWAYS AS (COALESCE(first_published_at, create_time)) VIRTUAL,
+    discovery_published_at datetime GENERATED ALWAYS AS (
+        CASE WHEN YEAR(COALESCE(first_published_at, create_time)) > 0
+             THEN COALESCE(first_published_at, create_time) END
+    ) VIRTUAL,
     update_time   datetime     default CURRENT_TIMESTAMP not null comment '最后更新时间',
     unique key uk_article_workspace_draft (workspace_draft_id),
     key idx_article_status_time (status, create_time, id),

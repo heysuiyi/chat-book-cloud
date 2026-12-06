@@ -444,6 +444,8 @@ public class ArticlePagePageServiceImpl extends BaseAbstractArticle implements A
         List<ArticleDO> ranked = interleaveCategories(recentArticles);
         String userId = UserContext.getUserId();
         if (userId != null && !ranked.isEmpty()) {
+            ranked = homeRecommendationFollowing.includeFollowedTopics(
+                    ranked, userId, HOME_RECOMMENDATION_CANDIDATE_LIMIT, now);
             ranked = homeRecommendationFollowing.includeFollowedAuthors(
                     ranked, userId, HOME_RECOMMENDATION_CANDIDATE_LIMIT, now);
         }

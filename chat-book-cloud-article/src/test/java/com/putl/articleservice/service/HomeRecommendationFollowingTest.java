@@ -16,6 +16,7 @@ import fun.amireux.chat.book.framework.common.utils.InternalTokenUtil;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.LocalDateTime;
@@ -70,6 +71,7 @@ class HomeRecommendationFollowingTest {
     @Test
     void skips_relationships_for_guests() {
         var baseline = List.of(article(120, 50));
+        assertThat(following.includeFollowedTopics(baseline, null, 150, NOW)).isSameAs(baseline);
         assertThat(following.includeFollowedAuthors(baseline, null, 150, NOW)).isSameAs(baseline);
         verifyNoInteractions(users, articles);
     }
@@ -82,6 +84,28 @@ class HomeRecommendationFollowingTest {
         assertThat(following.includeFollowedAuthors(baseline, "7", 150, NOW)).isSameAs(baseline);
         assertThat(following.includeFollowedAuthors(baseline, "7", 150, NOW)).isSameAs(baseline);
         verifyNoInteractions(articles);
+    }
+
+    @Test
+    void includes_recent_followed_topics_once_and_preserves_the_candidate_limit() {
+        var baseline = List.of(article(120, 50), article(101, 10), article(118, 60));
+        when(articles.selectFollowedTopicCandidates(7, NOW.minusDays(14), NOW, 3))
+                .thenReturn(List.of(article(101, 10), article(95, 20), article(94, 30)));
+
+        assertThat(following.includeFollowedTopics(baseline, "7", 4, NOW)).extracting(ArticleDO::getId)
+                .containsExactly(101, 95, 94, 120);
+        verifyNoInteractions(users);
+    }
+
+    @Test
+    void keeps_public_candidates_when_topic_storage_is_unavailable_or_matches_are_empty() {
+        var baseline = List.of(article(120, 50));
+        when(articles.selectFollowedTopicCandidates(7, NOW.minusDays(14), NOW, 3))
+                .thenThrow(new DataAccessResourceFailureException("unavailable"))
+                .thenReturn(List.of());
+
+        assertThat(following.includeFollowedTopics(baseline, "7", 150, NOW)).isSameAs(baseline);
+        assertThat(following.includeFollowedTopics(baseline, "7", 150, NOW)).isSameAs(baseline);
     }
 
     private String signature() {

@@ -27,12 +27,32 @@ public class HomeRecommendationFollowing {
 
     private static final int FOLLOWED_ARTICLE_SCAN_LIMIT = 30;
     private static final int FOLLOWED_AUTHOR_SLOTS = 3;
+    private static final int FOLLOWED_TOPIC_SLOTS = 3;
     private static final int FOLLOWED_ARTICLE_LOOKBACK_DAYS = 14;
 
     private final UserClient users;
     private final ArticleMapper articles;
     @Value("${authentication.internal-secret:chat-book-cloud-internal-secret-key-2026}")
     private String internalSecret;
+
+    public List<ArticleDO> includeFollowedTopics(List<ArticleDO> baseline, String userId, int candidateLimit,
+                                                 LocalDateTime now) {
+        if (userId == null) return baseline;
+
+        List<ArticleDO> recent;
+        try {
+            recent = articles.selectFollowedTopicCandidates(Integer.parseInt(userId),
+                    now.minusDays(FOLLOWED_ARTICLE_LOOKBACK_DAYS), now, FOLLOWED_TOPIC_SLOTS);
+        } catch (DataAccessException | NumberFormatException error) {
+            log.warn("Failed to load followed topic recommendation candidates", error);
+            return baseline;
+        }
+        if (recent.isEmpty()) return baseline;
+
+        var candidates = new LinkedHashMap<Integer, ArticleDO>();
+        recent.forEach(article -> candidates.put(article.getId(), article));
+        return appendBaseline(candidates, baseline, candidateLimit);
+    }
 
     public List<ArticleDO> includeFollowedAuthors(List<ArticleDO> baseline, String userId, int candidateLimit,
                                                   LocalDateTime now) {
@@ -63,6 +83,11 @@ public class HomeRecommendationFollowing {
                 if (candidates.size() == FOLLOWED_AUTHOR_SLOTS) break;
             }
         }
+        return appendBaseline(candidates, baseline, candidateLimit);
+    }
+
+    private List<ArticleDO> appendBaseline(LinkedHashMap<Integer, ArticleDO> candidates, List<ArticleDO> baseline,
+                                           int candidateLimit) {
         baseline.forEach(article -> candidates.putIfAbsent(article.getId(), article));
         return candidates.values().stream().limit(candidateLimit).toList();
     }

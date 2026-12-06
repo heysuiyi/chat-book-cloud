@@ -119,3 +119,9 @@ Medium 允许读者管理主动关注的主题、作者和出版物。Reddit 的
 登录读者可从个人主页打开「主题关注」，在一张列表中查看启用的主题、主题说明和自己的关注状态。每个主题都能直接关注或取消关注，刷新后按服务端保存的状态显示。
 
 Medium 将发现可关注主题与管理已有关注放在同一入口，Reddit 允许读者从社区页面主动加入和退出。ChatBook 的主题目录由平台统一管理，当前在个人主页提供集中入口，便于读者随时调整选择。后续首页推荐可使用同一个主题目录 ID 匹配作品。 [Medium 推荐偏好](https://help.medium.com/hc/en-us/articles/224488047-Refine-recommendations) · [Reddit 加入和退出社区](https://support.reddithelp.com/hc/en-us/articles/28621027395220-How-to-join-or-leave-a-community)
+
+## 第 18 轮 · 首页使用已关注主题
+
+登录读者打开首页「推荐」时，平台按已关注的系统主题补入最多三篇近期公开文章。匹配使用作品绑定的主题目录 ID。相同文章只出现一次，作者关注候选仍优先，公共内容和新作探索继续参与。取消关注后，下一次请求即停止使用该主题带来的优先权。作品仍可能通过公共候选、其他关注主题或作者关注出现。
+
+Medium 把主动关注的主题与作者用作首页推荐信号，Reddit 将订阅内容与其他候选混合并维持多样性。ChatBook 先以少量主题候选验证主动兴趣信号，再按候选来源观察读者是否真正看到、点击或读完。 [Medium 推荐偏好](https://help.medium.com/hc/en-us/articles/224488047-Refine-recommendations) · [Reddit 候选生成和多样性](https://support.reddithelp.com/hc/en-us/articles/23511859482388-Reddit-s-Approach-to-Content-Recommendations)

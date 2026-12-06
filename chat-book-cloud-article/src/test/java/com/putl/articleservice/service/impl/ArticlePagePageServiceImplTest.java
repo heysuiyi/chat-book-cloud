@@ -144,20 +144,24 @@ class ArticlePagePageServiceImplTest {
     }
 
     @Test
-    void mixes_followed_candidates_before_allocating_the_discovery_position() {
+    void places_author_and_topic_candidates_before_allocating_the_discovery_position() {
         stubRankedArticleMapping();
         LocalDateTime recent = LocalDateTime.now().minusHours(2);
         var baseline = List.of(recommendedArticle(8, 1));
         var followedCandidate = recommendedArticle(42, 1);
+        var topicCandidate = recommendedArticle(31, 2);
         var underexposedCandidate = ArticleDO.builder().id(23).createTime(recent).build();
         when(articleMapper.selectHomeRecommendationCandidates(150)).thenReturn(baseline);
-        when(homeRecommendationFollowing.includeFollowedAuthors(eq(baseline), eq("7"), eq(150), any()))
-                .thenReturn(List.of(followedCandidate, baseline.get(0), underexposedCandidate));
+        var publicAndTopic = List.of(topicCandidate, underexposedCandidate, baseline.get(0));
+        when(homeRecommendationFollowing.includeFollowedTopics(eq(baseline), eq("7"), eq(150), any()))
+                .thenReturn(publicAndTopic);
+        when(homeRecommendationFollowing.includeFollowedAuthors(eq(publicAndTopic), eq("7"), eq(150), any()))
+                .thenReturn(List.of(followedCandidate, topicCandidate, underexposedCandidate, baseline.get(0)));
         when(homeRecommendationMapper.countVisibleImpressions(eq(List.of(23)), any())).thenReturn(List.of());
         UserContext.setUser(UserInfo.builder().userId("7").build());
         try {
             assertThat(service.getSystemRecommendPage(1, 15).getList())
-                    .extracting(ArticleListVO::getId).containsExactly(42, 23, 8);
+                    .extracting(ArticleListVO::getId).containsExactly(42, 23, 31, 8);
         } finally {
             UserContext.remove();
         }
