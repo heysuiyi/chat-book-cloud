@@ -58,6 +58,7 @@ public class ArticlePagePageServiceImpl extends BaseAbstractArticle implements A
 
     private static final DateTimeFormatter HOT_DAY_FORMATTER = DateTimeFormatter.BASIC_ISO_DATE;
     private static final int HOT_RANK_SCAN_MULTIPLIER = 3;
+    private static final int HOME_RECOMMENDATION_CANDIDATE_LIMIT = 150;
 
     @Resource
     private AuthorTagService authorTagService;
@@ -411,32 +412,39 @@ public class ArticlePagePageServiceImpl extends BaseAbstractArticle implements A
                 .orderByDesc(ArticleDO::getCreateTime, ArticleDO::getId));
     }
 
-    /**
-     * 获取系统推荐文章列表。
-     * 返回本周内审核通过的文章，按创建时间倒序排列。
-     * <p>
-     * 注意：当前实现为降级策略，返回本周优质文章。
-     * 完整的推荐算法应基于：
-     * 1. 内容质量（点赞、收藏、阅读量综合评分）
-     * 2. 发布时间衰减
-     * 3. 分类多样性
-     * 建议后续引入 Redis 缓存 + 定时任务计算推荐列表。
-     *
-     * @param pageNo   分页页码
-     * @param pageSize 每页大小
-     * @return 包含文章数据的分页结果
-     */
     @Override
     public PageResult<ArticleListVO> getSystemRecommendPage(Integer pageNo, Integer pageSize) {
-        // 降级策略：返回所有审核通过的文章
-        return toBean(pageNo, pageSize, Wrappers.<ArticleDO>lambdaQuery()
+        List<ArticleDO> recentArticles = articleMapper.selectPage(
+                new Page<ArticleDO>(1, HOME_RECOMMENDATION_CANDIDATE_LIMIT, false),
+                Wrappers.<ArticleDO>lambdaQuery()
                         .eq(ArticleDO::getStatus, ArticleStatus.PUBLISHED)
                         .isNull(ArticleDO::getModerationId)
-//                .ge(ArticleDO::getCreateTime, weekStart)
-//                .le(ArticleDO::getCreateTime, weekEnd)
-                        .orderByDesc(ArticleDO::getCreateTime, ArticleDO::getId)
-        );
+                        .orderByDesc(ArticleDO::getCreateTime, ArticleDO::getId)).getRecords();
+
+        long offset = (pageNo - 1L) * pageSize;
+        if (offset >= recentArticles.size()) {
+            return PageResult.empty((long) recentArticles.size());
+        }
+
+        List<ArticleDO> currentPage = interleaveCategories(recentArticles).stream()
+                .skip(offset)
+                .limit(pageSize)
+                .toList();
+        return new PageResult<>(toBean(currentPage), (long) recentArticles.size());
     }
+
+    private List<ArticleDO> interleaveCategories(List<ArticleDO> recentArticles) {
+        Map<Integer, Integer> categoryPositions = new HashMap<>();
+        List<ArticleCategoryPosition> positions = new ArrayList<>(recentArticles.size());
+        for (ArticleDO article : recentArticles) {
+            int position = categoryPositions.merge(article.getCategory(), 1, Integer::sum);
+            positions.add(new ArticleCategoryPosition(article, position));
+        }
+        positions.sort(Comparator.comparingInt(ArticleCategoryPosition::position));
+        return positions.stream().map(ArticleCategoryPosition::article).toList();
+    }
+
+    private record ArticleCategoryPosition(ArticleDO article, int position) {}
 
     /**
      * 获取个性化推荐文章列表。

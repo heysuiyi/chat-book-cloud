@@ -1,7 +1,13 @@
 import { ref, watch } from 'vue';
-import { getFilteredArticles, getHotPage, getLatestArticles, getUserCollectPage } from '@/views/article/_domain/article.js';
+import { getFilteredArticles, getHotPage, getLatestArticles, getSystemRecommendPage, getUserCollectPage } from '@/views/article/_domain/article.js';
 
 export const articlePageSize = 15;
+
+const homePageLoaders = {
+    latest: getLatestArticles,
+    hot: getHotPage,
+    recommend: getSystemRecommendPage
+};
 
 export function useHomeLogic(filters) {
     const posts = ref([]);
@@ -27,8 +33,7 @@ export function useHomeLogic(filters) {
             } else if (Object.keys(criteria).length) {
                 result = await getFilteredArticles({ pageNo: page, pageSize: articlePageSize, ...criteria });
             } else {
-                const loadPage = sort === 'hot' ? getHotPage : getLatestArticles;
-                result = await loadPage(page, articlePageSize);
+                result = await homePageLoaders[sort](page, articlePageSize);
             }
 
             if (!current) return;

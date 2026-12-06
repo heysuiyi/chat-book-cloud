@@ -11,9 +11,11 @@
                     </div>
 
                     <div class="browse-controls" role="group" aria-label="文章筛选">
-                        <div v-if="canShowHot" class="sort-control" aria-label="文章排序">
-                            <button type="button" :aria-pressed="filters.sort === 'latest'" @click="changeSort('latest')">最新</button>
-                            <button type="button" :aria-pressed="filters.sort === 'hot'" @click="changeSort('hot')">热门</button>
+                        <div v-if="canChangeSort" class="sort-control" aria-label="文章排序">
+                            <button v-for="option in sortOptions" :key="option.value" type="button"
+                                :aria-pressed="filters.sort === option.value" @click="changeSort(option.value)">
+                                {{ option.label }}
+                            </button>
                         </div>
                         <button v-if="keyword" class="filter-chip" type="button" @click="clearSearch"
                             :aria-label="'清除搜索词 ' + keyword">{{ keyword }} <span aria-hidden="true">×</span></button>
@@ -69,13 +71,18 @@ const legacyCategories = {
     Algorithm: CATEGORY_ENUM.ALGORITHM
 };
 const legacyTypes = { Learn: CONTENT_TYPE_ENUM.LEARN, Practice: CONTENT_TYPE_ENUM.PRACTICE };
+const sortOptions = [
+    { value: 'recommend', label: '推荐' },
+    { value: 'latest', label: '最新' },
+    { value: 'hot', label: '热门' }
+];
 
 const isBoardRoute = computed(() => route.name === 'CategoryArticles');
 const isFavorites = computed(() => route.name === 'Favorites');
 const board = computed(() => articleBoards.find((item) => item.slug === route.params.slug));
 const tag = computed(() => typeof route.query.tag === 'string' ? route.query.tag : '');
 const keyword = computed(() => typeof route.query.q === 'string' ? route.query.q.trim().slice(0, 100) : '');
-const canShowHot = computed(() => route.name === 'Home' && !tag.value && !keyword.value);
+const canChangeSort = computed(() => route.name === 'Home' && !tag.value && !keyword.value);
 const page = computed(() => {
     const number = Number(route.query.page);
     return Number.isSafeInteger(number) && number > 0 && number <= 100000 ? number : 1;
@@ -104,7 +111,9 @@ const filters = computed(() => {
 
     return {
         page: page.value,
-        sort: canShowHot.value && route.query.sort === 'hot' ? 'hot' : 'latest',
+        sort: canChangeSort.value && sortOptions.some(option => option.value === route.query.sort)
+            ? route.query.sort
+            : 'latest',
         favorites: isFavorites.value,
         criteria,
         valid: !isBoardRoute.value || Boolean(board.value)
@@ -123,7 +132,7 @@ function changeTag(value) {
 }
 
 function changeSort(sort) {
-    router.push(currentLocation({ ...route.query, sort: sort === 'hot' ? 'hot' : undefined, page: undefined }));
+    router.push(currentLocation({ ...route.query, sort: sort === 'latest' ? undefined : sort, page: undefined }));
 }
 
 function submitSearch() {

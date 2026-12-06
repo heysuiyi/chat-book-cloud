@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.Wrapper;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.putl.articleservice.controller.vo.ArticleListVO;
 import com.putl.articleservice.enums.ArticleStatus;
 import com.putl.articleservice.mapper.ArticleMapper;
@@ -88,6 +89,37 @@ class ArticlePagePageServiceImplTest {
 
         assertThat(service.selectIds(List.of(13, 17))).isEmpty();
         verify(articleMapper).selectList(any(Wrapper.class));
+    }
+
+    @Test
+    void systemRecommendationsInterleavePublicCategoriesBeforePaging() {
+        TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), "test"), ArticleDO.class);
+        stubRankedArticleMapping();
+        when(articleMapper.selectPage(any(Page.class), any(Wrapper.class))).thenAnswer(call -> {
+            Page<ArticleDO> candidates = call.getArgument(0);
+            LambdaQueryWrapper<?> query = call.getArgument(1);
+            assertThat(candidates.getCurrent()).isEqualTo(1L);
+            assertThat(candidates.getSize()).isEqualTo(150L);
+            assertThat(candidates.searchCount()).isFalse();
+            assertThat(query.getSqlSegment())
+                    .contains("status =", "moderation_id IS NULL", "create_time DESC", "id DESC");
+            assertThat(query.getParamNameValuePairs().values()).contains(ArticleStatus.PUBLISHED);
+            candidates.setRecords(List.of(
+                    recommendedArticle(5, 1), recommendedArticle(4, 1), recommendedArticle(3, 2),
+                    recommendedArticle(2, null), recommendedArticle(1, 2)));
+            return candidates;
+        });
+
+        var firstPage = service.getSystemRecommendPage(1, 3);
+        var secondPage = service.getSystemRecommendPage(2, 3);
+        var outOfRange = service.getSystemRecommendPage(Integer.MAX_VALUE, 100);
+
+        assertThat(firstPage.getList()).extracting(ArticleListVO::getId).containsExactly(5, 3, 2);
+        assertThat(secondPage.getList()).extracting(ArticleListVO::getId).containsExactly(4, 1);
+        assertThat(firstPage.getTotal()).isEqualTo(5L);
+        assertThat(secondPage.getTotal()).isEqualTo(5L);
+        assertThat(outOfRange.getList()).isEmpty();
+        assertThat(outOfRange.getTotal()).isEqualTo(5L);
     }
 
     @Test
@@ -288,6 +320,10 @@ class ArticlePagePageServiceImplTest {
             .id(id)
             .status(status)
             .build();
+    }
+
+    private static ArticleDO recommendedArticle(int id, Integer category) {
+        return ArticleDO.builder().id(id).category(category).status(ArticleStatus.PUBLISHED).build();
     }
 
     private static Set<Object> linkedSet(Object... values) {
