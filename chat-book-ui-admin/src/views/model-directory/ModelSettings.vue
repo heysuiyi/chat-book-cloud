@@ -17,7 +17,7 @@
         >搜索模型<input v-model.trim="query" type="search" placeholder="输入名称或模型 ID"
       /></label>
     </div>
-    <div v-if="rows.length" class="directory-table-wrap directory-scroll">
+    <AdminTableRegion v-if="rows.length" class="directory-scroll" label="对外模型列表">
       <table class="directory-table">
         <thead>
           <tr>
@@ -86,7 +86,7 @@
           </tr>
         </tbody>
       </table>
-    </div>
+    </AdminTableRegion>
     <p v-else class="directory-empty">
       {{
         models.length ? "没有匹配的模型。" : "暂无模型。可以新增模型，也可以从渠道的上游目录添加。"
@@ -104,7 +104,7 @@
       </header>
       <div class="directory-card-body">
         <h5>已绑定渠道</h5>
-        <div v-if="routes.length" class="directory-table-wrap">
+        <AdminTableRegion v-if="routes.length" label="模型绑定渠道列表">
           <table class="directory-table">
             <thead>
               <tr>
@@ -161,7 +161,7 @@
               </tr>
             </tbody>
           </table>
-        </div>
+        </AdminTableRegion>
         <p v-else class="directory-empty">暂无渠道绑定。打开「渠道」，选择一个渠道并绑定此模型。</p>
       </div>
     </article>
@@ -254,6 +254,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
+import AdminTableRegion from "@/components/shared/AdminTableRegion.vue";
 import DirectoryDialog from "./DirectoryDialog.vue";
 import {
   available,

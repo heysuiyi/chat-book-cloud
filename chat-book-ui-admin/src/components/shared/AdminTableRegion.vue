@@ -4,21 +4,28 @@
     class="table-wrap"
     role="region"
     :aria-label="label"
-    :aria-describedby="hasOverflow ? hintId : undefined"
-    :tabindex="hasOverflow ? 0 : undefined"
+    :aria-describedby="scrollHint ? hintId : undefined"
+    :tabindex="scrollHint ? 0 : undefined"
   >
     <slot />
-    <span v-if="hasOverflow" :id="hintId" class="sr-only">使用左右方向键横向滚动表格。</span>
+    <span v-if="scrollHint" :id="hintId" class="sr-only">{{ scrollHint }}</span>
   </div>
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, useId } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, useId } from "vue";
 
 defineProps<{ label: string }>();
 
 const region = ref<HTMLDivElement | null>(null);
-const hasOverflow = ref(false);
+const horizontalOverflow = ref(false);
+const verticalOverflow = ref(false);
+const scrollHint = computed(() => {
+  if (horizontalOverflow.value && verticalOverflow.value) return "使用方向键滚动表格。";
+  if (horizontalOverflow.value) return "使用左右方向键横向滚动表格。";
+  if (verticalOverflow.value) return "使用上下方向键纵向滚动表格。";
+  return "";
+});
 const hintId = useId();
 let observer: ResizeObserver | undefined;
 
@@ -28,7 +35,8 @@ onMounted(() => {
   if (!element || !table) return;
 
   const measureOverflow = () => {
-    hasOverflow.value = element.scrollWidth > element.clientWidth;
+    horizontalOverflow.value = element.scrollWidth > element.clientWidth;
+    verticalOverflow.value = element.scrollHeight > element.clientHeight;
   };
 
   measureOverflow();

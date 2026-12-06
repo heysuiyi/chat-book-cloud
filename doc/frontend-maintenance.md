@@ -17,7 +17,7 @@
 
 后台工作区用侧栏底色、内容底色、面板底色和间距交代层级。表头、交替行、悬停和选中状态由[工作区色阶](../chat-book-ui-admin/src/styles/workspace-surfaces.css)及[主题变量](../chat-book-ui-admin/src/theme/styles/tokens/component-aliases.css)维护。输入框边缘和键盘焦点轮廓用于提示可操作区域，强制配色模式保留表格行线。
 
-后台的文章、用户、操作记录与模型用量表格共用 [AdminTableRegion](../chat-book-ui-admin/src/components/shared/AdminTableRegion.vue)。页面传入表格名称并保留原生表格标签和列标题。只有表格宽于可用区域时，滚动容器才进入 Tab 顺序，并向屏幕阅读器提供左右方向键操作说明。
+后台的文章、用户、操作记录、模型用量及模型目录表格共用 [AdminTableRegion](../chat-book-ui-admin/src/components/shared/AdminTableRegion.vue)。页面传入表格名称并保留原生表格标签和列标题。当表格在横向或纵向溢出时，滚动容器进入 Tab 顺序，并向屏幕阅读器提供对应的方向键操作说明。模型目录表头、交替行、悬停和选中行沿用工作区色阶。
 
 [评论巡查](../chat-book-ui-admin/src/views/InteractionsView.vue)将评论正文与作者、时间和来源放在一起，状态和处理动作相邻。[模型路由总览](../chat-book-ui-admin/src/views/model-directory/ModelRouteOverview.vue)每行对照一个对外模型、默认任务和上游渠道。窄屏按同一顺序堆叠，并显示各组标签。总览沿用模型目录的可用性判定。
 
