@@ -2,6 +2,8 @@ package com.putl.agentservice.tool;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.putl.agentservice.client.engine.stream.StreamingCancelledException;
+import com.putl.agentservice.client.engine.stream.DistributedRunCancellation;
+import com.putl.agentservice.config.ModelDispatchProperties;
 import com.putl.agentservice.draft.DraftRevisionService;
 import com.putl.agentservice.draft.ProjectCandidateConfirmation;
 import com.putl.agentservice.mapper.PlanDocuments;
@@ -66,6 +68,8 @@ class ToolApprovalRedisTest {
     private StringRedisTemplate redis;
     private ToolApprovalService first;
     private ToolApprovalService second;
+    private DistributedRunCancellation firstStop;
+    private DistributedRunCancellation secondStop;
     private String approvalId;
     private String key;
 
@@ -75,8 +79,14 @@ class ToolApprovalRedisTest {
         firstConnection = connect(port);
         secondConnection = connect(port);
         redis = new StringRedisTemplate(firstConnection);
-        first = new ToolApprovalService(redis);
-        second = new ToolApprovalService(new StringRedisTemplate(secondConnection));
+        var otherRedis = new StringRedisTemplate(secondConnection);
+        var properties = new ModelDispatchProperties();
+        properties.setRedisScope("tool-approval-test-" + UUID.randomUUID());
+        properties.setCapacityPollMs(25);
+        firstStop = new DistributedRunCancellation(redis, properties);
+        secondStop = new DistributedRunCancellation(otherRedis, properties);
+        first = new ToolApprovalService(redis, firstStop);
+        second = new ToolApprovalService(otherRedis, secondStop);
     }
 
     private void createApproval(String tool, JsonNode arguments) {
@@ -89,6 +99,8 @@ class ToolApprovalRedisTest {
         try {
             if (key != null) redis.delete(key);
         } finally {
+            if (firstStop != null) firstStop.close();
+            if (secondStop != null) secondStop.close();
             if (firstConnection != null) firstConnection.destroy();
             if (secondConnection != null) secondConnection.destroy();
         }
@@ -128,6 +140,7 @@ class ToolApprovalRedisTest {
             var error = assertThrows(ExecutionException.class, rejected::get);
             assertInstanceOf(IllegalArgumentException.class, error.getCause());
             assertEquals(Status.RUNNING, second.read(USER, SESSION, approvalId).status());
+            assertFalse(second.stopRepair(USER, SESSION, approvalId));
             assertThrows(IllegalArgumentException.class, () -> second.recoverRunningReceipt(USER, SESSION, approvalId,
                     approval -> { throw new AssertionError("Recovery requires a supported tool"); }));
             releaseAction.countDown();
@@ -336,6 +349,43 @@ class ToolApprovalRedisTest {
                 .path("version").asInt());
         long ttl = redis.getExpire(key, TimeUnit.SECONDS);
         assertTrue(ttl > 0 && ttl <= 60);
+    }
+
+    @Test
+    void stoppingFromAnotherInstanceCancelsOnlyTheCurrentRepairAttempt() throws Exception {
+        createApproval(DraftTools.REPAIR_FINDING, null);
+        first.decide(USER, SESSION, approvalId, true);
+        var entered = new CountDownLatch(1);
+        var cancelled = new CountDownLatch(1);
+        var worker = Executors.newSingleThreadExecutor();
+        var tools = new ToolExecutor(new ToolRegistry(), mock(ToolAuthorizationService.class), second,
+                mock(WritingPlanService.class), mock(WorkspaceToolActions.class));
+        try {
+            var execution = worker.submit(() -> first.executeOnce(USER, SESSION, approvalId, (approval, control) -> {
+                control.onCancel(cancelled::countDown);
+                entered.countDown();
+                await(cancelled);
+                control.throwIfCancelled();
+                throw new AssertionError("A stopped repair must not finish");
+            }));
+            await(entered);
+            assertThrows(IllegalArgumentException.class, () -> tools.stopRepair(USER, SESSION + 1, approvalId));
+            assertEquals(1, cancelled.getCount());
+            assertTrue(tools.stopRepair(USER, SESSION, approvalId));
+            var error = assertThrows(ExecutionException.class, () -> execution.get(5, TimeUnit.SECONDS));
+            assertInstanceOf(StreamingCancelledException.class, error.getCause());
+            assertEquals(Status.APPROVED, second.read(USER, SESSION, approvalId).status());
+            assertFalse(second.stopRepair(USER, SESSION, approvalId));
+
+            var result = first.executeOnce(USER, SESSION, approvalId, (approval, control) -> {
+                control.throwIfCancelled();
+                return Map.of("version", 5);
+            });
+            assertEquals(5, result.path("version").asInt());
+            assertFalse(second.stopRepair(USER, SESSION, approvalId));
+        } finally {
+            worker.shutdownNow();
+        }
     }
 
     @EnableTransactionManagement

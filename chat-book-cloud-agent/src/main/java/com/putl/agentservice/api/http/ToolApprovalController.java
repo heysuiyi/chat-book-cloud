@@ -34,6 +34,14 @@ public class ToolApprovalController {
                 request.finalConfirmation(), request.files()));
     }
 
+    @PostMapping("/stop")
+    public CommonResult<Boolean> stop(@RequestBody Stop request) {
+        return CommonResult.success(tools.stopRepair(UserContext.getUserId(), request.sessionId(), request.approvalId()));
+    }
+
+    public record Stop(Integer sessionId, String approvalId) {
+    }
+
     public record Decision(Integer sessionId, String approvalId, boolean approved,
                            boolean finalConfirmation, List<ProjectFile> files) {
     }

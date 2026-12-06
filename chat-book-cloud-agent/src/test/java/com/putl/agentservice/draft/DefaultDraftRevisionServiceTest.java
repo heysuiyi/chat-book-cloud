@@ -1,6 +1,7 @@
 package com.putl.agentservice.draft;
 
 import com.putl.agentservice.client.engine.stream.StreamingCancelledException;
+import com.putl.agentservice.client.engine.stream.AgentRunControl;
 import com.putl.agentservice.model.dto.PreciseDraftEdit;
 import com.putl.agentservice.api.http.DraftWorkflowController;
 import com.putl.agentservice.chat.ChatSceneRouter;
@@ -193,7 +194,7 @@ class DefaultDraftRevisionServiceTest {
         String quote = "仅在固定负载下 P95 延迟降低 40%。";
         Evidence source = new Evidence("benchmark", "v2", "第 4 页", "🧪实验结果。" + quote);
         loadReviewDraft(content);
-        when(reviewExecutor.execute(eq(reviewTask), any(ModelTaskContext.class))).thenAnswer(call -> {
+        when(reviewExecutor.execute(eq(reviewTask), any(ModelTaskContext.class), isNull(), any())).thenAnswer(call -> {
             var modelRequest = reviewTask.createRequest(call.getArgument(1));
             var input = JsonUtil.getObjectMapper().readTree(modelRequest.getMessages().get(0).getContent());
             assertEquals(content, input.path("content").asText());
@@ -223,7 +224,7 @@ class DefaultDraftRevisionServiceTest {
         assertEquals("benchmark", reference.sourceId());
         assertEquals("v2", reference.version());
         assertEquals("第 4 页", reference.locator());
-        verify(reviewExecutor).execute(eq(reviewTask), any(ModelTaskContext.class));
+        verify(reviewExecutor).execute(eq(reviewTask), any(ModelTaskContext.class), isNull(), any());
         verify(articles, never()).createDraftVersion(any());
     }
 
@@ -319,7 +320,7 @@ class DefaultDraftRevisionServiceTest {
     void repairEndpointSavesOnlyTheSelectedChangeAfterRecheckingTheCandidate() throws Exception {
         RepairDraftRequest request = planRepair(SUFFIX);
         String repairedContent = PREFIX + REPLACEMENT + SUFFIX;
-        when(reviewExecutor.execute(eq(reviewTask), any(ModelTaskContext.class))).thenAnswer(call -> {
+        when(reviewExecutor.execute(eq(reviewTask), any(ModelTaskContext.class), isNull(), any())).thenAnswer(call -> {
             var modelRequest = reviewTask.createRequest(call.getArgument(1));
             var input = JsonUtil.getObjectMapper().readTree(modelRequest.getMessages().get(0).getContent());
             assertEquals(repairedContent, input.path("content").asText());
@@ -418,7 +419,7 @@ class DefaultDraftRevisionServiceTest {
     @Test
     void retriesAnInterruptedReviewAndReplaysTheCommittedResultWithoutCallingTheModel() {
         RepairDraftRequest request = planRepair(SUFFIX);
-        when(reviewExecutor.execute(eq(reviewTask), any(ModelTaskContext.class)))
+        when(reviewExecutor.execute(eq(reviewTask), any(ModelTaskContext.class), isNull(), any()))
                 .thenThrow(new IllegalStateException("调用中断"))
                 .thenReturn(new AiInvocationResult<>(new Assessment(List.of(supportedReplacement())), 0, 0, 0, "test"));
         assertThrows(IllegalStateException.class, () -> service.repairDraft(request));
@@ -450,7 +451,7 @@ class DefaultDraftRevisionServiceTest {
     void interruptionAsReviewReturnsLeavesTheRunUncommittedAndRetryUsesItsOriginalId() {
         var request = planRepair(SUFFIX);
         var reviewed = new AiInvocationResult<>(new Assessment(List.of(supportedReplacement())), 0, 0, 0, "test");
-        when(reviewExecutor.execute(eq(reviewTask), any(ModelTaskContext.class)))
+        when(reviewExecutor.execute(eq(reviewTask), any(ModelTaskContext.class), isNull(), any()))
                 .thenAnswer(call -> {
                     Thread.currentThread().interrupt();
                     return reviewed;
@@ -470,6 +471,21 @@ class DefaultDraftRevisionServiceTest {
         assertEquals(starts.getAllValues().get(0), starts.getValue());
         assertEquals(starts.getValue().operationId(), completed.operationId());
         verify(articles).finishDraftRepair(any());
+    }
+
+    @Test
+    void cancellationFromTheApprovalControlsTheModelAndPreventsCommit() {
+        var request = planRepair(SUFFIX);
+        var control = new AgentRunControl("7", 11, "approval-attempt");
+        when(reviewExecutor.execute(eq(reviewTask), any(ModelTaskContext.class), isNull(), eq(control)))
+                .thenAnswer(call -> {
+                    control.cancel("stop requested");
+                    return new AiInvocationResult<>(new Assessment(List.of(supportedReplacement())), 0, 0, 0, "test");
+                });
+
+        assertThrows(StreamingCancelledException.class, () -> service.repairDraft(request, control));
+        verify(reviewExecutor).execute(eq(reviewTask), any(ModelTaskContext.class), isNull(), eq(control));
+        verify(articles, never()).finishDraftRepair(any());
     }
 
     private RepairDraftRequest planRepair(String suffix) {
@@ -600,7 +616,7 @@ class DefaultDraftRevisionServiceTest {
     @Test
     void rejectsAnUnarchivedReviewWhenDraftChangesDuringAssessment() {
         var newer = DraftDetailDTO.builder().draftId(24).userId(7).currentVersionNo(5).content("新版本").build();
-        when(reviewExecutor.execute(eq(reviewTask), any(ModelTaskContext.class))).thenAnswer(call -> {
+        when(reviewExecutor.execute(eq(reviewTask), any(ModelTaskContext.class), isNull(), any())).thenAnswer(call -> {
             assertEquals("原稿正文", call.<ModelTaskContext>getArgument(1).getCurrentContent());
             when(articles.getDraftDetail(24)).thenReturn(CommonResult.success(newer));
             return new AiInvocationResult<>(new Assessment(List.of()), 1, 1, 1, "test");
@@ -614,7 +630,7 @@ class DefaultDraftRevisionServiceTest {
     }
 
     private void reviewReturns(ClaimAssessment... findings) {
-        when(reviewExecutor.execute(eq(reviewTask), any(ModelTaskContext.class)))
+        when(reviewExecutor.execute(eq(reviewTask), any(ModelTaskContext.class), isNull(), any()))
                 .thenReturn(new AiInvocationResult<>(new Assessment(List.of(findings)), 0, 0, 0, "test"));
     }
 

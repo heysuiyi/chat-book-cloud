@@ -1,5 +1,6 @@
 package com.putl.agentservice.tool;
 
+import com.putl.agentservice.client.engine.stream.StreamingControl;
 import com.putl.agentservice.draft.DraftDetailRead;
 import com.putl.agentservice.enums.DraftEditMode;
 import com.putl.agentservice.mapper.entity.AgentSessionDO;
@@ -68,6 +69,11 @@ public class WorkspaceToolActions {
 
     public Result execute(String tool, String userId, Integer sessionId, Arguments args, List<ProjectFile> files,
                           String approvalId) {
+        return execute(tool, userId, sessionId, args, files, approvalId, StreamingControl.noop());
+    }
+
+    Result execute(String tool, String userId, Integer sessionId, Arguments args, List<ProjectFile> files,
+                   String approvalId, StreamingControl control) {
         var resource = registry.resourceOf(tool);
         if (resource == Resource.PLAN_DOCUMENT) {
             return planTools.execute(tool, userId, sessionId, args, approvalId);
@@ -85,7 +91,7 @@ public class WorkspaceToolActions {
         }
 
         return switch (resource) {
-            case DRAFT -> draftTools.execute(tool, sessionId, draft, args, files, approvalId);
+            case DRAFT -> draftTools.execute(tool, sessionId, draft, args, files, approvalId, control);
             case EDITOR -> editorTools.open(draft);
             case ARTICLE -> articleTools.execute(tool, draft);
             case PLAN_DOCUMENT -> throw new IllegalStateException("计划文档应由计划工具执行");

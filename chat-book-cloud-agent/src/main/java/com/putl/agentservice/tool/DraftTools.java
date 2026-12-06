@@ -123,7 +123,7 @@ public class DraftTools {
     }
 
     Result execute(String tool, Integer sessionId, DraftDetailDTO draft, Arguments args, List<ProjectFile> files,
-                   String approvalId) {
+                   String approvalId, StreamingControl control) {
         return switch (tool) {
             case READ_DRAFT -> new Result(draft, null);
             case REVIEW_DRAFT -> new Result(drafts.reviewDraft(args.review()), null);
@@ -132,7 +132,7 @@ public class DraftTools {
             case PROJECT_REVISION -> new Result(project(sessionId, args, files), null);
             case ANNOTATE_FACTS -> new Result(drafts.proposeFacts(
                     new ProposeDraftFactsRequest(sessionId, args.draftId(), args.draftVersion(), args.facts())), null);
-            case REPAIR_FINDING -> new Result(repair(sessionId, args, approvalId), null);
+            case REPAIR_FINDING -> new Result(repair(sessionId, args, approvalId, control), null);
             case DELETE_DRAFT -> articleTools.changeStatus(draft, Action.DELETE_DRAFT);
             default -> throw new IllegalArgumentException("此草稿工具当前不可用");
         };
@@ -193,14 +193,15 @@ public class DraftTools {
         return new ProjectOutcome(saved, prepared.preview().review(), prepared.preview().candidate());
     }
 
-    private Object repair(Integer sessionId, Arguments args, String approvalId) {
+    private Object repair(Integer sessionId, Arguments args, String approvalId, StreamingControl control) {
         var request = args.repair();
         // 审批 ID 关联本次复验结果，区分内容相同的不同审批。
         var operationId = UUID.fromString(approvalId).toString();
         var response = drafts.repairDraft(new RepairDraftRequest(request.sessionId(), request.draftId(),
                 request.baseVersionNo(), request.target(), request.replacement(), request.evidence(),
-                request.evidenceFingerprint(), operationId));
+                request.evidenceFingerprint(), operationId), control);
         if (response.candidateVersionNo() != null) {
+            control.throwIfCancelled();
             StreamingControl.throwIfInterrupted();
             adoptVersion(sessionId, args, response.candidateVersionNo());
         }

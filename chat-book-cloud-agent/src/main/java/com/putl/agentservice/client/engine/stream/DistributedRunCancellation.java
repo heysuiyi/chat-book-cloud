@@ -27,7 +27,7 @@ import static com.putl.agentservice.client.engine.dispatch.ModelDispatchExceptio
 /** Persistent stop markers also cover a stop that arrives before the originating worker starts. */
 @Component
 public class DistributedRunCancellation implements AutoCloseable {
-    public enum Kind { CHAT, DRAFT }
+    public enum Kind { CHAT, DRAFT, TOOL }
 
     private static final Logger log = LoggerFactory.getLogger(DistributedRunCancellation.class);
     private static final Duration MARKER_TTL = Duration.ofMinutes(10);

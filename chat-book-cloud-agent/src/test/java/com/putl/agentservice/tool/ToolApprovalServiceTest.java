@@ -1,5 +1,6 @@
 package com.putl.agentservice.tool;
 
+import com.putl.agentservice.client.engine.stream.DistributedRunCancellation;
 import com.putl.agentservice.tool.ToolApprovalService.Approval;
 import com.putl.agentservice.tool.ToolApprovalService.Status;
 import fun.amireux.chat.book.framework.common.utils.JsonUtil;
@@ -33,7 +34,7 @@ class ToolApprovalServiceTest {
     private static final Map<String, Integer> RESULT = Map.of("version", 5);
 
     private final StringRedisTemplate redis = mock(StringRedisTemplate.class);
-    private final ToolApprovalService approvals = new ToolApprovalService(redis);
+    private final ToolApprovalService approvals = new ToolApprovalService(redis, mock(DistributedRunCancellation.class));
     private String stored;
     private ReceiptWrite receiptWrite = ReceiptWrite.SUCCESS;
 

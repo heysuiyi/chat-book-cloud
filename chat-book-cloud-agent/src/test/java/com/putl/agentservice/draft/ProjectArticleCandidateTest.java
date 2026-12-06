@@ -89,7 +89,7 @@ class ProjectArticleCandidateTest {
                 return result(firstDraft.parseResponse(mapper.createObjectNode().put("title", "HTTP 重试")
                         .put("summary", "自动重试条件").put("content", claim).toString()));
             });
-            when(engine.execute(eq(evidenceReview), any(ModelTaskContext.class))).thenAnswer(call -> {
+            when(engine.execute(eq(evidenceReview), any(ModelTaskContext.class), isNull(), any())).thenAnswer(call -> {
                 ModelTaskContext context = call.getArgument(1);
                 assertEquals(claim, context.getCurrentContent());
                 assertEquals(generationEvidence, context.getReviewEvidence());

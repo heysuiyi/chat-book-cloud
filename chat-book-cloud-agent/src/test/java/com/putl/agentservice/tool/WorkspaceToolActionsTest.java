@@ -1,5 +1,6 @@
 package com.putl.agentservice.tool;
 
+import com.putl.agentservice.client.engine.stream.StreamingControl;
 import com.putl.agentservice.draft.DraftRevisionService;
 import com.putl.agentservice.draft.ProjectCandidateConfirmation;
 import com.putl.agentservice.model.dto.AdoptDraftVersionRequest;
@@ -304,7 +305,7 @@ class WorkspaceToolActionsTest {
         var request = new RepairDraftRequest(12, 24, 4, null, "新正文", null, null, APPROVAL_ID);
         var result = new DraftRepairResponse(APPROVAL_ID, 24, 4, 5, "新正文", null,
                 DraftRepairResponse.Verification.VERIFIED, null);
-        when(drafts.repairDraft(request)).thenReturn(result);
+        when(drafts.repairDraft(request, StreamingControl.noop())).thenReturn(result);
         when(drafts.recoverCompletedRepair(24, 8, 4, APPROVAL_ID)).thenReturn(result);
         when(drafts.resumeRepairAdoption(24, 8, 4, APPROVAL_ID)).thenReturn(result);
 
@@ -317,7 +318,7 @@ class WorkspaceToolActionsTest {
         adopt.setDraftId(24);
         adopt.setBaseVersionNo(4);
         adopt.setVersionNo(5);
-        verify(drafts).repairDraft(request);
+        verify(drafts).repairDraft(request, StreamingControl.noop());
         verify(drafts).adoptVersion(adopt);
         verify(drafts).recoverCompletedRepair(24, 8, 4, APPROVAL_ID);
         verify(drafts).resumeRepairAdoption(24, 8, 4, APPROVAL_ID);

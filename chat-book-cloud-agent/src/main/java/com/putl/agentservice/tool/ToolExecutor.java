@@ -104,8 +104,13 @@ public class ToolExecutor {
             approvals.decide(userId, sessionId, id, approved);
         }
         if (!approved) return null;
-        return approvals.executeOnce(userId, sessionId, id, approval -> workspace.execute(approval.tool(), userId, sessionId,
-                workspaceArguments(approval), files, id));
+        return approvals.executeOnce(userId, sessionId, id, (approval, control) -> workspace.execute(approval.tool(), userId, sessionId,
+                workspaceArguments(approval), files, id, control));
+    }
+
+    public boolean stopRepair(String userId, Integer sessionId, String id) {
+        plans.requireOwnedSession(sessionId, userId);
+        return approvals.stopRepair(userId, sessionId, id);
     }
 
     private WorkspaceToolActions.Arguments workspaceArguments(ToolApprovalService.Approval approval) {

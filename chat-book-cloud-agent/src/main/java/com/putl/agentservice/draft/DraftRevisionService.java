@@ -1,5 +1,6 @@
 package com.putl.agentservice.draft;
 
+import com.putl.agentservice.client.engine.stream.StreamingControl;
 import com.putl.agentservice.model.dto.AdoptDraftVersionRequest;
 import com.putl.agentservice.model.dto.ExtractSummaryRequest;
 import com.putl.agentservice.model.dto.OptimizeDraftRequest;
@@ -37,6 +38,8 @@ public interface DraftRevisionService {
 
     /** 复验作者的定点修复，通过后保存待采用候选。 */
     DraftRepairResponse repairDraft(RepairDraftRequest request);
+
+    DraftRepairResponse repairDraft(RepairDraftRequest request, StreamingControl control);
 
     DraftRepairResponse recoverCompletedRepair(Integer draftId, Integer userId, Integer baseVersionNo, String approvalId);
 

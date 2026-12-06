@@ -155,6 +155,12 @@ public class DefaultDraftRevisionService implements DraftRevisionService {
 
     @Override
     public DraftRepairResponse repairDraft(RepairDraftRequest request) {
+        return repairDraft(request, StreamingControl.noop());
+    }
+
+    @Override
+    public DraftRepairResponse repairDraft(RepairDraftRequest request, StreamingControl control) {
+        control.throwIfCancelled();
         StreamingControl.throwIfInterrupted();
         if (request == null || request.baseVersionNo() == null || request.baseVersionNo() <= 0
                 || !StringUtils.hasText(request.evidenceFingerprint()) || !StringUtils.hasText(request.replacement())) {
@@ -173,6 +179,7 @@ public class DefaultDraftRevisionService implements DraftRevisionService {
         String inputJson = JsonUtil.toJsonString(new RepairDraftRequest(request.sessionId(), request.draftId(),
                 request.baseVersionNo(), target, replacement, request.evidence(), request.evidenceFingerprint()));
         String operationId = operationId(request.operationId(), inputJson);
+        control.throwIfCancelled();
         StreamingControl.throwIfInterrupted();
         var started = requireRepairResult(articleClient.startDraftRepair(new StartDraftRepairRequest(draft.getDraftId(),
                 request.baseVersionNo(), operationId, inputJson)), "无法开始或恢复修复运行");
@@ -191,9 +198,10 @@ public class DefaultDraftRevisionService implements DraftRevisionService {
         String content = original.substring(0, start) + replacement + original.substring(end);
         Change change = new Change(start, end, start + replacement.length(), target.claim(), replacement);
         ReviewFocus focus = new ReviewFocus(start, target.claim(), target.explanation(), replacement);
+        control.throwIfCancelled();
         StreamingControl.throwIfInterrupted();
         DraftReviewReport report = evidenceReview.recheck(draft, content, request.evidence(),
-                request.evidenceFingerprint(), focus);
+                request.evidenceFingerprint(), focus, control);
         Verification status = verification(report, change);
         CreateDraftVersionRequest candidate = null;
         if (status == Verification.VERIFIED) {
@@ -202,6 +210,7 @@ public class DefaultDraftRevisionService implements DraftRevisionService {
         }
         var preview = new DraftRepairResponse(operationId, draft.getDraftId(), draft.getCurrentVersionNo(), null,
                 content, change, status, report);
+        control.throwIfCancelled();
         StreamingControl.throwIfInterrupted();
         var finished = requireRepairResult(articleClient.finishDraftRepair(new FinishDraftRepairRequest(draft.getDraftId(),
                 operationId, JsonUtil.toJsonString(preview), candidate)), "无法提交修复运行结果");
