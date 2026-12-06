@@ -12,6 +12,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -31,12 +32,15 @@ class ArticleHomeNewWorkExposureMysqlTest {
         }
         String report = new ClassPathResource("db/diagnostics/article-home-new-work-exposure.sql")
                 .getContentAsString(StandardCharsets.UTF_8);
+        String gaps = new ClassPathResource("db/diagnostics/article-home-new-work-exposure-gaps.sql")
+                .getContentAsString(StandardCharsets.UTF_8);
 
         assertThat(db.queryForMap(report))
                 .containsEntry("recent_public_articles", 0L)
                 .containsEntry("zero_impression_pct", null)
                 .containsEntry("avg_minutes_to_first_impression", null)
                 .containsEntry("zero_impression_within_24h_pct", null);
+        assertThat(db.queryForList(gaps)).isEmpty();
 
         var transactions = new TransactionTemplate(new DataSourceTransactionManager(dataSource));
         transactions.executeWithoutResult(status -> {
@@ -57,21 +61,23 @@ class ArticleHomeNewWorkExposureMysqlTest {
                 INSERT INTO article_home_recommendation_item
                     (recommendation_id, article_id, surface, page_no, page_position,
                      returned_at, impression_at, clicked_at)
-                SELECT event.batch_id, article.id, event.surface, 1, 1,
+                SELECT event.batch_id, article.id, event.surface, event.page_no, event.page_position,
                        article.create_time + INTERVAL event.return_minute MINUTE,
                        article.create_time + INTERVAL event.impression_minute MINUTE,
                        article.create_time + INTERVAL event.click_minute MINUTE
                 FROM article
                 JOIN (
                     SELECT 'related' AS batch_id, 1 AS article_id, 'RELATED_ARTICLE' AS surface,
-                           0 AS return_minute, 1 AS impression_minute, NULL AS click_minute
-                    UNION ALL SELECT 'click-only', 2, 'HOME', 0, NULL, 2
-                    UNION ALL SELECT 'earliest-return', 3, 'HOME', 0, 120, NULL
-                    UNION ALL SELECT 'earliest-impression', 3, 'HOME', 10, 60, NULL
-                    UNION ALL SELECT 'exactly-24-hours', 4, 'HOME', 1440, 1440, NULL
-                    UNION ALL SELECT 'return-without-events', 1, 'HOME', 2880, NULL, NULL
-                    UNION ALL SELECT 'future-return', 5, 'HOME', 120, 121, NULL
-                    UNION ALL SELECT 'after-24-hours', 9, 'HOME', 1440, 1500, NULL
+                           0 AS return_minute, 1 AS impression_minute, NULL AS click_minute,
+                           1 AS page_no, 1 AS page_position
+                    UNION ALL SELECT 'click-only', 2, 'HOME', 0, NULL, 2, 2, 6
+                    UNION ALL SELECT 'second-return', 2, 'HOME', 15, NULL, NULL, 1, 2
+                    UNION ALL SELECT 'earliest-return', 3, 'HOME', 0, 120, NULL, 1, 1
+                    UNION ALL SELECT 'earliest-impression', 3, 'HOME', 10, 60, NULL, 1, 1
+                    UNION ALL SELECT 'exactly-24-hours', 4, 'HOME', 1440, 1440, NULL, 1, 1
+                    UNION ALL SELECT 'return-without-events', 1, 'HOME', 2880, NULL, NULL, 1, 1
+                    UNION ALL SELECT 'future-return', 5, 'HOME', 120, 121, NULL, 1, 1
+                    UNION ALL SELECT 'after-24-hours', 9, 'HOME', 1440, 1500, NULL, 1, 1
                 ) event ON event.article_id = article.id
                 """);
 
@@ -85,6 +91,36 @@ class ArticleHomeNewWorkExposureMysqlTest {
                     .containsEntry("articles_with_24h_observation", 5L)
                     .containsEntry("exposed_within_24h_articles", 2L)
                     .containsEntry("zero_impression_within_24h_pct", new BigDecimal("60.00"));
+
+            assertThat(db.queryForList(gaps)).satisfiesExactly(
+                    row -> assertThat(row).containsEntry("id", 2)
+                            .containsEntry("first_day_gap", "RETURNED_WITHOUT_IMPRESSION")
+                            .containsEntry("first_day_returned_items", 2L)
+                            .containsEntry("first_return_page", 2).containsEntry("first_return_position", 6),
+                    row -> assertThat(row).containsEntry("id", 1)
+                            .containsEntry("first_day_gap", "NOT_RETURNED")
+                            .containsEntry("first_day_returned_items", 0L)
+                            .containsEntry("first_returned_at", null)
+                            .containsEntry("first_return_page", null).containsEntry("first_return_position", null),
+                    row -> assertThat(row).containsEntry("id", 9)
+                            .containsEntry("first_day_gap", "RETURNED_WITHOUT_IMPRESSION"));
+
+            // Together with article 5, 148 newer articles occupy the baseline ahead of articles 3 and 2.
+            insertPublicArticles(db, 100, 247, -1);
+            insertPublicArticles(db, 300, 355, -96);
+            var sample = db.queryForList(gaps);
+            assertThat(sample).hasSize(50);
+            assertThat(sample.subList(0, 4)).extracting(row -> row.get("id")).containsExactly(2, 1, 9, 354);
+            assertThat(sample.get(0).get("in_current_public_baseline")).isEqualTo(1);
+            assertThat(sample.get(1).get("in_current_public_baseline")).isEqualTo(0);
+            assertThat(sample.get(49)).containsEntry("id", 308);
         });
+    }
+
+    private void insertPublicArticles(JdbcTemplate db, int startId, int endId, int hoursFromNow) {
+        db.batchUpdate("""
+            INSERT INTO article (id, user_id, status, create_time)
+            VALUES (?, 1, 2, TIMESTAMPADD(HOUR, ?, CURRENT_TIMESTAMP))
+            """, IntStream.range(startId, endId).mapToObj(id -> new Object[]{id, hoursFromNow}).toList());
     }
 }

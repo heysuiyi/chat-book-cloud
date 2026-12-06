@@ -89,3 +89,9 @@ YouTube 把建议视频列为单独来源，并追踪曝光如何转化为观看
 以近七天创建且当前公开的文章为分母，同时看尚未被首页推荐接口返回、已返回但零曝光、已有曝光三种情况。首曝耗时按已有曝光的文章计算平均值，另看拥有完整 24 小时观察期的文章中，有多少在首日仍未被看到。把两项放在一起，避免少数较快被看到的文章掩盖零曝光缺口。
 
 YouTube Hype 为发布后首七天的作品提供发现机会，YouTube Analytics 以可见缩略图记录曝光。Instagram Trial Reels 在约 24 小时后提供初期互动数据，并使用前 72 小时的观看表现辅助分发。ChatBook 延用首页的实际曝光口径，用七天划定观察范围，另设满 24 小时的首日比较口径。当前沿用创建时间，旧草稿刚发表时可能落在观察范围之外。 [YouTube Hype](https://support.google.com/youtube/answer/15509925) · [YouTube 缩略图曝光](https://support.google.com/youtube/answer/9314486) · [Instagram Trial Reels](https://about.fb.com/news/2024/12/trial-reels-try-content-non-followers-first-see-what-perfoms-best/)
+
+## 第 13 轮 · 回查首日零曝光的文章
+
+从首日覆盖汇总进一步查看具体文章。报告列出首日是否被首页推荐返回、首次返回在哪一页和第几位，以及文章现在是否还在公共候选范围。这样可以分别抽查首日没有返回记录、返回后没有实际曝光的文章。当前候选范围只是查询时的快照，首日当时的候选范围没有留档。
+
+Google Search Console 将站点汇总与单页排查结合，Google Analytics 的列表事件保留位置。ChatBook 按汇总口径抽取文章样本，使用实际返回时记录的位置核对曝光缺口。仅凭样本无法区分用户没滚动到该位置、停留不足或事件采集缺失。 [Google Search Console 报表与单页排查](https://developers.google.com/search/docs/monitor-debug/search-console-start) · [Google Analytics 列表位置](https://developers.google.com/analytics/devguides/collection/ga4/ecommerce#select_list_items)
