@@ -143,3 +143,9 @@ TikTok 把已关注账号等技术信号转为读者可理解的推荐原因，R
 首页卡片可显示「来自你关注的主题 · Redis、缓存」一类说明，最多展示两个与作品关联、读者当前关注且目录仍启用的主题名称。显示顺序沿用目录排序。主题改名后，下一次请求会读取新名称。查不到可核实的名称时，保留通用的关注主题提示。
 
 Medium 公开说明会利用作品主题与读者兴趣匹配，并在作品统计中显示读者实际关注的主题。Reddit 会在推荐帖旁展示具体原因。ChatBook 把作品与读者共同使用的主题目录作为可核对依据，作者优先入选的作品继续显示作者来源。 [Medium 作品与读者关注主题](https://help.medium.com/hc/en-us/articles/34831991136151-Story-s-detailed-stats-page) · [Reddit 推荐说明](https://support.reddithelp.com/hc/en-us/articles/23511859482388-Reddit-s-Approach-to-Content-Recommendations)
+
+## 第 22 轮 · 单篇文章的「不感兴趣」
+
+读者可以针对一篇公开文章保存或撤销「不感兴趣」。这是一项个人推荐偏好，按读者与文章分别保存。下一轮将根据这项偏好过滤该读者的首页推荐，再提供对应的卡片操作。
+
+YouTube 分开处理作品「不感兴趣」和「不推荐频道」，并提供清除反馈的入口。TikTok 允许读者从单条内容表达不感兴趣。ChatBook 先支持可撤销的单篇反馈，保留以后增加作者或主题级偏好的空间。 [YouTube 管理推荐反馈](https://support.google.com/youtube/answer/6342839) · [TikTok 推荐信号](https://newsroom.tiktok.com/how-tik-tok-recommends-video-for-you?lang=en)
