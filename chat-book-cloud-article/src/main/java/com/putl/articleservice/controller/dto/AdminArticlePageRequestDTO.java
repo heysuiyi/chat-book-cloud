@@ -34,6 +34,9 @@ public class AdminArticlePageRequestDTO {
     @Schema(description = "作者用户ID筛选")
     private Integer userId;
 
+    @Schema(description = "文章 ID 精确筛选")
+    private Integer articleId;
+
     @Schema(description = "关键词（搜索标题/摘要）")
     private String keyword;
 

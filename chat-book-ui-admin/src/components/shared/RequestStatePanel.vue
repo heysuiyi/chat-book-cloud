@@ -10,6 +10,7 @@
         @click="$emit('retry')">
         重试
       </button>
+      <slot />
     </div>
   </div>
 </template>

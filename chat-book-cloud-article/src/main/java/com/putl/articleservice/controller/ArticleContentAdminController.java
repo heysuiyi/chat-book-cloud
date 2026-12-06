@@ -48,6 +48,7 @@ public class ArticleContentAdminController {
             @RequestParam(required = false) Integer category,
             @RequestParam(required = false) Integer contentType,
             @RequestParam(required = false) Integer userId,
+            @RequestParam(required = false) @Positive Integer articleId,
             @RequestParam(required = false) String keyword,
             @RequestParam(defaultValue = "desc") String orderDirection) {
         AdminArticlePageRequestDTO request = AdminArticlePageRequestDTO.builder()
@@ -60,6 +61,7 @@ public class ArticleContentAdminController {
                 .category(category)
                 .contentType(contentType)
                 .userId(userId)
+                .articleId(articleId)
                 .keyword(keyword)
                 .orderDirection(orderDirection)
                 .build();

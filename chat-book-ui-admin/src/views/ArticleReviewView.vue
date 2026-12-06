@@ -10,12 +10,12 @@
       :description="errorMessage" @retry="loadReviewPage()" />
     <RequestStatePanel v-else-if="!reviewPage" state="loading" title="正在读取审核队列…" />
     <RequestStatePanel
-      v-else-if="!reviewPage.list.length"
+      v-else-if="!reviewPage.list.length && !hasFocus"
       title="当前没有待审核文章"
       description="新的投稿会出现在这里。"
     />
 
-    <div v-else class="review-workspace" :aria-busy="loading">
+    <div v-else class="review-workspace" :aria-busy="loading || focusLoading">
       <section class="panel review-queue" aria-labelledby="review-queue-heading">
         <div class="review-queue-top">
           <h2 id="review-queue-heading" ref="queueHeading" tabindex="-1">待审队列</h2>
@@ -135,6 +135,14 @@
           </template>
         </div>
       </section>
+      <RequestStatePanel v-else-if="hasFocus"
+        :state="focusLoading ? 'loading' : focusError ? 'error' : undefined"
+        :title="focusLoading ? '正在定位文章…' : focusError ? '文章定位失败' : focusId === null ? '文章编号无效' : '这篇文章已离开待审队列'"
+        :description="focusError || (focusId !== null && !focusLoading ? '文章可能已审核、撤回或删除。' : undefined)"
+        @retry="focusRetry++">
+        <RouterLink v-if="!focusLoading" class="inline-link"
+          :to="{ path: '/articles/review', query: buildQuery() }">查看待审队列</RouterLink>
+      </RequestStatePanel>
     </div>
 
     <AdminFormDialog v-if="rejectDialog" :title="rejectDialog.title" :busy="submitting" @close="closeRejectDialog">
@@ -176,10 +184,12 @@ import PaginationControls from "@/components/shared/PaginationControls.vue";
 import { confirmAction } from "@/composables/useConfirmDialog";
 import RequestStatePanel from "@/components/shared/RequestStatePanel.vue";
 import { articleCategoryMap, contentTypeMap } from "@/data/admin-config";
+import { parseArticleId } from "@/router/article-id";
 import {
   approveReviewArticle,
   batchReviewArticles,
   BrowserApiError,
+  getPendingReviewArticle,
   getReviewArticleContent,
   getReviewArticlesPage,
   rejectReviewArticle,
@@ -211,11 +221,16 @@ function parsePositiveInt(value: unknown, fallback: number) {
 
 const page = computed(() => parsePositiveInt(route.query.page, 1));
 const size = computed(() => parsePositiveInt(route.query.size, 8));
-const focusId = computed(() => parsePositiveInt(route.query.focus, 0));
+const hasFocus = computed(() => route.query.focus !== undefined);
+const focusId = computed(() => parseArticleId(route.query.focus));
 const preview = ref<HTMLElement>();
 const queueHeading = ref<HTMLElement>();
 const loading = ref(false);
 const loadFailed = ref(false);
+const locatedArticle = ref<ReviewArticle | null>(null);
+const focusLoading = ref(false);
+const focusError = ref("");
+const focusRetry = ref(0);
 const contentHtml = ref("");
 const contentLoading = ref(false);
 const contentError = ref("");
@@ -223,9 +238,10 @@ const contentRetry = ref(0);
 const busy = computed(() => submitting.value || loading.value || loadFailed.value);
 let requestId = 0;
 
+const focusOnPage = computed(() => reviewPage.value?.list.find((article) => article.id === focusId.value));
 const focusedArticle = computed(() => {
-  const articles = reviewPage.value?.list;
-  return articles?.find((article) => article.id === focusId.value) ?? articles?.[0];
+  if (!hasFocus.value) return reviewPage.value?.list[0];
+  return focusOnPage.value ?? (locatedArticle.value?.id === focusId.value ? locatedArticle.value : undefined);
 });
 const allSelected = computed(
   () => !!reviewPage.value?.list.length && reviewPage.value.list.every((article) => selectedIds.value.includes(article.id)),
@@ -252,7 +268,11 @@ async function loadReviewPage(advanceAfter?: number) {
     selectedIds.value = [];
 
     if (!result.list.length && page.value > 1) {
-      await router.replace({ path: "/articles/review", query: buildQuery(Math.max(1, Math.min(page.value - 1, result.totalPages))) });
+      const nextFocus = advanceAfter === undefined ? focusId.value ?? undefined : undefined;
+      await router.replace({
+        path: "/articles/review",
+        query: buildQuery(Math.max(1, Math.min(page.value - 1, result.totalPages)), nextFocus),
+      });
     } else if (advanceAfter !== undefined) {
       const next = result.list[Math.min(advanceAfter, result.list.length - 1)];
       await router.replace({ path: "/articles/review", query: buildQuery(page.value, next?.id) });
@@ -297,7 +317,7 @@ async function runReviewAction(articleIds: number[], action: ReviewAction, reaso
   if (current && articleIds.includes(current.id)) {
     const articles = reviewPage.value?.list ?? [];
     const currentIndex = articles.findIndex((article) => article.id === current.id);
-    advanceAfter = articles.slice(0, currentIndex).filter((article) => !articleIds.includes(article.id)).length;
+    advanceAfter = articles.slice(0, Math.max(0, currentIndex)).filter((article) => !articleIds.includes(article.id)).length;
   }
 
   try {
@@ -406,6 +426,25 @@ watch(
   },
   { immediate: true }
 );
+watch([focusId, reviewPage, focusRetry], async ([id, queue], _previous, onCleanup) => {
+  locatedArticle.value = null;
+  focusError.value = "";
+  focusLoading.value = id !== null && !focusOnPage.value;
+  if (!focusLoading.value || id === null || !queue) return;
+
+  const request = new AbortController();
+  onCleanup(() => request.abort());
+  try {
+    const article = await getPendingReviewArticle(id, request.signal);
+    if (!request.signal.aborted) locatedArticle.value = article;
+  } catch (error) {
+    if (!request.signal.aborted) {
+      focusError.value = error instanceof BrowserApiError ? error.message : "请稍后重试。";
+    }
+  } finally {
+    if (!request.signal.aborted) focusLoading.value = false;
+  }
+}, { immediate: true });
 watch([focusedArticle, contentRetry], async ([article], _previous, onCleanup) => {
   contentHtml.value = "";
   contentError.value = "";

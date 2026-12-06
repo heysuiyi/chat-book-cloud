@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.Wrapper;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
+import com.putl.articleservice.controller.dto.AdminArticlePageRequestDTO;
 import com.putl.articleservice.controller.vo.ArticleListVO;
 import com.putl.articleservice.enums.ArticleStatus;
 import com.putl.articleservice.mapper.ArticleMapper;
@@ -11,6 +12,7 @@ import com.putl.articleservice.mapper.HomeRecommendationMapper;
 import com.putl.articleservice.mapper.HomeRecommendationMapper.ArticleImpressions;
 import com.putl.articleservice.mapper.entity.ArticleDO;
 import com.putl.articleservice.service.AuthorTagService;
+import com.putl.articleservice.service.ArticleModerationService;
 import com.putl.articleservice.service.HomeRecommendationDiscovery;
 import com.putl.articleservice.service.HomeRecommendationFollowing;
 import com.putl.articleservice.service.SystemTagService;
@@ -104,6 +106,21 @@ class ArticlePagePageServiceImplTest {
 
         assertThat(service.selectIds(List.of(13, 17))).isEmpty();
         verify(articleMapper).selectList(any(Wrapper.class));
+    }
+
+    @Test
+    void adminArticleLookupUsesAnExactIdTogetherWithTheRequestedStatus() {
+        TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), "test"), ArticleDO.class);
+        ReflectionTestUtils.setField(service, "moderation", mock(ArticleModerationService.class));
+        when(articleMapper.selectCustomizePage(any(), any())).thenAnswer(call -> {
+            LambdaQueryWrapper<?> query = call.getArgument(1);
+            assertThat(query.getSqlSegment()).contains("id = ", "status = ").doesNotContain("LIKE");
+            assertThat(query.getParamNameValuePairs().values()).containsExactlyInAnyOrder(42, ArticleStatus.PENDING_REVIEW);
+            return PageResult.empty();
+        });
+
+        var request = AdminArticlePageRequestDTO.builder().pageNo(1).pageSize(1).articleId(42).status(1).build();
+        assertThat(service.getAdminFullPage(request).getList()).isEmpty();
     }
 
     @Test

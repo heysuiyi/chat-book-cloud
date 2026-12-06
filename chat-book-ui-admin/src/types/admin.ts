@@ -180,6 +180,7 @@ export type ContentArticle = {
 export type ContentPageParams = {
   pageNo?: number;
   pageSize?: number;
+  articleId?: number | null;
   status?: number | null;
   moderated?: boolean;
   reviewPending?: boolean;

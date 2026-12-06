@@ -622,6 +622,7 @@ public class ArticlePagePageServiceImpl extends BaseAbstractArticle implements A
         wrapper.eq(request.getCategory() != null, ArticleDO::getCategory, request.getCategory());
         wrapper.eq(request.getContentType() != null, ArticleDO::getContentType, request.getContentType());
         wrapper.eq(request.getUserId() != null, ArticleDO::getUserId, request.getUserId());
+        wrapper.eq(request.getArticleId() != null, ArticleDO::getId, request.getArticleId());
         if (StringUtils.hasText(request.getKeyword())) {
             wrapper.and(w -> w.like(ArticleDO::getTitle, request.getKeyword())
                     .or().like(ArticleDO::getAbstractText, request.getKeyword()));

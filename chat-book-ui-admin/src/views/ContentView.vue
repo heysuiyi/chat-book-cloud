@@ -5,7 +5,7 @@
         <RouterLink
           v-for="option in statusOptions"
           :key="option.label"
-          :to="{ path: '/articles/content', query: { ...route.query, page: undefined, status: option.status, moderated: option.moderated, reviewPending: option.reviewPending, revisionPending: option.revisionPending } }"
+          :to="{ path: '/articles/content', query: { ...route.query, articleId: undefined, page: undefined, status: option.status, moderated: option.moderated, reviewPending: option.reviewPending, revisionPending: option.revisionPending } }"
           :aria-current="isCurrentFilter(option) ? 'true' : undefined"
         >{{ option.label }}</RouterLink>
       </nav>
@@ -41,10 +41,18 @@
       </form>
     </WorkspaceFilters>
 
-    <template v-if="articlePage">
+    <RequestStatePanel v-if="hasArticleTarget && articleId === null" title="文章编号无效">
+      <RouterLink class="inline-link" to="/articles/content">查看全部文章</RouterLink>
+    </RequestStatePanel>
+
+    <template v-else-if="articlePage">
       <section class="panel">
         <div class="article-list-toolbar">
-          <h2>文章 <span class="meta-line">· {{ articlePage.total }} 篇</span></h2>
+          <h2>
+            {{ articleId === null ? "文章" : `文章 #${articleId}` }}
+            <span v-if="articleId === null" class="meta-line">· {{ articlePage.total }} 篇</span>
+          </h2>
+          <RouterLink v-if="articleId !== null" class="inline-link" to="/articles/content">查看全部文章</RouterLink>
           <label class="review-select-toggle">
             <input
               :checked="allSelected"
@@ -81,8 +89,8 @@
 
         <RequestStatePanel
           v-if="articlePage.list.length === 0"
-          title="没有找到符合条件的文章"
-          description="尝试调整筛选条件后重新搜索。"
+          :title="articleId === null ? '没有找到符合条件的文章' : '这篇文章已删除或不可用'"
+          :description="articleId === null ? '尝试调整筛选条件后重新搜索。' : undefined"
         />
 
         <AdminTableRegion v-else label="文章列表">
@@ -182,7 +190,8 @@
                 <td class="mono article-date">{{ article.createTime }}</td>
                 <td>
                   <div class="inline-actions">
-                    <RouterLink v-if="article.status === 1" class="table-action-button" to="/articles/review">
+                    <RouterLink v-if="article.status === 1" class="table-action-button"
+                      :to="{ path: '/articles/review', query: { focus: article.id } }">
                       前往审核
                     </RouterLink>
                     <button
@@ -252,6 +261,7 @@ import WorkspaceFilters from "@/components/shared/WorkspaceFilters.vue";
 import { confirmAction, confirmWithReason } from "@/composables/useConfirmDialog";
 import RequestStatePanel from "@/components/shared/RequestStatePanel.vue";
 import { articleCategoryMap, articleStatusMap, contentTypeMap } from "@/data/admin-config";
+import { parseArticleId } from "@/router/article-id";
 import {
   batchUnpublish,
   BrowserApiError,
@@ -263,6 +273,8 @@ import type { ContentArticle, ContentPageParams, PaginatedResult } from "@/types
 
 const route = useRoute();
 const router = useRouter();
+const hasArticleTarget = computed(() => route.query.articleId !== undefined);
+const articleId = computed(() => parseArticleId(route.query.articleId));
 
 const articlePage = ref<PaginatedResult<ContentArticle> | null>(null);
 const selectedIds = ref<number[]>([]);
@@ -285,7 +297,7 @@ const statusOptions: StatusOption[] = [
 ] as const;
 
 function isCurrentFilter(option: StatusOption) {
-  return (route.query.status ?? undefined) === option.status
+  return !hasArticleTarget.value && (route.query.status ?? undefined) === option.status
     && (route.query.moderated ?? undefined) === option.moderated
     && (route.query.reviewPending ?? undefined) === option.reviewPending
     && (route.query.revisionPending ?? undefined) === option.revisionPending;
@@ -341,17 +353,25 @@ let requestId = 0;
 
 async function loadContent() {
   const request = ++requestId;
+  const target = articleId.value;
+  if (hasArticleTarget.value && target === null) return;
+
   try {
     errorMessage.value = "";
-    const result = await getContentArticlesPage({
+    const result = await getContentArticlesPage(target === null ? {
       ...filtersFromRoute(),
       pageNo: page.value,
       pageSize: 10,
-    });
+    } : { articleId: target, pageSize: 1 });
     if (request !== requestId) return;
-    articlePage.value = result;
+    if (target === null) {
+      articlePage.value = result;
+    } else {
+      const list = result.list.filter((article) => article.id === target);
+      articlePage.value = { ...result, list, total: list.length, totalPages: 1 };
+    }
     selectedIds.value = [];
-    if (!result.list.length && page.value > 1) {
+    if (target === null && !result.list.length && page.value > 1) {
       await router.replace({
         path: "/articles/content",
         query: { ...route.query, page: Math.max(1, Math.min(page.value - 1, result.totalPages)) },

@@ -612,12 +612,22 @@ export function batchReviewArticles(articleIds: number[], action: ReviewAction, 
   );
 }
 
-export async function getContentArticlesPage(params?: ContentPageParams): Promise<PaginatedResult<ContentArticle>> {
+export async function getPendingReviewArticle(articleId: number, signal: AbortSignal): Promise<ReviewArticle | null> {
+  const { list } = await getContentArticlesPage({ articleId, status: 1, pageSize: 1 }, signal);
+  const article = list.find((item) => item.id === articleId && item.status === 1);
+  return article ? mapReviewArticle(article) : null;
+}
+
+export async function getContentArticlesPage(
+  params?: ContentPageParams,
+  signal?: AbortSignal,
+): Promise<PaginatedResult<ContentArticle>> {
   const pageNo = params?.pageNo ?? 1;
   const pageSize = params?.pageSize ?? 10;
   const searchParams = new URLSearchParams();
   searchParams.set("pageNo", String(pageNo));
   searchParams.set("pageSize", String(pageSize));
+  if (params?.articleId != null) searchParams.set("articleId", String(params.articleId));
   if (params?.status != null) searchParams.set("status", String(params.status));
   if (params?.moderated != null) searchParams.set("moderated", String(params.moderated));
   if (params?.reviewPending) searchParams.set("reviewPending", "true");
@@ -630,7 +640,7 @@ export async function getContentArticlesPage(params?: ContentPageParams): Promis
 
   const result = await requestBrowser<{ list: ContentArticle[]; total: number }>(
     `/article/admin/page?${searchParams.toString()}`,
-    { method: "GET" }
+    { method: "GET", signal }
   );
 
   return mapPageResult(result, pageNo, pageSize);

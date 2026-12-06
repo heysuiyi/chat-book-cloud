@@ -103,10 +103,14 @@ class ArticleModerationMysqlTest {
         String title = UUID.randomUUID().toString();
         int authorId = ThreadLocalRandom.current().nextInt(1000, Integer.MAX_VALUE);
         var published = ArticleDO.builder().userId(authorId).title(title).status(ArticleStatus.PUBLISHED).build();
-        var draft = ArticleDO.builder().userId(authorId).title(title + "-draft").status(ArticleStatus.DRAFT).build();
+        var draft = ArticleDO.builder().userId(authorId).title(title).status(ArticleStatus.DRAFT).build();
         articles.insert(published);
         articles.insert(draft);
         Integer id = published.getId();
+        var exactMatch = AdminArticlePageRequestDTO.builder().pageNo(1).pageSize(10).articleId(id).build();
+        assertThat(pages.getAdminFullPage(exactMatch).getList()).extracting(ArticleListVO::getId).containsExactly(id);
+        exactMatch.setStatus(ArticleStatus.PENDING_REVIEW.getStatus());
+        assertThat(pages.getAdminFullPage(exactMatch).getList()).isEmpty();
         signIn(9);
         assertThatThrownBy(() -> transactions.executeWithoutResult(status -> moderation.suspend(List.of(id), " ")))
                 .isInstanceOf(BusinessException.class);

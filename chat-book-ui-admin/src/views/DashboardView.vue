@@ -155,7 +155,7 @@
             v-for="article in publishedPage.list"
             :key="article.id"
             class="workspace-row"
-            :to="{ path: '/articles/content', query: { status: 2, keyword: article.title } }"
+            :to="{ path: '/articles/content', query: { articleId: article.id } }"
           >
             <span
               ><strong :title="article.title">{{ article.title }}</strong
