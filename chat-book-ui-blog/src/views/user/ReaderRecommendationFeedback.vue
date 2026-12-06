@@ -1,7 +1,11 @@
 <template>
     <div class="workspace-page reader-feedback">
         <RouterLink :to="{ name: 'Profile' }" class="reader-feedback__back">返回个人主页</RouterLink>
-        <h1 class="activity-title">不感兴趣</h1>
+        <h1 ref="heading" class="activity-title" tabindex="-1">不感兴趣</h1>
+        <div class="reader-feedback__result" :class="{ 'has-result': undoSucceeded }">
+            <p role="status">{{ undoSucceeded ? '已撤销「不感兴趣」。' : '' }}</p>
+            <RouterLink v-if="undoSucceeded" :to="{ name: 'Home' }">查看首页推荐</RouterLink>
+        </div>
         <UiRequestState v-if="loading" state="loading" message="正在加载推荐反馈…" />
         <UiRequestState v-else-if="loadFailed" state="error" message="推荐反馈加载失败" @retry="loadPage(page)" />
         <UiRequestState v-else-if="!records.length" message="暂无「不感兴趣」记录" />
@@ -20,7 +24,7 @@
                 <UiButton class="reader-feedback__action" size="small" :disabled="undoingArticleId !== null"
                     :loading="undoingArticleId === record.articleId"
                     :aria-label="`撤销不感兴趣：${record.available ? record.title : '文章已不可用'}`"
-                    @click="undoFeedback(record.articleId)">
+                    @click="undoFeedback(record.articleId, $event)">
                     撤销
                 </UiButton>
             </li>
@@ -31,7 +35,7 @@
 </template>
 
 <script setup>
-import { onMounted, ref } from 'vue';
+import { nextTick, onMounted, ref } from 'vue';
 import UiButton from '@/components/ui/UiButton.vue';
 import UiPagination from '@/components/ui/UiPagination.vue';
 import UiRequestState from '@/components/ui/UiRequestState.vue';
@@ -45,6 +49,8 @@ const loading = ref(true);
 const loadFailed = ref(false);
 const undoingArticleId = ref(null);
 const failedArticleId = ref(null);
+const undoSucceeded = ref(false);
+const heading = ref(null);
 
 async function loadPage(pageNo) {
     loading.value = true;
@@ -69,17 +75,25 @@ async function loadPage(pageNo) {
     }
 }
 
-async function undoFeedback(articleId) {
+async function undoFeedback(articleId, event) {
     if (loading.value || undoingArticleId.value !== null) return;
+    const trigger = event.currentTarget;
+    const restoreFocus = document.activeElement === trigger;
     undoingArticleId.value = articleId;
     failedArticleId.value = null;
+    undoSucceeded.value = false;
     try {
         await setArticleNotInterested(articleId, false);
+        undoSucceeded.value = true;
         await loadPage(page.value);
     } catch {
         failedArticleId.value = articleId;
     } finally {
         undoingArticleId.value = null;
+    }
+    if (restoreFocus && undoSucceeded.value) {
+        await nextTick();
+        if (document.activeElement === document.body) heading.value?.focus({ preventScroll: true });
     }
 }
 
@@ -90,6 +104,21 @@ onMounted(() => loadPage(page.value));
 .reader-feedback__back {
     display: inline-block;
     margin-bottom: 12px;
+}
+
+.reader-feedback__result {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 6px 12px;
+}
+
+.reader-feedback__result.has-result {
+    margin-bottom: 12px;
+}
+
+.reader-feedback__result p {
+    margin: 0;
 }
 
 .reader-feedback__list {
@@ -122,6 +151,7 @@ onMounted(() => loadPage(page.value));
 }
 
 .reader-feedback__back,
+.reader-feedback__result a,
 .reader-feedback__details a {
     color: var(--color-primary-active);
 }

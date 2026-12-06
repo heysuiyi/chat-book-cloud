@@ -105,7 +105,7 @@ it('keeps a record on undo failure, guards duplicate submission, and allows retr
     await undo.trigger('click');
     await flushPromises();
     expect(request.delete).toHaveBeenLastCalledWith(`${listPath}/71`);
-    expect(wrapper.get('[role="status"]').text()).toBe('暂无「不感兴趣」记录');
+    expect(wrapper.get('.ui-request-state [role="status"]').text()).toBe('暂无「不感兴趣」记录');
 });
 
 it('retries the list after a successful undo followed by a failed refresh', async () => {
@@ -118,10 +118,28 @@ it('retries the list after a successful undo followed by a failed refresh', asyn
     await wrapper.get('li button').trigger('click');
     await flushPromises();
     expect(wrapper.get('[role="alert"]').text()).toBe('推荐反馈加载失败');
+    expect(wrapper.get('.reader-feedback__result [role="status"]').text()).toBe('已撤销「不感兴趣」。');
     expect(wrapper.find('li').exists()).toBe(false);
 
     await wrapper.get('button').trigger('click');
     await flushPromises();
     expect(request.delete).toHaveBeenCalledTimes(1);
-    expect(wrapper.get('[role="status"]').text()).toBe('暂无「不感兴趣」记录');
+    expect(wrapper.get('.ui-request-state [role="status"]').text()).toBe('暂无「不感兴趣」记录');
+});
+
+it('preserves keyboard focus and links to the home recommendations after undo', async () => {
+    localStorage.setItem('token', 'signed-in');
+    request.get.mockResolvedValueOnce({ list: [available], total: 1 })
+        .mockResolvedValueOnce({ list: [], total: 0 });
+    request.delete.mockResolvedValue();
+    await router.push({ name: 'ReaderRecommendationFeedback' });
+    const wrapper = mount(ReaderRecommendationFeedback, { attachTo: document.body, global: { plugins: [router] } });
+    await flushPromises();
+    const undo = wrapper.get('li button');
+    undo.element.focus();
+    await undo.trigger('click');
+    await flushPromises();
+
+    expect(document.activeElement).toBe(wrapper.get('h1').element);
+    expect(wrapper.get('.reader-feedback__result a').attributes('href')).toBe('/');
 });
