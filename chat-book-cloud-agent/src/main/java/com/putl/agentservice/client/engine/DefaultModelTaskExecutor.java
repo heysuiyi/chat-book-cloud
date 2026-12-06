@@ -6,6 +6,7 @@ import com.putl.agentservice.client.engine.dispatch.ModelDispatchException;
 import com.putl.agentservice.client.engine.dispatch.ModelTarget;
 import com.putl.agentservice.client.engine.provider.ModelProviderRegistry;
 import com.putl.agentservice.client.engine.request.ModelRequest;
+import com.putl.agentservice.client.engine.stream.StreamingCancelledException;
 import com.putl.agentservice.client.engine.stream.StreamingControl;
 import com.putl.agentservice.configuration.channel.ManagedModelDirectory;
 import com.putl.agentservice.model.vo.AiInvocationResult;
@@ -95,8 +96,15 @@ public class DefaultModelTaskExecutor implements ModelTaskExecutor {
                 : applySelectedModel(request, selection, route.metadata(), route.upstreamModelId());
         control.throwIfCancelled();
         if (affinity != null) affinity.compareAndSet(null, target);
-        var result = chunks == null ? provider.execute(routed, route.settings())
-                : provider.executeStream(routed, chunks, control, route.settings());
+        AiInvocationResult<String> result;
+        try {
+            result = chunks == null ? provider.execute(routed, route.settings())
+                    : provider.executeStream(routed, chunks, control, route.settings());
+        } catch (StreamingCancelledException | ModelDispatchException ex) {
+            throw ex;
+        } catch (RuntimeException ex) {
+            throw new IllegalStateException("模型调用失败，请稍后重试", ex);
+        }
         Integer inputTokens = result.getTokenInput();
         if (inputTokens != null && inputTokens > 0) {
             result.setContextUsage(new AiInvocationResult.ContextUsage(
@@ -119,8 +127,14 @@ public class DefaultModelTaskExecutor implements ModelTaskExecutor {
 
     private <T> AiInvocationResult<T> parse(ModelTask<T> task, StreamingControl control, AiInvocationResult<String> raw) {
         control.throwIfCancelled();
+        T data;
+        try {
+            data = task.parseResponse(raw.getData());
+        } catch (RuntimeException ex) {
+            throw new IllegalStateException("模型返回格式异常，请重试", ex);
+        }
         return new AiInvocationResult<>(
-                task.parseResponse(raw.getData()),
+                data,
                 raw.getTokenInput(),
                 raw.getTokenOutput(),
                 raw.getLatencyMs(),

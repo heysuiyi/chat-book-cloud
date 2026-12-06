@@ -227,10 +227,6 @@ class DefaultAgentChatServiceTest {
         ArgumentCaptor<Object> events = ArgumentCaptor.forClass(Object.class);
         verify(messagePublisher, times(3)).sendToUser(anyString(), events.capture());
         verify(articleClient, times(1)).getDraftDetail(24);
-        assertArticleReads(events.getValue(), 0, 0, 0, 1);
-        var io = JsonUtil.parseTree(String.valueOf(events.getValue())).path("data").path("telemetry")
-                .path("articleDraftDetails");
-        assertTrue(io.path("preflightReusedToolResult").asBoolean());
 
         ArgumentCaptor<AgentMessageDO> rows = ArgumentCaptor.forClass(AgentMessageDO.class);
         verify(agentMessageMapper, times(2)).insert(rows.capture());
@@ -332,8 +328,6 @@ class DefaultAgentChatServiceTest {
         assertTrue(completion.contains("\"directReply\":true"));
         assertTrue(completion.contains("\"messageType\":\"text\""));
         assertTrue(!completion.contains("project_candidate"));
-        assertTelemetry(events.getValue(), 1, 0, 0);
-        assertArticleReads(events.getValue(), 1, 0, 0, 0);
     }
 
     @Test
@@ -416,57 +410,21 @@ class DefaultAgentChatServiceTest {
         assertTrue(String.valueOf(events.getAllValues().get(3)).contains("\"delta\":\"这句省略了适用条件。\""));
         assertTrue(String.valueOf(events.getValue()).contains("\"directReply\":true"));
         assertFalse(events.getAllValues().toString().contains("read_current_draft"));
-        int modelReads = preflightAvailable ? 0 : 1;
-        assertTelemetry(events.getValue(), 2, 0, modelReads);
-        assertArticleReads(events.getValue(), 1, modelReads, 0, 0);
-        var telemetry = JsonUtil.parseTree(String.valueOf(events.getValue())).path("data").path("telemetry");
-        var reuseFlag = telemetry.path("articleDraftDetails").path("modelReadReusedPreflight");
-        assertTrue(reuseFlag.isBoolean());
-        assertEquals(preflightAvailable, reuseFlag.asBoolean());
         var completion = JsonUtil.parseTree(String.valueOf(events.getValue())).path("data");
-        var usage = completion.path("usage");
+        assertFalse(completion.has("usage"));
+        assertEquals(1, completion.path("telemetry").size());
+        assertTrue(completion.path("telemetry").path("previewFallbackApplied").isBoolean());
         var storedPayload = JsonUtil.parseTree(reply.getPayload());
         var activity = storedPayload.path("activity");
         assertEquals("completed", activity.path("items").path(0).path("status").asText());
         assertEquals(activity, JsonUtil.parseTree(String.valueOf(events.getValue()))
                 .path("data").path("finalMessage").path("payload").path("activity"));
-        assertEquals(3, usage.path("tokenInput").asInt());
-        assertEquals(4, usage.path("tokenOutput").asInt());
-        assertEquals(5, usage.path("latencyMs").asInt());
+        assertEquals(5, reply.getLatencyMs());
         assertEquals(2, completion.path("contextUsage").path("inputTokens").asInt());
         assertEquals(200_000, completion.path("contextUsage").path("windowTokens").asInt());
-        assertEquals(completion.path("contextUsage"), storedPayload.path("contextUsage"));
-    }
-
-    private void assertArticleReads(Object event, int preflight, int model, int proposal, int toolResult) {
-        var io = JsonUtil.parseTree(String.valueOf(event)).path("data").path("telemetry").path("articleDraftDetails");
-        assertEquals(preflight, io.path("preflight").path("calls").asInt(-1));
-        assertEquals(model, io.path("modelRead").path("calls").asInt(-1));
-        assertEquals(proposal, io.path("proposal").path("calls").asInt(-1));
-        assertEquals(toolResult, io.path("toolResult").path("calls").asInt(-1));
-        int total = preflight + model + proposal + toolResult;
-        assertEquals(total, io.path("calls").asInt(-1));
-        if (total == 0) {
-            assertTrue(io.path("latencyMs").isNull());
-        } else {
-            assertTrue(io.path("latencyMs").asLong(-1) >= 0);
-        }
-    }
-
-    private void assertTelemetry(Object event, int chatCalls, int summaryCalls, int readCalls) {
-        var telemetry = JsonUtil.parseTree(String.valueOf(event)).path("data").path("telemetry");
-        assertEquals(chatCalls, telemetry.path("chatModelCalls").asInt(-1));
-        assertEquals(summaryCalls, telemetry.path("notebookSummaryCalls").asInt(-1));
-        assertEquals(readCalls, telemetry.path("draftReadCalls").asInt(-1));
-        var readLatency = telemetry.path("draftReadLatencyMs");
-        long turnLatency = telemetry.path("turnLatencyMs").asLong(-1);
-        assertTrue(turnLatency >= 0);
-        if (readCalls == 0) {
-            assertTrue(readLatency.isNull());
-        } else {
-            assertTrue(readLatency.isIntegralNumber());
-            assertTrue(readLatency.asLong() >= 0 && readLatency.asLong() <= turnLatency);
-        }
+        assertFalse(completion.path("contextUsage").has("model"));
+        assertEquals(completion.path("contextUsage"),
+                completion.path("finalMessage").path("payload").path("contextUsage"));
     }
 
     private AiInvocationResult<AgentAssistantMessage> requestDraftRead() {
@@ -521,7 +479,6 @@ class DefaultAgentChatServiceTest {
         ArgumentCaptor<Object> events = ArgumentCaptor.forClass(Object.class);
         verify(messagePublisher, times(5)).sendToUser(anyString(), events.capture());
         assertTrue(String.valueOf(events.getValue()).contains("无法继续读取"));
-        assertTelemetry(events.getValue(), 2, 0, 1);
         verify(articleClient).getDraftDetail(24);
         verify(modelTaskGateway, times(2)).chat(any(), any(), any());
     }
@@ -577,8 +534,6 @@ class DefaultAgentChatServiceTest {
         assertTrue(completion.contains("\"finalMessage\""));
         assertTrue(completion.contains("\"tool_approval\""));
         assertTrue(completion.contains("\"draftVersion\":4"));
-        assertTelemetry(events.getValue(), requestedRead ? 2 : 1, 0, requestedRead ? 1 : 0);
-        assertArticleReads(events.getValue(), 1, requestedRead ? 1 : 0, 1, 0);
     }
 
     @Test
@@ -690,8 +645,6 @@ class DefaultAgentChatServiceTest {
 
         verify(messagePublisher, times(5)).sendToUser(anyString(), payloadCaptor.capture());
         verify(modelTaskGateway).summarizeNotebook(any(), any(StreamingControl.class));
-        assertTelemetry(payloadCaptor.getValue(), 1, 1, 0);
-        assertArticleReads(payloadCaptor.getValue(), 0, 0, 0, 0);
         List<String> payloads = payloadCaptor.getAllValues().stream().map(String::valueOf).toList();
 
         assertEquals(5, payloads.size());
@@ -705,7 +658,6 @@ class DefaultAgentChatServiceTest {
         Assertions.assertTrue(payloads.get(4).contains(AgentStreamEventConstants.MESSAGE_COMPLETED));
         Assertions.assertFalse(payloads.get(4).contains("\"finalMessage\""));
         Assertions.assertFalse(payloads.get(4).contains("\"previewText\""));
-        Assertions.assertTrue(payloads.get(4).contains("\"previewMode\":\"tagged_preview\""));
     }
 
     @Test
@@ -741,7 +693,6 @@ class DefaultAgentChatServiceTest {
         Assertions.assertTrue(payloads.get(1).contains("\"delta\":\"先\""));
         Assertions.assertTrue(payloads.get(2).contains("\"delta\":\"看受众\""));
         Assertions.assertFalse(payloads.get(3).contains("\"previewText\""));
-        Assertions.assertTrue(payloads.get(3).contains("\"previewMode\":\"raw_text\""));
     }
 
     @Test
@@ -779,7 +730,6 @@ class DefaultAgentChatServiceTest {
         Assertions.assertTrue(payloads.get(2).contains(AgentStreamEventConstants.MESSAGE_DELTA));
         Assertions.assertTrue(payloads.get(2).contains("\"delta\":\"受众\""));
         Assertions.assertFalse(payloads.get(3).contains("\"previewText\""));
-        Assertions.assertTrue(payloads.get(3).contains("\"previewMode\":\"final_content\""));
     }
 
     @Test
@@ -817,7 +767,6 @@ class DefaultAgentChatServiceTest {
         Assertions.assertTrue(payloads.get(2).contains(AgentStreamEventConstants.MESSAGE_DELTA));
         Assertions.assertTrue(payloads.get(2).contains("\"delta\":\"受众\""));
         Assertions.assertFalse(payloads.get(3).contains("\"previewText\""));
-        Assertions.assertTrue(payloads.get(3).contains("\"previewMode\":\"json_content\""));
     }
 
     @Test

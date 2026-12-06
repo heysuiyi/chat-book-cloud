@@ -109,7 +109,8 @@ class ProjectArticleCandidateTest {
                     .andExpect(jsonPath("$.data.review.findings[0].evidence[0].quote").value(quote))
                     .andExpect(jsonPath("$.data.evidence[0].locator").value(path + "#utf16=" + offset + "-" + end))
                     .andExpect(jsonPath("$.data.evidence[0].version").value(generationEvidence.get(0).version()))
-                    .andExpect(jsonPath("$.data.timings.reviewMs").isNumber());
+                    .andExpect(jsonPath("$.data.collection.observations").doesNotHaveJsonPath())
+                    .andExpect(jsonPath("$.data.timings").doesNotHaveJsonPath());
         }
     }
 

@@ -1,7 +1,6 @@
 package com.putl.agentservice.api.http;
 
 import com.putl.agentservice.model.dto.AgentChatRequest;
-import com.putl.agentservice.notebook.WritingPlanService;
 import com.putl.agentservice.model.dto.CreateAgentSessionRequest;
 import com.putl.agentservice.model.vo.AgentChatResponse;
 import com.putl.agentservice.model.vo.AgentSessionCreateResponse;
@@ -31,14 +30,10 @@ public class AgentSessionController {
     private final AgentSessionService agentSessionService;
     private final AgentChatService agentConversationService;
 
-    private final WritingPlanService writingPlans;
-
     public AgentSessionController(AgentSessionService agentSessionService,
-                                  AgentChatService agentConversationService,
-                                  WritingPlanService writingPlans) {
+                                  AgentChatService agentConversationService) {
         this.agentSessionService = agentSessionService;
         this.agentConversationService = agentConversationService;
-        this.writingPlans = writingPlans;
     }
 
     @Operation(summary = "创建会话")
@@ -65,9 +60,7 @@ public class AgentSessionController {
     @Operation(summary = "获取会话详情")
     @GetMapping("/detail")
     public CommonResult<AgentSessionDetailResponse> detail(@RequestParam("sessionId") Integer sessionId) {
-        AgentSessionDetailResponse detail = agentSessionService.getSessionDetail(sessionId);
-        detail.setWritingNotebook(writingPlans.snapshot(detail.getSession()));
-        return CommonResult.success(detail);
+        return CommonResult.success(agentSessionService.getSessionDetail(sessionId));
     }
 
     @Operation(summary = "删除会话")

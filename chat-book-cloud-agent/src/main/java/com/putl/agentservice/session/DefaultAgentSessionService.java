@@ -3,6 +3,8 @@ package com.putl.agentservice.session;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.putl.agentservice.config.AgentModelProperties;
+import com.putl.agentservice.chat.PublicChatMessages;
+import com.putl.agentservice.enums.AgentMessageRole;
 import com.putl.agentservice.enums.AgentSceneType;
 import com.putl.agentservice.enums.AgentSessionStatus;
 import com.putl.agentservice.enums.NotebookMode;
@@ -18,6 +20,7 @@ import com.putl.agentservice.model.vo.AgentSessionPageResponse;
 import com.putl.agentservice.model.vo.NotebookSummary;
 import com.putl.agentservice.notebook.NotebookSummaryStore;
 import com.putl.agentservice.notebook.NotebookInitializer;
+import com.putl.agentservice.notebook.WritingPlanService;
 import com.putl.agentservice.session.AgentSessionService;
 import com.putl.articleservice.api.ArticleClient;
 import com.putl.articleservice.api.dto.DraftDetailDTO;
@@ -28,6 +31,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
 import java.util.List;
+import java.util.Objects;
 
 @Service
 public class DefaultAgentSessionService implements AgentSessionService {
@@ -38,19 +42,22 @@ public class DefaultAgentSessionService implements AgentSessionService {
     private final NotebookSummaryStore notebookSummaryStore;
     private final AgentModelProperties anthropicProperties;
     private final ArticleClient articleClient;
+    private final WritingPlanService writingPlans;
 
     public DefaultAgentSessionService(AgentSessionMapper agentSessionMapper,
                                    AgentMessageMapper agentMessageMapper,
                                    NotebookInitializer notebookInitializer,
                                    NotebookSummaryStore notebookSummaryStore,
                                    AgentModelProperties anthropicProperties,
-                                   ArticleClient articleClient) {
+                                   ArticleClient articleClient,
+                                   WritingPlanService writingPlans) {
         this.agentSessionMapper = agentSessionMapper;
         this.agentMessageMapper = agentMessageMapper;
         this.notebookInitializer = notebookInitializer;
         this.notebookSummaryStore = notebookSummaryStore;
         this.anthropicProperties = anthropicProperties;
         this.articleClient = articleClient;
+        this.writingPlans = writingPlans;
     }
 
     @Override
@@ -87,23 +94,32 @@ public class DefaultAgentSessionService implements AgentSessionService {
     @Override
     public AgentSessionDetailResponse getSessionDetail(Integer sessionId) {
         AgentSessionDO session = requireOwnedSession(sessionId);
-        NotebookSummary notebook = session == null ? NotebookSummary.builder().build()
-                : notebookSummaryStore.getNotebook(sessionId);
-        List<AgentMessageDO> messages = agentMessageMapper.selectList(Wrappers.<AgentMessageDO>lambdaQuery()
+        NotebookSummary notebook = notebookSummaryStore.getNotebook(sessionId);
+        AgentSessionListItemResponse sessionInfo = toSessionListItem(session);
+        if (notebook.getCurrentScene() != null) {
+            sessionInfo.setSceneType(notebook.getCurrentScene());
+        }
+        var messages = agentMessageMapper.selectList(Wrappers.<AgentMessageDO>lambdaQuery()
                 .eq(AgentMessageDO::getSessionId, sessionId)
-                .orderByAsc(AgentMessageDO::getId));
-        DraftDetailDTO draft = null;
-        if (session != null && session.getTargetDraftId() != null) {
+                .in(AgentMessageDO::getRole, AgentMessageRole.USER, AgentMessageRole.ASSISTANT)
+                .orderByAsc(AgentMessageDO::getId)).stream()
+                .filter(PublicChatMessages::isPublic)
+                .map(PublicChatMessages::toResponse)
+                .toList();
+        AgentSessionDetailResponse.Draft draft = null;
+        if (session.getTargetDraftId() != null) {
             CommonResult<DraftDetailDTO> draftResult = articleClient.getDraftDetail(session.getTargetDraftId());
-            if (draftResult != null && draftResult.isSuccess()) {
-                draft = draftResult.getData();
+            DraftDetailDTO data = draftResult != null && draftResult.isSuccess() ? draftResult.getData() : null;
+            if (data != null && Objects.equals(session.getUserId(), data.getUserId())) {
+                draft = new AgentSessionDetailResponse.Draft(data.getDraftId(), data.getArticleId(),
+                        data.getTitle(), data.getSummary(), data.getContent(), data.getCurrentVersionNo());
             }
         }
         return AgentSessionDetailResponse.builder()
-                .session(session)
+                .session(sessionInfo)
                 .messages(messages)
                 .draft(draft)
-                .notebook(notebook)
+                .writingNotebook(writingPlans.snapshot(session))
                 .build();
     }
 

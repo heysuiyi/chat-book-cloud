@@ -2,6 +2,7 @@ package com.putl.agentservice.editor;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.putl.agentservice.chat.ConversationWindow;
+import com.putl.agentservice.chat.PublicChatMessages;
 import com.putl.agentservice.constants.AgentMessageTypeConstants;
 import com.putl.agentservice.enums.AgentMessageRole;
 import com.putl.agentservice.enums.AgentSceneType;
@@ -140,6 +141,7 @@ public class EditorConversation {
                         .eq(AgentMessageDO::getSessionId, session.getId())
                         .in(AgentMessageDO::getRole, AgentMessageRole.USER, AgentMessageRole.ASSISTANT)
                         .orderByAsc(AgentMessageDO::getId)).stream()
+                .filter(PublicChatMessages::isPublic)
                 .filter(message -> StringUtils.hasText(message.getContent()))
                 .map(message -> new HistoryMessage(message.getId(), message.getRole(), message.getContent()))
                 .toList();

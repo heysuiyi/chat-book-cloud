@@ -29,7 +29,6 @@ import com.putl.agentservice.model.dto.InteractionAnswerRequest;
 import com.putl.agentservice.model.dto.InteractionResponseRequest;
 import com.putl.agentservice.model.vo.AgentAssistantMessage;
 import com.putl.agentservice.model.vo.AiInvocationResult;
-import com.putl.agentservice.model.vo.AgentChatMessageVO;
 import com.putl.agentservice.model.vo.AgentChatResponse;
 import com.putl.agentservice.model.vo.InteractiveQuestion;
 import com.putl.agentservice.model.vo.NotebookSummary;
@@ -112,7 +111,7 @@ public class DefaultAgentChatService implements AgentChatService {
         ChatExecutionResult result = executeChat(UserContext.getUserId(), request, ignored -> { }, StreamingControl.noop(), new StreamingChatPreviewState());
         return AgentChatResponse.builder()
                 .reply(result.assistantMessage().getContent())
-                .message(toMessageVO(result.assistantMessage()))
+                .message(PublicChatMessages.toResponse(result.assistantMessage()))
                 .currentScene(result.sceneDecision().getCurrentScene())
                 .nextScene(result.sceneDecision().getNextScene())
                 .switchReason(result.sceneDecision().getSwitchReason())
@@ -301,8 +300,7 @@ public class DefaultAgentChatService implements AgentChatService {
         WritingNotebook latest = writingPlans.snapshot(writingPlans.requireOwnedSession(session.getId(), userId));
         measurements.turnLatencyMs = elapsedMillis(measurements.startedAtNanos);
         logChatStreamTelemetry(session.getId(), aiReply, assistant, streamSummary, measurements);
-        return new ChatExecutionResult(aiReply, assistantMessage, finalizedScene, latest, streamSummary,
-                measurements, directReply);
+        return new ChatExecutionResult(aiReply, assistantMessage, finalizedScene, latest, streamSummary, directReply);
     }
 
     private AgentMessageDO saveMessage(Integer sessionId,
@@ -561,7 +559,7 @@ public class DefaultAgentChatService implements AgentChatService {
         payload.put("sessionId", request.getSessionId());
         if (result.directReply() || requiresCompletionMessagePayload(result.assistantMessage())
                 || result.streamSummary().previewMismatch()) {
-            payload.put("finalMessage", toMessageVO(result.assistantMessage()));
+            payload.put("finalMessage", PublicChatMessages.toResponse(result.assistantMessage()));
         }
         payload.put("currentScene", result.sceneDecision().getCurrentScene());
         payload.put("nextScene", result.sceneDecision().getNextScene());
@@ -570,9 +568,8 @@ public class DefaultAgentChatService implements AgentChatService {
         payload.put("draftReadiness", result.sceneDecision().getDraftReadiness());
         payload.put("writingNotebook", result.writingNotebook());
         payload.put("directReply", result.directReply());
-        payload.put("usage", usagePayload(result.aiReply()));
-        payload.put("contextUsage", result.aiReply().getContextUsage());
-        payload.put("telemetry", telemetryPayload(result.streamSummary(), result.measurements()));
+        payload.put("contextUsage", PublicChatMessages.ContextUsage.from(result.aiReply().getContextUsage()));
+        payload.put("telemetry", Map.of("previewFallbackApplied", result.streamSummary().previewFallbackApplied()));
         return ModelDispatchPayloads.correlate(payload, request.getRequestId());
     }
 
@@ -587,6 +584,9 @@ public class DefaultAgentChatService implements AgentChatService {
     private Map<String, Object> errorPayload(AgentChatRequest request, Exception ex) {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("sessionId", request == null ? null : request.getSessionId());
+        if (ex.getCause() != null) {
+            log.warn("Agent chat failed. sessionId={}", request == null ? null : request.getSessionId(), ex);
+        }
         payload.put("message", defaultText(ex.getMessage()));
         ModelDispatchPayloads.describeFailure(payload, ex);
         return ModelDispatchPayloads.correlate(payload, request == null ? null : request.getRequestId());
@@ -821,15 +821,6 @@ public class DefaultAgentChatService implements AgentChatService {
                 resolution.previewFallbackApplied());
     }
 
-    private Map<String, Object> usagePayload(AiInvocationResult<AgentAssistantMessage> aiReply) {
-        Map<String, Object> payload = new LinkedHashMap<>();
-        payload.put("tokenInput", aiReply == null ? null : aiReply.getTokenInput());
-        payload.put("tokenOutput", aiReply == null ? null : aiReply.getTokenOutput());
-        payload.put("latencyMs", aiReply == null ? null : aiReply.getLatencyMs());
-        payload.put("model", aiReply == null ? null : aiReply.getModel());
-        return payload;
-    }
-
     private Object attachContextUsage(Object payload, AiInvocationResult.ContextUsage usage) {
         if (usage == null) return payload;
         var mapper = JsonUtil.getObjectMapper();
@@ -838,22 +829,6 @@ public class DefaultAgentChatService implements AgentChatService {
             object.set("contextUsage", mapper.valueToTree(usage));
         }
         return result;
-    }
-
-    private Map<String, Object> telemetryPayload(StreamingChatSummary streamSummary, ChatMeasurements measurements) {
-        Map<String, Object> payload = new LinkedHashMap<>();
-        payload.put("previewMode", defaultText(streamSummary.previewMode()));
-        payload.put("deltaCount", streamSummary.deltaCount());
-        payload.put("firstDeltaLatencyMs", streamSummary.firstDeltaLatencyMs());
-        payload.put("previewMismatch", streamSummary.previewMismatch());
-        payload.put("previewFallbackApplied", streamSummary.previewFallbackApplied());
-        payload.put("chatModelCalls", measurements.chatModelCalls);
-        payload.put("notebookSummaryCalls", measurements.notebookSummaryCalls);
-        payload.put("draftReadCalls", measurements.modelRead.calls);
-        payload.put("draftReadLatencyMs", measurements.modelRead.latencyMs());
-        payload.put("turnLatencyMs", measurements.turnLatencyMs);
-        payload.put("articleDraftDetails", measurements.articleDraftDetails());
-        return payload;
     }
 
     private void logChatStreamTelemetry(Integer sessionId,
@@ -957,25 +932,6 @@ public class DefaultAgentChatService implements AgentChatService {
         return value.toString().trim();
     }
 
-    private AgentChatMessageVO toMessageVO(AgentMessageDO message) {
-        return AgentChatMessageVO.builder()
-                .id(message.getId())
-                .role(message.getRole() == null ? null : message.getRole().name())
-                .messageType(defaultText(message.getMessageType()))
-                .content(defaultText(message.getContent()))
-                .payload(parsePayload(message.getPayload()))
-                .createTime(message.getCreateTime())
-                .build();
-    }
-
-    private Object parsePayload(String payload) {
-        if (!StringUtils.hasText(payload)) {
-            return null;
-        }
-        Object parsed = JsonUtil.parseTree(payload);
-        return parsed == null ? payload : parsed;
-    }
-
     private record PreparedUserMessage(String content, String payload) {
     }
 
@@ -984,7 +940,6 @@ public class DefaultAgentChatService implements AgentChatService {
                                        SceneDecision sceneDecision,
                                        WritingNotebook writingNotebook,
                                        StreamingChatSummary streamSummary,
-                                       ChatMeasurements measurements,
                                        boolean directReply) {
     }
 
