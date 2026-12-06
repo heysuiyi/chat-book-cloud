@@ -7,7 +7,7 @@ export const adminNavigation: NavGroup[] = [
       { href: "/articles/review", label: "审核文章", description: "处理待审投稿" },
       { href: "/articles/content", label: "查找文章", description: "处理文章状态" },
       { href: "/interactions", label: "巡查评论", description: "查看和处置评论" },
-      { href: "/tags", label: "维护标签", description: "维护系统标签" },
+      { href: "/tags", label: "标签管理", description: "整理平台标签和作者标签" },
     ],
   },
   {
@@ -22,6 +22,7 @@ export const adminNavigation: NavGroup[] = [
     items: [
       { href: "/theme", label: "界面主题", description: "切换管理端外观" },
       { href: "/agent-models", label: "模型管理", description: "管理厂商、渠道、模型和任务默认项" },
+      { href: "/model-usage", label: "模型用量", description: "按模型和渠道查看 Token 与缓存用量" },
       { href: "/system", label: "系统接入", description: "查看服务接入情况" },
     ],
   },
@@ -38,6 +39,7 @@ export const articleStatusMap: Record<number, string> = {
   0: "草稿",
   1: "待审核",
   2: "已发布",
+  3: "作者已撤回",
 };
 
 export const articleCategoryMap: Record<number, string> = {
@@ -46,24 +48,16 @@ export const articleCategoryMap: Record<number, string> = {
   2: "MySQL",
   3: "算法",
   4: "其他",
+  5: "日常事物",
+  6: "思维与决策",
+  7: "科技与设计",
+  8: "业务分析与建模",
+  9: "学习方法",
 };
 
 export const contentTypeMap: Record<number, string> = {
   0: "学习 / 教程",
   1: "实战 / 项目",
-};
-
-export const tagTypeMap: Record<number, string> = {
-  3: "主题标签",
-  1: "技术栈",
-  2: "学习路径",
-};
-
-export const actionTypeMap: Record<string, string> = {
-  PRAISE: "点赞",
-  COLLECT: "收藏",
-  COMMENT: "评论",
-  BROWSE: "浏览",
 };
 
 export const dashboardServices: ServiceReadiness[] = [
@@ -77,7 +71,7 @@ export const dashboardServices: ServiceReadiness[] = [
   {
     service: "chat-book-cloud-article",
     responsibility: "待审核文章、内容治理、标签体系和文章统计",
-    currentApi: "/article/adminArticlePage, /article/queryPendingReviewCount, /article/admin/review/*, /article/admin/page, /article/author-tag/*, /article/system-tag/*, /article/tag-map/*",
+    currentApi: "/article/adminArticlePage, /article/admin/review/*, /article/admin/page, /article/author-tag/*, /article/system-tag/*, /article/tag-map/*",
     backendGap: "正文详情、审核记录查询和映射批量治理仍待继续增强。",
     priority: "high",
   },
@@ -91,7 +85,9 @@ export const dashboardServices: ServiceReadiness[] = [
 ];
 
 export function findCurrentNav(pathname: string) {
-  return adminNavigation.flatMap((group) => group.items).find((item) => item.href === pathname);
+  const items = adminNavigation.flatMap((group) => group.items);
+  return items.find((item) => item.href === pathname) ??
+    items.find((item) => pathname.startsWith(item.href + "/"));
 }
 
 export function getRoleLabel(role: string) {

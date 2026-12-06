@@ -12,7 +12,7 @@
         新增渠道
       </button>
     </div>
-    <div v-if="channels.length" class="directory-table-wrap directory-scroll">
+    <AdminTableRegion v-if="channels.length" class="directory-scroll" label="渠道列表">
       <table class="directory-table">
         <thead>
           <tr>
@@ -89,7 +89,7 @@
           </tr>
         </tbody>
       </table>
-    </div>
+    </AdminTableRegion>
     <p v-else class="directory-empty">暂无渠道。新增渠道并配置凭证后，即可绑定模型。</p>
 
     <article v-if="selected" class="directory-card">
@@ -122,7 +122,7 @@
             绑定模型
           </button>
         </div>
-        <div v-if="bindings.length" class="directory-table-wrap">
+        <AdminTableRegion v-if="bindings.length" label="渠道绑定模型列表">
           <table class="directory-table">
             <thead>
               <tr>
@@ -196,7 +196,7 @@
               </tr>
             </tbody>
           </table>
-        </div>
+        </AdminTableRegion>
         <p v-else class="directory-empty">
           暂无模型绑定。{{
             supportsDiscovery
@@ -259,10 +259,12 @@
           当前目录缺少已绑定的上游模型 {{ missingIds.join("、") }}
         </p>
         <template v-if="discovery?.models.length">
-          <label class="directory-search"
-            >搜索上游模型<input v-model.trim="query" type="search" placeholder="输入名称或模型 ID"
-          /></label>
-          <div v-if="discoveredRows.length" class="directory-table-wrap directory-scroll">
+          <div class="workspace-sticky-filter">
+            <label class="directory-search"
+              >搜索上游模型<input v-model.trim="query" type="search" placeholder="输入名称或模型 ID"
+            /></label>
+          </div>
+          <AdminTableRegion v-if="discoveredRows.length" class="directory-scroll" label="找到的上游模型">
             <table class="directory-table">
               <thead>
                 <tr>
@@ -293,7 +295,7 @@
                 </tr>
               </tbody>
             </table>
-          </div>
+          </AdminTableRegion>
           <p v-else class="directory-empty">没有匹配的上游模型。</p>
         </template>
         <p v-else-if="!discovering" class="directory-empty">
@@ -315,7 +317,7 @@
     >
       <form class="directory-form" @submit.prevent="saveChannel">
         <label
-          >渠道名称<input v-model.trim="channelForm.name" required maxlength="120" :disabled="busy"
+          >渠道名称<input v-model.trim="channelForm.name" required autofocus maxlength="120" :disabled="busy"
         /></label>
         <div class="directory-field-action">
           <label for="channel-code">渠道编码</label>
@@ -504,6 +506,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
+import AdminTableRegion from "@/components/shared/AdminTableRegion.vue";
 import { requestModelDirectory } from "@/services/admin-api";
 import DirectoryDialog from "./DirectoryDialog.vue";
 import {

@@ -1,0 +1,29 @@
+# ChatBook 内容发现产品方向
+
+## 已确认的方向
+
+ChatBook 支持作者把笔记、截图和录屏整理成公开的图文和视频。素材保留原有授权，作品承担阅读、观看与互动，合集组织阅读顺序。知识库承担长期维护和跨合集查阅，是否引入取决于真实使用需求。
+
+内容模型描述作品主题、读者任务、难度、前置知识和适用版本。用户模型积累主动关注、长期兴趣与近期意图。推荐结合两个模型和入口场景选择作品，读者行为帮助校正匹配。Harness 可以从已授权内容中提取有出处的特征。
+
+首页提供「推荐」「最新」「热门」。推荐用于发现，最新用于追踪更新，热门展示现有互动热榜。关键词检索沿独立入口演进，Elasticsearch 容器由用户部署。
+
+## 第 1 轮 · 首页推荐入口
+
+首轮已实现分类交错的公开文章流，访客和登录用户都能使用，首页默认打开「最新」。在候选中存在多个分类时轮流展示各分类的近期文章。候选范围按创建时间截取，首轮验证的是列表行为。个性化与实际曝光验证由后续迭代提供。
+
+YouTube 把首页推荐和详情页的下一条视为不同场景。TikTok 公开说明会混入多样内容。YouTube Hype 为符合条件的创作者提供限时的新作发现入口。ChatBook 采用独立推荐入口和分类交错，平台资料未给出适用于 ChatBook 的排序参数。 [YouTube 推荐说明](https://support.google.com/youtube/answer/16089387) · [TikTok 多样化说明](https://newsroom.tiktok.com/an-update-on-our-work-to-safeguard-and-diversify-recommendations?lang=en) · [YouTube Hype](https://support.google.com/youtube/answer/15509925)
+
+后续验证新作首次曝光时间、零曝光作品占比和每百次曝光带来的有效消费。阅读与观看采用适合各自媒介的口径。
+
+## 第 2 轮 · 首页推荐曝光与点击
+
+接口返回衡量摆在列表里的候选，曝光衡量实际进入前台视口的卡片。首版以卡片至少 50% 可见且连续满 1 秒记曝光。快速点开允许单独归因为点击，点击不会补记曝光。用有曝光且有点击的推荐项除以曝光项数计算曝光点击率，另外保留未达到曝光门槛的点击。
+
+YouTube 对缩略图设置了可视面积和停留门槛，并排除了后台标签页。Google Analytics 的列表示例给展示和点击保留同一列表及位置。本轮采用自己的卡片口径，把返回、曝光和点击关联到同一推荐批次，为后续计算新作曝光覆盖和有效阅读提供基线。 [YouTube 曝光定义](https://support.google.com/youtube/answer/9314486) · [Google Analytics 列表与选择事件](https://developers.google.com/analytics/devguides/collection/ga4/ecommerce#select_list_items)
+
+## 第 3 轮 · 推荐有效阅读
+
+首版把有效阅读定义为正文在前台视口内累计至少 10 秒，同时正文阅读进度达到 50%。短文章若完整出现在视口，仍需满足停留门槛。点击后很快退出、只在后台打开以及很快滚过正文都不会单独满足条件。这是推荐效果的代理指标，先用于观察每百次曝光带来的有效阅读。
+
+Google Analytics 把前台参与时长与滚动深度分别采集。YouTube 用视频观看时长和留存观察点击之后的消费。ChatBook 将时间和进度同时作为图文首版门槛，视频后续采用独立口径。 [Google Analytics 参与度](https://support.google.com/analytics/answer/11109416) · [Google Analytics 滚动深度](https://support.google.com/analytics/answer/9216061) · [YouTube 观看留存](https://support.google.com/youtube/answer/9314415)

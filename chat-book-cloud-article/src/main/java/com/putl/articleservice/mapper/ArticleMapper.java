@@ -44,6 +44,12 @@ public interface ArticleMapper extends BaseMapper<ArticleDO> {
                                            @Param("keyword") String keyword,
                                            @Param("tagName") String tagName);
 
+    List<ArticleDO> selectPublicSearchMatches(@Param("ids") List<Integer> ids,
+                                              @Param("contentType") Integer contentType,
+                                              @Param("category") Integer category,
+                                              @Param("categories") List<Integer> categories,
+                                              @Param("tagName") String tagName);
+
     Page<ArticleDO> selectRelatedPage(Page<ArticleDO> page,
                                      @Param("source") ArticleDO source,
                                      @Param("authorTagNames") List<String> authorTagNames,

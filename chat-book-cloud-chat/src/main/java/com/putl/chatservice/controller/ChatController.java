@@ -10,6 +10,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
 /**
@@ -25,7 +26,7 @@ public class ChatController {
 
     @GetMapping("/messages")
     @Operation(summary = "获取历史消息")
-    public CommonResult<List<MessageVO>> getHistoryMessages(
+    public CommonResult<List<HistoryMessage>> getHistoryMessages(
             @RequestParam Integer targetUserId,
             @RequestParam(defaultValue = "1") Integer page,
             @RequestParam(defaultValue = "50") Integer size,
@@ -38,8 +39,8 @@ public class ChatController {
         if (targetUserId <= 0 || page < 1 || size < 1 || size > 100 || (beforeId != null && beforeId <= 0)) {
             return CommonResult.error(400, "聊天记录查询参数无效");
         }
-        List<MessageVO> messages = messageService.getHistoryMessages(userId, targetUserId, page, size, beforeId);
-        return CommonResult.success(messages);
+        return CommonResult.success(messageService.getHistoryMessages(userId, targetUserId, page, size, beforeId)
+                .stream().map(HistoryMessage::from).toList());
     }
 
     @GetMapping("/unread/count")
@@ -78,5 +79,13 @@ public class ChatController {
             return CommonResult.error(401, "用户未登录");
         }
         return CommonResult.success(messageService.getConversationPreviews(Integer.parseInt(userId), targetUserIds));
+    }
+
+    public record HistoryMessage(Integer id, Integer senderId, String senderUsername, String senderPhoto,
+                                 String content, LocalDateTime sentTime, String sender) {
+        private static HistoryMessage from(MessageVO message) {
+            return new HistoryMessage(message.getId(), message.getSenderId(), message.getSenderUsername(),
+                    message.getSenderPhoto(), message.getContent(), message.getSentTime(), message.getSender());
+        }
     }
 }

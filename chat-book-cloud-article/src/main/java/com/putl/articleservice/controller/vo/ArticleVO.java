@@ -1,6 +1,7 @@
 package com.putl.articleservice.controller.vo;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
 import fun.amireux.chat.book.minio.jackson.FileUrlSerializer;
 import com.putl.articleservice.enums.ArticleStatus;
@@ -22,6 +23,7 @@ public class ArticleVO {
     @Schema(description = "文章ID")
     private Integer id;
 
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     private Integer currentVersionNo;
 
     @Schema(description = "文章标题")
@@ -73,6 +75,7 @@ public class ArticleVO {
     private ArticleStatus status;
 
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss")
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     @Schema(description = "最近一次更新时间，用于乐观校验")
     private LocalDateTime updatedAt;
 

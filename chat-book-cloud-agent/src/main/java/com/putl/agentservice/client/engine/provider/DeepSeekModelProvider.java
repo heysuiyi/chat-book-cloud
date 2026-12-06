@@ -26,7 +26,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 
-/** DeepSeek Chat Completions 适配器。流式回调只发出可见的正文增量。 */
+/** DeepSeek Chat Completions 适配器。推理增量只用于更新思考状态。 */
 @Component
 public class DeepSeekModelProvider implements ModelProvider {
 
@@ -87,6 +87,7 @@ public class DeepSeekModelProvider implements ModelProvider {
                 JsonNode usage = null;
                 StringBuilder content = new StringBuilder();
                 boolean completed = false;
+                boolean reasoning = false;
                 for (String line; (line = reader.readLine()) != null; ) {
                     control.throwIfCancelled();
                     if (!line.startsWith("data:")) continue;
@@ -100,14 +101,28 @@ public class DeepSeekModelProvider implements ModelProvider {
                     if (event.hasNonNull("error")) throw new IllegalStateException("DeepSeek 返回流式错误");
                     model = event.path("model").asText(model);
                     if (event.hasNonNull("usage")) usage = event.path("usage");
-                    String chunk = event.path("choices").path(0).path("delta").path("content").asText("");
+                    JsonNode delta = event.path("choices").path(0).path("delta");
+                    String reasoningChunk = delta.path("reasoning_content").asText("");
+                    if (!reasoningChunk.isEmpty()) {
+                        if (!reasoning) {
+                            reasoning = true;
+                            control.onReasoningState(true);
+                        }
+                        control.onReasoningContent(reasoningChunk);
+                    }
+                    String chunk = delta.path("content").asText("");
                     if (!chunk.isEmpty()) {
+                        if (reasoning) {
+                            control.onReasoningState(false);
+                            reasoning = false;
+                        }
                         content.append(chunk);
                         chunkConsumer.accept(chunk);
                     }
                 }
                 control.throwIfCancelled();
                 if (!completed) throw new IllegalStateException("DeepSeek 响应流提前结束");
+                if (reasoning) control.onReasoningState(false);
                 return result(request, content.toString(), usage, model, start);
             }
         } catch (InterruptedException ex) {
@@ -154,7 +169,9 @@ public class DeepSeekModelProvider implements ModelProvider {
         return new AiInvocationResult<>(text, usage == null ? 0 : usage.path("prompt_tokens").asInt(),
                 usage == null ? 0 : usage.path("completion_tokens").asInt(),
                 (int) Duration.between(start, Instant.now()).toMillis(),
-                StringUtils.hasText(model) ? model : request.getModel());
+                StringUtils.hasText(model) ? model : request.getModel(), null,
+                usage == null ? null : AiInvocationResult.CacheUsage.fromJson(
+                        usage.path("prompt_cache_hit_tokens"), null));
     }
 
     private void requireSuccess(int status) {

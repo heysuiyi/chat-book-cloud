@@ -6,29 +6,15 @@
             <span v-for="badge in metaBadges" :key="badge" class="article-badge">{{ badge }}</span>
         </div>
 
-        <div v-if="article.title" class="article-header-meta">
-            <component :is="article.userId ? RouterLink : 'div'" class="author-strip"
-                :to="article.userId ? { name: 'PublicProfile', params: { userId: article.userId } } : undefined">
-                <UiAvatar :size="36" :src="article.authorAvatar" class="author-avatar">
-                    {{ (article.userName || '作').slice(0, 1) }}
-                </UiAvatar>
-                <div class="author-copy">
-                    <span class="author-name">{{ article.userName || '作者' }}</span>
-                    <div class="article-meta">
-                        <time v-if="article.createTime">{{ article.createTime }}</time>
-                        <span v-if="article.viewCount != null">阅读 {{ article.viewCount }}</span>
-                    </div>
-                </div>
-            </component>
-        </div>
+        <ArticleAuthor v-if="article.title" :key="article.userId" :article="article" />
     </header>
 </template>
 
 <script setup>
-import UiAvatar from '@/components/ui/UiAvatar.vue';
 import { computed } from 'vue';
 import { RouterLink } from 'vue-router';
 import { ARTICLE_TYPE_NAMES, CREATION_STATEMENT_NAMES } from '@/constants';
+import ArticleAuthor from './ArticleAuthor.vue';
 import { boardForCategory, boardLocation } from '../_domain/boards.js';
 
 const props = defineProps({
@@ -58,9 +44,6 @@ const metaBadges = computed(() => {
 </script>
 
 <style scoped>
-a.author-strip { color: inherit; text-decoration: none; }
-a.author-strip:hover .author-name { text-decoration: underline; }
-
 .article-board-link {
     display: inline-block;
     margin-bottom: var(--space-3);

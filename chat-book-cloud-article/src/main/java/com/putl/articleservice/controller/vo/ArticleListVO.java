@@ -55,8 +55,15 @@ public class ArticleListVO implements Serializable {
     @Schema(description = "系统标签")
     private List<String> systemTags;
 
-    @Schema(description = "文章状态：0-草稿 1-待审核 2-已发布 -1-已删除")
+    @Schema(description = "发布状态：0-草稿 1-待审核 2-已发布 3-作者已撤回 -1-已删除")
     private Integer status;
+
+    private Integer moderationId;
+
+    private String moderationReason;
+
+    @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "GMT+8")
+    private LocalDateTime moderatedAt;
 
     @Schema(description = "点赞数量")
     private Long praiseCount;

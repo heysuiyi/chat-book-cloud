@@ -1,0 +1,68 @@
+.workspace-frame,
+.workspace-header {
+  border-color: transparent;
+}
+
+.workspace-header {
+  background: var(--cb-bg-main);
+}
+
+.admin-workspace .panel:not(:hover),
+.admin-workspace .table-wrap {
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.admin-workspace .panel:hover {
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.admin-workspace :is(.data-table, .directory-table) thead {
+  background: var(--cb-workspace-table-head);
+}
+
+.admin-workspace .data-table th {
+  border-bottom: 0;
+}
+
+.admin-workspace .data-table td {
+  border-top: 0;
+}
+
+.admin-workspace :is(.data-table, .directory-table) tbody tr:nth-child(even) {
+  background: var(--cb-workspace-table-stripe);
+}
+
+.admin-workspace :is(.data-table, .directory-table) tbody tr:is(:hover, :focus-within) {
+  background: var(--cb-workspace-table-hover);
+}
+
+.admin-workspace .data-table tbody tr:has(td input[type="checkbox"]:checked),
+.admin-workspace .directory-table tbody tr[data-selected="true"] {
+  background: var(--cb-nav-active-bg);
+}
+
+.admin-workspace .table-action-button {
+  border-color: transparent;
+  background: var(--cb-workspace-action-surface);
+}
+
+.admin-workspace .table-action-button:enabled:hover {
+  background: var(--cb-workspace-action-hover);
+}
+
+.admin-workspace .table-action-button.danger {
+  background: var(--cb-tag-error-bg);
+  color: var(--cb-tag-error-text);
+}
+
+.admin-workspace .table-action-button.danger:enabled:hover {
+  background: color-mix(in srgb, var(--cb-tag-error-bg) 88%, var(--cb-tag-error-text));
+}
+
+@media (forced-colors: active) {
+  .admin-workspace :is(.data-table, .directory-table) td {
+    border-top: 1px solid currentcolor;
+  }
+}

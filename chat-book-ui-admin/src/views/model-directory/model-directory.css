@@ -1,35 +1,12 @@
-.workspace-frame:has(.directory-panel) {
-  display: flex;
-  flex-direction: column;
-}
-
-.workspace-main:has(> .directory-panel) {
-  display: flex;
-  flex: 1;
-  width: 100%;
-  padding: 0;
-}
-
-.directory-panel,
-.directory-dialog {
+.directory-panel {
   color: var(--cb-text-primary);
 }
 
-.directory-panel {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 12px;
-  min-width: 0;
-}
-
-.directory-panel :is(h3, h4, h5, p),
-.directory-dialog :is(h3, p) {
+.directory-panel :is(h3, h4, h5, p) {
   margin: 0;
 }
 
-.directory-bar,
-.directory-dialog-header {
+.directory-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -51,34 +28,35 @@
 
 .directory-workspace {
   display: grid;
-  flex: 1;
-  grid-template-columns: clamp(148px, 13vw, 210px) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
-  min-height: 420px;
-  overflow: hidden;
+  overflow: clip;
   background: var(--cb-panel-surface);
+  border-radius: var(--cb-radius-card);
 }
 
 .directory-providers {
-  display: grid;
-  align-content: start;
-  gap: 6px;
-  padding: 16px 12px;
-  background: color-mix(in srgb, var(--cb-control-surface) 65%, var(--cb-panel-surface));
-  border-inline-end: 1px solid var(--cb-border-subtle);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  padding: 8px clamp(12px, 1.6vw, 20px);
+  background: var(--cb-workspace-table-stripe);
 }
 
-.directory-providers h3 {
-  padding: 4px 10px;
+.directory-provider-label {
+  padding-inline-end: 8px;
   color: var(--cb-text-secondary);
   font-size: 13px;
   font-weight: 650;
 }
 
 .directory-provider {
-  display: grid;
-  gap: 4px;
-  padding: 11px 10px;
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 5px;
+  padding: 5px 9px;
   color: var(--cb-text-primary);
   text-align: start;
   background: transparent;
@@ -92,8 +70,8 @@
 }
 
 .directory-provider[aria-pressed="true"] {
-  background: color-mix(in srgb, var(--cb-primary) 8%, var(--cb-panel-surface));
-  border-color: color-mix(in srgb, var(--cb-primary) 32%, var(--cb-border-subtle));
+  color: var(--cb-nav-active-text);
+  background: var(--cb-nav-active-bg);
 }
 
 .directory-provider-name {
@@ -108,13 +86,15 @@
 
 .directory-content {
   min-width: 0;
-  padding: 20px;
+  padding: clamp(12px, 1.6vw, 20px);
 }
 
 .directory-navigation {
-  margin-bottom: 14px;
-  padding-bottom: 4px;
-  border-bottom: 1px solid var(--cb-border-subtle);
+  margin-bottom: 18px;
+  padding: 4px;
+  width: fit-content;
+  background: var(--cb-workspace-table-stripe);
+  border-radius: var(--cb-radius-base);
 }
 
 .directory-tabs {
@@ -138,6 +118,17 @@
   border-bottom-color: var(--cb-primary);
 }
 
+.directory-navigation button {
+  margin-bottom: 0;
+  border: 0;
+  border-radius: var(--cb-radius-base);
+}
+
+.directory-navigation button[aria-pressed="true"] {
+  color: var(--cb-nav-active-text);
+  background: var(--cb-nav-active-bg);
+}
+
 .directory-section,
 .directory-card-body,
 .directory-form {
@@ -146,8 +137,7 @@
   min-width: 0;
 }
 
-.directory-panel :is(h4, h5),
-.directory-dialog h3 {
+.directory-panel :is(h4, h5) {
   font-weight: 700;
 }
 
@@ -207,7 +197,7 @@
 
 .directory-feedback,
 .directory-empty {
-  padding: 12px 14px;
+  padding: 10px 12px;
   color: var(--directory-tone, var(--cb-text-secondary));
   font-size: 13px;
   overflow-wrap: anywhere;
@@ -222,12 +212,6 @@
 
 .directory-publish p {
   margin-top: 3px;
-}
-
-.directory-table-wrap {
-  overflow-x: auto;
-  border: 1px solid var(--cb-border-subtle);
-  border-radius: 9px;
 }
 
 .directory-scroll {
@@ -251,21 +235,11 @@
   padding: 12px 14px;
   text-align: start;
   vertical-align: middle;
-  border-bottom: 1px solid var(--cb-border-subtle);
 }
 
 .directory-table thead {
   color: var(--cb-text-secondary);
   white-space: nowrap;
-  background: var(--cb-control-hover-surface);
-}
-
-.directory-table tbody tr:last-child :is(th, td) {
-  border-bottom: 0;
-}
-
-.directory-table tr[data-selected="true"] {
-  background: color-mix(in srgb, var(--cb-primary) 6%, var(--cb-panel-surface));
 }
 
 .directory-table td > :is(code, .directory-muted) {
@@ -397,23 +371,18 @@
 }
 
 .directory-dialog {
-  width: min(520px, calc(100% - 28px));
-  max-height: calc(100dvh - 28px);
+  max-width: 520px;
   padding: 0;
-  margin: auto;
-  background: var(--cb-bg-card);
-  border: 1px solid var(--cb-border-subtle);
-  border-radius: 14px;
-  box-shadow: 0 18px 56px rgb(0 0 0 / 24%);
+  border-radius: var(--cb-radius-card);
 }
 
-.directory-dialog::backdrop {
-  background: rgb(12 19 31 / 54%);
-}
-
-.directory-dialog-header {
+.directory-dialog .panel-header {
+  flex-flow: row wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   padding: 14px 18px;
-  border-bottom: 1px solid var(--cb-border-subtle);
+  background: var(--cb-workspace-table-stripe);
 }
 
 .directory-dialog-body {
@@ -430,25 +399,175 @@
   padding-top: 8px;
 }
 
-@media (width <= 1100px) {
-  .directory-workspace {
-    grid-template-columns: 1fr;
+.route-overview {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  container-type: inline-size;
+}
+
+.route-heading h2 {
+  font-size: clamp(1.125rem, 2vw, 1.45rem);
+  overflow-wrap: anywhere;
+}
+
+.route-metrics,
+.route-channel-summary ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  gap: 8px;
+}
+
+.route-metrics > div,
+.route-channel-summary li {
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: var(--cb-radius-base);
+  background: var(--cb-workspace-table-stripe);
+}
+
+.route-metrics dt {
+  color: var(--cb-text-secondary);
+  font-size: 0.8rem;
+}
+
+.route-metrics dd {
+  margin-top: 4px;
+  font-size: 1.35rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.route-metrics small {
+  color: var(--cb-text-secondary);
+  font-size: 0.8rem;
+  font-weight: 500;
+}
+
+.route-warning {
+  justify-content: space-between;
+  border-color: transparent;
+}
+
+.route-grid,
+.route-rows,
+.route-model,
+.route-group,
+.route-channels,
+.route-channel-summary {
+  display: grid;
+  min-width: 0;
+  align-content: start;
+  gap: 8px;
+}
+
+.route-columns {
+  display: none;
+  padding: 6px 12px;
+  color: var(--cb-text-secondary);
+  font-size: 0.8rem;
+  font-weight: 650;
+}
+
+.route-row {
+  padding: 12px;
+  border-radius: var(--cb-radius-base);
+  background: var(--cb-workspace-table-stripe);
+}
+
+.route-model {
+  justify-items: start;
+  gap: 4px;
+}
+
+.route-model .directory-link {
+  font-size: 1rem;
+}
+
+.route-overview .directory-link {
+  max-width: 100%;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.route-mobile-label {
+  color: var(--cb-text-secondary);
+  font-size: 0.75rem;
+  font-weight: 650;
+}
+
+.route-channel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: 4px 8px;
+  min-width: 0;
+  padding: 8px 10px;
+  border-radius: var(--cb-radius-base);
+  background: var(--cb-bg-card);
+}
+
+.route-channel[data-preferred="true"] {
+  background: color-mix(in srgb, var(--cb-nav-active-bg) 55%, var(--cb-bg-card));
+}
+
+.route-channel-name {
+  min-width: 0;
+}
+
+.route-model code,
+.route-upstream {
+  min-width: 0;
+  color: var(--cb-text-secondary);
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+.route-channel-summary li {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: start;
+  align-items: center;
+  gap: 5px 8px;
+}
+
+.route-channel-summary ul {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+}
+
+@container (width >= 49rem) {
+  .route-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 0.8fr) minmax(0, 1.6fr);
+    gap: 16px;
   }
 
-  .directory-providers {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    border-inline-end: 0;
-    border-bottom: 1px solid var(--cb-border-subtle);
+  .route-columns {
+    display: grid;
+  }
+
+  .route-mobile-label {
+    display: none;
+  }
+
+  .route-row {
+    align-items: start;
+  }
+
+  .route-channel {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .route-channel > .directory-badge {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .route-upstream {
+    grid-column: 1 / -1;
   }
 }
 
 @media (width <= 650px) {
-  .directory-workspace {
-    min-height: 0;
-  }
-
   .directory-content {
     padding: 12px;
   }

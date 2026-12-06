@@ -1,8 +1,5 @@
 package com.putl.agentservice.model.vo;
 
-import com.putl.agentservice.mapper.entity.AgentMessageDO;
-import com.putl.agentservice.mapper.entity.AgentSessionDO;
-import com.putl.articleservice.api.dto.DraftDetailDTO;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -19,17 +16,18 @@ import java.util.List;
 public class AgentSessionDetailResponse {
 
     @Schema(description = "会话信息")
-    private AgentSessionDO session;
+    private AgentSessionListItemResponse session;
 
     @Schema(description = "消息列表")
-    private List<AgentMessageDO> messages;
+    private List<AgentChatMessageVO> messages;
 
     @Schema(description = "当前草稿")
-    private DraftDetailDTO draft;
-
-    @Schema(description = "当前 notebook")
-    private NotebookSummary notebook;
+    private Draft draft;
 
     /** 记事本模式和当前计划书快照。 */
     private WritingNotebook writingNotebook;
+
+    public record Draft(Integer draftId, Integer articleId, String title, String summary, String content,
+                        Integer currentVersionNo) {
+    }
 }

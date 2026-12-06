@@ -1,5 +1,5 @@
 <template>
-    <span class="context-usage" :data-level="level">
+    <span v-if="usage" class="context-usage" :data-level="level">
         <span class="context-ring" tabindex="0" :aria-describedby="tooltipId" aria-label="上下文窗口" role="img">
             <svg viewBox="0 0 20 20" aria-hidden="true">
                 <circle class="context-ring-track" cx="10" cy="10" r="7" />
@@ -9,13 +9,9 @@
         </span>
         <span :id="tooltipId" role="tooltip" class="context-tooltip">
             <span class="context-tooltip-heading">上下文窗口</span>
-            <template v-if="usage">
-                <strong v-if="ratio !== null">{{ percent }}% 已用（剩余 {{ 100 - percent }}%）</strong>
-                <span v-if="ratio !== null">{{ format(usage.inputTokens) }} / {{ format(usage.windowTokens) }} tokens</span>
-                <span v-else>已用 {{ format(usage.inputTokens) }} tokens · 上限未知</span>
-                <span class="context-tooltip-note">最近一次回复的模型输入<span v-if="usage.model"> · {{ usage.model }}</span></span>
-            </template>
-            <span v-else>完成一轮回复后显示用量</span>
+            <span v-if="ratio !== null" class="context-tooltip-percent">{{ percent }} 已用</span>
+            <strong v-if="ratio !== null">已用 {{ format(usage.inputTokens) }}，共 {{ format(usage.windowTokens) }} tokens</strong>
+            <span v-else>已用 {{ format(usage.inputTokens) }} tokens · 上限未知</span>
         </span>
     </span>
 </template>
@@ -27,9 +23,10 @@ const props = defineProps({ usage: { type: Object, default: null } });
 const tooltipId = useId();
 const ratio = computed(() => props.usage?.windowTokens
     ? Math.min(1, props.usage.inputTokens / props.usage.windowTokens) : null);
-const percent = computed(() => Math.round(ratio.value * 100));
+const percent = computed(() => ratio.value > 0 && ratio.value < 0.01 ? '<1%' : `${Math.round(ratio.value * 100)}%`);
 const level = computed(() => ratio.value >= 0.95 ? 'critical' : ratio.value >= 0.8 ? 'warning' : 'normal');
-const format = new Intl.NumberFormat('zh-CN').format;
+const compactTokens = new Intl.NumberFormat('en', { notation: 'compact', maximumSignificantDigits: 3 });
+const format = tokens => compactTokens.format(tokens).toLowerCase();
 </script>
 
 <style scoped>
@@ -48,14 +45,14 @@ const format = new Intl.NumberFormat('zh-CN').format;
 .context-ring-track { stroke: currentColor; opacity: .36; }
 .context-ring-fill { stroke: var(--context-accent); stroke-linecap: round; }
 .context-tooltip {
-    position: absolute; z-index: 6; inset-block-end: calc(100% + 4px); inset-inline-end: 0;
-    display: grid; gap: .2rem; width: max-content; max-width: min(15rem, 75vw); padding: .6rem .75rem;
-    border: 1px solid var(--border-color-base); border-radius: 12px;
-    background: var(--app-dropdown-bg); box-shadow: var(--box-shadow-hover); color: var(--text-color-primary);
-    font-size: .78rem; line-height: 1.4; text-align: start; overflow-wrap: anywhere;
+    position: absolute; z-index: 6; inset-block-end: calc(100% + 4px); left: 50%; translate: -50% 0;
+    display: grid; gap: .15rem; width: max-content; max-width: min(15rem, 75vw); padding: .5rem .75rem;
+    border: 1px solid var(--border-color-base); border-radius: 14px;
+    background: var(--bg-color-white); box-shadow: var(--box-shadow-hover); color: var(--text-color-primary);
+    font-size: .78rem; line-height: 1.4; text-align: center; overflow-wrap: anywhere;
     visibility: hidden;
 }
 .context-tooltip::after { content: ''; position: absolute; inset: 100% 0 auto; height: 4px; }
 .context-usage:hover .context-tooltip, .context-usage:focus-within .context-tooltip { visibility: visible; }
-.context-tooltip-heading, .context-tooltip-note { color: var(--text-color-secondary); }
+.context-tooltip-heading, .context-tooltip-percent { color: var(--text-color-secondary); }
 </style>

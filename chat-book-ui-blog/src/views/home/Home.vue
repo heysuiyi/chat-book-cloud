@@ -11,9 +11,11 @@
                     </div>
 
                     <div class="browse-controls" role="group" aria-label="文章筛选">
-                        <div v-if="canShowHot" class="sort-control" aria-label="文章排序">
-                            <button type="button" :aria-pressed="filters.sort === 'latest'" @click="changeSort('latest')">最新</button>
-                            <button type="button" :aria-pressed="filters.sort === 'hot'" @click="changeSort('hot')">热门</button>
+                        <div v-if="canChangeSort" class="sort-control" aria-label="文章排序">
+                            <button v-for="option in sortOptions" :key="option.value" type="button"
+                                :aria-pressed="filters.sort === option.value" @click="changeSort(option.value)">
+                                {{ option.label }}
+                            </button>
                         </div>
                         <button v-if="keyword" class="filter-chip" type="button" @click="clearSearch"
                             :aria-label="'清除搜索词 ' + keyword">{{ keyword }} <span aria-hidden="true">×</span></button>
@@ -31,8 +33,11 @@
                         </template>
                     </UiRequestState>
                     <UiRequestState v-else-if="!posts.length" :message="emptyMessage" />
-                    <ul v-else class="activity-list" aria-label="文章列表">
-                        <ArticleListCard v-for="post in posts" :key="post.id" :post="post" />
+                    <ul v-else ref="articleList" class="activity-list" aria-label="文章列表">
+                        <ArticleListCard v-for="post in posts" :key="post.id" :post="post"
+                            :recommendation-id="recommendationId"
+                            :data-recommended-article-id="recommendationId ? post.id : null"
+                            @open-article="recordRecommendationClick(post.id)" />
                     </ul>
                 </div>
 
@@ -57,6 +62,7 @@ import ArticleListCard from '@/views/article/components/ArticleListCard.vue';
 import ArticleSearchBar from './components/ArticleSearchBar.vue';
 import ArticleTagFilter from './components/ArticleTagFilter.vue';
 import { articlePageSize, useHomeLogic } from './_hooks/useHomeLogic.js';
+import { useHomeRecommendationTracking } from './_hooks/useHomeRecommendationTracking.js';
 
 const route = useRoute();
 const router = useRouter();
@@ -69,13 +75,19 @@ const legacyCategories = {
     Algorithm: CATEGORY_ENUM.ALGORITHM
 };
 const legacyTypes = { Learn: CONTENT_TYPE_ENUM.LEARN, Practice: CONTENT_TYPE_ENUM.PRACTICE };
+const defaultHomeSort = 'recommend';
+const sortOptions = [
+    { value: 'recommend', label: '推荐' },
+    { value: 'latest', label: '最新' },
+    { value: 'hot', label: '热门' }
+];
 
 const isBoardRoute = computed(() => route.name === 'CategoryArticles');
 const isFavorites = computed(() => route.name === 'Favorites');
 const board = computed(() => articleBoards.find((item) => item.slug === route.params.slug));
 const tag = computed(() => typeof route.query.tag === 'string' ? route.query.tag : '');
 const keyword = computed(() => typeof route.query.q === 'string' ? route.query.q.trim().slice(0, 100) : '');
-const canShowHot = computed(() => route.name === 'Home' && !tag.value && !keyword.value);
+const canChangeSort = computed(() => route.name === 'Home' && !tag.value && !keyword.value);
 const page = computed(() => {
     const number = Number(route.query.page);
     return Number.isSafeInteger(number) && number > 0 && number <= 100000 ? number : 1;
@@ -101,17 +113,22 @@ const filters = computed(() => {
     if (legacyTypes[route.name] != null) criteria.contentType = legacyTypes[route.name];
     if (tag.value) criteria.authorTagName = tag.value;
     if (keyword.value) criteria.keyword = keyword.value;
+    const sort = canChangeSort.value
+        ? sortOptions.find(option => option.value === route.query.sort)?.value ?? defaultHomeSort
+        : 'latest';
 
     return {
         page: page.value,
-        sort: canShowHot.value && route.query.sort === 'hot' ? 'hot' : 'latest',
+        sort,
         favorites: isFavorites.value,
         criteria,
         valid: !isBoardRoute.value || Boolean(board.value)
     };
 });
 
-const { posts, total, loading, failed, retry } = useHomeLogic(filters);
+const { posts, total, loading, failed, recommendationId, retry } = useHomeLogic(filters);
+const articleList = ref(null);
+const { recordRecommendationClick } = useHomeRecommendationTracking(articleList, recommendationId);
 const pageCount = computed(() => Math.ceil(total.value / articlePageSize));
 
 watch(() => [route.path, keyword.value], () => { searchInput.value = keyword.value; }, { immediate: true });
@@ -123,7 +140,7 @@ function changeTag(value) {
 }
 
 function changeSort(sort) {
-    router.push(currentLocation({ ...route.query, sort: sort === 'hot' ? 'hot' : undefined, page: undefined }));
+    router.push(currentLocation({ ...route.query, sort: sort === defaultHomeSort ? undefined : sort, page: undefined }));
 }
 
 function submitSearch() {

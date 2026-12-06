@@ -13,7 +13,6 @@
   --cb-radius-base: 8px;
   --cb-radius-card: 16px;
   --cb-card-backdrop: none;
-  --cb-sidebar-backdrop: blur(12px);
   --cb-nav-active-bg: #27272a;
   --cb-nav-active-text: #ffffff;
   --cb-icon-color: #818cf8;
@@ -25,15 +24,6 @@
   --cb-subtle-surface: rgb(39 39 42 / 78%);
   --cb-state-neutral-surface: rgb(23 23 23 / 92%);
   --cb-header-surface: rgb(18 18 18 / 90%);
-  --cb-page-hero-background:
-    radial-gradient(circle at top right, rgb(99 102 241 / 16%), transparent 28%),
-    linear-gradient(135deg, rgb(24 24 27 / 96%), rgb(10 10 10 / 98%));
-  --cb-showcase-background:
-    radial-gradient(circle at top left, rgb(99 102 241 / 14%), transparent 34%),
-    radial-gradient(circle at bottom right, rgb(255 255 255 / 5%), transparent 24%),
-    linear-gradient(135deg, rgb(24 24 27 / 96%), rgb(10 10 10 / 99%));
-  --cb-showcase-badge-surface: rgb(23 23 23 / 90%);
-  --cb-showcase-card-surface: rgb(23 23 23 / 94%);
   --cb-dialog-surface: rgb(18 18 18 / 96%);
   --cb-dialog-backdrop: rgb(0 0 0 / 0.5);
 }

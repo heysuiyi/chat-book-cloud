@@ -50,9 +50,11 @@ coverage/
 /.nb-gradle/
 
 ### AI / Agent cache ###
+.codex
 .qoder/
 .claude/
 .agents/
+.codex-attachments
 
 ### Logs / Runtime ###
 logs/

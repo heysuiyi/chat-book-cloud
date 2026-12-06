@@ -3,6 +3,7 @@ export { default as ArrowDown } from '@lucide/vue/dist/esm/icons/arrow-down.mjs'
 export { default as ArrowLeft } from '@lucide/vue/dist/esm/icons/arrow-left.mjs';
 export { default as ArrowRight } from '@lucide/vue/dist/esm/icons/arrow-right.mjs';
 export { default as ArrowUp } from '@lucide/vue/dist/esm/icons/arrow-up.mjs';
+export { default as ArrowUpRight } from '@lucide/vue/dist/esm/icons/arrow-up-right.mjs';
 export { default as Bell } from '@lucide/vue/dist/esm/icons/bell.mjs';
 export { default as BookOpen } from '@lucide/vue/dist/esm/icons/book-open.mjs';
 export { default as BookOpenText } from '@lucide/vue/dist/esm/icons/book-open-text.mjs';

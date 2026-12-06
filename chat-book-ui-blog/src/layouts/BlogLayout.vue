@@ -34,9 +34,8 @@ provide('workspaceAccountProfile', computed(() => navigation.value?.profile));
 .app-layout {
     --workspace-rail-width: 56px;
     --workspace-panel-width: 256px;
-    --workspace-frame-gap: 0px;
     --workspace-bottom-inset: 0px;
-    --workspace-viewport-height: calc(100dvh - 2 * var(--workspace-frame-gap) - var(--workspace-bottom-inset));
+    --workspace-viewport-height: calc(100dvh - var(--workspace-bottom-inset));
     --workspace-rail-surface: color-mix(in srgb, var(--text-color-primary) 7%, var(--bg-color-base));
     --workspace-panel-surface: color-mix(in srgb, var(--text-color-primary) 3%, var(--bg-color-base));
     --workspace-content-surface: color-mix(in srgb, var(--bg-color-white) 30%, var(--bg-color-base));
@@ -48,11 +47,9 @@ provide('workspaceAccountProfile', computed(() => navigation.value?.profile));
 }
 
 @media (min-width: 821px) {
-    .app-layout { --workspace-frame-gap: 12px; }
-
     .workspace-content {
-        margin: var(--workspace-frame-gap);
-        border-radius: 20px;
+        border-top-left-radius: 8px;
+        border-bottom-left-radius: 8px;
         overflow: clip;
     }
 }

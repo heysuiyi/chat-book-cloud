@@ -1,84 +1,82 @@
 <template>
-  <section id="author-tag-mappings" class="panel">
-    <div class="panel-header">
+  <section class="panel author-tags" aria-label="作者标签列表">
+    <header class="panel-header">
       <div>
-        <h2>作者标签映射</h2>
-        <p class="meta-line">将作者标签映射到系统标签，并同步到使用该作者标签的已有文章。</p>
+        <h2>
+          作者标签 <span v-if="mappings" class="meta-line">· {{ mappings.total }} 个</span>
+        </h2>
+        <p class="meta-line">为作者使用的词关联平台标签，保存后同步已有文章。</p>
       </div>
-    </div>
-
-    <form class="mapping-search" @submit.prevent="searchMappings">
-      <label class="field">
-        <span>作者标签</span>
-        <input v-model.trim="keyword" placeholder="搜索作者标签" />
-      </label>
-      <button class="panel-action-button" type="submit" :disabled="loading || opening">搜索</button>
-    </form>
-
-    <p v-if="message" class="form-message success" role="status">{{ message }}</p>
-    <p v-if="listError" class="form-message error" role="alert">{{ listError }}</p>
-    <p v-if="loading" class="meta-line" role="status">正在加载作者标签…</p>
-
-    <template v-else-if="mappings">
-      <div class="inline-actions mapping-actions">
-        <span class="meta-line" aria-live="polite">已选 {{ selectedAuthorTagIds.length }} 项</span>
+      <div class="inline-actions">
+        <span v-if="selectedAuthorTagIds.length" class="meta-line" aria-live="polite"
+          >已选 {{ selectedAuthorTagIds.length }} 项</span
+        >
         <button
           class="panel-action-button primary"
           type="button"
-          :disabled="!selectedAuthorTagIds.length || opening"
+          :disabled="!selectedAuthorTagIds.length || opening || loading"
           @click="openBatchEditor"
         >
-          批量映射
+          批量归类
         </button>
       </div>
-      <div class="table-wrap">
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th class="selection-cell" scope="col">
-                <input
-                  type="checkbox"
-                  aria-label="选择当前页的全部作者标签"
-                  :checked="allSelected"
-                  :indeterminate.prop="selectedAuthorTagIds.length > 0 && !allSelected"
-                  :disabled="!mappings.list.length || opening"
-                  @change="togglePageSelection"
-                />
-              </th>
-              <th>作者标签</th>
-              <th>文章数</th>
-              <th>映射的系统标签</th>
-              <th>操作</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-if="!mappings.list.length">
-              <td colspan="5">未找到作者标签。</td>
-            </tr>
-            <tr v-for="mapping in mappings.list" :key="mapping.authorTagId">
-              <td class="selection-cell">
-                <input
-                  v-model="selectedAuthorTagIds"
-                  type="checkbox"
-                  :value="mapping.authorTagId"
-                  :aria-label="`选择作者标签「${mapping.authorTagName}」`"
-                  :disabled="opening"
-                />
-              </td>
-              <td>{{ mapping.authorTagName }}</td>
-              <td class="mono">{{ mapping.articleCount }}</td>
-              <td>{{ mapping.systemTags.map((tag) => tag.name).join("、") || "未映射" }}</td>
-              <td>
-                <button class="table-action-button" type="button" :disabled="opening" @click="openEditor({ mode: 'single', mapping })">
-                  编辑映射
-                </button>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+    </header>
+    <p v-if="message" class="form-message success" role="status">{{ message }}</p>
+    <RequestStatePanel
+      v-if="listError"
+      state="error"
+      title="作者标签读取失败"
+      :description="listError"
+      @retry="loadMappings(mappings?.pageNo)"
+    />
+    <RequestStatePanel v-else-if="loading" state="loading" title="正在读取作者标签…" />
+    <RequestStatePanel
+      v-else-if="!mappings?.list.length"
+      :title="mapped === false && !keyword ? '当前没有待归类的作者标签' : '没有符合条件的作者标签'"
+    />
+
+    <template v-else>
+      <label class="review-select-toggle">
+        <input
+          type="checkbox"
+          :checked="allSelected"
+          :indeterminate.prop="partiallySelected"
+          :disabled="opening"
+          @change="togglePageSelection"
+        />
+        全选本页
+      </label>
+      <ul class="author-tag-list" role="list">
+        <li v-for="mapping in mappings.list" :key="mapping.authorTagId" class="author-tag-row">
+          <input
+            v-model="selectedAuthorTagIds"
+            type="checkbox"
+            :value="mapping.authorTagId"
+            :aria-label="'选择作者标签 ' + mapping.authorTagName"
+            :disabled="opening"
+          />
+          <div class="author-tag-name">
+            <strong>{{ mapping.authorTagName }}</strong>
+            <span class="meta-line">{{ mapping.articleCount }} 篇文章</span>
+          </div>
+          <div class="inline-actions">
+            <span v-if="!mapping.systemTags.length" class="meta-line">待归类</span>
+            <span v-for="tag in mapping.systemTags" :key="tag.id" class="pill pill-neutral">
+              {{ tag.name }}{{ tag.status === "ACTIVE" ? "" : "（已停用）" }}
+            </span>
+          </div>
+          <button
+            class="table-action-button"
+            type="button"
+            :disabled="opening"
+            @click="openEditor({ mode: 'single', mapping })"
+          >
+            {{ mapping.systemTags.length ? "编辑归类" : "归类" }}
+          </button>
+        </li>
+      </ul>
       <PaginationControls
-        label="标签映射分页"
+        label="作者标签分页"
         :page="mappings.pageNo"
         :total="mappings.total"
         :total-pages="mappings.totalPages"
@@ -88,35 +86,59 @@
 
     <AdminFormDialog
       v-if="editor"
-      :title="editor.mode === 'single' ? '编辑作者标签映射' : '批量映射'"
+      :title="
+        editor.mode === 'single'
+          ? '归类「' + editor.mapping.authorTagName + '」'
+          : '批量归类作者标签'
+      "
       :busy="saving"
       close-on-backdrop
-      @close="closeEditor"
+      @close="editor = undefined"
     >
-      <form class="dialog-form" @submit.prevent="saveAndApply">
-        <div v-if="editor.mode === 'single'" class="field">
-          <span>作者标签</span>
-          <strong>{{ editor.mapping.authorTagName }}</strong>
-        </div>
-        <p v-else class="meta-line">
-          为选中的 {{ editor.authorTagIds.length }} 个作者标签追加系统标签，并同步已有文章。
+      <form class="dialog-form" @submit.prevent="saveMappings">
+        <p v-if="editor.mode === 'batch'" class="meta-line">
+          为选中的 {{ editor.authorTagIds.length }} 个作者标签追加平台标签。
         </p>
-        <fieldset :disabled="saving || mappingSaved">
-          <legend>系统标签</legend>
-          <p v-if="!options.length" class="meta-line">请先启用要映射的系统标签。</p>
+        <label class="field">
+          <span>搜索平台标签</span>
+          <input v-model.trim="tagSearch" type="search" placeholder="搜索名称或分组" />
+        </label>
+        <fieldset :disabled="saving">
+          <legend>平台标签 · 已选 {{ selectedSystemTagIds.length }} 个</legend>
+          <p v-if="!filteredOptions.length" class="meta-line">
+            {{ options.length ? "没有匹配的平台标签。" : "请先创建并启用平台标签。" }}
+          </p>
           <div class="tag-options">
-            <label v-for="tag in options" :key="tag.id">
-              <input v-model="selectedSystemTagIds" type="checkbox" :value="tag.id" />
-              <span>{{ tag.name }} <small class="meta-line">{{ tag.dimension }}{{ tag.status === "ACTIVE" ? "" : " · 已停用" }}</small></span>
+            <label v-for="tag in filteredOptions" :key="tag.id">
+              <input
+                v-model="selectedSystemTagIds"
+                type="checkbox"
+                :value="tag.id"
+                :disabled="tag.status !== 'ACTIVE' && !selectedSystemTagIds.includes(tag.id)"
+              />
+              <span
+                >{{ tag.name }}
+                <small class="meta-line"
+                  >{{ tagKindLabel(tag.dimension)
+                  }}{{ tag.status === "ACTIVE" ? "" : " · 已停用" }}</small
+                ></span
+              >
             </label>
           </div>
         </fieldset>
-        <p v-if="hasSelectedDisabledTag" class="meta-line">请取消选择已停用的标签后再保存。</p>
+        <p v-if="hasSelectedDisabledTag" class="meta-line">请先移除已停用的平台标签。</p>
         <p v-if="editorError" class="form-message error" role="alert">{{ editorError }}</p>
         <div class="dialog-actions">
-          <button class="panel-action-button" type="button" :disabled="saving" @click="closeEditor">关闭</button>
+          <button
+            class="panel-action-button"
+            type="button"
+            :disabled="saving"
+            @click="editor = undefined"
+          >
+            取消
+          </button>
           <button class="panel-action-button primary" type="submit" :disabled="!canSave">
-            {{ saving ? "处理中…" : mappingSaved ? "重试同步" : editor.mode === "batch" ? "批量添加并同步" : "保存并同步文章" }}
+            {{ saving ? "同步中…" : "保存并同步文章" }}
           </button>
         </div>
       </form>
@@ -125,24 +147,24 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import AdminFormDialog from "@/components/shared/AdminFormDialog.vue";
 import PaginationControls from "@/components/shared/PaginationControls.vue";
+import RequestStatePanel from "@/components/shared/RequestStatePanel.vue";
 import {
-  applyTagMapping,
   batchAddTagMappings,
-  BrowserApiError,
   getSystemTagList,
   getTagMappingsPage,
   updateTagMapping,
 } from "@/services/admin-api";
 import type { AdminSystemTag, AdminTagMapping, PaginatedResult } from "@/types/admin";
+import { tagKindLabel } from "./tag-kinds";
 
-type Editor = { mode: "single"; mapping: AdminTagMapping } | { mode: "batch"; authorTagIds: number[] };
+type Editor =
+  | { mode: "single"; mapping: AdminTagMapping }
+  | { mode: "batch"; authorTagIds: number[] };
 
-const emit = defineEmits<{ applied: [] }>();
-const keyword = ref("");
-const appliedKeyword = ref("");
+const props = defineProps<{ keyword: string; mapped?: boolean }>();
 const mappings = ref<PaginatedResult<AdminTagMapping>>();
 const loading = ref(false);
 const opening = ref(false);
@@ -152,46 +174,68 @@ const editorError = ref("");
 const message = ref("");
 const editor = ref<Editor>();
 const options = ref<AdminSystemTag[]>([]);
+const tagSearch = ref("");
 const selectedAuthorTagIds = ref<number[]>([]);
 const selectedSystemTagIds = ref<number[]>([]);
-const mappingSaved = ref(false);
+let requestId = 0;
 
-const allSelected = computed(() => {
-  const pageSize = mappings.value?.list.length ?? 0;
-  return pageSize > 0 && selectedAuthorTagIds.value.length === pageSize;
+const allSelected = computed(
+  () =>
+    !!selectedAuthorTagIds.value.length &&
+    selectedAuthorTagIds.value.length === mappings.value?.list.length
+);
+const partiallySelected = computed(
+  () => selectedAuthorTagIds.value.length > 0 && !allSelected.value
+);
+const filteredOptions = computed(() => {
+  const query = tagSearch.value.toLowerCase();
+  return options.value.filter(
+    (tag) =>
+      tag.name.toLowerCase().includes(query) ||
+      tagKindLabel(tag.dimension).toLowerCase().includes(query)
+  );
 });
 const hasSelectedDisabledTag = computed(() =>
-  options.value.some((tag) => tag.status !== "ACTIVE" && selectedSystemTagIds.value.includes(tag.id)),
+  options.value.some(
+    (tag) => tag.status !== "ACTIVE" && selectedSystemTagIds.value.includes(tag.id)
+  )
 );
-const canSave = computed(() =>
-  !saving.value && !hasSelectedDisabledTag.value &&
-  (editor.value?.mode === "single" || selectedSystemTagIds.value.length > 0),
+const canSave = computed(
+  () =>
+    !saving.value &&
+    !hasSelectedDisabledTag.value &&
+    (editor.value?.mode === "single" || selectedSystemTagIds.value.length > 0)
 );
 
 function togglePageSelection(event: Event) {
   const { checked } = event.target as HTMLInputElement;
-  selectedAuthorTagIds.value = checked ? mappings.value?.list.map((mapping) => mapping.authorTagId) ?? [] : [];
+  selectedAuthorTagIds.value = checked
+    ? (mappings.value?.list.map((mapping) => mapping.authorTagId) ?? [])
+    : [];
 }
 
-function searchMappings() {
-  if (!loading.value && !opening.value) void loadMappings(1, keyword.value);
+function changePage(page: number) {
+  if (!opening.value && !loading.value) void loadMappings(page);
 }
 
-function changePage(nextPage: number) {
-  if (!opening.value) void loadMappings(nextPage, appliedKeyword.value);
-}
-
-async function loadMappings(page = 1, search = keyword.value) {
+async function loadMappings(page = 1) {
+  const request = ++requestId;
   loading.value = true;
   listError.value = "";
   try {
-    mappings.value = await getTagMappingsPage(page, 10, search);
-    appliedKeyword.value = search;
+    let result = await getTagMappingsPage(page, 10, props.keyword, props.mapped);
+    if (request !== requestId) return;
+    if (result.pageNo > result.totalPages) {
+      result = await getTagMappingsPage(result.totalPages, 10, props.keyword, props.mapped);
+    }
+    if (request !== requestId) return;
+    mappings.value = result;
     selectedAuthorTagIds.value = [];
   } catch (error) {
-    listError.value = error instanceof BrowserApiError ? error.message : "作者标签读取失败，请重新搜索。";
+    if (request === requestId)
+      listError.value = error instanceof Error ? error.message : "请稍后重试。";
   } finally {
-    loading.value = false;
+    if (request === requestId) loading.value = false;
   }
 }
 
@@ -211,93 +255,96 @@ async function openEditor(nextEditor: Editor) {
     const currentTags = nextEditor.mode === "single" ? nextEditor.mapping.systemTags : [];
     options.value = [...activeTags, ...currentTags.filter((tag) => !activeIds.has(tag.id))];
     selectedSystemTagIds.value = currentTags.map((tag) => tag.id);
-    mappingSaved.value = false;
+    tagSearch.value = "";
     editorError.value = "";
     editor.value = nextEditor;
   } catch (error) {
-    listError.value = error instanceof BrowserApiError ? error.message : "系统标签读取失败，请重试。";
+    listError.value = error instanceof Error ? error.message : "平台标签读取失败，请重试。";
   } finally {
     opening.value = false;
   }
 }
 
-function closeEditor() {
-  if (!saving.value) {
-    editor.value = undefined;
-  }
-}
-
-async function saveAndApply() {
-  if (!editor.value || !canSave.value) return;
-
+async function saveMappings() {
   const target = editor.value;
+  if (!target || !canSave.value) return;
   saving.value = true;
   editorError.value = "";
   try {
     if (target.mode === "batch") {
       await batchAddTagMappings(target.authorTagIds, selectedSystemTagIds.value);
-      message.value = `已为 ${target.authorTagIds.length} 个作者标签添加映射并同步文章。`;
+      message.value = `已归类 ${target.authorTagIds.length} 个作者标签，并同步已有文章。`;
     } else {
-      const { authorTagId } = target.mapping;
-      if (!mappingSaved.value) {
-        await updateTagMapping(authorTagId, selectedSystemTagIds.value);
-        mappingSaved.value = true;
-      }
-      await applyTagMapping(authorTagId);
-      message.value = "映射已保存，已有文章的系统标签已同步。";
+      await updateTagMapping(target.mapping.authorTagId, selectedSystemTagIds.value);
+      message.value = "归类已保存，已有文章已同步。";
     }
     editor.value = undefined;
-    selectedAuthorTagIds.value = [];
-    emit("applied");
-    await loadMappings(mappings.value?.pageNo, appliedKeyword.value);
+    await loadMappings(mappings.value?.pageNo);
   } catch (error) {
-    const detail = error instanceof BrowserApiError ? error.message : "请稍后重试。";
-    if (mappingSaved.value) {
-      editorError.value = `映射已保存，文章同步失败。${detail}`;
-      await loadMappings(mappings.value?.pageNo, appliedKeyword.value);
-    } else {
-      editorError.value = `映射保存失败。${detail}`;
-    }
+    editorError.value = error instanceof Error ? error.message : "归类保存失败，请稍后重试。";
   } finally {
     saving.value = false;
   }
 }
 
-onMounted(() => loadMappings());
+watch(
+  () => [props.keyword, props.mapped],
+  () => loadMappings(),
+  { immediate: true }
+);
 </script>
 
 <style scoped>
-.mapping-search {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 0.75rem;
+.author-tag-list {
+  display: grid;
+  gap: 6px;
 }
 
-.mapping-actions {
-  justify-content: flex-end;
+.author-tag-row {
+  display: grid;
+  grid-template-columns: auto minmax(9rem, 1fr) minmax(0, 2fr) auto;
+  align-items: center;
+  gap: 8px 14px;
+  padding: 10px 12px;
+  border-radius: var(--cb-radius-base);
+  background: var(--cb-workspace-table-stripe);
+  overflow-wrap: anywhere;
 }
 
-.selection-cell {
-  width: 1%;
+.author-tag-row .pill {
+  white-space: normal;
+}
+
+.author-tag-name {
+  display: grid;
 }
 
 .tag-options {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
-  gap: 0.5rem;
+  gap: 8px;
   max-height: 16rem;
-  margin-top: 0.5rem;
+  margin-top: 8px;
   overflow: auto;
 }
 
 .tag-options label {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
-  padding: 0.5rem;
+  gap: 8px;
+  padding: 8px;
   border: 1px solid var(--cb-border-subtle);
-  border-radius: 0.5rem;
-  cursor: pointer;
+  border-radius: var(--cb-radius-base);
+}
+
+@media (width <= 600px) {
+  .author-tag-row {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+
+  .author-tag-row .inline-actions {
+    grid-column: 2 / -1;
+    grid-row: 2;
+  }
 }
 </style>

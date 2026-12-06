@@ -173,6 +173,10 @@ authentication:
       pattern: /api/article/userCollectPage
     - name: user-article-page-api
       pattern: /api/article/userArticlePage
+    - name: managed-article-page-api
+      pattern: /api/article/managedArticlePage
+    - name: article-moderation-notices-api
+      pattern: /api/article/moderation-notices
     - name: creator-dashboard-api
       pattern: /api/article/creator/dashboard
     - name: book-manuscript-api

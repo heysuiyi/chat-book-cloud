@@ -13,6 +13,7 @@ import type {
   AdminSystemTagFormValues,
   AdminTagMapping,
   AdminUser,
+  AgentRuntimeSnapshot,
   ArticleReviewResult,
   CommonApiResponse,
   ContentArticle,
@@ -21,6 +22,8 @@ import type {
   InteractionReview,
   InteractionReviewPage,
   InteractionReviewStats,
+  ModelUsageStats,
+  ModelUsageBreakdown,
   SitePageViewStats,
   PaginatedResult,
   ReviewAction,
@@ -354,6 +357,21 @@ export function requestModelDirectory<T>(path = "", method = "GET", payload?: ob
   });
 }
 
+export function getAgentRuntime(signal: AbortSignal) {
+  return requestBrowser<AgentRuntimeSnapshot>("/agent/admin/operations/runtime", { signal });
+}
+
+export function getModelUsage(days: 7 | 30, signal: AbortSignal) {
+  return requestBrowser<ModelUsageStats>(`/agent/admin/operations/model-usage?days=${days}`, { signal });
+}
+
+export function getModelUsageBreakdown(days: 1 | 7 | 30, signal: AbortSignal) {
+  return requestBrowser<ModelUsageBreakdown>(
+    `/agent/admin/operations/model-usage/breakdown?days=${days}&hourly=${days === 1}`,
+    { signal }
+  );
+}
+
 export function loginAdmin(username: string, password: string) {
   return requestBrowser<LoginVO>(
     "/user/account/login/password",
@@ -496,10 +514,10 @@ export function getSystemTagList() {
   return requestBrowser<AdminSystemTag[]>("/article/system-tag/list", { method: "GET" });
 }
 
-export async function getTagMappingsPage(page: number, size: number, keyword: string) {
+export async function getTagMappingsPage(page: number, size: number, keyword: string, mapped?: boolean) {
   const result = await requestBrowser<BackendPageResult<AdminTagMapping>>("/article/tag-map/page", {
     method: "POST",
-    body: JSON.stringify({ pageNo: page, pageSize: size, keyword }),
+    body: JSON.stringify({ pageNo: page, pageSize: size, keyword, mapped }),
   });
   return mapPageResult(result, page, size);
 }
@@ -507,14 +525,7 @@ export async function getTagMappingsPage(page: number, size: number, keyword: st
 export function updateTagMapping(authorTagId: number, systemTagIds: number[]) {
   return requestBrowser<void>("/article/tag-map/update", {
     method: "POST",
-    body: JSON.stringify({ authorTagId, systemTagIds }),
-  });
-}
-
-export function applyTagMapping(authorTagId: number) {
-  return requestBrowser<void>("/article/tag-map/batch-apply", {
-    method: "POST",
-    body: JSON.stringify({ authorTagIds: [authorTagId] }),
+    body: JSON.stringify({ authorTagId, systemTagIds, syncArticles: true }),
   });
 }
 
@@ -602,6 +613,7 @@ export async function getContentArticlesPage(params?: ContentPageParams): Promis
   searchParams.set("pageNo", String(pageNo));
   searchParams.set("pageSize", String(pageSize));
   if (params?.status != null) searchParams.set("status", String(params.status));
+  if (params?.moderated != null) searchParams.set("moderated", String(params.moderated));
   if (params?.category != null) searchParams.set("category", String(params.category));
   if (params?.contentType != null) searchParams.set("contentType", String(params.contentType));
   if (params?.userId != null) searchParams.set("userId", String(params.userId));
@@ -616,40 +628,24 @@ export async function getContentArticlesPage(params?: ContentPageParams): Promis
   return mapPageResult(result, pageNo, pageSize);
 }
 
-export async function publishArticle(articleId: number) {
-  return requestBrowser<void>(`/article/admin/${articleId}/publish`, { method: "PUT" }, { redirectOnUnauthorized: true });
-}
-
-export async function unpublishArticle(articleId: number) {
-  return requestBrowser<void>(`/article/admin/${articleId}/unpublish`, { method: "PUT" }, { redirectOnUnauthorized: true });
-}
-
-export async function deleteArticle(articleId: number) {
-  return requestBrowser<void>(`/article/admin/${articleId}`, { method: "DELETE" }, { redirectOnUnauthorized: true });
-}
-
-export async function restoreArticle(articleId: number) {
-  return requestBrowser<void>(`/article/admin/${articleId}/restore`, { method: "PUT" }, { redirectOnUnauthorized: true });
-}
-
-export async function batchPublish(articleIds: number[]) {
-  return requestBrowser<void>("/article/admin/batch/publish", {
+export async function unpublishArticle(articleId: number, reason: string) {
+  return requestBrowser<void>(`/article/admin/${articleId}/unpublish`, {
     method: "PUT",
-    body: JSON.stringify(articleIds),
+    body: JSON.stringify({ reason }),
   }, { redirectOnUnauthorized: true });
 }
 
-export async function batchUnpublish(articleIds: number[]) {
+export async function restoreArticle(articleId: number, moderationId: number) {
+  return requestBrowser<void>(`/article/admin/${articleId}/restore`, {
+    method: "PUT",
+    body: JSON.stringify({ moderationId }),
+  }, { redirectOnUnauthorized: true });
+}
+
+export async function batchUnpublish(articleIds: number[], reason: string) {
   return requestBrowser<void>("/article/admin/batch/unpublish", {
     method: "PUT",
-    body: JSON.stringify(articleIds),
-  }, { redirectOnUnauthorized: true });
-}
-
-export async function batchDeleteArticles(articleIds: number[]) {
-  return requestBrowser<void>("/article/admin/batch", {
-    method: "DELETE",
-    body: JSON.stringify(articleIds),
+    body: JSON.stringify({ articleIds, reason }),
   }, { redirectOnUnauthorized: true });
 }
 

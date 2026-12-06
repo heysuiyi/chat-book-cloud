@@ -5,6 +5,7 @@
     :aria-labelledby="headingId"
     :aria-busy="busy || undefined"
     @cancel.prevent="requestClose"
+    @pointerdown="rememberPointerStart"
     @click.self="handleBackdropClick"
   >
     <header class="panel-header">
@@ -26,17 +27,25 @@ const props = defineProps<{
 const emit = defineEmits<{ close: [] }>();
 const dialog = ref<HTMLDialogElement | null>(null);
 const headingId = useId();
+let pointerStartedOnBackdrop = false;
 
 function requestClose() {
   if (!props.busy) emit("close");
 }
 
-function handleBackdropClick(event: MouseEvent) {
-  if (!props.closeOnBackdrop || !dialog.value) return;
+function isBackdropPoint(event: MouseEvent) {
+  if (!dialog.value) return false;
   const { left, top, right, bottom } = dialog.value.getBoundingClientRect();
-  if (event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom) {
-    requestClose();
-  }
+  return event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom;
+}
+
+function rememberPointerStart(event: PointerEvent) {
+  pointerStartedOnBackdrop = Boolean(props.closeOnBackdrop && event.target === dialog.value && isBackdropPoint(event));
+}
+
+function handleBackdropClick(event: MouseEvent) {
+  if (props.closeOnBackdrop && pointerStartedOnBackdrop && isBackdropPoint(event)) requestClose();
+  pointerStartedOnBackdrop = false;
 }
 
 onMounted(() => dialog.value?.showModal());

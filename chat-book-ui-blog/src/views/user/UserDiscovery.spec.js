@@ -32,7 +32,8 @@ vi.mock('@/views/chat/Chat/_hooks/useChatLogic.js', () => ({
     }
 }));
 vi.mock('@/views/article/_domain/article.js', () => ({
-    getAuthorArticlePage: vi.fn().mockResolvedValue({ list: [], total: 0 })
+    getAuthorArticlePage: vi.fn().mockResolvedValue({ list: [], total: 0 }),
+    getArticleModerationNotices: vi.fn().mockResolvedValue([])
 }));
 vi.mock('@/views/article/_domain/interaction.js', () => ({
     getNotifications: vi.fn().mockResolvedValue([])

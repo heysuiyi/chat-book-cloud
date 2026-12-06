@@ -3,4 +3,5 @@
 @import "./base.css";
 @import "./components.css";
 @import "./workspace.css";
+@import "./workspace-surfaces.css";
 @config "../../tailwind.config.ts";

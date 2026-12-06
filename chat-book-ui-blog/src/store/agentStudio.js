@@ -1187,18 +1187,16 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
                 : [];
             conversation.contextUsage.value = messages.value.findLast(message => message.role === 'assistant')?.contextUsage ?? null;
             conversation.pendingActivities.clear();
-            notebook.value = detail.notebook ? normalizeNotebook(detail.notebook) : null;
+            notebook.value = null;
             writingNotebook.value = detail.writingNotebook ?? null;
             draft.value = detail.draft ? normalizeAgentDraft(detail.draft) : null;
             resetDraftRevision();
             clearStreamingState({ resetRuntime: true });
             resetDraftStreamingState();
             applyScenePayload({
-                currentScene: detail.notebook?.currentScene ?? detail.session?.sceneType,
-                nextScene: detail.notebook?.currentScene ?? detail.session?.sceneType,
-                draftReadiness: detail.notebook?.draftReadiness,
-                assistantAction: detail.notebook?.nextSuggestedAction
-            }, detail.notebook ?? null);
+                currentScene: detail.session?.sceneType,
+                nextScene: detail.session?.sceneType
+            });
             conversation.loaded = true;
         } catch (error) {
             if (request !== sessionRequest) return;

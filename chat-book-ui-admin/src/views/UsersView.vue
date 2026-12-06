@@ -1,47 +1,43 @@
 <template>
   <section class="page-shell">
-    <template v-if="userPage">
-      <div class="workspace-intro">
-        <h1>查找账号</h1>
+    <WorkspaceFilters aria-label="账号筛选">
+      <div class="panel-header">
+        <div>
+          <h2>筛选账号</h2>
+        </div>
+        <div class="inline-actions">
+          <button class="panel-action-button" type="button" @click="goToAuditView">查看操作审计</button>
+        </div>
       </div>
+      <div class="toolbar-grid">
+        <label class="field">
+          <span>关键词</span>
+          <input v-model="filter.keyword" placeholder="搜索用户名或邮箱" @keydown.enter="applyFilters" />
+        </label>
+        <label class="field">
+          <span>角色</span>
+          <select v-model="filter.role">
+            <option :value="null">全部角色</option>
+            <option value="USER">普通用户</option>
+            <option value="ADMIN">管理员</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>账号状态</span>
+          <select v-model="filter.status">
+            <option :value="null">全部状态</option>
+            <option :value="0">正常</option>
+            <option :value="1">已禁用</option>
+          </select>
+        </label>
+      </div>
+      <div class="inline-actions">
+        <button class="panel-action-button primary" type="button" @click="applyFilters">搜索</button>
+        <button class="panel-action-button" type="button" @click="resetFilters">重置</button>
+      </div>
+    </WorkspaceFilters>
 
-      <section class="panel">
-        <div class="panel-header">
-          <div>
-            <h2>筛选账号</h2>
-          </div>
-          <div class="inline-actions">
-            <button class="panel-action-button" type="button" @click="goToAuditView">查看操作审计</button>
-          </div>
-        </div>
-        <div class="toolbar-grid">
-          <label class="field">
-            <span>关键词</span>
-            <input v-model="filter.keyword" placeholder="搜索用户名或邮箱" @keydown.enter="applyFilters" />
-          </label>
-          <label class="field">
-            <span>角色</span>
-            <select v-model="filter.role">
-              <option :value="null">全部角色</option>
-              <option value="USER">普通用户</option>
-              <option value="ADMIN">管理员</option>
-            </select>
-          </label>
-          <label class="field">
-            <span>账号状态</span>
-            <select v-model="filter.status">
-              <option :value="null">全部状态</option>
-              <option :value="0">正常</option>
-              <option :value="1">已禁用</option>
-            </select>
-          </label>
-        </div>
-        <div class="inline-actions" style="margin-top: 1rem;">
-          <button class="panel-action-button primary" type="button" @click="applyFilters">搜索</button>
-          <button class="panel-action-button" type="button" @click="resetFilters">重置</button>
-        </div>
-      </section>
-
+    <template v-if="userPage">
       <section class="panel">
         <div class="panel-header">
           <div>
@@ -59,16 +55,16 @@
         />
 
         <template v-else>
-          <div class="table-wrap">
+          <AdminTableRegion label="用户列表">
             <table class="data-table">
               <thead>
                 <tr>
-                  <th>用户</th>
-                  <th>邮箱</th>
-                  <th>角色</th>
-                  <th>状态</th>
-                  <th>简介</th>
-                  <th>操作</th>
+                  <th scope="col">用户</th>
+                  <th scope="col">邮箱</th>
+                  <th scope="col">角色</th>
+                  <th scope="col">状态</th>
+                  <th scope="col">简介</th>
+                  <th scope="col">操作</th>
                 </tr>
               </thead>
               <tbody>
@@ -120,7 +116,7 @@
                 </tr>
               </tbody>
             </table>
-          </div>
+          </AdminTableRegion>
 
           <PaginationControls
             label="用户列表分页"
@@ -137,9 +133,10 @@
       v-else-if="errorMessage"
       title="用户管理页暂时不可用"
       :description="errorMessage"
-      tone="warning"
+      state="error"
+      @retry="loadUsers"
     />
-    <p v-else class="meta-line" role="status">正在读取账号…</p>
+    <RequestStatePanel v-else state="loading" title="正在读取账号…" />
 
     <AdminFormDialog v-if="roleDialog" title="调整用户角色" :busy="submitting" @close="closeRoleDialog">
       <template #header-actions>
@@ -179,7 +176,9 @@
 import { computed, ref, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import AdminFormDialog from "@/components/shared/AdminFormDialog.vue";
+import AdminTableRegion from "@/components/shared/AdminTableRegion.vue";
 import PaginationControls from "@/components/shared/PaginationControls.vue";
+import WorkspaceFilters from "@/components/shared/WorkspaceFilters.vue";
 import { confirmAction } from "@/composables/useConfirmDialog";
 import RequestStatePanel from "@/components/shared/RequestStatePanel.vue";
 import { getRoleLabel, getRoleTone } from "@/data/admin-config";

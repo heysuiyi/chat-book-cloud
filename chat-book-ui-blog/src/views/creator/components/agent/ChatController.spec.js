@@ -107,6 +107,35 @@ describe('ChatController', () => {
         mockStore.submitMessageDraft.mockImplementation(() => { mockStore.messageDraft = ''; });
     });
 
+    it('shows thinking progress without a reasoning summary', async () => {
+        const item = { id: 'thinking:1', kind: 'thinking', title: '思考', status: 'running' };
+        mockStore.visibleMessages = [{
+            id: 1, role: 'assistant', messageType: 'text', streaming: true,
+            content: '', activity: { items: [item] }
+        }];
+        const wrapper = mount(ChatController);
+
+        expect(wrapper.get('.activity-summary').text()).toBe('正在思考…');
+        expect(wrapper.find('.reasoning').exists()).toBe(false);
+        mockStore.visibleMessages[0].activity.items[0].status = 'completed';
+        await wrapper.vm.$nextTick();
+        expect(wrapper.get('.activity-summary').text()).toBe('已完成思考');
+        expect(wrapper.get('.activity-detail').text()).toBe('本轮未保存思考内容');
+    });
+
+    it('shows thinking content directly inside the expanded activity', () => {
+        mockStore.visibleMessages = [{
+            id: 1, role: 'assistant', messageType: 'text', content: '正式答复',
+            activity: { items: [{
+                id: 'thinking:1', kind: 'thinking', title: '思考内容',
+                status: 'completed', detail: '先分析上下文。'
+            }] }
+        }];
+        const wrapper = mount(ChatController);
+        expect(wrapper.get('.reasoning .activity-detail').text()).toBe('先分析上下文。');
+        expect(wrapper.find('.reasoning summary').exists()).toBe(false);
+    });
+
     it('shows the current session title without the old scene badge', () => {
         mockStore.sessionHeading = '城市骑行记录';
         const wrapper = mount(ChatController);
@@ -117,17 +146,24 @@ describe('ChatController', () => {
 
     it('displays the latest model input and context capacity next to the model picker', async () => {
         const wrapper = mount(ChatController);
-        const tooltip = wrapper.get('.composer-end [role="tooltip"]');
-        expect(tooltip.text()).toContain('完成一轮回复后显示用量');
+        expect(wrapper.find('.context-usage').exists()).toBe(false);
         mockStore.contextUsage = { inputTokens: 84_000, windowTokens: 475_000, model: 'fixture-model' };
         await wrapper.vm.$nextTick();
-        expect(tooltip.text()).toContain('18% 已用（剩余 82%）');
-        expect(tooltip.text()).toContain('84,000 / 475,000 tokens');
-        expect(tooltip.text()).toContain('fixture-model');
+        const tooltip = wrapper.get('.composer-end [role="tooltip"]');
+        expect(tooltip.text()).toContain('18% 已用');
+        expect(tooltip.text()).toContain('已用 84k，共 475k tokens');
+        expect(tooltip.text()).not.toContain('fixture-model');
+        mockStore.contextUsage = { inputTokens: 4_281, windowTokens: 1_048_576 };
+        await wrapper.vm.$nextTick();
+        expect(tooltip.text()).toContain('<1% 已用');
+        expect(tooltip.text()).toContain('已用 4.28k，共 1.05m tokens');
         mockStore.contextUsage = { inputTokens: 200, windowTokens: null };
         await wrapper.vm.$nextTick();
         expect(tooltip.text()).toContain('已用 200 tokens · 上限未知');
         expect(wrapper.find('.context-ring-fill').exists()).toBe(false);
+        mockStore.contextUsage = null;
+        await wrapper.vm.$nextTick();
+        expect(wrapper.find('.context-usage').exists()).toBe(false);
     });
 
     it.each(['CHAT', 'WRITING'])('removes the fixed plan and generation shortcuts in %s mode', (mode) => {
@@ -165,6 +201,30 @@ describe('ChatController', () => {
 
         expect(mockStore.decideWorkspaceTool).toHaveBeenCalledWith(proposal, true, undefined, false);
         expect(wrapper.find('.open-draft').exists()).toBe(false);
+    });
+
+    it('keeps draft approval actions visible beside the collapsed Markdown plan', async () => {
+        mockStore.sessionId = 11;
+        const markdown = '# 提示词工程入门\n\n## 一、写作目标\n\n介绍常用方法。';
+        mockStore.visibleMessages = [resolveCompletedStreamingMessage({}, {
+            finalMessage: { id: 14, role: 'ASSISTANT', messageType: 'tool_approval', payload: {
+                tool: 'start_article_draft', approvalId: 'markdown-draft', sessionId: 11, planVersion: 1,
+                title: '生成文章草稿', plan: {
+                    goal: '提示词工程入门', outline: ['一、写作目标'], materials: [markdown]
+                }
+            } }
+        })];
+        const wrapper = mount(ChatController);
+        await flushPromises();
+
+        const panel = wrapper.get('.tool-approval');
+        const details = panel.get('details.draft-plan');
+        expect(details.element.open).toBe(false);
+        expect(details.get('summary').text()).toBe('查看写作计划');
+        expect(details.find('ol').exists()).toBe(false);
+        expect(panel.get('.plan-version').text()).toBe('写作计划 v1');
+        expect(panel.get('.approval-actions').text()).toContain('确认生成');
+        expect(details.find('button').exists()).toBe(false);
     });
 
     it('shows editor access only after a tool proposal for the current session', async () => {

@@ -43,16 +43,16 @@ public class TagMapServiceImpl implements TagMapService {
     private final ArticleSystemTagRelMapper articleSystemTagRelMapper;
 
     @Override
-    public PageResult<TagMapVO> getPage(Integer pageNo, Integer pageSize, String keyword, Boolean mappedOnly) {
+    public PageResult<TagMapVO> getPage(Integer pageNo, Integer pageSize, String keyword, Boolean mapped) {
         String search = StringUtils.hasText(keyword) ? keyword.trim() : null;
         Page<AuthorTagDO> page = authorTagMapper.selectMappingPage(
-                new Page<>(pageNo, pageSize), search, Boolean.TRUE.equals(mappedOnly));
+                new Page<>(pageNo, pageSize), search, mapped);
         return new PageResult<>(toTagMapVOs(page.getRecords()), page.getTotal());
     }
 
     @Override
     @Transactional
-    public void updateMappings(Integer authorTagId, List<Integer> systemTagIds) {
+    public void updateMappings(Integer authorTagId, List<Integer> systemTagIds, boolean syncArticles) {
         if (authorTagId == null) {
             throw new BusinessException(400, "authorTagId 不能为空");
         }
@@ -67,20 +67,21 @@ public class TagMapServiceImpl implements TagMapService {
         }
 
         authorTagSystemTagMapMapper.deleteByAuthorTagId(authorTagId);
-        if (distinctSystemTagIds.isEmpty()) {
-            return;
+        if (!distinctSystemTagIds.isEmpty()) {
+            List<AuthorTagSystemTagMapDO> mappings = distinctSystemTagIds.stream()
+                    .map(systemTagId -> AuthorTagSystemTagMapDO.builder()
+                            .authorTagId(authorTagId)
+                            .systemTagId(systemTagId)
+                            .source(TagSource.ADMIN.name())
+                            .confidence(DEFAULT_CONFIDENCE)
+                            .status(TagStatus.ACTIVE.name())
+                            .build())
+                    .toList();
+            authorTagSystemTagMapMapper.insertBatch(mappings);
         }
-
-        List<AuthorTagSystemTagMapDO> mappings = distinctSystemTagIds.stream()
-                .map(systemTagId -> AuthorTagSystemTagMapDO.builder()
-                        .authorTagId(authorTagId)
-                        .systemTagId(systemTagId)
-                        .source(TagSource.ADMIN.name())
-                        .confidence(DEFAULT_CONFIDENCE)
-                        .status(TagStatus.ACTIVE.name())
-                        .build())
-                .toList();
-        authorTagSystemTagMapMapper.insertBatch(mappings);
+        if (syncArticles) {
+            batchApply(List.of(authorTagId));
+        }
     }
 
     @Override

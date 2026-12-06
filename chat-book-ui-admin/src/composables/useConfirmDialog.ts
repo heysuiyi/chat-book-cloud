@@ -20,7 +20,8 @@ type ConfirmDialogRequest = {
   cancelText: string;
   badge: string;
   tone: ConfirmDialogTone;
-  resolve: (value: boolean) => void;
+  reasonLabel?: string;
+  resolve: (value: string | null) => void;
 };
 
 const activeRequest = ref<ConfirmDialogRequest | null>(null);
@@ -34,7 +35,7 @@ function getDefaultBadge(tone: ConfirmDialogTone) {
 
 function normalizeRequest(
   options: ConfirmDialogOptions,
-  resolve: (value: boolean) => void
+  resolve: (value: string | null) => void
 ): ConfirmDialogRequest {
   const tone = options.tone ?? "primary";
 
@@ -55,7 +56,7 @@ function showNextRequest() {
   activeRequest.value = pendingQueue.shift() ?? null;
 }
 
-function settleActiveRequest(value: boolean) {
+function settleActiveRequest(value: string | null) {
   const currentRequest = activeRequest.value;
   if (!currentRequest) return;
 
@@ -65,7 +66,14 @@ function settleActiveRequest(value: boolean) {
 
 export function confirmAction(options: ConfirmDialogOptions) {
   return new Promise<boolean>((resolve) => {
-    pendingQueue.push(normalizeRequest(options, resolve));
+    pendingQueue.push(normalizeRequest(options, (value) => resolve(value !== null)));
+    showNextRequest();
+  });
+}
+
+export function confirmWithReason(options: ConfirmDialogOptions & { reasonLabel: string }) {
+  return new Promise<string | null>((resolve) => {
+    pendingQueue.push({ ...normalizeRequest(options, resolve), reasonLabel: options.reasonLabel });
     showNextRequest();
   });
 }
@@ -74,7 +82,7 @@ export function useConfirmDialog() {
   return {
     activeRequest: readonly(activeRequest),
     isOpen: computed(() => activeRequest.value !== null),
-    acceptConfirm: () => settleActiveRequest(true),
-    cancelConfirm: () => settleActiveRequest(false),
+    acceptConfirm: (reason = "") => settleActiveRequest(reason),
+    cancelConfirm: () => settleActiveRequest(null),
   };
 }

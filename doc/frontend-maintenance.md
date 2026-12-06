@@ -15,15 +15,35 @@
 
 页面优先使用各端主题已有的语义变量，例如主色、文字、背景、边框和圆角。用户端文章正文另有[阅读主题](../chat-book-ui-blog/src/styles/content-theme.css)。修改全局样式时，同时检查站点主题和文章主题下的可读性。
 
+后台工作区用侧栏底色、内容底色、面板底色和间距交代层级。表头、交替行、悬停和选中状态由[工作区色阶](../chat-book-ui-admin/src/styles/workspace-surfaces.css)及[主题变量](../chat-book-ui-admin/src/theme/styles/tokens/component-aliases.css)维护。输入框边缘和键盘焦点轮廓用于提示可操作区域，强制配色模式保留表格行线。
+
+后台的文章、用户、操作记录、模型用量及模型目录表格共用 [AdminTableRegion](../chat-book-ui-admin/src/components/shared/AdminTableRegion.vue)。页面传入表格名称并保留原生表格标签和列标题。当表格在横向或纵向溢出时，滚动容器进入 Tab 顺序，并向屏幕阅读器提供对应的方向键操作说明。模型目录表头、交替行、悬停和选中行沿用工作区色阶。
+
+[评论巡查](../chat-book-ui-admin/src/views/InteractionsView.vue)将评论正文与作者、时间和来源放在一起，状态和处理动作相邻。[模型路由总览](../chat-book-ui-admin/src/views/model-directory/ModelRouteOverview.vue)每行对照一个对外模型、默认任务和上游渠道。窄屏按同一顺序堆叠，并显示各组标签。总览沿用模型目录的可用性判定。
+
 用户端的[基础组件](../chat-book-ui-blog/src/components/ui)提供按钮、输入、弹层等原语。管理端的[共享组件](../chat-book-ui-admin/src/components/shared)提供分页、确认框和请求状态。复用时统一语义和交互，保留页面自身的文案、业务状态和事件处理。只有单一页面引用的业务组件与页面放在一起。
 
 [用户端分页](../chat-book-ui-blog/src/components/ui/UiPagination.vue)和[后台分页](../chat-book-ui-admin/src/components/shared/PaginationControls.vue)都接收用于导航区域命名的 `label`，用「列表名称 + 分页」区分同页的分页区域。两端都用状态区域向屏幕阅读器播报页码与总条数，上一页和下一页在对应边界禁用。用户端支持直接选择页码，管理后台使用后端返回的页数与总量。
 
 确认操作通过各端的公共入口发起。管理后台调用 [confirmAction](../chat-book-ui-admin/src/composables/useConfirmDialog.ts)，由 [ConfirmDialogHost](../chat-book-ui-admin/src/components/shared/ConfirmDialogHost.vue) 按请求顺序显示。用户端由 [UiFeedback](../chat-book-ui-blog/src/components/ui/UiFeedback.vue) 和 [UiOverlay](../chat-book-ui-blog/src/components/ui/UiOverlay.vue) 显示确认内容。两端都使用原生模态对话框防止焦点进入背景，确认时初始焦点落在取消按钮。后台对话框的说明和备注会一起提供给屏幕阅读器。
 
+用户端连续确认共用一个弹窗，切换请求时重新聚焦取消按钮，队列结束后由浏览器恢复触发焦点。允许点击遮罩关闭的弹窗要求按下和释放都在弹窗外，避免选中文字或拖动时误关闭。
+
 后台的用户角色、文章驳回、系统标签和标签映射表单共用 [AdminFormDialog](../chat-book-ui-admin/src/components/shared/AdminFormDialog.vue)。页面用 `v-if` 控制打开状态，响应 `close` 事件，并把提交状态传给 `busy`，防止操作进行中被 Escape 或遮罩关闭。允许遮罩关闭的表单显式传入 `close-on-backdrop`。需要立即编辑的表单可给主输入加 `autofocus`。
 
+[模型目录弹窗](../chat-book-ui-admin/src/views/model-directory/DirectoryDialog.vue)复用同一表单弹窗，保留目录专用的标题区域、关闭按钮与错误提示。打开期间锁定背景滚动，点击遮罩不关闭，编辑模型或渠道时优先聚焦名称输入框。
+
 用户端文章、收藏、通知、个人主页和创作列表通过 [UiRequestState](../chat-book-ui-blog/src/components/ui/UiRequestState.vue) 展示请求状态。页面传入文案，加载中使用 `state="loading"`，失败使用 `state="error"` 并处理 `retry`，成功但无结果使用默认状态。其他操作可通过 `actions` 插槽提供，比如找不到分类时返回全部文章。错误消息单独向屏幕阅读器播报，重试按钮关联该消息。
+
+后台内容、用户、审计日志和评论列表的首屏状态使用 [RequestStatePanel](../chat-book-ui-admin/src/components/shared/RequestStatePanel.vue)。加载和失败沿用上述 `state` 与 `retry` 约定，另外可传入 `description` 补充错误原因或筛选建议。已有可用列表时，页面继续保留列表并展示行内提示。
+
+[后台工作台](../chat-book-ui-admin/src/views/DashboardView.vue)直接显示模型总数、已启用模型数和配置可用模型数。启用数读取模型目录的开关状态，配置可用数沿用[模型管理的可用性判定](../chat-book-ui-admin/src/views/model-directory/model-directory.ts)，包括厂商、首选渠道和绑定验证。渠道明细和配置在「模型管理」查看。
+
+工作台的 Token 用量按北京时间聚合同一 Redis 调度域中完成的模型调用，展示厂商回传的输入与输出 Token，并单独显示有用量回传的调用数。每日计数保留 32 天，统计起点是首次采集到的模型调用。Agent 资源区显示响应请求的单个 Agent 实例，包括进程 CPU、JVM 堆内存、模型并发和队列容量。
+
+「模型用量」按调用实际使用的厂商、模型键和渠道 ID 记录明细，支持近 7 天、近 30 天和厂商、渠道筛选。旧汇总保留在工作台，明细从新版采集起开始积累。缓存读取与写入按厂商回传字段分别统计，明确回传的零计入覆盖率，缺失字段显示「—」。[DeepSeek](https://api-docs.deepseek.com/guides/kv_cache/) · [OpenAI](https://developers.openai.com/api/docs/guides/prompt-caching) · [Claude](https://platform.claude.com/docs/en/build-with-claude/prompt-caching) · [Gemini](https://ai.google.dev/api/generate-content)
+
+用量趋势支持今天按小时、近 7 天和近 30 天按日查看。小时数据从开启小时采集后积累并保留两天。Token 趋势按可核对的缓存读取字段拆分输入命中和未命中，其余输入列为「输入未拆分」。厂商、渠道筛选联动概况、趋势和明细。
 
 ## 验证与历史清理
 

@@ -15,7 +15,7 @@
       <p v-if="!selectable.length" class="directory-hint">
         当前无可调用模型。请先在「模型」中完成上架。
       </p>
-      <div class="directory-table-wrap">
+      <AdminTableRegion label="任务默认模型列表">
         <table class="directory-table">
           <thead>
             <tr>
@@ -52,7 +52,7 @@
             </tr>
           </tbody>
         </table>
-      </div>
+      </AdminTableRegion>
     </form>
 
     <section class="directory-card directory-card-header directory-bar">
@@ -137,6 +137,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
+import AdminTableRegion from "@/components/shared/AdminTableRegion.vue";
 import DirectoryDialog from "./DirectoryDialog.vue";
 import {
   available,

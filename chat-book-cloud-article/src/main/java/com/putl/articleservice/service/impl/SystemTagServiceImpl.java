@@ -24,6 +24,7 @@ import java.math.BigDecimal;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
 @Service
@@ -68,7 +69,7 @@ public class SystemTagServiceImpl implements SystemTagService {
         validateSaveRequest(request, false);
         SystemTagDO entity = SystemTagDO.builder()
                 .name(request.getName().trim())
-                .code(request.getCode().trim())
+                .code(StringUtils.hasText(request.getCode()) ? request.getCode().trim() : "TAG_" + UUID.randomUUID())
                 .dimension(request.getDimension().trim())
                 .description(defaultString(request.getDescription()))
                 .status(normalizeStatus(request.getStatus()))
@@ -210,11 +211,14 @@ public class SystemTagServiceImpl implements SystemTagService {
         if (!StringUtils.hasText(request.getName())) {
             throw new BusinessException(400, "系统标签名称不能为空");
         }
-        if (!StringUtils.hasText(request.getCode())) {
+        if (requireId && !StringUtils.hasText(request.getCode())) {
             throw new BusinessException(400, "系统标签编码不能为空");
         }
         if (!StringUtils.hasText(request.getDimension())) {
             throw new BusinessException(400, "系统标签维度不能为空");
+        }
+        if (!StringUtils.hasText(request.getCode())) {
+            return;
         }
 
         LambdaQueryWrapper<SystemTagDO> duplicateWrapper = new LambdaQueryWrapper<SystemTagDO>()

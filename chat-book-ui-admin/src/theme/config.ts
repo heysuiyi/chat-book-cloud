@@ -1,38 +1,5 @@
 export const THEME_STORAGE_KEY = "chat_book_admin_theme";
 
-export const themeTokenLayers = [
-  {
-    id: "layout",
-    label: "Layout",
-    description: "Cross-theme shell sizing and stacking tokens.",
-  },
-  {
-    id: "surfaces",
-    label: "Surfaces",
-    description: "Page, card, sidebar and text color tokens.",
-  },
-  {
-    id: "borders",
-    label: "Borders",
-    description: "Border, radius and shape tokens.",
-  },
-  {
-    id: "feedback",
-    label: "Feedback",
-    description: "Success, warning and error semantic tokens.",
-  },
-  {
-    id: "elevation",
-    label: "Elevation",
-    description: "Shadow and backdrop tokens.",
-  },
-  {
-    id: "componentAliases",
-    label: "Component Aliases",
-    description: "Theme-facing aliases for hero, controls, nav and dialog surfaces.",
-  },
-] as const;
-
 export const themeOptions = [
   { value: "linear", label: "冷色现代", subtitle: "冷灰底色与靛蓝强调色" },
   { value: "reading", label: "暖纸阅读", subtitle: "暖白纸面与陶土强调色" },

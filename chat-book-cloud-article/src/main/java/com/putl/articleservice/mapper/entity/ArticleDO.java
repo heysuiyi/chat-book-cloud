@@ -60,6 +60,12 @@ public class ArticleDO implements Serializable {
     //文章状态 0-待审核 1-审核通过 -1审核失败
     private ArticleStatus status;
 
+    private Integer moderationId;
+
+    public boolean isPubliclyVisible() {
+        return status == ArticleStatus.PUBLISHED && moderationId == null;
+    }
+
     //创建时间
     private LocalDateTime createTime;
 

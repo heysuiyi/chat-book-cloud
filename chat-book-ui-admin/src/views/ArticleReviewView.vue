@@ -1,10 +1,5 @@
 <template>
   <section class="page-shell">
-    <div class="workspace-intro">
-      <h1>审核文章</h1>
-      <p>从队列选择文章，阅读正文后通过或退回。</p>
-    </div>
-
     <p v-if="message" class="form-message success" role="status">{{ message }}</p>
     <p v-if="errorMessage && !rejectDialog" class="form-message error" role="alert">
       {{ errorMessage }}
@@ -71,6 +66,7 @@
         </ul>
 
         <PaginationControls
+          v-if="reviewPage.totalPages > 1"
           label="待审核文章分页"
           :page="reviewPage.pageNo"
           :total="reviewPage.total"
@@ -84,19 +80,16 @@
           <div class="chip-row">
             <span class="pill pill-warn">待审核</span>
             <span class="meta-line">文章 #{{ focusedArticle.id }}</span>
-            <button class="inline-link review-back-link" type="button" @click="queueHeading?.focus()">回到待审队列</button>
-          </div>
-          <p class="meta-line">{{ focusedArticle.userName }} · {{ focusedArticle.createdAt }}</p>
-          <div class="chip-row">
             <span class="chip">{{ articleCategoryMap[focusedArticle.category] || "未分类" }}</span>
             <span v-if="contentTypeMap[focusedArticle.contentType ?? -1]" class="chip">{{ contentTypeMap[focusedArticle.contentType ?? -1] }}</span>
           </div>
+          <p class="meta-line">{{ focusedArticle.userName }} · {{ focusedArticle.createdAt }}</p>
         </div>
 
-        <div class="review-preview-body">
-          <h3>投稿摘要</h3>
-          <p>{{ focusedArticle.summary || "作者未填写摘要。" }}</p>
-        </div>
+        <details v-if="focusedArticle.summary" :key="focusedArticle.id" class="review-preview-summary">
+          <summary>投稿摘要</summary>
+          <p>{{ focusedArticle.summary }}</p>
+        </details>
 
         <section class="review-preview-body" aria-labelledby="review-content-heading" :aria-busy="contentLoading">
           <h3 id="review-content-heading">文章正文</h3>
@@ -125,6 +118,7 @@
         </dl>
 
         <div class="review-decision">
+          <button class="inline-link review-back-link" type="button" @click="queueHeading?.focus()">回到队列</button>
           <template v-if="selectedIds.length">
             <p>已选择 {{ selectedIds.length }} 篇</p>
             <div class="inline-actions">
@@ -133,7 +127,6 @@
             </div>
           </template>
           <template v-else>
-            <p>处理当前文章</p>
             <div class="inline-actions">
               <button class="panel-action-button danger" :disabled="busy" type="button" @click="openSingleReject(focusedArticle)">退回修改</button>
               <button class="panel-action-button primary" :disabled="busy" type="button" @click="handleApprove(focusedArticle)">通过审核</button>
@@ -284,7 +277,7 @@ function revealArticle(event: MouseEvent) {
 
   void nextTick(() => {
     preview.value?.focus({ preventScroll: true });
-    preview.value?.scrollIntoView({ block: "nearest" });
+    preview.value?.scrollIntoView({ block: "start" });
   });
 }
 

@@ -5,19 +5,28 @@
 
     <div class="workspace-frame">
       <header class="workspace-header">
-        <p class="workspace-location">
+        <div class="workspace-location">
           <RouterLink v-if="currentNav" to="/dashboard">工作台</RouterLink>
           <span v-if="currentNav" aria-hidden="true">/</span>
-          <span aria-current="page">{{ currentNav?.label ?? "工作台" }}</span>
-        </p>
+          <h1 id="workspace-page-title" aria-current="page">{{ currentNav?.label ?? "工作台" }}</h1>
+        </div>
         <div class="workspace-account">
+          <div id="workspace-actions"></div>
           <span class="workspace-avatar" aria-hidden="true">{{ username.slice(0, 1).toUpperCase() }}</span>
           <span class="workspace-username">{{ username }}</span>
           <button class="header-action-button" type="button" @click="handleLogout">退出</button>
         </div>
       </header>
 
-      <main id="workspace-main" ref="mainContent" class="workspace-main" tabindex="-1">
+      <div id="workspace-fixed-content" class="workspace-fixed-content"></div>
+
+      <main
+        id="workspace-main"
+        ref="mainContent"
+        class="workspace-main"
+        aria-labelledby="workspace-page-title"
+        tabindex="0"
+      >
         <RouterView />
       </main>
     </div>
@@ -25,7 +34,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { RouterLink, RouterView, useRoute, useRouter } from "vue-router";
 import { findCurrentNav } from "@/data/admin-config";
 import { useAuthStore } from "@/stores/auth";
@@ -37,6 +46,14 @@ const authStore = useAuthStore();
 const mainContent = ref<HTMLElement | null>(null);
 const currentNav = computed(() => findCurrentNav(route.path));
 const username = computed(() => authStore.user?.username || "管理员");
+
+watch(
+  () => route.path,
+  () => {
+    if (mainContent.value && !route.hash) mainContent.value.scrollTop = 0;
+  },
+  { flush: "post" },
+);
 
 async function handleLogout() {
   await authStore.logout();

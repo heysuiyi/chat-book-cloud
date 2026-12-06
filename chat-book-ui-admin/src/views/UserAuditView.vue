@@ -1,10 +1,6 @@
 <template>
   <section class="page-shell">
-    <div class="workspace-intro">
-        <h1>操作记录</h1>
-      </div>
-
-    <section class="panel">
+    <WorkspaceFilters aria-label="操作记录筛选">
       <div class="panel-header">
         <div>
           <h2>筛选记录</h2>
@@ -47,11 +43,11 @@
           <input v-model="filter.endTime" type="datetime-local" />
         </label>
       </div>
-      <div class="inline-actions" style="margin-top: 1rem;">
+      <div class="inline-actions">
         <button class="panel-action-button primary" type="button" @click="applyFilters">搜索</button>
         <button class="panel-action-button" type="button" @click="resetFilters">重置</button>
       </div>
-    </section>
+    </WorkspaceFilters>
 
     <template v-if="logPage">
       <section class="panel">
@@ -69,16 +65,16 @@
           description="尝试调整筛选条件后重新搜索。"
         />
 
-        <div v-else class="table-wrap">
+        <AdminTableRegion v-else label="操作记录列表">
           <table class="data-table">
             <thead>
               <tr>
-                <th>时间</th>
-                <th>操作人</th>
-                <th>动作</th>
-                <th>对象</th>
-                <th>详情</th>
-                <th>IP</th>
+                <th scope="col">时间</th>
+                <th scope="col">操作人</th>
+                <th scope="col">动作</th>
+                <th scope="col">对象</th>
+                <th scope="col">详情</th>
+                <th scope="col">IP</th>
               </tr>
             </thead>
             <tbody>
@@ -104,7 +100,7 @@
               </tr>
             </tbody>
           </table>
-        </div>
+        </AdminTableRegion>
 
         <PaginationControls
           label="操作日志分页"
@@ -120,15 +116,19 @@
       v-else-if="errorMessage"
       title="审计日志页暂时不可用"
       :description="errorMessage"
-      tone="warning"
+      state="error"
+      @retry="loadLogs"
     />
+    <RequestStatePanel v-else state="loading" title="正在读取审计日志…" />
   </section>
 </template>
 
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
+import AdminTableRegion from "@/components/shared/AdminTableRegion.vue";
 import PaginationControls from "@/components/shared/PaginationControls.vue";
+import WorkspaceFilters from "@/components/shared/WorkspaceFilters.vue";
 import RequestStatePanel from "@/components/shared/RequestStatePanel.vue";
 import { auditActionLabels } from "@/data/admin-config";
 import { BrowserApiError, getAdminOperationLogsPage } from "@/services/admin-api";

@@ -11,12 +11,13 @@
             </div>
         </div>
     </Teleport>
-    <UiOverlay v-if="pending" :key="pending.id" :model-value="true" :title="pending.title" width="420px"
+    <UiOverlay v-if="pending" :model-value="true" :title="pending.title || '确认操作'" width="420px"
+        role="alertdialog" :aria-describedby="confirmationMessageId"
         @update:model-value="settleConfirmation('close')">
-        <p>{{ pending.message }}</p>
+        <p :id="confirmationMessageId" class="ui-confirm-message" aria-live="polite">{{ pending.message }}</p>
         <template #footer>
-            <div class="ui-confirm-actions">
-                <button type="button" class="ui-button" autofocus @click="settleConfirmation('cancel')">
+            <div :key="pending.id" class="ui-confirm-actions">
+                <button ref="cancelButton" type="button" class="ui-button" autofocus @click="settleConfirmation('cancel')">
                     {{ pending.cancelButtonText || '取消' }}
                 </button>
                 <button type="button" class="ui-button is-primary" @click="settleConfirmation('confirm')">
@@ -27,12 +28,18 @@
     </UiOverlay>
 </template>
 <script setup>
-import { computed, ref, watchPostEffect } from 'vue';
+import { computed, ref, useId, watch, watchPostEffect } from 'vue';
 import { confirmations, dismissMessage, messages, settleConfirmation } from '@/utils/feedback.js';
 import UiOverlay from './UiOverlay.vue';
 
 const pending = computed(() => confirmations[0]);
 const feedback = ref(null);
+const cancelButton = ref(null);
+const confirmationMessageId = useId();
+
+watch(pending, (request, previousRequest) => {
+    if (request && previousRequest) cancelButton.value?.focus({ preventScroll: true });
+}, { flush: 'post' });
 
 watchPostEffect(() => {
     const latest = messages.at(-1);

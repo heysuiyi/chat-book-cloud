@@ -5,19 +5,25 @@ import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.putl.agentservice.config.AgentModelProperties;
+import com.putl.agentservice.enums.AgentMessageRole;
 import com.putl.agentservice.enums.AgentSceneType;
 import com.putl.agentservice.enums.AgentSessionStatus;
 import com.putl.agentservice.mapper.AgentMessageMapper;
 import com.putl.agentservice.mapper.AgentSessionMapper;
+import com.putl.agentservice.mapper.entity.AgentMessageDO;
 import com.putl.agentservice.mapper.entity.AgentSessionDO;
 import com.putl.agentservice.model.vo.AgentSessionDetailResponse;
 import com.putl.agentservice.model.vo.AgentSessionPageResponse;
 import com.putl.agentservice.model.vo.NotebookSummary;
 import com.putl.agentservice.notebook.NotebookSummaryStore;
 import com.putl.agentservice.notebook.NotebookInitializer;
+import com.putl.agentservice.notebook.WritingPlanService;
 import com.putl.articleservice.api.ArticleClient;
+import com.putl.articleservice.api.dto.DraftDetailDTO;
 import fun.amireux.chat.book.framework.common.context.UserContext;
 import fun.amireux.chat.book.framework.common.context.UserInfo;
+import fun.amireux.chat.book.framework.common.pojo.CommonResult;
+import fun.amireux.chat.book.framework.common.utils.JsonUtil;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -30,7 +36,10 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.argThat;
@@ -66,7 +75,8 @@ class DefaultAgentSessionServiceTest {
                 notebookInitializer,
                 notebookSummaryStore,
                 properties,
-                articleClient);
+                articleClient,
+                new WritingPlanService(agentSessionMapper));
         UserContext.setUser(UserInfo.builder().userId("7").build());
     }
 
@@ -111,27 +121,55 @@ class DefaultAgentSessionServiceTest {
     }
 
     @Test
-    void getSessionDetailShouldLoadOwnedSession() {
+    void getSessionDetailShouldReturnOnlyPublicSessionAndMessageFields() {
         AgentSessionDO session = AgentSessionDO.builder()
                 .id(102)
                 .userId(7)
                 .title("系统设计复盘")
                 .sceneType(AgentSceneType.DISCUSS)
+                .notebookSummary("内部摘要")
+                .promptVersion("v1")
                 .status(AgentSessionStatus.ACTIVE)
                 .build();
         NotebookSummary notebook = NotebookSummary.builder()
-                .goal("系统设计复盘")
+                .currentScene(AgentSceneType.LEARN)
                 .build();
         when(agentSessionMapper.selectOne(any())).thenReturn(session);
         when(notebookSummaryStore.getNotebook(anyInt())).thenReturn(notebook);
-        when(agentMessageMapper.selectList(any())).thenReturn(List.of());
+        when(agentMessageMapper.selectList(any())).thenReturn(List.of(
+                AgentMessageDO.builder().role(AgentMessageRole.USER).messageType("text").content("帮我写提纲")
+                        .tokenInput(200).build(),
+                AgentMessageDO.builder().role(AgentMessageRole.SYSTEM).messageType("tool_result")
+                        .content("内部工具结果").build(),
+                AgentMessageDO.builder().role(AgentMessageRole.ASSISTANT).messageType("text").content("可以")
+                        .payload("{\"directReply\":true,\"internalPrompt\":\"系统提示词\"}").build()));
 
         AgentSessionDetailResponse response = service.getSessionDetail(102);
 
         assertEquals(102, response.getSession().getId());
         assertEquals("系统设计复盘", response.getSession().getTitle());
-        assertEquals("系统设计复盘", response.getNotebook().getGoal());
-        assertEquals(0, response.getMessages().size());
+        assertEquals(AgentSceneType.LEARN, response.getSession().getSceneType());
+        assertEquals(2, response.getMessages().size());
+        var json = JsonUtil.getObjectMapper().valueToTree(response);
+        assertFalse(json.has("notebook"));
+        assertFalse(json.path("session").has("notebookSummary"));
+        assertFalse(json.path("session").has("promptVersion"));
+        assertFalse(json.path("session").has("userId"));
+        assertFalse(json.path("messages").path(0).has("tokenInput"));
+        assertTrue(json.path("messages").path(1).path("payload").path("directReply").asBoolean());
+        assertFalse(json.path("messages").path(1).path("payload").has("internalPrompt"));
+    }
+
+    @Test
+    void getSessionDetailShouldNotReturnDraftFromAnotherAccount() {
+        AgentSessionDO session = AgentSessionDO.builder().id(102).userId(7).targetDraftId(12).build();
+        when(agentSessionMapper.selectOne(any())).thenReturn(session);
+        when(notebookSummaryStore.getNotebook(102)).thenReturn(NotebookSummary.builder().build());
+        when(agentMessageMapper.selectList(any())).thenReturn(List.of());
+        when(articleClient.getDraftDetail(12)).thenReturn(CommonResult.success(
+                DraftDetailDTO.builder().draftId(12).userId(8).content("另一位作者的草稿").build()));
+
+        assertNull(service.getSessionDetail(102).getDraft());
     }
 
     @Test

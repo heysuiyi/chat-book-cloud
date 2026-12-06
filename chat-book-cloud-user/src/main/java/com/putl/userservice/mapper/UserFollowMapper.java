@@ -2,6 +2,8 @@ package com.putl.userservice.mapper;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.putl.userservice.common.enums.FriendRelationEnum;
+import com.putl.userservice.controller.vo.FollowCounts;
+import com.putl.userservice.controller.vo.FollowPage;
 import com.putl.userservice.controller.vo.FriendProfile;
 import com.putl.userservice.mapper.entity.UserFollowDO;
 import org.apache.ibatis.annotations.Mapper;
@@ -13,6 +15,40 @@ import java.util.List;
 
 @Mapper
 public interface UserFollowMapper extends BaseMapper<UserFollowDO> {
+    @Select("""
+            SELECT (SELECT COUNT(*) FROM user_follow
+                    WHERE follow_id = #{userId} AND deleted = 0 AND status IN (0, 1)) AS fansCount,
+                   (SELECT COUNT(*) FROM user_follow
+                    WHERE user_id = #{userId} AND deleted = 0 AND status IN (0, 1)) AS followCount
+            """)
+    FollowCounts findFollowCounts(@Param("userId") Integer userId);
+
+    @Select("""
+            <script>
+            SELECT f.id AS relationId, u.id AS userId, p.username, p.photo, p.profile,
+                   EXISTS(SELECT 1 FROM user_follow r WHERE r.user_id = #{userId}
+                          AND r.follow_id = u.id AND r.deleted = 0 AND r.status IN (0, 1)) AS following
+            FROM user_follow f
+            <choose>
+                <when test="fans">JOIN user u ON u.id = f.user_id</when>
+                <otherwise>JOIN user u ON u.id = f.follow_id</otherwise>
+            </choose>
+            LEFT JOIN user_info p ON p.user_id = u.id
+            WHERE f.deleted = 0 AND f.status IN (0, 1)
+            <choose>
+                <when test="fans">AND f.follow_id = #{userId}</when>
+                <otherwise>AND f.user_id = #{userId}</otherwise>
+            </choose>
+            <if test="before != null">AND f.id &lt; #{before}</if>
+            <if test="query != ''">AND (LOCATE(#{query}, p.username) &gt; 0 OR CAST(u.id AS CHAR) = #{query})</if>
+            ORDER BY f.id DESC
+            LIMIT #{limit}
+            </script>
+            """)
+    List<FollowPage.Item> findFollowPage(@Param("userId") Integer userId, @Param("fans") boolean fans,
+                                        @Param("query") String query, @Param("before") Integer before,
+                                        @Param("limit") int limit);
+
     @Select("SELECT * FROM user_follow WHERE user_id = #{userId} AND follow_id = #{followId}")
     UserFollowDO findIncludingDeleted(@Param("userId") Integer userId, @Param("followId") Integer followId);
 

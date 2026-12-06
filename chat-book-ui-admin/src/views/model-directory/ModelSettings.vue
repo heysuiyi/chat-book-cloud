@@ -12,10 +12,12 @@
         新增模型
       </button>
     </div>
-    <label v-if="models.length" class="directory-search"
-      >搜索模型<input v-model.trim="query" type="search" placeholder="输入名称或模型 ID"
-    /></label>
-    <div v-if="rows.length" class="directory-table-wrap directory-scroll">
+    <div v-if="models.length" class="workspace-sticky-filter">
+      <label class="directory-search"
+        >搜索模型<input v-model.trim="query" type="search" placeholder="输入名称或模型 ID"
+      /></label>
+    </div>
+    <AdminTableRegion v-if="rows.length" class="directory-scroll" label="对外模型列表">
       <table class="directory-table">
         <thead>
           <tr>
@@ -84,7 +86,7 @@
           </tr>
         </tbody>
       </table>
-    </div>
+    </AdminTableRegion>
     <p v-else class="directory-empty">
       {{
         models.length ? "没有匹配的模型。" : "暂无模型。可以新增模型，也可以从渠道的上游目录添加。"
@@ -102,7 +104,7 @@
       </header>
       <div class="directory-card-body">
         <h5>已绑定渠道</h5>
-        <div v-if="routes.length" class="directory-table-wrap">
+        <AdminTableRegion v-if="routes.length" label="模型绑定渠道列表">
           <table class="directory-table">
             <thead>
               <tr>
@@ -159,7 +161,7 @@
               </tr>
             </tbody>
           </table>
-        </div>
+        </AdminTableRegion>
         <p v-else class="directory-empty">暂无渠道绑定。打开「渠道」，选择一个渠道并绑定此模型。</p>
       </div>
     </article>
@@ -173,7 +175,7 @@
     >
       <form class="directory-form" @submit.prevent="save">
         <label
-          >显示名称<input v-model.trim="form.name" required maxlength="160" :disabled="busy"
+          >显示名称<input v-model.trim="form.name" required autofocus maxlength="160" :disabled="busy"
         /></label>
         <label
           >对外模型 ID<input
@@ -252,6 +254,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
+import AdminTableRegion from "@/components/shared/AdminTableRegion.vue";
 import DirectoryDialog from "./DirectoryDialog.vue";
 import {
   available,
@@ -340,6 +343,7 @@ function publishBlocker(model: Model, channel?: Channel) {
   );
   if (!binding) return "首选渠道缺少模型绑定";
   if (!binding.enabled) return "首选渠道的绑定已停用";
+  if (binding.metadata === null) return "首选渠道的绑定缺少上游模型信息";
   if (!verified(binding, channel)) return "首选渠道的绑定需验证";
   return "";
 }

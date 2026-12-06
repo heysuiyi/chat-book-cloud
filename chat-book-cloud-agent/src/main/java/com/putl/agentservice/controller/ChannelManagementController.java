@@ -1,6 +1,5 @@
 package com.putl.agentservice.controller;
 
-import com.auth0.jwt.exceptions.JWTVerificationException;
 import com.putl.agentservice.configuration.channel.ChannelAdministration;
 import com.putl.agentservice.configuration.channel.ChannelVerification;
 import com.putl.agentservice.configuration.channel.LegacyModelMigration;
@@ -15,8 +14,6 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
-
-import java.util.Arrays;
 
 import static com.putl.agentservice.configuration.channel.ChannelManagementCommands.*;
 
@@ -121,27 +118,7 @@ public class ChannelManagementController {
     }
 
     private String actor(HttpServletRequest caller) {
-        String authorization = caller.getHeader("Authorization");
-        if (authorization == null || !authorization.startsWith("Bearer ") || authorization.length() <= 7) {
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "需要管理员访问令牌");
-        }
-        try {
-            var claims = jwt.verifyToken(authorization.substring(7));
-            if (!JwtUtil.TOKEN_TYPE_ACCESS.equals(jwt.getTokenType(claims))) {
-                throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "需要管理员访问令牌");
-            }
-            String role = claims.getClaim("roles").asString();
-            var id = claims.getClaim("id");
-            Long numericId = id.asLong();
-            String actor = numericId == null ? id.asString() : numericId.toString();
-            if (actor == null || actor.isBlank() || role == null || Arrays.stream(role.split(","))
-                    .map(String::strip).noneMatch(value -> value.equals("ROLE_ADMIN") || value.equals("admin"))) {
-                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "需要管理员权限");
-            }
-            return actor;
-        } catch (JWTVerificationException ex) {
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "管理员会话无效");
-        }
+        return AgentAdminAccess.requireActor(caller, jwt);
     }
 
     @ExceptionHandler(ResponseStatusException.class)

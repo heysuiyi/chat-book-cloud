@@ -8,8 +8,11 @@ import com.putl.articleservice.controller.dto.RelatedPageRequestDTO;
 import com.putl.articleservice.controller.dto.SearchPageRequestDTO;
 import com.putl.articleservice.controller.dto.TagPageRequestDTO;
 import com.putl.articleservice.controller.vo.ArticleListVO;
+import com.putl.articleservice.controller.vo.HomeRecommendationPage;
 import com.putl.articleservice.service.ArticleListCacheService;
 import com.putl.articleservice.service.ArticlePageService;
+import com.putl.articleservice.service.HomeRecommendationTracking;
+import com.putl.articleservice.service.HomeRecommendationTracking.Event;
 import com.putl.articleservice.utils.PageResult;
 import fun.amireux.chat.book.framework.common.context.UserContext;
 import fun.amireux.chat.book.framework.common.pojo.CommonResult;
@@ -19,14 +22,17 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
+import java.util.UUID;
 
 @RestController
 @RequestMapping("/article")
@@ -36,6 +42,7 @@ public class ArticlePageController {
 
     private final ArticlePageService articlePageService;
     private final ArticleListCacheService articleListCacheService;
+    private final HomeRecommendationTracking recommendationTracking;
 
     @Operation(summary = "获取热门文章列表")
     @PostMapping("/hotPage")
@@ -63,8 +70,20 @@ public class ArticlePageController {
 
     @Operation(summary = "获取系统推荐文章列表")
     @PostMapping("/systemRecommendPage")
-    public CommonResult<PageResult<ArticleListVO>> getSystemRecommendPage(@Valid @RequestBody PageRequestDTO request) {
-        return CommonResult.success(articlePageService.getSystemRecommendPage(request.getPageNo(), request.getPageSize()));
+    public CommonResult<HomeRecommendationPage> getSystemRecommendPage(@Valid @RequestBody PageRequestDTO request) {
+        var page = articlePageService.getSystemRecommendPage(request.getPageNo(), request.getPageSize());
+        return CommonResult.success(recommendationTracking.recordReturnedPage(request.getPageNo(), page));
+    }
+
+    @Operation(summary = "记录首页推荐曝光或点击")
+    @PostMapping("/homeRecommendationEvent")
+    public CommonResult<Void> recordHomeRecommendationEvent(
+            @RequestParam UUID recommendationId, @RequestParam int articleId, @RequestParam Event event) {
+        if (articleId <= 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "无效的文章 ID");
+        }
+        recommendationTracking.recordEvent(recommendationId, articleId, event);
+        return CommonResult.success();
     }
 
     @Operation(summary = "获取个性化推荐文章列表")

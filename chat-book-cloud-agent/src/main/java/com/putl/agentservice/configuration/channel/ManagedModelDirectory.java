@@ -105,7 +105,7 @@ public class ManagedModelDirectory {
             var settings = credentials.settings(route.channel(), route.provider().adapterCode(), null);
             if (repository.state().revision() == directory.state().revision()) {
                 return new ResolvedModel(route.provider().adapterCode(), route.binding().upstreamModelId(),
-                        route.publicModel(), settings);
+                        route.publicModel(), settings, route.channel().id());
             }
         }
         throw new IllegalStateException("模型配置正在更新，请稍后重试");
@@ -149,7 +149,7 @@ public class ManagedModelDirectory {
     }
 
     public record ResolvedModel(String adapterCode, String upstreamModelId, ModelCatalogService.Model metadata,
-                                AgentModelProperties.Provider settings) {
+                                AgentModelProperties.Provider settings, long channelId) {
         @Override public String toString() {
             return "ResolvedModel[adapterCode=" + adapterCode + ", upstreamModelId=" + upstreamModelId + "]";
         }

@@ -1,6 +1,10 @@
 package com.putl.articleservice.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.Wrapper;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.putl.articleservice.controller.vo.ArticleListVO;
 import com.putl.articleservice.enums.ArticleStatus;
 import com.putl.articleservice.mapper.ArticleMapper;
@@ -11,6 +15,7 @@ import com.putl.articleservice.utils.PageResult;
 import com.putl.interactionservice.api.InteractionClient;
 import com.putl.userservice.api.UserClient;
 import fun.amireux.chat.book.framework.common.pojo.CommonResult;
+import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -73,6 +78,51 @@ class ArticlePagePageServiceImplTest {
     }
 
     @Test
+    void selectIdsQueriesOnlyPublishedArticles() {
+        TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), "test"), ArticleDO.class);
+        when(articleMapper.selectList(any(Wrapper.class))).thenAnswer(call -> {
+            LambdaQueryWrapper<?> query = call.getArgument(0);
+            assertThat(query.getSqlSegment()).contains("status =", "moderation_id IS NULL");
+            assertThat(query.getParamNameValuePairs().values()).contains(ArticleStatus.PUBLISHED);
+            return List.of();
+        });
+
+        assertThat(service.selectIds(List.of(13, 17))).isEmpty();
+        verify(articleMapper).selectList(any(Wrapper.class));
+    }
+
+    @Test
+    void systemRecommendationsInterleavePublicCategoriesBeforePaging() {
+        TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), "test"), ArticleDO.class);
+        stubRankedArticleMapping();
+        when(articleMapper.selectPage(any(Page.class), any(Wrapper.class))).thenAnswer(call -> {
+            Page<ArticleDO> candidates = call.getArgument(0);
+            LambdaQueryWrapper<?> query = call.getArgument(1);
+            assertThat(candidates.getCurrent()).isEqualTo(1L);
+            assertThat(candidates.getSize()).isEqualTo(150L);
+            assertThat(candidates.searchCount()).isFalse();
+            assertThat(query.getSqlSegment())
+                    .contains("status =", "moderation_id IS NULL", "create_time DESC", "id DESC");
+            assertThat(query.getParamNameValuePairs().values()).contains(ArticleStatus.PUBLISHED);
+            candidates.setRecords(List.of(
+                    recommendedArticle(5, 1), recommendedArticle(4, 1), recommendedArticle(3, 2),
+                    recommendedArticle(2, null), recommendedArticle(1, 2)));
+            return candidates;
+        });
+
+        var firstPage = service.getSystemRecommendPage(1, 3);
+        var secondPage = service.getSystemRecommendPage(2, 3);
+        var outOfRange = service.getSystemRecommendPage(Integer.MAX_VALUE, 100);
+
+        assertThat(firstPage.getList()).extracting(ArticleListVO::getId).containsExactly(5, 3, 2);
+        assertThat(secondPage.getList()).extracting(ArticleListVO::getId).containsExactly(4, 1);
+        assertThat(firstPage.getTotal()).isEqualTo(5L);
+        assertThat(secondPage.getTotal()).isEqualTo(5L);
+        assertThat(outOfRange.getList()).isEmpty();
+        assertThat(outOfRange.getTotal()).isEqualTo(5L);
+    }
+
+    @Test
     void getHotPageShouldKeepRedisRankOrderWithoutFillingLatestArticles() {
         stubRankedArticleMapping();
         when(zSetOperations.zCard(HOT_ALL_KEY)).thenReturn(3L, 3L);
@@ -89,6 +139,19 @@ class ArticlePagePageServiceImplTest {
             .containsExactly(13, 17, 25);
         assertThat(result.getTotal()).isEqualTo(3L);
         verify(service, never()).toBean(eq(1), eq(5), any(Wrapper.class));
+    }
+
+    @Test
+    void getHotPageHidesSuspendedArticlesWithoutRemovingTheirScores() {
+        stubRankedArticleMapping();
+        var suspended = article(13, ArticleStatus.PUBLISHED);
+        suspended.setModerationId(8);
+        when(zSetOperations.zCard(HOT_ALL_KEY)).thenReturn(2L);
+        when(zSetOperations.reverseRange(HOT_ALL_KEY, 0L, 14L)).thenReturn(linkedSet(13, 17));
+        when(articleMapper.selectBatchIds(anyList())).thenReturn(List.of(suspended, article(17, ArticleStatus.PUBLISHED)));
+
+        assertThat(service.getHotPage(1, 5).getList()).extracting(ArticleListVO::getId).containsExactly(17);
+        verify(zSetOperations, never()).remove(HOT_ALL_KEY, 13);
     }
 
     @Test
@@ -257,6 +320,10 @@ class ArticlePagePageServiceImplTest {
             .id(id)
             .status(status)
             .build();
+    }
+
+    private static ArticleDO recommendedArticle(int id, Integer category) {
+        return ArticleDO.builder().id(id).category(category).status(ArticleStatus.PUBLISHED).build();
     }
 
     private static Set<Object> linkedSet(Object... values) {

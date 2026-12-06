@@ -27,6 +27,10 @@
         <p v-if="activeRequest.note" :id="noteId" class="confirm-dialog-note" :data-tone="activeRequest.tone">
           {{ activeRequest.note }}
         </p>
+        <label v-if="activeRequest.reasonLabel" class="field">
+          <span>{{ activeRequest.reasonLabel }}</span>
+          <textarea v-model="reason" rows="4" maxlength="500" required />
+        </label>
 
         <div class="dialog-actions confirm-dialog-actions">
           <button
@@ -38,7 +42,8 @@
           >
             {{ activeRequest.cancelText }}
           </button>
-          <button :class="confirmButtonClass" type="button" @click="acceptConfirm">
+          <button :class="confirmButtonClass" :disabled="!!activeRequest.reasonLabel && !reason.trim()"
+            type="button" @click="acceptConfirm(reason.trim())">
             {{ activeRequest.confirmText }}
           </button>
         </div>
@@ -54,6 +59,7 @@ import { useConfirmDialog } from "@/composables/useConfirmDialog";
 const { activeRequest, acceptConfirm, cancelConfirm } = useConfirmDialog();
 const dialogRef = ref<HTMLDialogElement | null>(null);
 const cancelButtonRef = ref<HTMLButtonElement | null>(null);
+const reason = ref("");
 const dialogId = useId();
 const titleId = `${dialogId}-title`;
 const descriptionId = `${dialogId}-description`;
@@ -86,6 +92,7 @@ function handleBackdropClick(event: MouseEvent) {
 }
 
 function syncDialog() {
+  reason.value = "";
   const dialog = dialogRef.value;
   if (!dialog) return;
   if (activeRequest.value) {

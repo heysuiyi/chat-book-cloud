@@ -43,7 +43,7 @@
 <script setup>
 import UiOverlay from '@/components/ui/UiOverlay.vue';
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
-import { useRoute } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import RichTextViewer from "@/components/common/rich-text/RichTextViewer.vue";
 import { buildRichTextHtml } from "@/components/common/rich-text/content-pipeline.js";
 import ArticleViewerToc from '@/views/article/components/ArticleViewerToc.vue';
@@ -54,10 +54,12 @@ import RelatedCard from "@/views/article/components/RelatedCard.vue";
 import ArticleActions from "@/views/article/components/ArticleActions.vue";
 import ArticleHeader from "@/views/article/components/ArticleHeader.vue";
 import { useArticleLogic } from "./_hooks/useArticleLogic.js";
+import { useQualifiedRecommendationRead } from "./_hooks/useQualifiedRecommendationRead.js";
 import { PANEL_TYPE } from "./_utils/config.js";
 import { useSiteTheme } from '@/composables/useSiteTheme.js';
 
 const route = useRoute();
+const router = useRouter();
 const articleId = computed(() => route.params.id);
 const pageRef = ref(null);
 const contentRef = ref(null);
@@ -141,6 +143,15 @@ const COMPACT_WIDTH = 820;
 const isCompact = ref(window.innerWidth < COMPACT_WIDTH);
 const isDocked = computed(() => !isCompact.value && showRightPanel.value);
 const readingProgress = ref(0);
+const readableContent = computed(() => (
+    String(article.value?.id) === articleId.value && articleHtml.value ? contentRef.value : null
+));
+useQualifiedRecommendationRead({
+    articleId,
+    content: readableContent,
+    readingProgress,
+    getRecommendationId: () => router.options.history.state.homeRecommendationId
+});
 let layoutObserver;
 
 const updateReadingProgress = () => {

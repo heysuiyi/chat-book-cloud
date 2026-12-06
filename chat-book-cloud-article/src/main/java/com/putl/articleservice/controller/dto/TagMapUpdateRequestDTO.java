@@ -10,4 +10,6 @@ public class TagMapUpdateRequestDTO {
     private Integer authorTagId;
 
     private List<Integer> systemTagIds;
+
+    private boolean syncArticles;
 }

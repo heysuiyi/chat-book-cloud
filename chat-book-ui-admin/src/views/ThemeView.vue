@@ -1,9 +1,6 @@
 <template>
   <section class="page-shell">
-    <div class="workspace-intro">
-      <h1>界面主题</h1>
-      <p>选择管理端外观，设置会保存在当前浏览器。</p>
-    </div>
+    <p class="meta-line">主题设置保存在当前浏览器。</p>
 
     <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
       <button

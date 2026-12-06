@@ -71,7 +71,7 @@ public class OpenAiModelProvider implements ModelProvider {
                     root.path("usage").path("input_tokens").asInt(0),
                     root.path("usage").path("output_tokens").asInt(0),
                     latencyMs,
-                    root.path("model").asText(request.getModel()));
+                    root.path("model").asText(request.getModel()), null, cacheUsage(root.path("usage")));
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("OpenAI Responses 调用被中断", ex);
@@ -94,6 +94,7 @@ public class OpenAiModelProvider implements ModelProvider {
         StringBuilder content = new StringBuilder();
         AtomicInteger tokenInput = new AtomicInteger(0);
         AtomicInteger tokenOutput = new AtomicInteger(0);
+        AiInvocationResult.CacheUsage cacheUsage = null;
         AtomicReference<String> model = new AtomicReference<>(request.getModel());
         Consumer<String> safeChunkConsumer = chunkConsumer == null ? ignored -> { } : chunkConsumer;
         StreamingControl safeStreamingControl = streamingControl == null ? StreamingControl.noop() : streamingControl;
@@ -133,6 +134,7 @@ public class OpenAiModelProvider implements ModelProvider {
                         JsonNode completed = event.path("response");
                         tokenInput.set(completed.path("usage").path("input_tokens").asInt(tokenInput.get()));
                         tokenOutput.set(completed.path("usage").path("output_tokens").asInt(tokenOutput.get()));
+                        cacheUsage = cacheUsage(completed.path("usage"));
                         model.set(completed.path("model").asText(model.get()));
                         continue;
                     }
@@ -146,7 +148,8 @@ public class OpenAiModelProvider implements ModelProvider {
                 throw new IllegalStateException("OpenAI Responses 流式响应未返回可解析的文本内容");
             }
             int latencyMs = toInt(Duration.between(startedAt, Instant.now()).toMillis());
-            return new AiInvocationResult<>(content.toString(), tokenInput.get(), tokenOutput.get(), latencyMs, model.get());
+            return new AiInvocationResult<>(content.toString(), tokenInput.get(), tokenOutput.get(),
+                    latencyMs, model.get(), null, cacheUsage);
         } catch (StreamingCancelledException ex) {
             throw ex;
         } catch (InterruptedException ex) {
@@ -158,6 +161,11 @@ public class OpenAiModelProvider implements ModelProvider {
             }
             throw new IllegalStateException("OpenAI Responses 流式调用失败: " + ex.getMessage(), ex);
         }
+    }
+
+    private static AiInvocationResult.CacheUsage cacheUsage(JsonNode usage) {
+        JsonNode details = usage.path("input_tokens_details");
+        return AiInvocationResult.CacheUsage.fromJson(details.path("cached_tokens"), details.path("cache_write_tokens"));
     }
 
     private HttpResponse<InputStream> openStream(ModelRequest request, AgentModelProperties.Provider settings,
