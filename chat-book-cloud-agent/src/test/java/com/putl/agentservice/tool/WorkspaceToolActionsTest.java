@@ -294,9 +294,10 @@ class WorkspaceToolActionsTest {
     }
 
     @Test
-    void repairRunsUseTheApprovalIdAndRecoveryReadsWithoutRepairingOrAdoptingAgain() {
+    void repairRecoveryResumesOnlyTheAdoptionForTheBoundApproval() {
         ownedSession();
-        when(articles.getDraftDetail(24)).thenReturn(CommonResult.success(draft(4)), CommonResult.success(draft(5)));
+        when(articles.getDraftDetail(24)).thenReturn(CommonResult.success(draft(4)),
+                CommonResult.success(draft(4)), CommonResult.success(draft(5)));
         var args = JsonUtil.parseObject("""
                 {"draftId":24,"draftVersion":4,"repair":{"sessionId":12,"draftId":24,"baseVersionNo":4,"replacement":"新正文"}}
                 """, WorkspaceToolActions.Arguments.class);
@@ -305,10 +306,12 @@ class WorkspaceToolActionsTest {
                 DraftRepairResponse.Verification.VERIFIED, null);
         when(drafts.repairDraft(request)).thenReturn(result);
         when(drafts.recoverCompletedRepair(24, 8, 4, APPROVAL_ID)).thenReturn(result);
+        when(drafts.resumeRepairAdoption(24, 8, 4, APPROVAL_ID)).thenReturn(result);
 
         var tool = DraftTools.REPAIR_FINDING;
         assertEquals(result, actions.execute(tool, "8", 12, args, null, APPROVAL_ID).modelResult());
         assertEquals(result, actions.recoverReceipt(tool, "8", 12, args, APPROVAL_ID).modelResult());
+        assertEquals(result, actions.execute(tool, "8", 12, args, null, APPROVAL_ID).modelResult());
         var adopt = new AdoptDraftVersionRequest();
         adopt.setSessionId(12);
         adopt.setDraftId(24);
@@ -317,6 +320,7 @@ class WorkspaceToolActionsTest {
         verify(drafts).repairDraft(request);
         verify(drafts).adoptVersion(adopt);
         verify(drafts).recoverCompletedRepair(24, 8, 4, APPROVAL_ID);
+        verify(drafts).resumeRepairAdoption(24, 8, 4, APPROVAL_ID);
     }
 
     private AgentSessionDO ownedSession() {

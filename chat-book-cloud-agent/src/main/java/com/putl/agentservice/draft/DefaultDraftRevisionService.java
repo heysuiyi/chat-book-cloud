@@ -29,6 +29,7 @@ import com.putl.articleservice.api.dto.CreateDraftResponse;
 import com.putl.articleservice.api.dto.CreateDraftVersionRequest;
 import com.putl.articleservice.api.dto.DraftDetailDTO;
 import com.putl.articleservice.api.dto.DraftRepairRunResult;
+import com.putl.articleservice.api.dto.ResumeDraftRepairRequest;
 import com.putl.articleservice.api.dto.DraftVersionAdoptRequest;
 import com.putl.articleservice.api.dto.FinishDraftRepairRequest;
 import com.putl.articleservice.api.dto.StartDraftRepairRequest;
@@ -204,7 +205,17 @@ public class DefaultDraftRevisionService implements DraftRevisionService {
 
     @Override
     public DraftRepairResponse recoverCompletedRepair(Integer draftId, Integer userId, Integer baseVersionNo, String approvalId) {
-        var result = articleClient.findCompletedDraftRepair(draftId, userId, baseVersionNo, UUID.fromString(approvalId).toString());
+        return requireCompletedRepair(articleClient.findCompletedDraftRepair(
+                draftId, userId, baseVersionNo, UUID.fromString(approvalId).toString()));
+    }
+
+    @Override
+    public DraftRepairResponse resumeRepairAdoption(Integer draftId, Integer userId, Integer baseVersionNo, String approvalId) {
+        return requireCompletedRepair(articleClient.resumeDraftRepairAdoption(new ResumeDraftRepairRequest(
+                draftId, userId, baseVersionNo, UUID.fromString(approvalId).toString())));
+    }
+
+    private DraftRepairResponse requireCompletedRepair(CommonResult<DraftRepairRunResult> result) {
         if (result == null || !result.isSuccess()) {
             throw new IllegalStateException("暂时无法核对定点修复结果，请重试");
         }

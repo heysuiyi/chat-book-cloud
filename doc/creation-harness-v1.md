@@ -39,7 +39,7 @@
 
 实例退出后，仍有效且处于执行态的精确改稿也可通过原审批接口核对。Article 能确认采用时，Agent 原子保存回执并保留原过期时间。若暂时无法确认，审批继续保留执行状态，用户可以在有效期内再次核对。
 
-工作台定点修复以审批 ID 关联 Article 的修复记录。复验已完成且没有候选时，可恢复原报告。若已生成候选，Article 还需确认它仍是当前采用版本。旧修复运行若没有关联审批 ID，无法凭该审批恢复。 [修复运行服务](../chat-book-cloud-article/src/main/java/com/putl/articleservice/service/impl/DraftServiceImpl.java)
+工作台定点修复以审批 ID 关联 Article 的修复记录。复验已完成且没有候选时，可恢复原报告。候选已经采用且仍是当前版本时，可恢复原回执。若候选已保存但还未采用，重试同一有效审批可在原基准仍为当前版本时续做采用。Article 在草稿行锁内核对并采用，避免并发重试重复更新。旧修复运行若没有关联审批 ID，无法凭该审批恢复。 [修复运行服务](../chat-book-cloud-article/src/main/java/com/putl/articleservice/service/impl/DraftServiceImpl.java)
 
 ## 工具反馈与效率
 

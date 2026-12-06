@@ -207,6 +207,10 @@ public class DraftTools {
         return drafts.recoverCompletedRepair(draft.getDraftId(), draft.getUserId(), baseVersionNo, approvalId);
     }
 
+    DraftRepairResponse resumeRepairAdoption(DraftDetailDTO draft, Integer baseVersionNo, String approvalId) {
+        return drafts.resumeRepairAdoption(draft.getDraftId(), draft.getUserId(), baseVersionNo, approvalId);
+    }
+
     private void adoptVersion(Integer sessionId, Arguments args, Integer version) {
         var request = new AdoptDraftVersionRequest();
         request.setSessionId(sessionId);

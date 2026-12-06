@@ -10,6 +10,7 @@ import com.putl.articleservice.api.dto.DraftRepairRunResult;
 import com.putl.articleservice.api.dto.DraftVersionAdoptRequest;
 import com.putl.articleservice.api.dto.FinishDraftRepairRequest;
 import com.putl.articleservice.api.dto.StartDraftRepairRequest;
+import com.putl.articleservice.api.dto.ResumeDraftRepairRequest;
 import com.putl.articleservice.api.dto.SaveDraftReviewRequest;
 import com.putl.articleservice.api.dto.WorkspaceArticleCommand;
 import com.putl.articleservice.api.dto.WorkspaceArticleItem;
@@ -100,6 +101,9 @@ public interface ArticleClient {
     CommonResult<DraftRepairRunResult> findCompletedDraftRepair(@RequestParam("draftId") Integer draftId,
             @RequestParam("userId") Integer userId, @RequestParam("baseVersionNo") Integer baseVersionNo,
             @RequestParam("operationId") String operationId);
+
+    @PostMapping("/draft/internal/repair/resume-adoption")
+    CommonResult<DraftRepairRunResult> resumeDraftRepairAdoption(@RequestBody ResumeDraftRepairRequest request);
 
     @PostMapping("/draft/internal/review/archive")
     CommonResult<String> saveDraftReview(@RequestBody SaveDraftReviewRequest request);

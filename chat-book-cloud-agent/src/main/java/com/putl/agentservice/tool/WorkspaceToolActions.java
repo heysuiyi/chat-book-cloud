@@ -98,7 +98,7 @@ public class WorkspaceToolActions {
         }
         var draft = requireApprovalDraft(tool, userId, sessionId, args);
         if (DraftTools.REPAIR_FINDING.equals(tool)) {
-            return new Result(draftTools.recoverRepair(draft, args.draftVersion(), approvalId), null);
+            return new Result(draftTools.resumeRepairAdoption(draft, args.draftVersion(), approvalId), null);
         }
         return recoverPreciseEdit(draft, args.draftVersion(), approvalId);
     }

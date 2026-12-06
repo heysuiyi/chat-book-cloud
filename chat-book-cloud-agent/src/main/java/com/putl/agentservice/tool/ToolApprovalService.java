@@ -130,7 +130,7 @@ public class ToolApprovalService {
         if (approval.status() != Status.RUNNING) {
             throw new IllegalArgumentException("该工具请求的执行状态已变化，请重试");
         }
-        // 查询只证明业务写入已提交，即使原执行实例仍活跃也不会再次修改稿件。
+        // 这里未重新取得执行权。恢复动作必须只读，或由业务事务保证原执行与续做互斥且幂等。
         return saveReceipt(key, saved, approval, lookup.apply(approval));
     }
 

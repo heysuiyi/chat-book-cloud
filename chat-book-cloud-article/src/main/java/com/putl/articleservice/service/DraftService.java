@@ -8,6 +8,7 @@ import com.putl.articleservice.api.dto.DraftRepairRunResult;
 import com.putl.articleservice.api.dto.DraftVersionAdoptRequest;
 import com.putl.articleservice.api.dto.FinishDraftRepairRequest;
 import com.putl.articleservice.api.dto.StartDraftRepairRequest;
+import com.putl.articleservice.api.dto.ResumeDraftRepairRequest;
 
 public interface DraftService {
     Integer currentVersion(Integer draftId);
@@ -41,6 +42,8 @@ public interface DraftService {
 
     DraftRepairRunResult findCompletedDraftRepair(Integer draftId, Integer userId, Integer baseVersionNo,
                                                 String operationId);
+
+    DraftRepairRunResult resumeDraftRepairAdoption(ResumeDraftRepairRequest request);
 
     DraftDetailDTO getDraftDetail(Integer draftId);
 

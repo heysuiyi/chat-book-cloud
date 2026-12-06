@@ -40,6 +40,8 @@ public interface DraftRevisionService {
 
     DraftRepairResponse recoverCompletedRepair(Integer draftId, Integer userId, Integer baseVersionNo, String approvalId);
 
+    DraftRepairResponse resumeRepairAdoption(Integer draftId, Integer userId, Integer baseVersionNo, String approvalId);
+
     ArticleSummaryResponse extractSummary(ExtractSummaryRequest request);
 
     /**
