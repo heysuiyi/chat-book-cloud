@@ -51,9 +51,12 @@
                                 :data-recommended-article-id="recommendationId ? post.id : null"
                                 @open-article="recordRecommendationClick(post.id)">
                                 <template v-if="canGiveFeedback" #actions>
-                                    <UiButton size="small" text :loading="pendingFeedback.has(post.id)"
+                                    <UiButton class="recommendation-feedback-button" size="small" text title="不感兴趣"
+                                        :loading="pendingFeedback.has(post.id)"
                                         :aria-label="`对「${post.title || '无标题'}」不感兴趣`"
-                                        @click="saveFeedback(post.id, true)">不感兴趣</UiButton>
+                                        @click="saveFeedback(post.id, true)">
+                                        <EyeOff v-if="!pendingFeedback.has(post.id)" :size="18" aria-hidden="true" />
+                                    </UiButton>
                                 </template>
                             </ArticleListCard>
                         </template>
@@ -76,6 +79,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import { useRoute, useRouter } from 'vue-router';
 import UiButton from '@/components/ui/UiButton.vue';
 import UiRequestState from '@/components/ui/UiRequestState.vue';
+import { EyeOff } from '@/components/ui/icons.js';
 import { CATEGORY_ENUM, CATEGORY_NAMES, CONTENT_TYPE_ENUM } from '@/constants';
 import { articleBoards } from '@/views/article/_domain/boards.js';
 import { setArticleNotInterested } from '@/views/article/_domain/article.js';
@@ -257,6 +261,12 @@ function clearSearch() {
     --browse-active: color-mix(in srgb, var(--color-primary) 10%, var(--browse-surface));
     color: var(--text-color-primary);
     font-family: "Inter", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+}
+
+.recommendation-feedback-button {
+    width: 36px;
+    min-height: 36px;
+    padding: 0;
 }
 
 .dismissed-recommendation {

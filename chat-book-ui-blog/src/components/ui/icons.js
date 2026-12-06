@@ -14,6 +14,7 @@ export { default as ChartNoAxesCombined } from '@lucide/vue/dist/esm/icons/chart
 export { default as Clock } from '@lucide/vue/dist/esm/icons/clock.mjs';
 export { default as Compass } from '@lucide/vue/dist/esm/icons/compass.mjs';
 export { default as Eye } from '@lucide/vue/dist/esm/icons/eye.mjs';
+export { default as EyeOff } from '@lucide/vue/dist/esm/icons/eye-off.mjs';
 export { default as FileCheck } from '@lucide/vue/dist/esm/icons/file-check.mjs';
 export { default as FileText } from '@lucide/vue/dist/esm/icons/file-text.mjs';
 export { default as Files } from '@lucide/vue/dist/esm/icons/files.mjs';

@@ -243,7 +243,10 @@ it('limits feedback to the signed-in recommendation list', async () => {
     localStorage.setItem('token', 'test-token');
     window.dispatchEvent(new StorageEvent('storage', { key: 'token', newValue: 'test-token' }));
     await flushPromises();
-    expect(wrapper.find(action).exists()).toBe(true);
+    const button = wrapper.get(action);
+    expect(button.get('svg').attributes('aria-hidden')).toBe('true');
+    expect(button.attributes('title')).toBe('不感兴趣');
+    expect(button.text()).toBe('');
 
     await router.push('/?sort=latest');
     await flushPromises();
