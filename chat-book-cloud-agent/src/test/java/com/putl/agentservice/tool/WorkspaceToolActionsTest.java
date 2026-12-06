@@ -304,6 +304,19 @@ class WorkspaceToolActionsTest {
     }
 
     @Test
+    void publicationRecoveryCannotSubmitANewerDraftWithoutAHistoricalReceipt() {
+        ownedSession();
+        var args = WorkspaceToolActions.Arguments.forDraft(1, draft(4));
+        when(articles.getDraftDetail(24)).thenReturn(CommonResult.success(draft(5)));
+        when(articles.findPublicationReceipt(42, 24, 8, 4, APPROVAL_ID, WorkspaceArticleCommand.Action.PUBLISH))
+                .thenReturn(CommonResult.success(null));
+
+        assertThrows(IllegalArgumentException.class,
+                () -> actions.recoverReceipt(ArticleTools.PUBLISH_DRAFT, "8", 12, args, APPROVAL_ID));
+        verify(articles, never()).changeWorkspaceArticle(org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
     void articleToolsRecoverUnpublishWithoutRepeatingTheTransition() {
         var session = ownedSession();
         when(plans.snapshot(session)).thenReturn(new WritingNotebook(NotebookMode.WRITING, 1, null));

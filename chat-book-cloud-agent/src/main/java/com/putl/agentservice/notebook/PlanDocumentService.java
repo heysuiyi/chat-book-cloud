@@ -37,15 +37,6 @@ public class PlanDocumentService {
         return documents.findVersion(sessionId, version);
     }
 
-    public Document recoverApprovedSave(Integer sessionId, String userId, int baseVersion, String markdown, String approvalId) {
-        plans.requireOwnedSession(sessionId, userId);
-        var saved = documents.findApprovedResult(sessionId, UUID.fromString(approvalId).toString(), baseVersion);
-        if (saved == null || markdown == null || !saved.markdown().equals(markdown.strip())) {
-            throw new IllegalArgumentException("暂未确认该审批已保存写作计划，请稍后重试");
-        }
-        return saved;
-    }
-
     @Transactional
     public Document save(Integer sessionId, String userId, int expectedVersion, String markdown, String approvalId) {
         // 首稿绑定也锁定这行会话。拿到锁后再判断绑定，覆盖用户确认与落稿并发的情况。
@@ -53,15 +44,24 @@ public class PlanDocumentService {
         if (session == null) {
             throw new IllegalArgumentException("会话不存在或无权限访问");
         }
+        if (markdown == null || markdown.isBlank() || markdown.length() > 64000) {
+            throw new IllegalArgumentException("请提供有效的 Markdown 写作计划");
+        }
+        String text = markdown.strip();
+        String confirmationId = UUID.fromString(approvalId).toString();
+        // 先在会话锁内核对回执。原执行提交后，续做即使遇到新版或首稿也应返回原结果。
+        var saved = documents.findApprovedResult(sessionId, confirmationId);
+        if (saved != null) {
+            if (saved.baseVersion() != expectedVersion || !saved.markdown().equals(text)) {
+                throw new IllegalArgumentException("该审批已绑定其他写作计划");
+            }
+            return new Document(saved.version(), saved.markdown());
+        }
         if (session.targetDraftId() != null) {
             throw new IllegalArgumentException("当前会话已生成草稿，写作计划已锁定");
         }
         var current = currentDocument(sessionId);
         if (current.version() != expectedVersion) throw new IllegalArgumentException("计划文档已经更新，请重新发起操作");
-        if (markdown == null || markdown.isBlank() || markdown.length() > 64000) {
-            throw new IllegalArgumentException("请提供有效的 Markdown 写作计划");
-        }
-        String text = markdown.strip();
         var result = current;
         if (current.version() == 0 || !current.markdown().equals(text)) {
             int version = expectedVersion + 1;
@@ -69,7 +69,7 @@ public class PlanDocumentService {
             result = new Document(version, text);
         }
         // 版本和审批凭据随同一事务提交，正文相同时仍记录实际返回的版本。
-        documents.insertApproval(sessionId, UUID.fromString(approvalId).toString(), expectedVersion, result.version());
+        documents.insertApproval(sessionId, confirmationId, expectedVersion, result.version());
         return result;
     }
 

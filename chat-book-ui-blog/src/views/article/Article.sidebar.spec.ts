@@ -67,7 +67,6 @@ const buildLogicMock = () => ({
     queryArticleRequest: vi.fn(),
     handleLike: vi.fn(),
     handleComment: vi.fn(),
-    handleAiChat: vi.fn(),
     handleFavorite: vi.fn(),
     handleFollow: vi.fn(),
     openDefaultPanel: vi.fn()
@@ -80,7 +79,6 @@ const mountArticle = () => mount(Article, {
             RichTextViewer: true,
             RelatedCard: true,
             SidebarComment: true,
-            SidebarAI: true
         }
     }
 });
@@ -103,7 +101,8 @@ describe('Article.vue Sidebar Layout', () => {
 
         expect(wrapper.find('.author-strip').text()).toContain('Test User');
         expect(wrapper.find('.author-strip a').exists()).toBe(false);
-        expect(wrapper.get('.article-actions').text()).toContain('AI');
+        expect(wrapper.get('.article-actions').text()).not.toContain('AI');
+        expect(wrapper.get('.article-actions').text()).toContain('评论');
         expect(wrapper.get('.article-right').attributes('aria-label')).toBe('目录');
         expect(wrapper.get('.article-end').text()).toContain('Spring Boot');
     });

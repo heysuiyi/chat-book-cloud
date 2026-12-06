@@ -20,18 +20,18 @@
 
 `DefaultAgentChatService` 校验会话并保存消息，`WritingAgentRuntime` 组装对话历史、记事本和工具可用性，再由 `DiscussionChatTask` 调用模型。普通回答或追问直接结束。文本结果可显式请求更新写作摘要。模型发出结构化 `tool_call` 时，`ToolRegistry` 按计划文档、稿件、文章状态和编辑器资源提供可用动作，`ToolExecutor` 绑定服务端读取的对象、版本和参数，返回 `tool_approval`。当前主流程使用 ChatBook 的结构化回复协议。 [聊天入口](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/chat/DefaultAgentChatService.java) · [工具注册](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/tool/ToolRegistry.java)
 
-工作台在输入框上方内联展示 `ToolApprovalPanel`。客户端通过 `GET /api/agent/tools/available` 检查当前审批，并通过 `POST /api/agent/tools/decision` 提交同一会话与 `approvalId` 的决定。Redis 审批记录有效期为 30 分钟。审批绑定当前作者和会话，执行前重新校验资源状态与基准版本。普通工具使用原子状态转换取得执行权，并在记录有效期内复用已完成结果。 工具动作返回后，回执成功写入才向调用方返回完成结果。回执写入失败或审批已过期时，返回「回执暂未确认」。已保存的回执可重放，仍在执行态或已过期的审批凭据会拒绝再次执行。成功执行后，客户端用 `toolResultApprovalId` 发起后续对话，服务端从已存回执重建工具结果并按系统数据记入历史。 [审批服务](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/tool/ToolApprovalService.java) · [工作台审批面板](../chat-book-ui-blog/src/views/creator/components/agent/ToolApprovalPanel.vue)
+工作台在输入框上方内联展示 `ToolApprovalPanel`。客户端通过 `GET /api/agent/tools/available` 检查当前审批，并通过 `POST /api/agent/tools/decision` 提交同一会话与 `approvalId` 的决定。Redis 审批记录有效期为 30 分钟。审批绑定当前作者和会话，执行前重新校验资源状态与基准版本。普通工具使用原子状态转换取得执行权，并在记录有效期内复用已完成结果。 工具动作返回后，回执成功写入才向调用方返回完成结果。回执写入失败或审批已过期时，返回「回执暂未确认」。已保存的回执可重放。仍在执行态时，只有支持恢复的工具能通过原审批核对或续做。审批过期后不能再次执行。成功执行后，客户端用 `toolResultApprovalId` 发起后续对话，服务端从已存回执重建工具结果并按系统数据记入历史。 [审批服务](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/tool/ToolApprovalService.java) · [工作台审批面板](../chat-book-ui-blog/src/views/creator/components/agent/ToolApprovalPanel.vue)
 
 审批集成测试通过 `AGENT_TEST_REDIS_PORT` 连接本机 Redis。两个独立连接竞争同一审批，检查执行次数、回执和原有过期时间。动作执行期间审批过期时，迟到的完成回执无法重建该记录。
 
 每次进入 `RUNNING` 都生成新的执行 ID。写回或回退审批时，Redis 比较包含该 ID 的原记录，旧执行的回执无法覆盖同一审批的新执行。
 
-工作台可通过 `GET /api/agent/tools/status` 读取同一会话的 `sessionId` 与 `approvalId` 对应的审批。结果包含保存的 `status`、是否支持发送停止信号的 `canRequestStop`，以及是否支持核对回执的 `canCheckReceipt`。`RUNNING` 只表示曾取得执行权，实例退出且没有写下结果时也会保留。查询不会续做工具。通过原审批入口明确重试时，计划和稿件两个只读工具可重新读取同一有效版本，写工具依旧按业务证据恢复。
+工作台可通过 `GET /api/agent/tools/status` 读取同一会话的 `sessionId` 与 `approvalId` 对应的审批。结果包含保存的 `status`、是否支持发送停止信号的 `canRequestStop`，以及是否支持核对回执的 `canCheckReceipt`。`RUNNING` 只表示曾取得执行权，实例退出且没有写下结果时也会保留。查询不会续做工具。通过原审批入口明确重试时，计划和稿件两个只读工具可重新读取同一有效版本，写工具按各自业务事务的条件核对或续做。
 
 ### Markdown 计划与首稿
 
 - `read_writing_plan` 读取当前计划，包含版本和完整 Markdown。`save_writing_plan` 创建计划，`update_writing_plan` 以模型实际读到的版本更新完整文档。作者批准后，`PlanDocumentService` 在会话行锁内核对版本并追加文档。首稿关联后锁定计划。
-- 创建或修改计划时，MySQL 在同一事务内记录审批 ID、基准和返回的版本。审批仍在执行态时，重试同一审批可核对并恢复原版号，即使计划后来更新或锁定。正文相同的更新也留下该次审批的结果。升级已有数据库时，部署 Agent 前重新执行可重复运行的计划文档迁移。 [计划文档迁移](../chat-book-cloud-agent/src/main/resources/db/migrate-agent-plan-document.sql)
+- 创建或修改计划时，MySQL 在同一事务内记录审批 ID、基准和返回的版本。审批仍在执行态时，重试同一审批会在会话行锁内先检查原回执。已提交时返回原版号，即使计划后来更新或锁定。未提交时，只有原基准仍有效且会话尚未关联稿件，才以冻结正文续做。正文相同的更新也留下该次审批的结果。升级已有数据库时，部署 Agent 前重新执行可重复运行的计划文档迁移。 [计划文档迁移](../chat-book-cloud-agent/src/main/resources/db/migrate-agent-plan-document.sql)
 - `start_article_draft` 优先冻结当前 Markdown 计划。会话尚无计划时，可用工具参数提供足以写作的 Markdown，审批记录以来源版本 `0` 标识。作者批准后，工作台用 `approvalId` 走首稿 WebSocket。生成完毕在会话行锁内校验来源计划版本，再创建和绑定稿件。工作台展示进度与结果，作者可打开编辑器。
 - 历史会话的结构化计划兼容逻辑仍供内部路径读取。当前工作台使用工具审批办理计划读取、保存与首稿。部署已有库时，按仓库说明应用 Markdown 计划与文章身份迁移。 [计划文档服务](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/notebook/PlanDocumentService.java) · [首稿服务](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/draft/DefaultFirstDraftService.java) · [部署迁移](../README.md#agent-服务说明)
 
@@ -41,7 +41,7 @@
 
 工作台选择归档审稿时，Article 在同一事务记录审批 ID 和实际采用的审稿归档 ID。只要同一报告仍登记在当前稿件版本上，就可用原审批恢复报告。后续归档替换报告时，旧审批无法恢复。已有数据库需在部署 Article 前重新执行审稿依据迁移，再更新 Agent。 [审稿依据迁移](../chat-book-cloud-article/src/main/resources/db/migrate-draft-review.sql)
 
-工作台提交发布、下架或两次确认后删除草稿时，Article 在同一事务保存状态变更与审批回执。回执绑定作者、文章、稿件和提交版本，恢复时还核对审批所绑定的动作。同一审批可查询原操作结果，文章后来通过审核或重新发布时也不会重复执行。删除草稿后，Agent 用审批绑定的作者、稿件与版本核对原结果。仍在执行态时只核对回执。已有数据库需在部署 Article 前执行状态回执迁移。 [状态回执迁移](../chat-book-cloud-article/src/main/resources/db/migrate-workspace-publication-approval.sql)
+工作台提交发布、下架或两次确认后删除草稿时，Article 在同一事务保存状态变更与审批回执。回执绑定作者、文章、稿件和提交版本，恢复时还核对审批所绑定的动作。同一审批可查询原操作结果，文章后来通过审核或重新发布时也不会重复执行。送审仍在执行态时，作者可用同一审批重试。若稿件仍是已确认版本且当前状态允许送审，Article 在同一组行锁内去重并按需提交。版本或状态已变化时只核对历史回执。下架和删除在执行态只核对对应的回执。已有数据库需在部署 Article 前执行状态回执迁移。 [状态回执迁移](../chat-book-cloud-article/src/main/resources/db/migrate-workspace-publication-approval.sql)
 
 精确改稿用审批 ID 保存候选。采用失败且基准仍有效时，重试复用该候选。若采用已经生效但响应丢失，Article 核对当前版本、作者、审批 ID 和基准后，Agent 可恢复该版本的回执。作者另存新版后，旧审批仍受版本检查约束。
 
@@ -111,6 +111,10 @@
 ### 书稿与表达形式
 
 `BookDraftService` 已提供书稿计划预览、章节生成和前置章节证据复验。`BookManuscriptService` 支持按固定章节版本检查、冻结与导出书稿。演示大纲仍是下一种表达形式的验证目标，待用同一批资料对照文章与演示大纲的工具反馈和恢复行为。 [Agent 章节入口](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/api/http/BookDraftController.java) · [Article 书稿入口](../chat-book-cloud-article/src/main/java/com/putl/articleservice/controller/BookManuscriptController.java)
+
+### 阅读页答疑
+
+阅读页答疑以评论中的显式提及为入口，模型只读公开文章与当前问题所需的评论，回答由评论服务发到触发它的消息下。阅读侧使用独立的工具范围。 [文章评论区的阅读 Harness](article-discussion-harness.md)
 
 ## 首版验收
 

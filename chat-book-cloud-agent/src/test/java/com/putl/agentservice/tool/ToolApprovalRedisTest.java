@@ -65,8 +65,10 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -206,6 +208,39 @@ class ToolApprovalRedisTest {
         assertThrows(IllegalArgumentException.class, () -> second.status(USER, SESSION, approvalId));
         assertThrows(IllegalArgumentException.class, () -> second.executeOnce(USER, SESSION, approvalId,
                 approval -> { throw new AssertionError("An expired approval cannot execute again"); }));
+    }
+
+    @Test
+    void publicationRetryResumesOnlyTheApprovedDraftVersion() {
+        var plans = mock(WritingPlanService.class);
+        var articles = mock(ArticleClient.class);
+        var registry = new ToolRegistry();
+        var articleTools = new ArticleTools(articles);
+        var workspace = new WorkspaceToolActions(registry, plans, articles, mock(PlanTools.class),
+                mock(DraftTools.class), new EditorTools(), articleTools);
+        var tools = new ToolExecutor(registry, mock(ToolAuthorizationService.class), second, plans, workspace,
+                mock(ToolActivityUpdates.class));
+        var session = AgentSessionDO.builder().id(SESSION).userId(8).targetDraftId(24).build();
+        when(plans.requireOwnedSession(SESSION, USER)).thenReturn(session);
+        var base = DraftDetailDTO.builder().draftId(24).articleId(42).userId(8).currentVersionNo(4).status("DRAFT").build();
+        createApproval(ArticleTools.PUBLISH_DRAFT, JsonUtil.getObjectMapper()
+                .valueToTree(WorkspaceToolActions.Arguments.forDraft(1, base)));
+        first.decide(USER, SESSION, approvalId, true);
+        assertThrows(AssertionError.class, () -> first.executeOnce(USER, SESSION, approvalId,
+                approval -> { throw new AssertionError("Worker stopped before submitting"); }));
+
+        assertTrue(tools.status(USER, SESSION, approvalId).canCheckReceipt());
+        verifyNoInteractions(articles);
+        assertThrows(IllegalArgumentException.class,
+                () -> tools.decide(USER, SESSION + 1, approvalId, true, false, null));
+        when(articles.getDraftDetail(24)).thenReturn(CommonResult.success(base));
+        var command = new WorkspaceArticleCommand(42, 24, 8, 4, Action.PUBLISH, approvalId);
+        when(articles.changeWorkspaceArticle(command)).thenReturn(CommonResult.success("PENDING_REVIEW"));
+        var result = (JsonNode) tools.decide(USER, SESSION, approvalId, true, false, null);
+        assertEquals("PENDING_REVIEW", result.path("modelResult").path("status").asText());
+        assertEquals(result, tools.decide(USER, SESSION, approvalId, true, false, null));
+        verify(articles).changeWorkspaceArticle(command);
+        verify(articles, never()).findPublicationReceipt(42, 24, 8, 4, approvalId, Action.PUBLISH);
     }
 
     @Test
@@ -466,9 +501,10 @@ class ToolApprovalRedisTest {
                 approval -> { throw new AssertionError("Expired approvals cannot be recovered"); }));
     }
 
-    @Test
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
     @EnabledIfEnvironmentVariable(named = "WRITING_CHECKPOINT_MYSQL_URL", matches = ".+")
-    void planApprovalRecoveryUsesOnlyTheCommittedReceiptAndReturnsItsHistoricalVersion() {
+    void planApprovalRecoveryResumesMissingWritesAndReturnsHistoricalReceipts(boolean originalCommitted) throws Exception {
         var datasource = new DriverManagerDataSource(System.getenv("WRITING_CHECKPOINT_MYSQL_URL"),
                 System.getenv("WRITING_CHECKPOINT_MYSQL_USER"), System.getenv("WRITING_CHECKPOINT_MYSQL_PASSWORD"));
         var migration = new ResourceDatabasePopulator(new ClassPathResource("db/migrate-agent-plan-document.sql"));
@@ -496,45 +532,78 @@ class ToolApprovalRedisTest {
             var drafts = mock(DraftRevisionService.class);
             var planTools = new PlanTools(documents, registry);
             var articleTools = new ArticleTools(articles);
-            var workspace = new WorkspaceToolActions(registry, plans, articles, planTools,
+            var workspace = spy(new WorkspaceToolActions(registry, plans, articles, planTools,
                     new DraftTools(drafts, mock(ProjectCandidateConfirmation.class), second, planTools),
-                    new EditorTools(), articleTools);
+                    new EditorTools(), articleTools));
             var retryingInstance = new ToolExecutor(registry, mock(ToolAuthorizationService.class), second, plans, workspace, mock(ToolActivityUpdates.class));
 
             String initial = "# 原计划";
             String createApprovalId = UUID.randomUUID().toString();
             var created = documents.save(sessionId, USER, 0, initial, createApprovalId);
-            assertEquals(created, documents.recoverApprovedSave(sessionId, USER, 0, initial, createApprovalId));
+            assertEquals(created, documents.save(sessionId, USER, 0, initial, createApprovalId));
             assertThrows(IllegalArgumentException.class,
-                    () -> documents.recoverApprovedSave(sessionId, USER, 0, initial, UUID.randomUUID().toString()));
-            var args = WorkspaceToolActions.Arguments.forPlan(1, initial);
+                    () -> documents.save(sessionId, USER, 1, initial, createApprovalId));
+            assertThrows(IllegalArgumentException.class,
+                    () -> documents.save(sessionId, USER, 0, "# 另一份计划", createApprovalId));
+
+            String markdown = originalCommitted ? initial : "# 续做后的计划";
+            var args = WorkspaceToolActions.Arguments.forPlan(1, markdown);
             var tool = PlanTools.UPDATE_WRITING_PLAN;
             approvalId = first.request(USER, tool, sessionId, 1, JsonUtil.getObjectMapper().valueToTree(args));
             key = "chatbook:tool-approval:v1:" + USER + ":" + approvalId;
             first.decide(USER, sessionId, approvalId, true);
 
-            var interruption = new AssertionError("Worker stopped after the plan transaction committed");
+            var interruption = new AssertionError("Worker stopped before recording the Redis receipt");
             assertSame(interruption, assertThrows(AssertionError.class, () -> first.executeOnce(USER, sessionId, approvalId, approval -> {
-                new TransactionTemplate(transactions).executeWithoutResult(status -> {
-                    documents.save(sessionId, USER, 1, "# 回滚的修改", approvalId);
-                    status.setRollbackOnly();
-                });
-                assertThrows(IllegalArgumentException.class,
-                        () -> retryingInstance.decide(USER, sessionId, approvalId, true, false, List.of()));
-                assertEquals(1, documents.current(sessionId, USER).version());
-                workspace.execute(tool, USER, sessionId, args, null, approvalId);
+                if (originalCommitted) {
+                    workspace.execute(tool, USER, sessionId, args, null, approvalId);
+                } else {
+                    new TransactionTemplate(transactions).executeWithoutResult(status -> {
+                        documents.save(sessionId, USER, 1, markdown, approvalId);
+                        status.setRollbackOnly();
+                    });
+                }
                 throw interruption;
             })));
             assertEquals(Status.RUNNING, second.read(USER, sessionId, approvalId).status());
-            assertThrows(IllegalArgumentException.class,
-                    () -> documents.recoverApprovedSave(sessionId, USER, 0, initial, approvalId));
-            documents.save(sessionId, USER, 1, "# 新版计划", UUID.randomUUID().toString());
-            sql.update("UPDATE agent_session SET target_draft_id = 24 WHERE id = ?", sessionId);
+            assertEquals(1, documents.current(sessionId, USER).version());
 
-            var receipt = (JsonNode) retryingInstance.decide(USER, sessionId, approvalId, true, false, List.of());
-            assertEquals(1, receipt.path("modelResult").path("version").asInt());
-            assertEquals(initial, receipt.path("modelResult").path("markdown").asText());
+            JsonNode receipt;
+            if (originalCommitted) {
+                documents.save(sessionId, USER, 1, "# 新版计划", UUID.randomUUID().toString());
+                assertThrows(IllegalArgumentException.class,
+                        () -> documents.save(sessionId, USER, 1, markdown, UUID.randomUUID().toString()));
+                sql.update("UPDATE agent_session SET target_draft_id = 24 WHERE id = ?", sessionId);
+                assertThrows(IllegalArgumentException.class,
+                        () -> documents.save(sessionId, USER, 2, markdown, UUID.randomUUID().toString()));
+                receipt = (JsonNode) retryingInstance.decide(USER, sessionId, approvalId, true, false, List.of());
+            } else {
+                var originalInstance = new ToolExecutor(registry, mock(ToolAuthorizationService.class), first,
+                        plans, workspace, mock(ToolActivityUpdates.class));
+                var workers = Executors.newFixedThreadPool(2);
+                var bothRecovering = new CountDownLatch(2);
+                doAnswer(call -> {
+                    bothRecovering.countDown();
+                    await(bothRecovering);
+                    return call.callRealMethod();
+                }).when(workspace).recoverReceipt(tool, USER, sessionId, args, approvalId);
+                try {
+                    var left = workers.submit(() ->
+                            originalInstance.decide(USER, sessionId, approvalId, true, false, List.of()));
+                    var right = workers.submit(() ->
+                            retryingInstance.decide(USER, sessionId, approvalId, true, false, List.of()));
+                    receipt = (JsonNode) left.get(10, TimeUnit.SECONDS);
+                    assertEquals(receipt, right.get(10, TimeUnit.SECONDS));
+                } finally {
+                    workers.shutdownNow();
+                }
+            }
+            assertEquals(originalCommitted ? 1 : 2, receipt.path("modelResult").path("version").asInt());
+            assertEquals(markdown, receipt.path("modelResult").path("markdown").asText());
             assertEquals(2, documents.current(sessionId, USER).version());
+            assertEquals(1, sql.queryForObject(
+                    "SELECT COUNT(*) FROM agent_plan_approval WHERE session_id = ? AND approval_id = ?",
+                    Integer.class, sessionId, approvalId));
             assertEquals(receipt, retryingInstance.decide(USER, sessionId, approvalId, true, false, List.of()));
             verifyNoInteractions(articles, drafts);
         } finally {

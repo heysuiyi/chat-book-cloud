@@ -72,10 +72,23 @@ public class ReviewServiceImpl extends ServiceImpl<ReviewMapper, ReviewDO> imple
         if (userId == null) {
             throw new IllegalStateException("用户信息未找到，请重新登录");
         }
+        Integer articleId = reviewVO.getArticleId();
+        if (articleId == null || articleId <= 0) {
+            throw new IllegalArgumentException("请选择要评论的文章");
+        }
+        int parentId = Objects.requireNonNullElse(reviewVO.getParentId(), 0);
+        if (parentId != 0) {
+            var parent = parentId > 0 ? reviewMapper.selectById(parentId) : null;
+            // 楼内回复必须指向同一篇文章下仍可见的直接父评论。
+            if (parent == null || !Objects.equals(parent.getTextId(), articleId)
+                    || !Objects.equals(parent.getStatus(), ReviewStatus.NORMAL.getCode())) {
+                throw new IllegalArgumentException("要回复的评论不存在或不可见");
+            }
+        }
         ReviewDO bean = new ReviewDO();
         bean.setUserId(Integer.parseInt(userId));
-        bean.setTextId(reviewVO.getArticleId());
-        bean.setParentId(reviewVO.getParentId());
+        bean.setTextId(articleId);
+        bean.setParentId(parentId);
         bean.setContent(reviewVO.getContent());
         // Seed historical statistics before the new review is visible to the aggregation query.
         userFootService.recordComment(bean.getTextId(), bean.getUserId());

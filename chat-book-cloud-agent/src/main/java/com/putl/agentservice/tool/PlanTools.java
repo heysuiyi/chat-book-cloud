@@ -65,13 +65,12 @@ public class PlanTools {
         if (current.version() != args.planVersion()) {
             throw new IllegalArgumentException("写作计划已变化，请重新发起操作");
         }
-        var result = READ_WRITING_PLAN.equals(tool) ? current
-                : documents.save(sessionId, userId, args.planVersion(), args.markdown(), approvalId);
-        return new Result(result, null);
+        if (writesPlan(tool)) return saveApprovedPlan(userId, sessionId, args, approvalId);
+        return new Result(current, null);
     }
 
-    Result recoverApprovedSave(String userId, Integer sessionId, Arguments args, String approvalId) {
-        return new Result(documents.recoverApprovedSave(sessionId, userId, args.planVersion(), args.markdown(), approvalId), null);
+    Result saveApprovedPlan(String userId, Integer sessionId, Arguments args, String approvalId) {
+        return new Result(documents.save(sessionId, userId, args.planVersion(), args.markdown(), approvalId), null);
     }
 
     boolean hasPlan(Integer sessionId, String userId) {
