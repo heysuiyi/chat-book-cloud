@@ -330,6 +330,49 @@ class ToolApprovalRedisTest {
     }
 
     @Test
+    void aDelayedRecoveryCannotPublishAReceiptForTheNextExecution() throws Exception {
+        createApproval(DraftTools.PRECISE_EDIT_DRAFT, null);
+        first.decide(USER, SESSION, approvalId, true);
+        var originalEntered = new CountDownLatch(1);
+        var failOriginal = new CountDownLatch(1);
+        var retryEntered = new CountDownLatch(1);
+        var finishRetry = new CountDownLatch(1);
+        var workers = Executors.newFixedThreadPool(2);
+        try {
+            var original = workers.submit(() -> first.executeOnce(USER, SESSION, approvalId, approval -> {
+                originalEntered.countDown();
+                await(failOriginal);
+                throw new IllegalStateException("Original execution failed");
+            }));
+            await(originalEntered);
+            var retry = workers.submit(() -> {
+                assertThrows(ExecutionException.class, () -> original.get(5, TimeUnit.SECONDS));
+                return first.executeOnce(USER, SESSION, approvalId, approval -> {
+                    retryEntered.countDown();
+                    await(finishRetry);
+                    return Map.of("version", 6);
+                });
+            });
+
+            assertThrows(IllegalStateException.class, () -> second.recoverRunningReceipt(USER, SESSION, approvalId, approval -> {
+                failOriginal.countDown();
+                await(retryEntered);
+                return Map.of("version", 5);
+            }));
+            assertEquals(Status.RUNNING, second.read(USER, SESSION, approvalId).status());
+            finishRetry.countDown();
+
+            var receipt = retry.get(5, TimeUnit.SECONDS);
+            assertEquals(6, receipt.path("version").asInt());
+            assertEquals(receipt, second.read(USER, SESSION, approvalId).result());
+        } finally {
+            failOriginal.countDown();
+            finishRetry.countDown();
+            workers.shutdownNow();
+        }
+    }
+
+    @Test
     void originalCallerReadsTheReceiptWhenAnotherInstanceAlreadyRecoveredIt() {
         createApproval(DraftTools.PRECISE_EDIT_DRAFT, null);
         first.decide(USER, SESSION, approvalId, true);

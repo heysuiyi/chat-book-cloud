@@ -106,7 +106,8 @@ public class ToolApprovalService {
         if (approval.status() != Status.APPROVED) {
             throw new IllegalArgumentException("请先确认工具请求，或等待执行完成");
         }
-        String attemptId = DraftTools.REPAIR_FINDING.equals(approval.tool()) ? UUID.randomUUID().toString() : null;
+        // 重试会再次进入 RUNNING，执行 ID 让迟到的回执不能通过新一轮的状态比较。
+        String attemptId = UUID.randomUUID().toString();
         var running = new Approval(approval.tool(), sessionId, approval.baseVersion(), approval.arguments(),
                 Status.RUNNING, null, attemptId);
         String runningJson = JsonUtil.toJsonString(running);
@@ -115,7 +116,7 @@ public class ToolApprovalService {
         }
         Object output;
         try {
-            if (attemptId == null) {
+            if (!DraftTools.REPAIR_FINDING.equals(approval.tool())) {
                 output = action.apply(approval, StreamingControl.noop());
             } else {
                 var run = new AgentRunControl(userId, sessionId, attemptId);
