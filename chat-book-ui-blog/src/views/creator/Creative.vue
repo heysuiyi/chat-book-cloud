@@ -1,6 +1,21 @@
 <template>
     <section class="workspace-page creator-statistics-page" aria-label="数据统计">
         <div class="creator-statistics">
+            <header class="creator-overview" aria-label="数据概览">
+                <dl class="creator-overview__published">
+                    <dt>已发布文章</dt>
+                    <dd>{{ formatTotal('articleCount') }}</dd>
+                </dl>
+                <dl class="creator-overview__metrics" aria-label="累计互动">
+                    <div v-for="metric in metrics" :key="metric.key">
+                        <dt>{{ metric.label }}</dt>
+                        <dd>{{ formatTotal(metric.key) }}</dd>
+                    </div>
+                </dl>
+                <RouterLink class="creator-overview__write" :to="{ name: 'Write' }">
+                    写文章 <ArrowUpRight aria-hidden="true" />
+                </RouterLink>
+            </header>
             <UiRequestState v-if="dashboardLoading" state="loading" message="正在加载数据统计…" />
             <UiRequestState v-else-if="dashboardFailed" state="error" message="数据统计暂不可用" @retry="fetchDashboard" />
             <CreatorDashboard v-else-if="dashboard" :dashboard="dashboard" />
@@ -32,6 +47,7 @@
 </template>
 
 <script setup>
+import { ArrowUpRight } from '@/components/ui/icons.js';
 import UiButton from '@/components/ui/UiButton.vue';
 import UiPagination from '@/components/ui/UiPagination.vue';
 import UiRequestState from '@/components/ui/UiRequestState.vue';
@@ -55,6 +71,19 @@ const {
     handleEdit,
     handleDelete, handleUnpublish, handleRepublish
 } = useCreativeLogic();
+
+const metrics = [
+    { key: 'viewCount', label: '阅读' },
+    { key: 'commentCount', label: '评论' },
+    { key: 'praiseCount', label: '点赞' },
+    { key: 'collectCount', label: '收藏' }
+];
+const formatter = new Intl.NumberFormat('zh-CN');
+
+function formatTotal(key) {
+    const total = dashboard.value?.totals[key];
+    return total == null ? '—' : formatter.format(total);
+}
 </script>
 
 <style scoped>
@@ -69,6 +98,81 @@ const {
 
 .creator-statistics {
     container-type: inline-size;
+    display: grid;
+    gap: var(--creator-gap);
+}
+
+.creator-overview {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px 16px;
+    padding: 8px 14px;
+    border-radius: var(--creator-panel-radius);
+    background: var(--activity-card);
+    font-variant-numeric: tabular-nums;
+}
+
+.creator-overview dl, .creator-overview dd { margin: 0; }
+
+.creator-overview__published {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    align-content: center;
+    gap: 4px 8px;
+    min-height: 46px;
+    padding: 6px 12px;
+    border-radius: 6px;
+    background: var(--activity-tint);
+    color: var(--color-primary-active);
+}
+
+.creator-overview__published dt { font-size: 13px; font-weight: 600; }
+.creator-overview__published dd { font-size: 23px; font-weight: 700; line-height: 1.2; }
+
+.creator-overview__metrics {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+}
+
+.creator-overview__metrics > div {
+    display: flex;
+    align-items: baseline;
+    gap: 5px;
+    font-size: 13px;
+}
+
+.creator-overview__metrics > div + div {
+    padding-inline-start: 12px;
+    border-inline-start: 1px solid color-mix(in srgb, var(--text-color-primary) 14%, transparent);
+}
+
+.creator-overview__metrics dt { color: var(--text-color-secondary); }
+.creator-overview__metrics dd { font-weight: 650; }
+
+.creator-overview__write {
+    display: inline-flex;
+    align-items: center;
+    justify-self: end;
+    gap: 4px;
+    padding-block: 6px;
+    color: var(--color-primary-active);
+    font-size: 13px;
+    text-decoration: none;
+    white-space: nowrap;
+}
+
+.creator-overview__write svg { width: 14px; height: 14px; }
+.creator-overview__write:hover { text-decoration: underline; }
+.creator-overview__write:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+
+@container (max-width: 620px) {
+    .creator-overview { grid-template-columns: minmax(0, 1fr) auto; }
+    .creator-overview__published { justify-self: start; }
+    .creator-overview__metrics { grid-area: 2 / 1 / auto / -1; }
+    .creator-overview__metrics > div + div { padding-inline-start: 0; border: 0; }
 }
 
 .recent-articles {

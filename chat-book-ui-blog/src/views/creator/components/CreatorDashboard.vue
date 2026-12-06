@@ -1,12 +1,5 @@
 <template>
     <div class="creator-dashboard">
-        <dl class="overview" aria-label="已发布文章累计数据">
-            <div v-for="metric in metrics" :key="metric.key" class="metric">
-                <dt><component :is="metric.icon" aria-hidden="true" />{{ metric.label }}</dt>
-                <dd>{{ formatNumber(dashboard.totals[metric.key]) }}</dd>
-            </div>
-        </dl>
-
         <div class="charts">
             <section class="panel trend" aria-labelledby="creator-trend-title">
                 <header class="panel-header">
@@ -88,19 +81,11 @@
 
 <script setup>
 import { computed, ref } from 'vue';
-import { Bookmark, Eye, FileCheck, MessageSquareMore, ThumbsUp } from '@/components/ui/icons.js';
 
 const props = defineProps({
     dashboard: { type: Object, required: true }
 });
 
-const metrics = [
-    { key: 'articleCount', label: '已发布文章', icon: FileCheck },
-    { key: 'viewCount', label: '累计阅读', icon: Eye },
-    { key: 'commentCount', label: '累计评论', icon: MessageSquareMore },
-    { key: 'praiseCount', label: '累计点赞', icon: ThumbsUp },
-    { key: 'collectCount', label: '累计收藏', icon: Bookmark }
-];
 const ranges = [7, 30];
 const range = ref(7);
 const focusIndex = ref(6);
@@ -155,53 +140,21 @@ function moveFocus(event, index) {
 
 <style scoped>
 .creator-dashboard {
-    display: grid;
-    gap: var(--creator-gap);
     --chart-color: var(--color-primary);
     --chart-line: color-mix(in srgb, var(--text-color-primary) 12%, transparent);
 }
 
-.overview,
 .charts {
     display: grid;
+    grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
     gap: var(--creator-gap);
-    margin: 0;
 }
 
-.overview { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-.charts { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); }
-
-.metric,
 .panel {
     min-width: 0;
     padding: 12px clamp(12px, 1.2vw, 16px);
     border-radius: var(--creator-panel-radius);
     background: var(--activity-card);
-}
-
-.metric:first-child { background: var(--activity-tint); }
-
-.metric dt {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    color: var(--text-color-secondary);
-    font-size: 13px;
-}
-
-.metric svg {
-    flex: none;
-    width: 16px;
-    height: 16px;
-    color: var(--color-primary-active);
-}
-
-.metric dd {
-    margin: 4px 0 0;
-    font-size: clamp(20px, 2vw, 26px);
-    line-height: 1.2;
-    font-weight: 700;
-    overflow-wrap: anywhere;
 }
 
 .panel-header {
@@ -213,7 +166,7 @@ function moveFocus(event, index) {
 
 .panel h2 { margin: 0; font-size: 16px; font-weight: 650; }
 .panel-header p { margin: 2px 0 0; font-size: 12px; color: var(--text-color-secondary); }
-.metric dd, .chart-summary, .chart { font-variant-numeric: tabular-nums; }
+.chart-summary, .chart { font-variant-numeric: tabular-nums; }
 
 .trend { display: flex; flex-direction: column; }
 
@@ -328,12 +281,10 @@ function moveFocus(event, index) {
 }
 
 @container (max-width: 740px) {
-    .overview { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .charts { grid-template-columns: minmax(0, 1fr); }
 }
 
 @container (max-width: 410px) {
-    .overview { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .trend .panel-header { flex-wrap: wrap; }
 }
 </style>

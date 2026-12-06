@@ -1,6 +1,6 @@
 <template>
-    <div class="workspace-page">
-        <h1 class="activity-title">浏览历史</h1>
+    <div :class="{ 'workspace-page': !embedded }">
+        <h1 v-if="!embedded" class="activity-title">浏览历史</h1>
 
         <ul v-if="posts.length" class="activity-list" aria-label="最近浏览的文章">
             <ArticleListCard v-for="post in posts" :key="post.id" :post="post" date-label="发布于 " />
@@ -22,6 +22,7 @@ import ArticleListCard from '@/views/article/components/ArticleListCard.vue';
 import { getHistory } from '@/views/article/_domain/interaction.js';
 
 const posts = ref([]);
+defineProps({ embedded: Boolean });
 const loading = ref(false);
 const failed = ref(false);
 const finished = ref(false);

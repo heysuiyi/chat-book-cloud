@@ -3,6 +3,7 @@ package com.putl.userservice.controller;
 import com.putl.userservice.common.enums.FriendRelationEnum;
 import com.putl.userservice.controller.vo.FollowCounts;
 import com.putl.userservice.controller.vo.FollowNotification;
+import com.putl.userservice.controller.vo.FollowPage;
 import com.putl.userservice.controller.vo.FriendProfile;
 import com.putl.userservice.mapper.FollowNotificationMapper;
 import com.putl.userservice.service.UserFollowService;
@@ -36,6 +37,22 @@ public class UserRelationController {
             return CommonResult.error(401, "用户未登录");
         }
         return CommonResult.success(userFollowService.getFollowCounts(Integer.valueOf(userId)));
+    }
+
+    @Operation(summary = "查询当前用户的粉丝或关注列表")
+    @GetMapping("/follow/list")
+    public CommonResult<FollowPage> getFollowPage(@RequestParam(defaultValue = "false") boolean fans,
+                                                  @RequestParam(defaultValue = "") String query,
+                                                  @RequestParam(required = false) Integer before) {
+        String userId = UserContext.getUserId();
+        if (userId == null) {
+            return CommonResult.error(401, "用户未登录");
+        }
+        String keyword = query.strip();
+        if (keyword.length() > 80 || (before != null && before < 1)) {
+            return CommonResult.error(400, "搜索词或分页参数无效");
+        }
+        return CommonResult.success(userFollowService.getFollowPage(Integer.valueOf(userId), fans, keyword, before));
     }
 
     @Operation(summary = "关注用户")

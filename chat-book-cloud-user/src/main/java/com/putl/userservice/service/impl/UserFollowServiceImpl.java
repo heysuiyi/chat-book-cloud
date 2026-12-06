@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.putl.userservice.common.enums.FriendRelationEnum;
 import com.putl.userservice.controller.vo.FollowCounts;
+import com.putl.userservice.controller.vo.FollowPage;
 import com.putl.userservice.controller.vo.FriendProfile;
 import com.putl.userservice.mapper.FollowNotificationMapper;
 import com.putl.userservice.mapper.UserFollowMapper;
@@ -23,12 +24,24 @@ import java.util.List;
 @RequiredArgsConstructor
 public class UserFollowServiceImpl extends ServiceImpl<UserFollowMapper, UserFollowDO> implements UserFollowService {
 
+    private static final int FOLLOW_PAGE_SIZE = 20;
+
     private final UserMapper userMapper;
     private final FollowNotificationMapper notificationMapper;
 
     @Override
     public FollowCounts getFollowCounts(Integer userId) {
         return baseMapper.findFollowCounts(userId);
+    }
+
+    @Override
+    public FollowPage getFollowPage(Integer userId, boolean fans, String query, Integer before) {
+        List<FollowPage.Item> rows = baseMapper.findFollowPage(userId, fans, query, before, FOLLOW_PAGE_SIZE + 1);
+        if (rows.size() <= FOLLOW_PAGE_SIZE) {
+            return new FollowPage(rows, null);
+        }
+        List<FollowPage.Item> page = List.copyOf(rows.subList(0, FOLLOW_PAGE_SIZE));
+        return new FollowPage(page, page.get(page.size() - 1).relationId());
     }
 
     @Override

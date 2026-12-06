@@ -1,9 +1,12 @@
 <template>
     <div class="ui-tabs">
-        <div role="tablist" class="ui-tabs__list" @keydown="move">
-            <button v-for="tab in tabs" :id="`${id}-tab-${tab.name}`" :key="tab.name" type="button"
-                role="tab" :tabindex="model === tab.name ? 0 : -1" :aria-selected="model === tab.name"
-                :aria-controls="`${id}-panel-${tab.name}`" @click="model = tab.name">{{ tab.label }}</button>
+        <div class="ui-tabs__header">
+            <div role="tablist" class="ui-tabs__list" @keydown="move">
+                <button v-for="tab in tabs" :id="`${id}-tab-${tab.name}`" :key="tab.name" type="button"
+                    role="tab" :tabindex="model === tab.name ? 0 : -1" :aria-selected="model === tab.name"
+                    :aria-controls="`${id}-panel-${tab.name}`" @click="model = tab.name">{{ tab.label }}</button>
+            </div>
+            <slot name="actions" />
         </div>
         <section v-for="tab in tabs" v-show="model === tab.name" :id="`${id}-panel-${tab.name}`" :key="tab.name"
             role="tabpanel" :aria-labelledby="`${id}-tab-${tab.name}`" tabindex="0">

@@ -1,11 +1,12 @@
 /**
  * @vitest-environment jsdom
  */
-import { enableAutoUnmount, mount } from '@vue/test-utils';
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createRouter, createWebHistory } from 'vue-router';
 import { ref } from 'vue';
 import Article from './Article.vue';
+import { getPublicProfile } from '@/views/user/_domain/user.js';
 
 enableAutoUnmount(afterEach);
 
@@ -19,6 +20,10 @@ let articleLogicMock;
 
 vi.mock('./_hooks/useArticleLogic.js', () => ({
     useArticleLogic: () => articleLogicMock
+}));
+
+vi.mock('@/views/user/_domain/user.js', () => ({
+    getPublicProfile: vi.fn()
 }));
 
 vi.mock('@/components/common/rich-text/content-pipeline.js', () => ({
@@ -97,10 +102,58 @@ describe('Article.vue Sidebar Layout', () => {
         await wrapper.vm.$nextTick();
 
         expect(wrapper.find('.author-strip').text()).toContain('Test User');
-        expect(wrapper.get('.author-strip').attributes('href')).toBe('/people/2');
+        expect(wrapper.find('.author-strip a').exists()).toBe(false);
         expect(wrapper.get('.article-actions').text()).toContain('AI');
         expect(wrapper.get('.article-right').attributes('aria-label')).toBe('目录');
         expect(wrapper.get('.article-end').text()).toContain('Spring Boot');
+    });
+
+    it('opens the author card from either trigger without leaving the article', async () => {
+        vi.mocked(getPublicProfile).mockResolvedValue({ username: 'Test User', profile: 'Writes about Redis.' });
+        const wrapper = mountArticle();
+        const avatar = wrapper.get('button.author-avatar');
+        const name = wrapper.get('button.author-name');
+
+        await avatar.trigger('click');
+        await flushPromises();
+        expect(avatar.attributes('aria-expanded')).toBe('true');
+        expect(wrapper.get('.author-preview').text()).toContain('Writes about Redis.');
+        expect(wrapper.get('.author-preview a').attributes('href')).toBe('/people/2');
+        expect(router.currentRoute.value.path).toBe('/article/1');
+
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+        await wrapper.vm.$nextTick();
+        expect(wrapper.find('.author-preview').exists()).toBe(false);
+
+        await name.trigger('click');
+        expect(name.attributes('aria-expanded')).toBe('true');
+        document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+        await wrapper.vm.$nextTick();
+        expect(wrapper.find('.author-preview').exists()).toBe(false);
+        expect(getPublicProfile).toHaveBeenCalledExactlyOnceWith(2);
+    });
+
+    it('keeps the hover card open while moving from the name into it', async () => {
+        vi.useFakeTimers();
+        try {
+            vi.mocked(getPublicProfile).mockResolvedValue({ username: 'Test User' });
+            const wrapper = mountArticle();
+            const name = wrapper.get('button.author-name');
+
+            await name.trigger('pointerenter', { pointerType: 'mouse' });
+            await vi.advanceTimersByTimeAsync(160);
+            const card = wrapper.get('.author-preview');
+            await name.trigger('pointerleave', { pointerType: 'mouse' });
+            await card.trigger('pointerenter', { pointerType: 'mouse' });
+            await vi.advanceTimersByTimeAsync(200);
+            expect(card.exists()).toBe(true);
+
+            await card.trigger('pointerleave', { pointerType: 'mouse' });
+            await vi.advanceTimersByTimeAsync(200);
+            expect(wrapper.find('.author-preview').exists()).toBe(false);
+        } finally {
+            vi.useRealTimers();
+        }
     });
 
     it('starts with a closed panel on narrow screens and exposes the directory action', async () => {

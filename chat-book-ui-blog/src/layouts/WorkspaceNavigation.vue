@@ -128,7 +128,7 @@ import UiOverlay from '@/components/ui/UiOverlay.vue';
 import { UiIcon } from '@/components/ui/primitives.js';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { Bell, Box, MessageCircleMore as ChatDotRound, Clock, BookOpen as Collection, Compass, ChartNoAxesCombined as DataAnalysis, FileText as Document, Files as DocumentCopy, PenLine as EditPen, PanelLeftOpen as Expand, PanelLeftClose as Fold, Folder, House, WandSparkles as MagicStick, Menu, Monitor, Search, Star, User, UserRoundPlus } from '@/components/ui/icons.js';
+import { Bell, Box, MessageCircleMore as ChatDotRound, BookOpen as Collection, Compass, ChartNoAxesCombined as DataAnalysis, FileText as Document, Files as DocumentCopy, PenLine as EditPen, PanelLeftOpen as Expand, PanelLeftClose as Fold, Folder, House, WandSparkles as MagicStick, Menu, Monitor, Search, User, UserRoundPlus } from '@/components/ui/icons.js';
 import { articleBoards, boardLocation } from '@/views/article/_domain/boards.js';
 import { getUnreadCount } from '@/views/chat/_domain/chat.js';
 import { getUserBySelf } from '@/views/user/_domain/user.js';
@@ -148,9 +148,7 @@ const boardIcons = { software: Monitor, everyday: Box, thinking: Compass };
 const homeLinks = [
     { route: 'Home', label: '全部文章', icon: Collection },
     { route: 'Drafts', label: '我的草稿', icon: DocumentCopy },
-    { route: 'Favorites', label: '我的收藏', icon: Star },
-    { route: 'Message', label: '通知', icon: Bell },
-    { route: 'History', label: '浏览历史', icon: Clock }
+    { route: 'Message', label: '通知', icon: Bell }
 ];
 const creationLinks = [
     { route: 'CreativeHome', label: '数据统计', icon: DataAnalysis },

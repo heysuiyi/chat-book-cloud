@@ -9,6 +9,7 @@ export function useProfileLogic() {
   const articleCount = ref(null);
   const articleTotals = ref({});
   const followCounts = ref({});
+  let followCountsRequest = 0;
   const statistics = computed(() => ({
     articleCount: articleCount.value ?? articleTotals.value.articleCount,
     praiseCount: articleTotals.value.praiseCount,
@@ -53,8 +54,10 @@ export function useProfileLogic() {
   };
 
   const fetchFollowCounts = async () => {
+    const request = ++followCountsRequest;
     try {
-      followCounts.value = await getFollowCounts() ?? {};
+      const counts = await getFollowCounts();
+      if (request === followCountsRequest) followCounts.value = counts ?? {};
     } catch (error) {
       console.error('获取关注统计失败', error);
     }
@@ -65,6 +68,7 @@ export function useProfileLogic() {
     posts,
     loading,
     statistics,
+    fetchFollowCounts,
     loadProfile: () => Promise.all([fetchUserData(), fetchUserPosts(), fetchArticleTotals(), fetchFollowCounts()])
   };
 }
