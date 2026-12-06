@@ -15,10 +15,19 @@ public class ChatStreamRegistry {
     }
 
     public ChatStreamingHandle register(String userId, Integer sessionId, String requestId) {
-        var handle = new ChatStreamingHandle(userId, sessionId, requestId);
-        var previous = activeTasks.put(handle.getKey(), handle);
-        if (previous != null) previous.cancel("Superseded by a newer chat request");
-        return handle;
+        return register(userId, sessionId, requestId, false);
+    }
+
+    public ChatStreamingHandle register(String userId, Integer sessionId, String requestId, boolean editing) {
+        var handle = new ChatStreamingHandle(userId, sessionId, requestId, editing);
+        var registered = activeTasks.compute(handle.getKey(), (key, previous) -> {
+            if (previous == null) return handle;
+            if (requestId != null && previous.matches(requestId)) return previous;
+            if (editing || previous.editing) throw new IllegalStateException("请等待当前回复结束后再试");
+            previous.cancel("Superseded by a newer chat request");
+            return handle;
+        });
+        return registered == handle ? handle : null;
     }
 
     public ChatStreamingHandle cancel(String userId, Integer sessionId, String reason) {
@@ -46,8 +55,11 @@ public class ChatStreamRegistry {
     }
 
     public static final class ChatStreamingHandle extends AgentRunControl {
-        private ChatStreamingHandle(String userId, Integer sessionId, String requestId) {
+        private final boolean editing;
+
+        private ChatStreamingHandle(String userId, Integer sessionId, String requestId, boolean editing) {
             super(userId, sessionId, requestId);
+            this.editing = editing;
         }
 
         public String getKey() {

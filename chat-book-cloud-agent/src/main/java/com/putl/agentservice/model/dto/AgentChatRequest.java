@@ -12,6 +12,10 @@ public class AgentChatRequest {
 
     private String requestId;
 
+    private Integer replaceMessageId;
+
+    private Integer expectedReplyId;
+
     @Schema(description = "消息内容")
     private String content;
 

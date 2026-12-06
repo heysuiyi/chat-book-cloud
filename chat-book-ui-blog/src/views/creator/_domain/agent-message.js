@@ -65,6 +65,7 @@ export function resolveCompletedStreamingMessage(current = {}, completionPayload
 
     return normalizeMessage({
         id: stableMessageId,
+        serverId: completionPayload?.assistantMessageId,
         role: 'ASSISTANT',
         messageType: AGENT_MESSAGE_TYPE.TEXT,
         content: resolvedPreviewText || current.content

@@ -37,5 +37,7 @@ public class AgentMessageDO {
 
     private Integer latencyMs;
 
+    private String archivedBy;
+
     private LocalDateTime createTime;
 }

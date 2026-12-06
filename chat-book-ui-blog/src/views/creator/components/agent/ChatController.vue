@@ -2,6 +2,11 @@
     <div class="chat-controller" :style="{ '--chat-scrollbar-inset': `${scrollbarInset}px` }">
         <div v-if="store.sessionHeading" class="chat-toolbar">
             <h1 class="chat-title" :title="store.sessionHeading">{{ store.sessionHeading }}</h1>
+            <RouterLink v-if="store.branchSource" class="source-link" :to="{
+                name: 'AgentStudio',
+                params: { sessionId: store.branchSource.sessionId },
+                query: { message: store.branchSource.messageId }
+            }">返回原回答</RouterLink>
         </div>
 
         <div class="chat-main" :class="{ 'is-empty': showWelcome }">
@@ -29,6 +34,7 @@
                     <article
                         v-for="msg in store.visibleMessages"
                         :key="msg.id"
+                        :id="msg.serverId ? `chat-message-${msg.serverId}` : undefined"
                         class="chat-msg"
                         :class="`msg-${msg.role}`"
                         :aria-label="msg.role === 'assistant' ? 'AI 助手' : msg.role === 'user' ? '你的消息' : undefined"
@@ -44,14 +50,34 @@
                                 :content="msg.previewText || msg.content"
                                 :streaming="msg.streaming"
                             />
+                            <form v-else-if="editingMessageId && editingMessageId === msg.serverId && msg.role === 'user'"
+                                class="message-edit-form" @submit.prevent="resendEdit">
+                                <UiInput v-model="editingContent" type="textarea" :rows="3" :maxlength="messageMaxLength"
+                                    aria-label="编辑消息" />
+                                <div class="message-edit-actions">
+                                    <UiButton type="default" size="small" @click="cancelEdit">取消</UiButton>
+                                    <UiButton type="primary" size="small" native-type="submit"
+                                        :disabled="!editingContent.trim() || store.chatting">重新发送</UiButton>
+                                </div>
+                            </form>
                             <RichTextViewer v-else :html="renderHtml(msg.content)" variant="chat" />
                         </div>
-                        <button v-if="msg.role === 'assistant' && msg.messageType === 'text' && !msg.streaming && msg.content"
-                            type="button" class="reply-copy"
-                            :aria-label="copiedMessageId === msg.id ? '已复制' : '复制回复'"
-                            :title="copiedMessageId === msg.id ? '已复制' : '复制回复'" @click="copyReply(msg)">
-                            <UiIcon aria-hidden="true"><component :is="copiedMessageId === msg.id ? Check : Copy" /></UiIcon>
-                        </button>
+                        <button v-if="msg.serverId && store.editableTail?.messageId === msg.serverId
+                            && editingMessageId !== msg.serverId" type="button" class="reply-branch"
+                            @click="startEdit(msg)">编辑</button>
+                        <button v-if="msg.serverId && store.editableTail?.messageId === msg.serverId
+                            && store.editableTail.canRestore && editingMessageId !== msg.serverId"
+                            type="button" class="reply-branch" @click="store.restoreEditedTail()">恢复上一版</button>
+                        <div v-if="msg.role === 'assistant' && msg.messageType === 'text' && !msg.streaming && msg.content"
+                            class="reply-actions">
+                            <button type="button" class="reply-copy"
+                                :aria-label="copiedMessageId === msg.id ? '已复制' : '复制回复'"
+                                :title="copiedMessageId === msg.id ? '已复制' : '复制回复'" @click="copyReply(msg)">
+                                <UiIcon aria-hidden="true"><component :is="copiedMessageId === msg.id ? Check : Copy" /></UiIcon>
+                            </button>
+                            <button v-if="msg.serverId" type="button" class="reply-branch" aria-label="新建分支"
+                                :disabled="!!store.branchingMessageId" @click="store.branchFromAnswer(msg)">新建分支</button>
+                        </div>
                     </article>
                 </div>
             </div>
@@ -147,9 +173,11 @@
 <script setup>
 import UiButton from '@/components/ui/UiButton.vue';
 import UiDropdown from '@/components/ui/UiDropdown.vue';
+import UiInput from '@/components/ui/UiInput.vue';
 import UiDropdownItem from '@/components/ui/UiDropdownItem.vue';
 import { UiIcon, UiSkeleton } from '@/components/ui/primitives.js';
-import { computed, ref, watch, onBeforeUnmount } from 'vue';
+import { computed, nextTick, ref, watch, onBeforeUnmount } from 'vue';
+import { useRoute } from 'vue-router';
 import { useAgentStudioStore } from '@/store/agentStudio.js';
 import { buildRichTextHtml } from '@/components/common/rich-text/content-pipeline.js';
 import RichTextViewer from '@/components/common/rich-text/RichTextViewer.vue';
@@ -167,10 +195,41 @@ import { AGENT_MESSAGE_TYPE } from '@/views/creator/_domain/agent-interaction.js
 import { ArrowDown, Compass, List, Plus, Square, WandSparkles } from '@/components/ui/icons.js';
 
 const store = useAgentStudioStore();
+const route = useRoute();
+let lastHandledNavigation = '';
+watch(() => [route?.fullPath, store.loadingSession, store.sessionId, store.visibleMessages?.length], async () => {
+    if (!route?.fullPath || store.loadingSession || Number(route.params.sessionId) !== store.sessionId
+        || route.fullPath === lastHandledNavigation) return;
+    await nextTick();
+    if (store.loadingSession || Number(route.params.sessionId) !== store.sessionId) return;
+    if (route.query.focus === 'composer') {
+        messageComposer.value?.focusSelection(0, 0);
+    } else if (/^\d+$/.test(String(route.query.message ?? ''))) {
+        const target = messageList.value?.querySelector(`#chat-message-${route.query.message}`);
+        if (!target) return;
+        shouldAutoFollow.value = false;
+        target.scrollIntoView?.({ block: 'center' });
+    }
+    lastHandledNavigation = route.fullPath;
+}, { flush: 'post', immediate: true });
 const chatBodyRef = ref(null);
 const messageComposer = ref(null);
 const messageList = ref(null);
 const toolApprovalPanel = ref(null);
+const editingMessageId = ref(null);
+const editingContent = ref('');
+const startEdit = (message) => {
+    editingMessageId.value = message.serverId;
+    editingContent.value = message.content;
+};
+const cancelEdit = () => {
+    editingMessageId.value = null;
+    editingContent.value = '';
+};
+const resendEdit = async () => {
+    if (await store.editAndResend(editingMessageId.value, editingContent.value)) cancelEdit();
+};
+watch(() => store.sessionId, cancelEdit);
 const copiedMessageId = ref(null);
 const shouldAutoFollow = ref(true);
 const scrollbarInset = ref(0);
@@ -472,8 +531,6 @@ onBeforeUnmount(cancelScheduledAutoScroll);
 }
 
 .chat-msg + .chat-msg { margin-top: 20px; }
-.msg-assistant:has(.reply-copy) + .chat-msg { margin-top: 32px; }
-.msg-assistant:last-child:has(.reply-copy) { margin-bottom: 24px; }
 .chat-context + .chat-msg { margin-top: 20px; }
 
 .msg-user {
@@ -650,7 +707,7 @@ onBeforeUnmount(cancelScheduledAutoScroll);
     gap: 4px;
 }
 
-.jump-to-latest, .reply-copy {
+.jump-to-latest, .reply-copy, .reply-branch {
     display: inline-flex;
     align-items: center;
     gap: 6px;
@@ -679,6 +736,13 @@ onBeforeUnmount(cancelScheduledAutoScroll);
     .msg-assistant:focus-within .reply-copy { opacity: 1; }
 }
 
+.message-edit-form { width: min(65vw, 34rem); }
+.message-edit-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+.reply-actions { display: flex; align-items: center; gap: 8px; }
+.reply-actions .reply-copy { position: static; }
+.reply-branch, .source-link { font: inherit; font-size: 0.8rem; color: var(--text-color-secondary); }
+.reply-branch { padding: 4px 8px; }
+.reply-branch:hover, .source-link:hover { color: var(--text-color-primary); }
 .reply-copy:hover { background: var(--bg-color-base); color: var(--text-color-primary); }
 
 .jump-to-latest {

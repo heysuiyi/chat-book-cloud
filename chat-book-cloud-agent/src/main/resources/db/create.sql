@@ -73,6 +73,7 @@ create table agent_message
     payload      longtext                               null comment '结构化消息载荷 JSON',
     token_input  int          default 0                 null comment '输入token',
     token_output int          default 0                 null comment '输出token',
+    archived_by VARCHAR(64) NULL,
     latency_ms   int          default 0                 null comment '耗时毫秒',
     create_time  datetime     default CURRENT_TIMESTAMP not null comment '创建时间',
     key idx_session_id_id (session_id, id)
@@ -177,3 +178,21 @@ INSERT IGNORE INTO agent_model_provider (id, adapter_code, display_name) VALUES
     ('minimax', 'minimax', 'MiniMax'), ('deepseek', 'deepseek', 'DeepSeek'),
     ('openai', 'openai', 'OpenAI'), ('anthropic', 'anthropic', 'Anthropic'), ('gemini', 'gemini', 'Gemini');
 INSERT IGNORE INTO agent_model_config_state (id) VALUES (1);
+
+CREATE TABLE IF NOT EXISTS agent_session_branch (
+    session_id INT NOT NULL PRIMARY KEY,
+    source_session_id INT NOT NULL,
+    anchor_message_id INT NOT NULL,
+    user_id INT NOT NULL,
+    request_id VARCHAR(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
+    UNIQUE KEY uk_agent_branch_request (user_id, request_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS agent_conversation_turn (
+    session_id INT NOT NULL,
+    request_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    edit_message_id INT NULL,
+    active TINYINT NOT NULL,
+    PRIMARY KEY (session_id, request_id),
+    KEY idx_agent_turn_active (session_id, active)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

@@ -27,6 +27,11 @@ public class AgentSessionDetailResponse {
     /** 记事本模式和当前计划书快照。 */
     private WritingNotebook writingNotebook;
 
+    private BranchSource branchSource;
+
+    public record BranchSource(int sessionId, int messageId) {
+    }
+
     public record Draft(Integer draftId, Integer articleId, String title, String summary, String content,
                         Integer currentVersionNo) {
     }

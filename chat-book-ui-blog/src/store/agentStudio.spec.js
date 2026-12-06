@@ -47,6 +47,47 @@ describe('Agent Studio conversation state', () => {
         vi.useRealTimers();
     });
 
+    it('branches from an assistant answer without sending a model request', async () => {
+        await store.hydrateSession(11);
+        request.get.mockResolvedValue({ list: [] });
+        store.messageDraft = '留在源会话的输入';
+        request.post.mockResolvedValueOnce({ sessionId: 42 });
+
+        expect(await store.branchFromAnswer({ serverId: 18, role: 'assistant', messageType: 'text' })).toBe(true);
+
+        expect(request.post).toHaveBeenCalledExactlyOnceWith('/agent/session/branch',
+            expect.objectContaining({ sessionId: 11, anchorMessageId: 18, requestId: expect.any(String) }));
+        expect(router.push).toHaveBeenCalledWith({ name: 'AgentStudio', params: { sessionId: 42 }, query: { focus: 'composer' } });
+        expect(send).not.toHaveBeenCalled();
+        expect(store.messageDraft).toBe('留在源会话的输入');
+        request.get.mockResolvedValueOnce({ session: { id: 42 }, branchSource: { sessionId: 11, messageId: 18 } });
+        await store.hydrateSession(42);
+        expect(store.messageDraft).toBe('');
+        expect(store.branchSource).toEqual({ sessionId: 11, messageId: 18 });
+    });
+
+    it('edits only the final completed plain turn in the original session', async () => {
+        request.get.mockResolvedValueOnce({ session: { id: 11 }, messages: [
+            { id: 10, role: 'USER', messageType: 'text', content: '旧问题' },
+            { id: 12, role: 'ASSISTANT', messageType: 'text', content: '旧回答', payload: { directReply: true, replyToMessageId: 10 } }
+        ] });
+        await store.hydrateSession(11);
+        send.mockReturnValue(true);
+        expect(store.editableTail).toEqual({ messageId: 10, replyId: 12, canRestore: false });
+
+        expect(await store.editAndResend(10, '新问题')).toBe(true);
+        const [, sent] = send.mock.calls[0];
+        expect(sent).toMatchObject({ sessionId: 11, replaceMessageId: 10, expectedReplyId: 12, content: '新问题' });
+        expect(router.push).not.toHaveBeenCalled();
+        socketEvents.get('message.completed')({ sessionId: 11, requestId: sent.requestId,
+            replacedMessageId: 10, replacedReplyId: 12,
+            userMessage: { id: 15, role: 'USER', messageType: 'text', content: '新问题', payload: { edited: true } },
+            finalMessage: { id: 16, role: 'ASSISTANT', messageType: 'text', content: '新回答', payload: { directReply: true } }
+        });
+        await flushPromises();
+        expect(store.visibleMessages.map(message => message.content)).toEqual(['新问题', '新回答']);
+    });
+
     it('keeps unsent text with the conversation and starts a fresh composer empty', async () => {
         await store.hydrateSession(11);
         store.messageDraft = '会话一的输入';

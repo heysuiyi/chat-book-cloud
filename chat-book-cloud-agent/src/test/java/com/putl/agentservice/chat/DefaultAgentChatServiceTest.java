@@ -113,6 +113,9 @@ class DefaultAgentChatServiceTest {
     @Mock
     private ToolExecutor tools;
 
+    @Mock
+    private ConversationTurns conversationTurns;
+
     private DefaultAgentChatService service;
 
     @BeforeEach
@@ -130,7 +133,10 @@ class DefaultAgentChatServiceTest {
                 new ChatStreamRegistry(),
                 messagePublisher,
                 tools,
-                directExecutor, org.mockito.Mockito.mock(com.putl.agentservice.client.engine.stream.DistributedRunCancellation.class));
+                directExecutor, org.mockito.Mockito.mock(com.putl.agentservice.client.engine.stream.DistributedRunCancellation.class),
+                conversationTurns);
+        lenient().when(conversationTurns.begin(org.mockito.ArgumentMatchers.nullable(String.class), any(AgentChatRequest.class)))
+                .thenReturn(new ConversationTurns.Turn(101, "test-request", null));
 
         when(agentConversationWindowService.getRecentMessages(anyInt())).thenReturn(new ArrayList<AgentMessageDO>());
         when(agentConversationWindowService.appendMessage(anyInt(), anyList(), any(AgentMessageDO.class))).thenAnswer(invocation -> {
@@ -328,6 +334,34 @@ class DefaultAgentChatServiceTest {
         assertTrue(completion.contains("\"directReply\":true"));
         assertTrue(completion.contains("\"messageType\":\"text\""));
         assertTrue(!completion.contains("project_candidate"));
+    }
+
+    @Test
+    void editedTurnSendsOnlyThePersistedReplacementAndItsPrefixToTheModel() {
+        var request = new AgentChatRequest();
+        request.setSessionId(101);
+        request.setRequestId("edit-3");
+        request.setReplaceMessageId(18);
+        request.setExpectedReplyId(19);
+        request.setContent("只写提纲");
+        var replacement = AgentMessageDO.builder().id(20).role(AgentMessageRole.USER)
+                .messageType("text").content("只写提纲").build();
+        when(conversationTurns.begin(org.mockito.ArgumentMatchers.nullable(String.class), org.mockito.ArgumentMatchers.same(request)))
+                .thenReturn(new ConversationTurns.Turn(101, "edit-3", replacement));
+        when(agentConversationWindowService.getRecentMessages(101)).thenReturn(List.of(
+                AgentMessageDO.builder().role(AgentMessageRole.ASSISTANT).messageType("text").content("共同前缀").build(),
+                replacement));
+        when(modelTaskGateway.chat(any(ModelTaskContext.class), any(), any(StreamingControl.class))).thenAnswer(call -> {
+            ModelTaskContext context = call.getArgument(0);
+            assertEquals(List.of("共同前缀", "只写提纲"),
+                    context.getMessages().stream().map(message -> message.getContent()).toList());
+            return new AiInvocationResult<>(AgentAssistantMessage.builder().messageType("text")
+                    .content("新提纲").build(), 1, 1, 1, "test");
+        });
+
+        assertEquals("新提纲", service.chat(request).getReply());
+        verify(agentConversationWindowService).invalidate(101);
+        verify(agentMessageMapper, org.mockito.Mockito.times(1)).insert(any(AgentMessageDO.class));
     }
 
     @Test
