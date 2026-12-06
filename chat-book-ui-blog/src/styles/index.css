@@ -15,7 +15,6 @@
 @import "./components/creator-sidebar.css";
 @import "./components/surface.css";
 @import "./components/search.css";
-@import "./components/header-controls.css";
 @import "./components/auth.css";
 @import "./components/article-card.css";
 @import "./components/article-rank.css";
@@ -24,7 +23,6 @@
 @import "./components/form-field.css";
 @import "./components/page-header.css";
 @import "./components/profile-stats.css";
-@import "./components/user-card.css";
 @import "./components/user-metric.css";
 @import "./components/user-page.css";
 @import "./components/workspace-activity.css";

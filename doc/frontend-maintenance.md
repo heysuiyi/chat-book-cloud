@@ -55,3 +55,4 @@
 - 管理后台在 `chat-book-ui-admin` 运行 `npm run build`，该命令包含 TypeScript 类型检查。
 - 检查布局时，从页面起点按 Tab，再按 Enter，确认焦点到达正文。后台窄屏再检查菜单展开、Escape 关闭和切换路由后的收起状态。
 - 第一轮移除了已无引用的后台示例数据、用户端旧路径迁移脚本和 Vite 模板图标。删除类似文件前，核对导出名称、路由、构建入口、部署配置和动态引用。
+- 用户端旧页头、旧标志和两张示例资料卡已完成清理。导航入口由 [WorkspaceNavigation](../chat-book-ui-blog/src/layouts/WorkspaceNavigation.vue) 维护，文章搜索由公共表单提供。
