@@ -427,11 +427,16 @@ class DefaultAgentChatServiceTest {
                 completion.path("finalMessage").path("payload").path("contextUsage"));
     }
 
-    @Test
-    void publishesAndPersistsThinkingStateWithoutAReasoningSummary() {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void publishesAndPersistsThinkingWithOrWithoutContent(boolean hasContent) {
         when(modelTaskGateway.chat(any(), any(), any())).thenAnswer(call -> {
             StreamingControl control = call.getArgument(2);
             control.onReasoningState(true);
+            if (hasContent) {
+                control.onReasoningContent("先分析");
+                control.onReasoningContent("问题。");
+            }
             control.onReasoningState(false);
             return new AiInvocationResult<>(AgentAssistantMessage.builder()
                     .messageType(AgentMessageTypeConstants.TEXT).content("答复").build(), 1, 1, 1, "test");
@@ -443,7 +448,7 @@ class DefaultAgentChatServiceTest {
         service.chatByWebSocket("u-1", request);
 
         ArgumentCaptor<Object> events = ArgumentCaptor.forClass(Object.class);
-        verify(messagePublisher, times(5)).sendToUser(anyString(), events.capture());
+        verify(messagePublisher, times(hasContent ? 7 : 5)).sendToUser(anyString(), events.capture());
         var active = JsonUtil.parseTree(String.valueOf(events.getAllValues().get(1)))
                 .path("data").path("change").path("item");
         assertEquals("thinking", active.path("kind").asText());
@@ -451,7 +456,10 @@ class DefaultAgentChatServiceTest {
         var saved = JsonUtil.parseTree(String.valueOf(events.getValue())).path("data")
                 .path("finalMessage").path("payload").path("activity").path("items").path(0);
         assertEquals("completed", saved.path("status").asText());
-        assertFalse(saved.hasNonNull("detail"));
+        assertEquals(hasContent ? "先分析问题。" : "", saved.path("detail").asText(""));
+        var messages = ArgumentCaptor.forClass(AgentMessageDO.class);
+        verify(agentMessageMapper, times(2)).insert(messages.capture());
+        assertEquals(saved, JsonUtil.parseTree(messages.getValue().getPayload()).path("activity").path("items").path(0));
     }
 
     private AiInvocationResult<AgentAssistantMessage> requestDraftRead() {

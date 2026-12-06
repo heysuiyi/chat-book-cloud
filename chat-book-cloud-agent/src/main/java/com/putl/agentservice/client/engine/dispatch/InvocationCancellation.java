@@ -31,6 +31,11 @@ final class InvocationCancellation implements StreamingControl {
         if (!isCancelled()) parent.onReasoningState(active);
     }
 
+    @Override
+    public void onReasoningContent(String delta) {
+        if (!isCancelled()) parent.onReasoningContent(delta);
+    }
+
     synchronized void attachWorker() {
         worker = Thread.currentThread();
         throwIfCancelled();

@@ -102,9 +102,13 @@ public class DeepSeekModelProvider implements ModelProvider {
                     model = event.path("model").asText(model);
                     if (event.hasNonNull("usage")) usage = event.path("usage");
                     JsonNode delta = event.path("choices").path(0).path("delta");
-                    if (!reasoning && !delta.path("reasoning_content").asText("").isEmpty()) {
-                        reasoning = true;
-                        control.onReasoningState(true);
+                    String reasoningChunk = delta.path("reasoning_content").asText("");
+                    if (!reasoningChunk.isEmpty()) {
+                        if (!reasoning) {
+                            reasoning = true;
+                            control.onReasoningState(true);
+                        }
+                        control.onReasoningContent(reasoningChunk);
                     }
                     String chunk = delta.path("content").asText("");
                     if (!chunk.isEmpty()) {

@@ -23,15 +23,25 @@ final class ChatActivity {
     }
 
     void appendSummary(String id, String delta) {
+        appendReasoning(id, "reasoning", "思考摘要", delta);
+    }
+
+    void appendThinking(String id, String delta) {
+        appendReasoning(id, "thinking", "思考内容", delta);
+    }
+
+    private void appendReasoning(String id, String kind, String title, String delta) {
         if (delta.isEmpty()) return;
         Item item = items.get(id);
-        String previous = item == null ? "" : item.detail();
-        items.put(id, new Item(id, "reasoning", "思考摘要", "running", previous + delta, null));
-        observer.accept(new Change(++revision, new Item(id, "reasoning", "思考摘要", "running", null, null), delta));
+        String previous = item == null || item.detail() == null ? "" : item.detail();
+        items.put(id, new Item(id, kind, title, "running", previous + delta, null));
+        observer.accept(new Change(++revision, new Item(id, kind, title, "running", null, null), delta));
     }
 
     void setThinking(String id, boolean active) {
-        update(new Item(id, "thinking", "思考", active ? "running" : "completed", null, null));
+        Item item = items.get(id);
+        update(new Item(id, "thinking", item == null ? "思考" : item.title(), active ? "running" : "completed",
+                item == null ? null : item.detail(), null));
     }
 
     void finishThinking() {

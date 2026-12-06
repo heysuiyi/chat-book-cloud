@@ -225,13 +225,16 @@ public class DefaultAgentChatService implements AgentChatService {
                         int callNumber = ++previewState.modelCallNumber;
                         run.observeReasoningSummary((id, delta) -> activity.appendSummary(
                                 "summary:" + callNumber + ":" + id, delta));
-                        run.observeReasoningState(active -> activity.setThinking("thinking:" + callNumber, active));
+                        String thinkingId = "thinking:" + callNumber;
+                        run.observeReasoningState(active -> activity.setThinking(thinkingId, active));
+                        run.observeReasoningContent(delta -> activity.appendThinking(thinkingId, delta));
                     }
                     return chunk -> handleStreamingChunk(chunk, previewConsumer, previewState);
                 }, preflight.resources(), streamingControl);
         if (streamingControl instanceof AgentRunControl run) {
             run.observeReasoningSummary(null);
             run.observeReasoningState(null);
+            run.observeReasoningContent(null);
         }
         activity.finishThinking();
         measurements.chatModelCalls = turn.draftRead() ? 2 : 1;

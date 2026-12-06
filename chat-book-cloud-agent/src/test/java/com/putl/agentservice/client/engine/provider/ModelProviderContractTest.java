@@ -205,16 +205,18 @@ class ModelProviderContractTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"deepseek-flash", "deepseek-v4-pro"})
-    void deepSeekSignalsThinkingWithoutStreamingReasoningText(String model) {
+    void deepSeekStreamsReasoningAndAnswerThroughSeparateChannels(String model) {
         var executor = new DeepSeekModelProvider(properties, json);
         var events = new ArrayList<String>();
         var control = new AgentRunControl("user", 1, "request");
         control.observeReasoningState(active -> events.add(active ? "thinking" : "finished"));
         control.observeReasoningSummary((id, delta) -> events.add(delta));
+        control.observeReasoningContent(delta -> events.add("reasoning: " + delta));
         var response = executor.executeStream(ModelRequest.builder().model(model).effort("high", "native")
                 .maxOutputTokens(100).addUserMessage("write").build(), events::add, control);
         assertEquals("high", seen.get(0).body().path("reasoning_effort").asText());
-        assertEquals(List.of("thinking", "finished", "visible", " ", "text"), events);
+        assertEquals(List.of("thinking", "reasoning: hidden", "reasoning: more hidden reasoning", "finished",
+                "visible", " ", "text"), events);
         assertEquals("visible text", response.getData());
         assertEquals(2, response.getTokenInput());
         assertEquals(3, response.getTokenOutput());

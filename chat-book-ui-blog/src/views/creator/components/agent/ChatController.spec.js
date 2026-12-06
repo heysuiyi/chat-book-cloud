@@ -120,6 +120,20 @@ describe('ChatController', () => {
         mockStore.visibleMessages[0].activity.items[0].status = 'completed';
         await wrapper.vm.$nextTick();
         expect(wrapper.get('.activity-summary').text()).toBe('已完成思考');
+        expect(wrapper.get('.activity-detail').text()).toBe('本轮未保存思考内容');
+    });
+
+    it('shows thinking content directly inside the expanded activity', () => {
+        mockStore.visibleMessages = [{
+            id: 1, role: 'assistant', messageType: 'text', content: '正式答复',
+            activity: { items: [{
+                id: 'thinking:1', kind: 'thinking', title: '思考内容',
+                status: 'completed', detail: '先分析上下文。'
+            }] }
+        }];
+        const wrapper = mount(ChatController);
+        expect(wrapper.get('.reasoning .activity-detail').text()).toBe('先分析上下文。');
+        expect(wrapper.find('.reasoning summary').exists()).toBe(false);
     });
 
     it('shows the current session title without the old scene badge', () => {

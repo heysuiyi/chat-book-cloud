@@ -3,10 +3,10 @@
         <summary class="activity-summary">{{ heading }}</summary>
         <ol class="activity-items">
             <li v-for="item in items" :key="item.id" class="activity-item">
-                <details v-if="item.kind === 'reasoning'" class="reasoning">
-                    <summary>{{ item.title }}<span v-if="item.status !== 'completed'"> · {{ statuses[item.status] }}</span></summary>
+                <div v-if="(item.kind === 'reasoning' || item.kind === 'thinking') && item.detail" class="reasoning">
+                    <div>{{ item.title }}<span v-if="item.status !== 'completed'"> · {{ statuses[item.status] }}</span></div>
                     <p class="activity-detail">{{ item.detail }}</p>
-                </details>
+                </div>
                 <template v-else>
                     <div class="activity-row">
                         <span aria-hidden="true" :class="['status-icon', item.status]">{{ icons[item.status] || '·' }}</span>
@@ -14,6 +14,8 @@
                         <span class="activity-status">{{ statuses[item.status] }}</span>
                     </div>
                     <p v-if="item.detail" class="activity-detail tool-detail">{{ item.detail }}</p>
+                    <p v-else-if="item.kind === 'thinking' && item.status === 'completed'"
+                        class="activity-detail tool-detail">本轮未保存思考内容</p>
                     <button v-if="item.status === 'awaiting_approval' && item.approvalId === actionableApprovalId"
                         type="button" class="approval-link" @click="$emit('open-approval', item.approvalId)">
                         前往确认
@@ -49,6 +51,7 @@ const heading = computed(() => {
     const pending = items.value.find(item => item.status === 'awaiting_approval');
     if (pending) return `等待确认 · ${pending.title}`;
     const running = items.value.findLast(item => item.status === 'running');
+    if (running?.kind === 'thinking') return '正在思考…';
     if (running) return running.kind === 'reasoning' ? '正在生成思考摘要…' : `正在${running.title}…`;
     const approved = items.value.findLast(item => item.status === 'approved');
     if (approved) return `已批准 · ${approved.title}`;

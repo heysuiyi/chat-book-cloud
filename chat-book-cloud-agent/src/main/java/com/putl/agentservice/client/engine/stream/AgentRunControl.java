@@ -17,6 +17,7 @@ public class AgentRunControl implements StreamingControl {
     private volatile Consumer<ModelDispatchStatus> observer = ignored -> {};
     private volatile BiConsumer<String, String> summaryObserver;
     private volatile Consumer<Boolean> reasoningObserver;
+    private volatile Consumer<String> reasoningContentObserver;
 
     public AgentRunControl(String userId, Integer sessionId, String requestId) {
         this.userId = userId;
@@ -49,6 +50,16 @@ public class AgentRunControl implements StreamingControl {
     public void onReasoningState(boolean active) {
         var observer = reasoningObserver;
         if (observer != null && !isCancelled()) observer.accept(active);
+    }
+
+    public void observeReasoningContent(Consumer<String> observer) {
+        reasoningContentObserver = observer;
+    }
+
+    @Override
+    public void onReasoningContent(String delta) {
+        var observer = reasoningContentObserver;
+        if (observer != null && !isCancelled()) observer.accept(delta);
     }
 
     @Override

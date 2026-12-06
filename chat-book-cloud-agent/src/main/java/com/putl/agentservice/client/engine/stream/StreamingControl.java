@@ -39,6 +39,8 @@ public interface StreamingControl {
     /** Indicates reasoning progress without carrying any model reasoning text. */
     default void onReasoningState(boolean active) {}
 
+    default void onReasoningContent(String delta) {}
+
     default String dispatchOwner() {
         return null;
     }
