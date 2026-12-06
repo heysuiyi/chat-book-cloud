@@ -1,9 +1,5 @@
 <template>
   <section class="page-shell">
-    <div class="workspace-intro">
-        <h1>查找文章</h1>
-      </div>
-
     <section class="panel">
       <nav class="workspace-statuses" aria-label="按文章状态查看">
         <RouterLink
@@ -118,18 +114,28 @@
           description="尝试调整筛选条件后重新搜索。"
         />
 
-        <div v-else class="table-wrap">
-          <table class="data-table">
+        <div v-else class="table-wrap" tabindex="0" role="region" aria-label="文章列表">
+          <table class="data-table article-table">
+            <colgroup>
+              <col class="article-col-select" />
+              <col />
+              <col class="article-col-author" />
+              <col class="article-col-category" />
+              <col class="article-col-status" />
+              <col class="article-col-engagement" />
+              <col class="article-col-date" />
+              <col class="article-col-actions" />
+            </colgroup>
             <thead>
               <tr>
-                <th style="width: 2rem"></th>
-                <th>标题</th>
-                <th>作者</th>
-                <th>分类 / 类型</th>
-                <th>状态</th>
-                <th>互动数据</th>
-                <th>时间</th>
-                <th>操作</th>
+                <th scope="col"><span class="sr-only">选择</span></th>
+                <th scope="col">文章</th>
+                <th scope="col">作者</th>
+                <th scope="col">分类 / 类型</th>
+                <th scope="col">状态</th>
+                <th scope="col">互动数据</th>
+                <th scope="col">时间</th>
+                <th scope="col">操作</th>
               </tr>
             </thead>
             <tbody>
@@ -156,8 +162,10 @@
                   </div>
                 </td>
                 <td>
-                  {{ articleCategoryMap[article.category] || "未分类" }} /
-                  {{ contentTypeMap[article.contentType] || "未分类" }}
+                  <div class="title-cell">
+                    <div>{{ articleCategoryMap[article.category] || "未分类" }}</div>
+                    <span>{{ contentTypeMap[article.contentType] || "未分类" }}</span>
+                  </div>
                 </td>
                 <td>
                   <span
@@ -175,11 +183,14 @@
                     {{ articleStatusMap[article.status] ?? "未知" }}
                   </span>
                 </td>
-                <td class="mono">
-                  V {{ article.viewCount }} / C {{ article.commentCount }} / P
-                  {{ article.praiseCount }}
+                <td>
+                  <dl class="article-engagement">
+                    <div><dt>浏览</dt><dd>{{ article.viewCount }}</dd></div>
+                    <div><dt>评论</dt><dd>{{ article.commentCount }}</dd></div>
+                    <div><dt>点赞</dt><dd>{{ article.praiseCount }}</dd></div>
+                  </dl>
                 </td>
-                <td class="mono">{{ article.createTime }}</td>
+                <td class="mono article-date">{{ article.createTime }}</td>
                 <td>
                   <div class="inline-actions">
                     <button
@@ -240,9 +251,10 @@
       v-else-if="errorMessage && !articlePage"
       title="内容列表加载失败"
       :description="errorMessage"
-      tone="warning"
+      state="error"
+      @retry="loadContent"
     />
-    <p v-else-if="!articlePage" class="meta-line" role="status">正在读取文章…</p>
+    <RequestStatePanel v-else-if="!articlePage" state="loading" title="正在读取文章…" />
   </section>
 </template>
 

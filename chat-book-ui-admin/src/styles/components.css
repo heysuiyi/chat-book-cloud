@@ -58,8 +58,7 @@
     @apply text-cb-text-secondary mb-2 text-xs font-semibold tracking-[0.24em] uppercase;
   }
 
-  .page-hero h1,
-  .state-panel h1 {
+  .page-hero h1 {
     @apply text-[2rem] leading-tight;
   }
 
@@ -133,7 +132,6 @@
   }
 
   .panel-header h3,
-  .state-panel h3,
   .login-panel h2 {
     @apply text-xl;
   }
@@ -246,12 +244,12 @@
   }
 
   .table-wrap {
-    @apply overflow-hidden rounded-[20px] border;
+    @apply overflow-x-auto rounded-[20px] border;
     border-color: color-mix(in srgb, var(--cb-border-subtle) 88%, transparent);
   }
 
   .data-table {
-    @apply w-full border-collapse text-left text-sm;
+    @apply w-full min-w-[42rem] border-collapse text-left text-sm;
   }
 
   .data-table thead {
@@ -259,12 +257,16 @@
   }
 
   .data-table th {
-    @apply text-cb-text-secondary px-4 py-3 font-medium;
+    @apply text-cb-text-secondary px-4 py-3 font-medium whitespace-nowrap;
   }
 
   .data-table td {
     @apply px-4 py-4 align-top;
     border-top: 1px solid color-mix(in srgb, var(--cb-border-subtle) 82%, transparent);
+  }
+
+  .data-table :is(.pill, .table-action-button) {
+    white-space: nowrap;
   }
 
   .user-cell,
@@ -346,8 +348,7 @@
     color: var(--cb-text-secondary);
   }
 
-  .inline-link,
-  .state-panel-link {
+  .inline-link {
     @apply text-sm font-medium underline underline-offset-4;
     color: var(--cb-primary);
   }
@@ -395,8 +396,10 @@
     background: color-mix(in srgb, var(--cb-tag-warning-bg) 55%, var(--cb-bg-card));
   }
 
-  .state-panel-danger {
-    background: color-mix(in srgb, var(--cb-tag-error-bg) 50%, var(--cb-bg-card));
+  .state-panel .state-panel-title {
+    @apply text-xl font-semibold;
+
+    color: var(--cb-text-primary);
   }
 
   .state-panel-icon,

@@ -1,9 +1,5 @@
 <template>
   <section class="page-shell">
-    <div class="workspace-intro">
-      <h1>巡查评论</h1>
-    </div>
-
     <section class="panel">
       <nav class="workspace-statuses" aria-label="按评论状态查看">
         <RouterLink
@@ -40,7 +36,7 @@
     </section>
 
     <p v-if="message" class="form-message success" role="status">{{ message }}</p>
-    <p v-if="errorMessage" class="form-message error" role="alert">{{ errorMessage }}</p>
+    <p v-if="reviewPage && errorMessage" class="form-message error" role="alert">{{ errorMessage }}</p>
 
     <section v-if="reviewPage" class="panel" aria-labelledby="comment-results">
       <div class="panel-header">
@@ -95,7 +91,9 @@
         @change="handlePageChange"
       />
     </section>
-    <p v-else-if="!errorMessage" class="meta-line" role="status">正在读取评论…</p>
+    <RequestStatePanel v-else-if="errorMessage" state="error" title="评论列表加载失败"
+      :description="errorMessage" @retry="loadReviews" />
+    <RequestStatePanel v-else state="loading" title="正在读取评论…" />
   </section>
 </template>
 

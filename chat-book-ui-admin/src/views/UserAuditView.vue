@@ -1,9 +1,5 @@
 <template>
   <section class="page-shell">
-    <div class="workspace-intro">
-        <h1>操作记录</h1>
-      </div>
-
     <section class="panel">
       <div class="panel-header">
         <div>
@@ -120,8 +116,10 @@
       v-else-if="errorMessage"
       title="审计日志页暂时不可用"
       :description="errorMessage"
-      tone="warning"
+      state="error"
+      @retry="loadLogs"
     />
+    <RequestStatePanel v-else state="loading" title="正在读取审计日志…" />
   </section>
 </template>
 

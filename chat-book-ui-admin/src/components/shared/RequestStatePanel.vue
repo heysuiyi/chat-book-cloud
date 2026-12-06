@@ -1,44 +1,33 @@
 <template>
-  <section :class="['state-panel', toneClass]">
-    <div class="state-panel-icon">
-      <span class="text-lg font-semibold">{{ toneSymbol }}</span>
-    </div>
+  <div :class="['state-panel', state === 'error' ? 'state-panel-warning' : 'state-panel-neutral']">
+    <span class="state-panel-icon text-lg font-semibold" aria-hidden="true">{{ state === "error" ? "!" : "i" }}</span>
     <div class="space-y-2">
-      <h3>{{ title }}</h3>
-      <p>{{ description }}</p>
-      <RouterLink v-if="actionLabel && actionHref" :to="actionHref" class="state-panel-link">
-        {{ actionLabel }}
-      </RouterLink>
+      <div :id="messageId" :role="state === 'error' ? 'alert' : 'status'">
+        <p class="state-panel-title">{{ title }}</p>
+        <p v-if="description">{{ description }}</p>
+      </div>
+      <button v-if="state === 'error'" class="panel-action-button" type="button" :aria-describedby="messageId"
+        @click="$emit('retry')">
+        重试
+      </button>
     </div>
-  </section>
+  </div>
 </template>
 
 <script setup lang="ts">
-import { computed } from "vue";
-import { RouterLink } from "vue-router";
+import { useId } from "vue";
 
-const props = withDefaults(
+withDefaults(
   defineProps<{
     title: string;
-    description: string;
-    tone?: "neutral" | "danger" | "warning";
-    actionLabel?: string;
-    actionHref?: string;
+    description?: string;
+    state?: "loading" | "empty" | "error";
   }>(),
   {
-    tone: "neutral",
+    state: "empty",
   }
 );
 
-const toneClass = computed(() => {
-  if (props.tone === "warning") return "state-panel-warning";
-  if (props.tone === "danger") return "state-panel-danger";
-  return "state-panel-neutral";
-});
-
-const toneSymbol = computed(() => {
-  if (props.tone === "warning") return "!";
-  if (props.tone === "danger") return "x";
-  return "i";
-});
+defineEmits<{ retry: [] }>();
+const messageId = useId();
 </script>

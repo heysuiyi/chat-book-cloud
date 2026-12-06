@@ -1,10 +1,6 @@
 <template>
   <section class="page-shell">
     <template v-if="userPage">
-      <div class="workspace-intro">
-        <h1>查找账号</h1>
-      </div>
-
       <section class="panel">
         <div class="panel-header">
           <div>
@@ -137,9 +133,10 @@
       v-else-if="errorMessage"
       title="用户管理页暂时不可用"
       :description="errorMessage"
-      tone="warning"
+      state="error"
+      @retry="loadUsers"
     />
-    <p v-else class="meta-line" role="status">正在读取账号…</p>
+    <RequestStatePanel v-else state="loading" title="正在读取账号…" />
 
     <AdminFormDialog v-if="roleDialog" title="调整用户角色" :busy="submitting" @close="closeRoleDialog">
       <template #header-actions>
