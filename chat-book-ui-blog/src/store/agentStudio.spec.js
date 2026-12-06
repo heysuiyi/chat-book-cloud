@@ -1,9 +1,12 @@
 // @vitest-environment jsdom
 
+import { flushPromises, mount } from '@vue/test-utils';
 import { createPinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createMemoryHistory, createRouter, RouterView } from 'vue-router';
 import router from '@/router/index.js';
 import request from '@/utils/http.js';
+import AgentStudio from '@/views/creator/AgentStudio.vue';
 import { useAgentStudioStore } from './agentStudio.js';
 
 const send = vi.hoisted(() => vi.fn());
@@ -26,6 +29,7 @@ vi.mock('@/utils/websocket.js', () => ({
 }));
 
 describe('Agent Studio conversation state', () => {
+    let pinia;
     let store;
 
     beforeEach(() => {
@@ -34,7 +38,8 @@ describe('Agent Studio conversation state', () => {
         request.get.mockImplementation((_url, { params: { sessionId } }) => Promise.resolve({
             session: { id: sessionId, title: `会话 ${sessionId}` }
         }));
-        store = useAgentStudioStore(createPinia());
+        pinia = createPinia();
+        store = useAgentStudioStore(pinia);
     });
 
     afterEach(() => {
@@ -74,6 +79,41 @@ describe('Agent Studio conversation state', () => {
         expect(send).toHaveBeenCalledWith('message.create', expect.objectContaining({ sessionId: 13, content: '第一条消息' }));
         store.resetStudioState();
         expect(store.messageDraft).toBe('');
+    });
+
+    it('opens the conversation when submitting the first message with Enter from a new session', async () => {
+        const studioRouter = createRouter({
+            history: createMemoryHistory(),
+            routes: [{ name: 'AgentStudio', path: '/creative/agent/:sessionId?', component: AgentStudio }]
+        });
+        await studioRouter.push({ name: 'AgentStudio' });
+        router.replace.mockImplementation(location => studioRouter.replace(location));
+        let resolveDetail;
+        const detail = new Promise(resolve => { resolveDetail = resolve; });
+        request.get.mockImplementation(async (url) => url === '/agent/session/detail' ? detail : { providers: [] });
+        request.post.mockResolvedValueOnce({ sessionId: 13 });
+        send.mockReturnValueOnce(true);
+        const wrapper = mount(RouterView, {
+            global: { plugins: [pinia, studioRouter], stubs: { Teleport: true, SessionSidebar: true, ModelPicker: true } }
+        });
+
+        try {
+            const input = wrapper.get('.message-composer textarea');
+            await input.setValue('第一条消息');
+            await input.trigger('keydown', { key: 'Enter' });
+            await flushPromises();
+            resolveDetail({ session: { id: 13, title: '第一条消息' }, messages: [] });
+            await flushPromises();
+
+            expect(studioRouter.currentRoute.value.path).toBe('/creative/agent/13');
+            expect(send).toHaveBeenCalledExactlyOnceWith('message.create', expect.objectContaining({ sessionId: 13, content: '第一条消息' }));
+            expect(wrapper.get('[aria-label="你的消息"]').text()).toBe('第一条消息');
+            expect(wrapper.find('.chat-welcome').exists()).toBe(false);
+            expect(wrapper.get('.message-composer textarea').element.value).toBe('');
+            expect(request.get).not.toHaveBeenCalledWith('/agent/session/detail', { params: { sessionId: 13 } });
+        } finally {
+            wrapper.unmount();
+        }
     });
 
     it('keeps an unsent message in its original session when switching during submission', async () => {

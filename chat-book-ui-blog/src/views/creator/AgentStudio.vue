@@ -35,18 +35,17 @@ const planHtml = computed(() => buildRichTextHtml(planDocument.value?.markdown |
 const modelPreferences = useAgentModelsStore();
 
 watch(
-    () => route.params.sessionId,
-    async (nextSessionId, previousSessionId) => {
-        const parsedId = nextSessionId ? Number(nextSessionId) : null;
-        if (!parsedId) {
+    () => Number(route.params.sessionId) || null,
+    async (sessionId, previousSessionId) => {
+        if (!sessionId) {
             store.resetStudioState();
             return;
         }
-        // 从编辑器返回时重读同一会话，包含编辑器刚写入的消息。
-        if (previousSessionId !== undefined && store.sessionId === parsedId) {
+        // 创建会话时只更新地址；首次挂载时读取会话，包括从编辑器返回的情况。
+        if (previousSessionId !== undefined && store.sessionId === sessionId) {
             return;
         }
-        await store.hydrateSession(parsedId);
+        await store.hydrateSession(sessionId);
     },
     { immediate: true }
 );
