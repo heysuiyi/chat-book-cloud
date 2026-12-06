@@ -155,3 +155,9 @@ YouTube 分开处理作品「不感兴趣」和「不推荐频道」，并提供
 登录读者标记「不感兴趣」后，该文章从下一次首页推荐请求的公共候选、关注作者候选和关注主题候选中排除。撤销后，作品恢复参选资格。过滤只作用于该读者的首页推荐，同一篇文章仍可被其他读者推荐。
 
 YouTube 将「不感兴趣」作为未来推荐的负反馈，Reddit 在候选生成后过滤用户已屏蔽的内容。ChatBook 先将明确的单篇偏好落实为候选资格，剩余文章继续参与原有排序与新作探索。 [YouTube 推荐信号](https://support.google.com/youtube/answer/16089387) · [Reddit 候选过滤](https://support.reddithelp.com/hc/en-us/articles/23511859482388-Reddit-s-Approach-to-Content-Recommendations)
+
+## 第 24 轮 · 在推荐卡片表达「不感兴趣」
+
+登录读者可在首页推荐卡片上点「不感兴趣」。保存成功后卡片原地变为「已从推荐中隐藏」，并保留「撤销」。撤销后会重新读取推荐，作品恢复正常参选。离开或刷新当前页面后，列表按已保存的偏好加载。
+
+YouTube 在首页视频操作菜单提供「不感兴趣」。Reddit 曾在首页测试隐藏后立即撤销，让误操作的读者可以恢复帖子。ChatBook 把单篇操作放在卡片旁，撤销保留在原位置，方便读者发现并恢复。 [YouTube 推荐反馈](https://support.google.com/youtube/answer/6342839) · [Reddit 隐藏与撤销实验](https://support.reddithelp.com/hc/en-us/articles/52393330268436-Changelog-August-12-2026)

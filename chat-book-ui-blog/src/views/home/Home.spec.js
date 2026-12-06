@@ -4,7 +4,7 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { createMemoryHistory, createRouter, createWebHistory } from 'vue-router';
 import { afterEach, expect, it, vi } from 'vitest';
 import {
-    getFilteredArticles, getHotPage, getLatestArticles, getSystemRecommendPage
+    getFilteredArticles, getHotPage, getLatestArticles, getSystemRecommendPage, setArticleNotInterested
 } from '@/views/article/_domain/article.js';
 import Home from './Home.vue';
 
@@ -13,7 +13,8 @@ vi.mock('@/views/article/_domain/article.js', () => ({
     getHotPage: vi.fn(),
     getLatestArticles: vi.fn(),
     getSystemRecommendPage: vi.fn(),
-    getUserCollectPage: vi.fn()
+    getUserCollectPage: vi.fn(),
+    setArticleNotInterested: vi.fn()
 }));
 
 let wrapper;
@@ -23,6 +24,7 @@ afterEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
     vi.useRealTimers();
+    localStorage.removeItem('token');
 });
 
 it('keeps recommendations pageable and routes explicit filters to article search', async () => {
@@ -211,4 +213,116 @@ it('reports foreground visibility and title clicks against the returned recommen
     ]);
     expect(send.mock.calls[1][0]).toMatch(/\/api\/article\/homeRecommendationEvent$/);
     expect(send.mock.calls[1][1]).toMatchObject({ keepalive: true, credentials: 'omit' });
+});
+
+async function mountFeedbackList() {
+    const router = createRouter({
+        history: createMemoryHistory(),
+        routes: [
+            { path: '/', name: 'Home', component: Home },
+            { path: '/article/:id', name: 'Article', component: { template: '<div />' } }
+        ]
+    });
+    await router.push('/');
+    wrapper = mount(Home, {
+        attachTo: document.body,
+        global: { plugins: [router], stubs: { ArticleTagFilter: true } }
+    });
+    await flushPromises();
+    return router;
+}
+
+it('limits feedback to the signed-in recommendation list', async () => {
+    const result = { list: [{ id: 17, title: 'Redis 排查' }], total: 1 };
+    getSystemRecommendPage.mockResolvedValue(result);
+    getLatestArticles.mockResolvedValue(result);
+    const router = await mountFeedbackList();
+    const action = 'button[aria-label="对「Redis 排查」不感兴趣"]';
+    expect(wrapper.find(action).exists()).toBe(false);
+
+    localStorage.setItem('token', 'test-token');
+    window.dispatchEvent(new StorageEvent('storage', { key: 'token', newValue: 'test-token' }));
+    await flushPromises();
+    expect(wrapper.find(action).exists()).toBe(true);
+
+    await router.push('/?sort=latest');
+    await flushPromises();
+    expect(wrapper.find(action).exists()).toBe(false);
+    expect(setArticleNotInterested).not.toHaveBeenCalled();
+});
+
+it('hides a saved dismissal without recording an impression and refreshes the list after undo', async () => {
+    localStorage.setItem('token', 'test-token');
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    const send = vi.fn().mockResolvedValue({ ok: true });
+    vi.stubGlobal('fetch', send);
+    let observe;
+    vi.stubGlobal('IntersectionObserver', class {
+        constructor(callback) { observe = callback; }
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+        takeRecords() { return []; }
+    });
+    const post = { id: 17, title: 'Redis 排查' };
+    getSystemRecommendPage
+        .mockResolvedValueOnce({ list: [post], total: 1, recommendationId: 'original-batch' })
+        .mockResolvedValueOnce({ list: [post], total: 1, recommendationId: 'restored-batch' });
+    setArticleNotInterested.mockResolvedValue(undefined);
+    await mountFeedbackList();
+    const article = wrapper.get('[data-recommended-article-id="17"]').element;
+    observe([{ target: article, isIntersecting: true, intersectionRatio: 0.5 }]);
+
+    await wrapper.get('button[aria-label="对「Redis 排查」不感兴趣"]').trigger('click');
+    await flushPromises();
+    vi.advanceTimersByTime(1000);
+    expect(setArticleNotInterested).toHaveBeenCalledExactlyOnceWith(17, true);
+    expect(getSystemRecommendPage).toHaveBeenCalledTimes(1);
+    expect(wrapper.find('a[href="/article/17"]').exists()).toBe(false);
+    expect(wrapper.text()).toContain('已从推荐中隐藏');
+    expect(send).not.toHaveBeenCalled();
+    const undo = wrapper.get('button[aria-label="撤销「Redis 排查」的不感兴趣"]');
+    expect(document.activeElement).toBe(undo.element);
+
+    await undo.trigger('click');
+    await flushPromises();
+    expect(setArticleNotInterested).toHaveBeenLastCalledWith(17, false);
+    expect(getSystemRecommendPage).toHaveBeenCalledTimes(2);
+    expect(wrapper.get('a[href="/article/17"]').text()).toBe('Redis 排查');
+    expect(wrapper.text()).not.toContain('已从推荐中隐藏');
+});
+
+it('leaves a failed dismissal visible so the reader can retry', async () => {
+    localStorage.setItem('token', 'test-token');
+    getSystemRecommendPage.mockResolvedValue({ list: [{ id: 17, title: 'Redis 排查' }], total: 1 });
+    setArticleNotInterested.mockRejectedValue(new Error('offline'));
+    await mountFeedbackList();
+    const action = wrapper.get('button[aria-label="对「Redis 排查」不感兴趣"]');
+    await action.trigger('click');
+    await flushPromises();
+
+    expect(wrapper.get('[role="alert"]').text()).toBe('保存失败，请重试');
+    expect(wrapper.get('a[href="/article/17"]').text()).toBe('Redis 排查');
+    expect(action.attributes()).not.toHaveProperty('disabled');
+    expect(getSystemRecommendPage).toHaveBeenCalledTimes(1);
+});
+
+it('loads the server-filtered list when the recommendation page is reopened', async () => {
+    localStorage.setItem('token', 'test-token');
+    getSystemRecommendPage
+        .mockResolvedValueOnce({ list: [{ id: 17, title: 'Redis 排查' }], total: 1 })
+        .mockResolvedValueOnce({ list: [], total: 0 });
+    setArticleNotInterested.mockResolvedValue(undefined);
+    await mountFeedbackList();
+    await wrapper.get('button[aria-label="对「Redis 排查」不感兴趣"]').trigger('click');
+    await flushPromises();
+    expect(wrapper.text()).toContain('已从推荐中隐藏');
+    wrapper.unmount();
+
+    await mountFeedbackList();
+    expect(wrapper.text()).not.toContain('Redis 排查');
+    expect(wrapper.text()).not.toContain('已从推荐中隐藏');
+    expect(wrapper.text()).toContain('这里还没有文章');
+    expect(getSystemRecommendPage).toHaveBeenCalledTimes(2);
 });

@@ -1,5 +1,10 @@
 import request from '@/utils/http.js'
 
+export function setArticleNotInterested(articleId, notInterested) {
+    const path = `/article/recommendation-feedback/not-interested/${articleId}`;
+    return notInterested ? request.put(path) : request.delete(path);
+}
+
 /**
  * 上传文件
  * @param {string} file

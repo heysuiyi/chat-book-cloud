@@ -25,6 +25,7 @@
                 </template>
 
                 <div class="result-surface">
+                    <p v-if="feedbackError" class="recommendation-feedback-error" role="alert">{{ feedbackError }}</p>
                     <UiRequestState v-if="loading" state="loading" :message="isFavorites ? '正在加载收藏…' : '正在加载文章…'" />
                     <UiRequestState v-else-if="failed" state="error" :message="isFavorites ? '收藏加载失败' : '文章加载失败'"
                         @retry="retry" />
@@ -35,11 +36,27 @@
                     </UiRequestState>
                     <UiRequestState v-else-if="!posts.length" :message="emptyMessage" />
                     <ul v-else ref="articleList" class="activity-list" aria-label="文章列表">
-                        <ArticleListCard v-for="post in posts" :key="post.id" :post="post"
-                            :recommendation-id="recommendationId"
-                            :recommendation-reason="followReasonLabel(followReasons[post.id], followedTopics[post.id])"
-                            :data-recommended-article-id="recommendationId ? post.id : null"
-                            @open-article="recordRecommendationClick(post.id)" />
+                        <template v-for="post in posts" :key="post.id">
+                            <li v-if="dismissedArticles.has(post.id)" class="dismissed-recommendation">
+                                <span role="status">已从推荐中隐藏</span>
+                                <UiButton :id="`undo-recommendation-${post.id}`" size="small" text
+                                    :aria-label="`撤销「${post.title || '无标题'}」的不感兴趣`"
+                                    :loading="pendingFeedback.has(post.id)" @click="saveFeedback(post.id, false)">
+                                    撤销
+                                </UiButton>
+                            </li>
+                            <ArticleListCard v-else :post="post"
+                                :recommendation-id="recommendationId"
+                                :recommendation-reason="followReasonLabel(followReasons[post.id], followedTopics[post.id])"
+                                :data-recommended-article-id="recommendationId ? post.id : null"
+                                @open-article="recordRecommendationClick(post.id)">
+                                <template v-if="canGiveFeedback" #actions>
+                                    <UiButton size="small" text :loading="pendingFeedback.has(post.id)"
+                                        :aria-label="`对「${post.title || '无标题'}」不感兴趣`"
+                                        @click="saveFeedback(post.id, true)">不感兴趣</UiButton>
+                                </template>
+                            </ArticleListCard>
+                        </template>
                     </ul>
                 </div>
 
@@ -55,16 +72,20 @@
 </template>
 
 <script setup>
-import { computed, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import UiButton from '@/components/ui/UiButton.vue';
 import UiRequestState from '@/components/ui/UiRequestState.vue';
 import { CATEGORY_ENUM, CATEGORY_NAMES, CONTENT_TYPE_ENUM } from '@/constants';
 import { articleBoards } from '@/views/article/_domain/boards.js';
+import { setArticleNotInterested } from '@/views/article/_domain/article.js';
 import ArticleListCard from '@/views/article/components/ArticleListCard.vue';
 import ArticleSearchForm from '@/components/common/ArticleSearchForm.vue';
 import ArticleTagFilter from './components/ArticleTagFilter.vue';
 import { articlePageSize, useHomeLogic } from './_hooks/useHomeLogic.js';
 import { useRecommendationTracking } from '@/views/article/_hooks/useRecommendationTracking.js';
+import { getAccessToken } from '@/utils/token.js';
+import { loginLocation } from '@/router/login-return.js';
 
 const route = useRoute();
 const router = useRouter();
@@ -132,6 +153,66 @@ const { posts, total, loading, failed, recommendationId, followReasons, followed
 const articleList = ref(null);
 const { recordRecommendationClick } = useRecommendationTracking(articleList, recommendationId);
 const pageCount = computed(() => Math.ceil(total.value / articlePageSize));
+const signedIn = ref(Boolean(getAccessToken()));
+const canGiveFeedback = computed(() => signedIn.value && canChangeSort.value && filters.value.sort === 'recommend');
+const dismissedArticles = reactive(new Set());
+const pendingFeedback = reactive(new Set());
+const feedbackError = ref('');
+let feedbackRevision = 0;
+
+function resetFeedback() {
+    feedbackRevision++;
+    dismissedArticles.clear();
+    pendingFeedback.clear();
+    feedbackError.value = '';
+}
+
+async function saveFeedback(articleId, notInterested) {
+    if (pendingFeedback.has(articleId)) return;
+    if (!getAccessToken()) {
+        await router.push(loginLocation(route));
+        return;
+    }
+    const revision = feedbackRevision;
+    pendingFeedback.add(articleId);
+    feedbackError.value = '';
+    try {
+        await setArticleNotInterested(articleId, notInterested);
+        if (revision !== feedbackRevision) return;
+        if (notInterested) {
+            dismissedArticles.add(articleId);
+        } else {
+            dismissedArticles.delete(articleId);
+            retry();
+        }
+    } catch {
+        if (revision === feedbackRevision) {
+            feedbackError.value = notInterested ? '保存失败，请重试' : '撤销失败，请重试';
+        }
+    } finally {
+        if (revision === feedbackRevision) pendingFeedback.delete(articleId);
+    }
+    if (notInterested && revision === feedbackRevision && dismissedArticles.has(articleId)) {
+        await nextTick();
+        if (revision === feedbackRevision) {
+            document.getElementById(`undo-recommendation-${articleId}`)?.focus({ preventScroll: true });
+        }
+    }
+}
+
+function handleTokenStorage(event) {
+    if (event.key !== 'token' && event.key !== null) return;
+    signedIn.value = Boolean(getAccessToken());
+    resetFeedback();
+    if (canChangeSort.value && filters.value.sort === 'recommend') retry();
+}
+
+watch(filters, resetFeedback, { flush: 'sync' });
+onMounted(() => window.addEventListener('storage', handleTokenStorage));
+onBeforeUnmount(() => {
+    window.removeEventListener('storage', handleTokenStorage);
+    resetFeedback();
+});
 
 function followReasonLabel(source, matchedTopics) {
     switch (source) {
@@ -176,6 +257,23 @@ function clearSearch() {
     --browse-active: color-mix(in srgb, var(--color-primary) 10%, var(--browse-surface));
     color: var(--text-color-primary);
     font-family: "Inter", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+}
+
+.dismissed-recommendation {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 54px;
+    padding: 8px 16px;
+    color: var(--text-color-secondary);
+    font-size: 13px;
+}
+
+.recommendation-feedback-error {
+    color: var(--color-danger);
+    font-size: 13px;
 }
 
 .browse-title {

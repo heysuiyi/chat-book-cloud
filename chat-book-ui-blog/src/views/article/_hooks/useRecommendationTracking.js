@@ -31,6 +31,7 @@ export function useRecommendationTracking(articleList, recommendationId, surface
                         cancelImpression(target);
                         pendingCards.delete(target);
                         observer.unobserve(target);
+                        if (!list.contains(target)) return;
                         reportRecommendationEvent(batchId, target.dataset.recommendedArticleId, 'IMPRESSION', surface);
                     }, MIN_VISIBLE_TIME_MS);
                     timers.set(target, timer);
