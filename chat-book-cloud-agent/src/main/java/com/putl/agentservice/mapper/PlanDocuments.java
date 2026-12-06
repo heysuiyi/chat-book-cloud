@@ -13,13 +13,13 @@ public interface PlanDocuments {
     Document findVersion(@Param("sessionId") Integer sessionId, @Param("version") Integer version);
 
     @Select("""
-            SELECT d.version, d.markdown
+            SELECT a.base_version AS baseVersion, d.version, d.markdown
             FROM agent_plan_approval a JOIN agent_plan_document d
                 ON d.session_id = a.session_id AND d.version = a.result_version
-            WHERE a.session_id = #{sessionId} AND a.approval_id = #{approvalId} AND a.base_version = #{baseVersion}
+            WHERE a.session_id = #{sessionId} AND a.approval_id = #{approvalId}
+            FOR UPDATE
             """)
-    Document findApprovedResult(@Param("sessionId") Integer sessionId, @Param("approvalId") String approvalId,
-                                @Param("baseVersion") int baseVersion);
+    ApprovedSave findApprovedResult(@Param("sessionId") Integer sessionId, @Param("approvalId") String approvalId);
 
     @Select("""
             SELECT id, target_draft_id AS targetDraftId
@@ -38,6 +38,9 @@ public interface PlanDocuments {
             """)
     void insertApproval(@Param("sessionId") Integer sessionId, @Param("approvalId") String approvalId,
                         @Param("baseVersion") int baseVersion, @Param("resultVersion") int resultVersion);
+
+    record ApprovedSave(int baseVersion, int version, String markdown) {
+    }
 
     record LockedSession(Integer id, Integer targetDraftId) {
     }

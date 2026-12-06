@@ -115,7 +115,7 @@ public class WorkspaceToolActions {
             return execute(tool, userId, sessionId, args, null, approvalId);
         }
         if (PlanTools.writesPlan(tool)) {
-            return planTools.recoverApprovedSave(userId, sessionId, args, approvalId);
+            return planTools.saveApprovedPlan(userId, sessionId, args, approvalId);
         }
         if (ArticleTools.DELETE_DRAFT.equals(tool)) {
             return articleTools.recoverStatus(deletionCommand(userId, sessionId, args, approvalId));
