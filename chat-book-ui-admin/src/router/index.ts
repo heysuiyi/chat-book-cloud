@@ -1,6 +1,6 @@
 import { createRouter, createWebHistory } from "vue-router";
 import { useAuthStore } from "@/stores/auth";
-import { normalizeNextPath } from "@/services/auth";
+import { resolveAdminReturn } from "./login-return";
 import { BrowserApiError } from "@/services/admin-api";
 import AdminLayout from "@/layouts/AdminLayout.vue";
 import DashboardView from "@/views/DashboardView.vue";
@@ -66,7 +66,7 @@ router.beforeEach(async (to) => {
     if (to.path === "/login" && authStore.token) {
       try {
         await authStore.ensureSession();
-        return normalizeNextPath(typeof to.query.next === "string" ? to.query.next : "/dashboard");
+        return resolveAdminReturn(router, to.query.next);
       } catch {
         return true;
       }
@@ -79,7 +79,7 @@ router.beforeEach(async (to) => {
     return {
       path: "/login",
       query: {
-        next: normalizeNextPath(to.fullPath),
+        next: to.fullPath,
       },
     };
   }
@@ -95,7 +95,7 @@ router.beforeEach(async (to) => {
     return {
       path: "/login",
       query: {
-        next: normalizeNextPath(to.fullPath),
+        next: to.fullPath,
         reason: "session-expired",
       },
     };

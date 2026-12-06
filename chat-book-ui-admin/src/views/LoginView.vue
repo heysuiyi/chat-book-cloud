@@ -91,7 +91,7 @@
 import { computed, onMounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { BrowserApiError } from "@/services/admin-api";
-import { normalizeNextPath } from "@/services/auth";
+import { resolveAdminReturn } from "@/router/login-return";
 import { useAuthStore } from "@/stores/auth";
 
 const route = useRoute();
@@ -105,7 +105,7 @@ const submitting = ref(false);
 const attempted = ref(false);
 const errorMessage = ref("");
 
-const nextPath = computed(() => normalizeNextPath(typeof route.query.next === "string" ? route.query.next : null));
+const nextPath = computed(() => resolveAdminReturn(router, route.query.next));
 const sessionNotice = computed(() => {
   if (attempted.value) return "";
   if (route.query.reason === "session-expired") return "登录已过期，请重新登录。";

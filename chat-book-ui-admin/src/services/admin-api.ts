@@ -134,24 +134,18 @@ export class BrowserApiError extends Error {
   }
 }
 
-// ==================== Token 刷新状态 ====================
-let isRefreshing = false;
 let refreshingPromise: Promise<boolean> | null = null;
 
 /**
  * 尝试刷新 Token，成功返回 true
  */
 async function tryRefreshToken(): Promise<boolean> {
-  if (isRefreshing && refreshingPromise) {
-    return refreshingPromise;
-  }
+  if (refreshingPromise) return refreshingPromise;
 
   const refreshToken = readRefreshToken();
   if (!refreshToken) {
     return false;
   }
-
-  isRefreshing = true;
 
   refreshingPromise = (async () => {
     try {
@@ -166,7 +160,7 @@ async function tryRefreshToken(): Promise<boolean> {
       const body = await parseResponseBody<CommonApiResponse<LoginVO> | { msg?: string }>(response);
       const data = body && typeof body === 'object' && 'data' in body ? (body as CommonApiResponse<LoginVO>).data : null;
       const loginVO = normalizeLoginVO(data);
-      if (loginVO?.accessToken) {
+      if (response.ok && loginVO && readRefreshToken() === refreshToken) {
         saveAdminSession(loginVO);
         return true;
       }
@@ -174,7 +168,6 @@ async function tryRefreshToken(): Promise<boolean> {
     } catch {
       return false;
     } finally {
-      isRefreshing = false;
       refreshingPromise = null;
     }
   })();
@@ -225,18 +218,24 @@ async function requestBrowser<T>(
       result.code
     );
 
-    if (error.status === 401 && refreshOnUnauthorized) {
-      const refreshed = await tryRefreshToken();
-      if (refreshed && (options?._retryCount ?? 0) === 0) {
-        // 刷新成功，重试原请求（最多一次）
-        return requestBrowser(path, init, { ...options, _retryCount: (options?._retryCount ?? 0) + 1 });
+    if (error.status === 401 && authEnabled) {
+      init?.signal?.throwIfAborted();
+      if (refreshOnUnauthorized && (options?._retryCount ?? 0) === 0) {
+        const currentToken = readAccessToken();
+        const refreshed = currentToken && currentToken !== token ? true : await tryRefreshToken();
+        init?.signal?.throwIfAborted();
+        if (refreshed) {
+          return requestBrowser(path, init, { ...options, _retryCount: 1 });
+        }
       }
-    }
 
-    if (error.status === 401) {
+      // 已失效的旧请求不能清除后来建立的会话。
+      if (readAccessToken() !== token) throw error;
       clearAdminSession();
       if (redirectOnUnauthorized && typeof window !== "undefined" && window.location.pathname !== "/login") {
-        window.location.href = `/login?reason=session-expired`;
+        const { pathname, search, hash } = window.location;
+        const query = new URLSearchParams({ next: pathname + search + hash, reason: "session-expired" });
+        window.location.replace(`/login?${query}`);
       }
       throw error;
     }

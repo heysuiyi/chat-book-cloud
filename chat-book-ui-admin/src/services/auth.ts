@@ -27,14 +27,6 @@ export function normalizeLoginVO(payload: LoginResponse): LoginVO | null {
   };
 }
 
-export function normalizeNextPath(nextPath?: string | null) {
-  if (!nextPath || !nextPath.startsWith("/") || nextPath.startsWith("//")) {
-    return "/dashboard";
-  }
-
-  return nextPath;
-}
-
 function normalizeApiBase(baseUrl: string) {
   const normalized = baseUrl.replace(/\/$/, "");
   return normalized.endsWith("/api") ? normalized : `${normalized}/api`;
