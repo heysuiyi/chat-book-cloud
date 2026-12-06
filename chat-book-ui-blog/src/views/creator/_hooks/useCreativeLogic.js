@@ -3,7 +3,7 @@ import { useRouter } from 'vue-router';
 import { notify, confirmAction } from '@/utils/feedback.js';
 import { getManagedArticlePage, deleteArticle, getCreatorDashboard, unpublishArticle, republishArticle } from '@/views/article/_domain/article.js';
 
-export function useCreativeLogic() {
+export function useCreativeLogic({ withDashboard = true } = {}) {
     const router = useRouter();
 
     const articles = ref([]);
@@ -64,18 +64,18 @@ export function useCreativeLogic() {
 
     const handleUnpublish = async (article) => {
         try {
-            await confirmAction('停止公开展示这篇文章？', '确认下架', {
-                confirmButtonText: '下架文章', cancelButtonText: '取消', type: 'warning'
+            await confirmAction('停止公开展示这篇文章？', '确认撤回', {
+                confirmButtonText: '撤回文章', cancelButtonText: '取消', type: 'warning'
             });
         } catch {
             return;
         }
         try {
             await unpublishArticle(article.id);
-            notify.success('文章已下架');
-            await Promise.all([fetchArticles(), fetchDashboard()]);
+            notify.success('文章已撤回');
+            await Promise.all([fetchArticles(), withDashboard ? fetchDashboard() : undefined]);
         } catch (error) {
-            notify.error(error?.message || '文章下架失败');
+            notify.error(error?.message || '文章撤回失败');
         }
     };
 
@@ -113,7 +113,7 @@ export function useCreativeLogic() {
             const lastPage = Math.max(1, Math.ceil((totalArticles.value - 1) / pageSize.value));
             currentPage.value = Math.min(currentPage.value, lastPage);
             fetchArticles();
-            fetchDashboard();
+            if (withDashboard) fetchDashboard();
         } catch (e) {
             // Cancelled deletion
         }
@@ -121,7 +121,7 @@ export function useCreativeLogic() {
 
     onMounted(() => {
         fetchArticles();
-        fetchDashboard();
+        if (withDashboard) fetchDashboard();
     });
 
     return {

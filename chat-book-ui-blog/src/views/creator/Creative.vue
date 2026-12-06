@@ -28,10 +28,11 @@
             <UiRequestState v-else-if="failed" state="error" message="文章加载失败" @retry="fetchArticles" />
             <ul v-else-if="articles.length" class="activity-list" aria-labelledby="recent-articles-title">
                 <ArticleListCard v-for="article in articles" :key="article.id" :post="article" heading="h3" detailed>
+                    <template #meta><ArticleManagementStatus :article="article" /></template>
                     <template #actions>
-                        <UiButton link type="primary" @click="handleEdit(article)">编辑</UiButton>
-                        <UiButton v-if="article.status === 2" link @click="handleUnpublish(article)">下架</UiButton>
-                        <UiButton v-if="article.status === 3" link @click="handleRepublish(article)">重新发布</UiButton>
+                        <UiButton v-if="!article.moderationId && article.status !== 1" link type="primary" @click="handleEdit(article)">编辑</UiButton>
+                        <UiButton v-if="article.status === 2" link @click="handleUnpublish(article)">撤回</UiButton>
+                        <UiButton v-if="article.status === 3 && !article.moderationId" link @click="handleRepublish(article)">重新发布</UiButton>
                         <UiButton link type="danger" @click="handleDelete(article)">删除</UiButton>
                     </template>
                 </ArticleListCard>
@@ -52,6 +53,7 @@ import UiButton from '@/components/ui/UiButton.vue';
 import UiPagination from '@/components/ui/UiPagination.vue';
 import UiRequestState from '@/components/ui/UiRequestState.vue';
 import ArticleListCard from '@/views/article/components/ArticleListCard.vue';
+import ArticleManagementStatus from '@/views/article/components/ArticleManagementStatus.vue';
 import CreatorDashboard from './components/CreatorDashboard.vue';
 import { useCreativeLogic } from './_hooks/useCreativeLogic.js';
 

@@ -81,7 +81,7 @@ class ArticlePagePageServiceImplTest {
         TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), "test"), ArticleDO.class);
         when(articleMapper.selectList(any(Wrapper.class))).thenAnswer(call -> {
             LambdaQueryWrapper<?> query = call.getArgument(0);
-            assertThat(query.getSqlSegment()).contains("status =");
+            assertThat(query.getSqlSegment()).contains("status =", "moderation_id IS NULL");
             assertThat(query.getParamNameValuePairs().values()).contains(ArticleStatus.PUBLISHED);
             return List.of();
         });
@@ -107,6 +107,19 @@ class ArticlePagePageServiceImplTest {
             .containsExactly(13, 17, 25);
         assertThat(result.getTotal()).isEqualTo(3L);
         verify(service, never()).toBean(eq(1), eq(5), any(Wrapper.class));
+    }
+
+    @Test
+    void getHotPageHidesSuspendedArticlesWithoutRemovingTheirScores() {
+        stubRankedArticleMapping();
+        var suspended = article(13, ArticleStatus.PUBLISHED);
+        suspended.setModerationId(8);
+        when(zSetOperations.zCard(HOT_ALL_KEY)).thenReturn(2L);
+        when(zSetOperations.reverseRange(HOT_ALL_KEY, 0L, 14L)).thenReturn(linkedSet(13, 17));
+        when(articleMapper.selectBatchIds(anyList())).thenReturn(List.of(suspended, article(17, ArticleStatus.PUBLISHED)));
+
+        assertThat(service.getHotPage(1, 5).getList()).extracting(ArticleListVO::getId).containsExactly(17);
+        verify(zSetOperations, never()).remove(HOT_ALL_KEY, 13);
     }
 
     @Test

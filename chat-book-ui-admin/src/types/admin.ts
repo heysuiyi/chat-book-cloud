@@ -146,6 +146,9 @@ export type ContentArticle = {
   authorTags?: string[];
   systemTags?: string[];
   status: number;
+  moderationId?: number | null;
+  moderationReason?: string | null;
+  moderatedAt?: string | null;
   praiseCount: number;
   commentCount: number;
   viewCount: number;
@@ -158,6 +161,7 @@ export type ContentPageParams = {
   pageNo?: number;
   pageSize?: number;
   status?: number | null;
+  moderated?: boolean;
   category?: number | null;
   contentType?: number | null;
   userId?: number | null;

@@ -5,6 +5,7 @@ create table article
     id            int auto_increment comment '主键id'
         primary key,
     workspace_draft_id int null,
+    moderation_id int null,
     user_id       int                                    not null comment '作者id',
     user_name     varchar(30)  default ''                not null,
     title         varchar(48)  default ''                not null comment '标题',
@@ -14,7 +15,7 @@ create table article
     abstract_text varchar(255) default ''                not null comment '摘要',
     article_type  varchar(16)  default ''                not null comment '文章类型 ORIGINAL/REPRINT/TRANSLATION',
     creation_statement varchar(128) default ''           not null comment '创作声明，逗号分隔 PERSONAL_VIEW/NETWORK_SOURCE/AI_ASSISTED',
-    status        tinyint      default 0                 not null comment '文章状态 0-草稿、1待审核、2已发布、3已下架、-1删除',
+    status        tinyint      default 0                 not null comment '文章状态 0-草稿、1待审核、2已发布、3作者撤回、-1删除',
     create_time   datetime     default CURRENT_TIMESTAMP not null comment '创建时间',
     update_time   datetime     default CURRENT_TIMESTAMP not null comment '最后更新时间',
     unique key uk_article_workspace_draft (workspace_draft_id),
@@ -25,6 +26,23 @@ create table article
     key idx_article_user_status_id (user_id, status, id)
 )
     comment '文章表' row_format = DYNAMIC;
+
+create table article_moderation
+(
+    id                 int auto_increment primary key,
+    article_id         int not null,
+    author_id          int not null,
+    article_title      varchar(48) not null,
+    article_updated_at datetime not null,
+    reason             varchar(500) not null,
+    operator_id        int not null,
+    create_time        datetime not null,
+    restored_by        int null,
+    restored_at        datetime null,
+    key idx_moderation_author_time (author_id, create_time, id),
+    key idx_moderation_author_restore (author_id, restored_at, id),
+    key idx_moderation_article (article_id, id)
+);
 
 create table author_tag
 (

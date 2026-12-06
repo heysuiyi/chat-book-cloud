@@ -30,10 +30,14 @@
             </span>
         </div>
         <div v-if="$slots.actions" class="row-actions"><slot name="actions" /></div>
-        <img v-if="cover" :key="cover" class="row-cover row-cover-image" :src="cover" alt=""
-            width="120" height="75" loading="lazy" decoding="async"
-            @error="$event.currentTarget.hidden = true" />
-        <span class="row-cover row-cover--default" :data-cover="defaultCover" aria-hidden="true"></span>
+        <div class="row-media">
+            <img v-if="cover" :key="cover" class="row-cover row-cover-image" :src="cover" alt=""
+                width="120" height="75" loading="lazy" decoding="async"
+                @error="$event.currentTarget.hidden = true" />
+            <span class="row-cover row-cover--default" :data-cover="defaultCover" aria-hidden="true"></span>
+            <a v-if="coverSource" class="row-cover-credit" :href="coverSource"
+                target="_blank" rel="noopener noreferrer">哲风壁纸</a>
+        </div>
     </li>
 </template>
 
@@ -58,6 +62,10 @@ const destination = computed(() => props.to ?? (props.post.id != null
     : null));
 const postBoard = computed(() => boardForCategory(props.post.category));
 const cover = computed(() => typeof props.post.cover === 'string' ? props.post.cover.trim() : '');
+const coverSource = computed(() => {
+    const id = cover.value.match(/(?:^|\/)editorial\/haowallpaper\/([a-f0-9]+)\.[a-z]+$/i)?.[1];
+    return id ? 'https://haowallpaper.com/homeViewLook/' + id : '';
+});
 const defaultCover = computed(() => {
     const board = postBoard.value?.slug;
     return board && board !== 'other' ? board : defaultCovers[Number(props.post.id) % defaultCovers.length] ?? 'other';
@@ -122,10 +130,10 @@ const date = computed(() => (props.timestamp ?? props.post.createTime)?.slice(0,
 .row-stats { flex-shrink: 0; gap: 14px; font-variant-numeric: tabular-nums; }
 .row-stats span { gap: 5px; }
 .row-stats .ui-icon { font-size: 14px; }
+.row-media { position: relative; flex: none; width: 120px; }
 .row-cover {
     display: block;
-    flex: none;
-    width: 120px;
+    width: 100%;
     height: auto;
     aspect-ratio: 8 / 5;
     border-radius: 8px;
@@ -143,7 +151,22 @@ const date = computed(() => (props.timestamp ?? props.post.createTime)?.slice(0,
 .row-cover--default[data-cover='thinking'] { background-position: 8.333% 100%; }
 .row-cover--default[data-cover='other'] { background-position: 91.667% 100%; }
 .row-cover-image[hidden],
-.row-cover-image:not([hidden]) + .row-cover--default { display: none; }
+.row-cover-image:not([hidden]) + .row-cover--default,
+.row-cover-image[hidden] ~ .row-cover-credit { display: none; }
+.row-cover-credit {
+    position: absolute;
+    z-index: 2;
+    inset-inline-end: 3px;
+    inset-block-end: 3px;
+    padding: 1px 4px;
+    border-radius: 3px;
+    background: #000b;
+    color: #fff;
+    font-size: 10px;
+    line-height: 1.4;
+    text-decoration: none;
+}
+.row-cover-credit:hover, .row-cover-credit:focus-visible { text-decoration: underline; }
 
 .row-description {
     display: -webkit-box;
@@ -179,7 +202,8 @@ const date = computed(() => (props.timestamp ?? props.post.createTime)?.slice(0,
         padding: 12px;
     }
     .article-summary { grid-area: 1 / 1; margin: 0; }
-    .row-cover { grid-area: 1 / 2; width: clamp(64px, 20cqi, 96px); border-radius: 6px; }
+    .row-media { grid-area: 1 / 2; width: clamp(64px, 20cqi, 96px); }
+    .row-cover { border-radius: 6px; }
     .row-stats { grid-area: 2 / 1; flex-wrap: wrap; gap: 4px 10px; }
     .row-actions { grid-area: 2 / 2; justify-self: end; }
 }

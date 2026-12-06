@@ -613,6 +613,7 @@ export async function getContentArticlesPage(params?: ContentPageParams): Promis
   searchParams.set("pageNo", String(pageNo));
   searchParams.set("pageSize", String(pageSize));
   if (params?.status != null) searchParams.set("status", String(params.status));
+  if (params?.moderated != null) searchParams.set("moderated", String(params.moderated));
   if (params?.category != null) searchParams.set("category", String(params.category));
   if (params?.contentType != null) searchParams.set("contentType", String(params.contentType));
   if (params?.userId != null) searchParams.set("userId", String(params.userId));
@@ -627,40 +628,24 @@ export async function getContentArticlesPage(params?: ContentPageParams): Promis
   return mapPageResult(result, pageNo, pageSize);
 }
 
-export async function publishArticle(articleId: number) {
-  return requestBrowser<void>(`/article/admin/${articleId}/publish`, { method: "PUT" }, { redirectOnUnauthorized: true });
-}
-
-export async function unpublishArticle(articleId: number) {
-  return requestBrowser<void>(`/article/admin/${articleId}/unpublish`, { method: "PUT" }, { redirectOnUnauthorized: true });
-}
-
-export async function deleteArticle(articleId: number) {
-  return requestBrowser<void>(`/article/admin/${articleId}`, { method: "DELETE" }, { redirectOnUnauthorized: true });
-}
-
-export async function restoreArticle(articleId: number) {
-  return requestBrowser<void>(`/article/admin/${articleId}/restore`, { method: "PUT" }, { redirectOnUnauthorized: true });
-}
-
-export async function batchPublish(articleIds: number[]) {
-  return requestBrowser<void>("/article/admin/batch/publish", {
+export async function unpublishArticle(articleId: number, reason: string) {
+  return requestBrowser<void>(`/article/admin/${articleId}/unpublish`, {
     method: "PUT",
-    body: JSON.stringify(articleIds),
+    body: JSON.stringify({ reason }),
   }, { redirectOnUnauthorized: true });
 }
 
-export async function batchUnpublish(articleIds: number[]) {
+export async function restoreArticle(articleId: number, moderationId: number) {
+  return requestBrowser<void>(`/article/admin/${articleId}/restore`, {
+    method: "PUT",
+    body: JSON.stringify({ moderationId }),
+  }, { redirectOnUnauthorized: true });
+}
+
+export async function batchUnpublish(articleIds: number[], reason: string) {
   return requestBrowser<void>("/article/admin/batch/unpublish", {
     method: "PUT",
-    body: JSON.stringify(articleIds),
-  }, { redirectOnUnauthorized: true });
-}
-
-export async function batchDeleteArticles(articleIds: number[]) {
-  return requestBrowser<void>("/article/admin/batch", {
-    method: "DELETE",
-    body: JSON.stringify(articleIds),
+    body: JSON.stringify({ articleIds, reason }),
   }, { redirectOnUnauthorized: true });
 }
 

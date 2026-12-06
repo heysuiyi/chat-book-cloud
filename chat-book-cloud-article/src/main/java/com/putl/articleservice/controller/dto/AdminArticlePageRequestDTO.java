@@ -20,6 +20,8 @@ public class AdminArticlePageRequestDTO {
     @Schema(description = "文章状态筛选：0-草稿 1-待审核 2-已发布 -1-已删除，null表示不限")
     private Integer status;
 
+    private Boolean moderated;
+
     @Schema(description = "分类ID筛选")
     private Integer category;
 

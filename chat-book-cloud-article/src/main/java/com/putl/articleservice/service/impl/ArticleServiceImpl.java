@@ -12,11 +12,9 @@ import com.putl.articleservice.enums.ArticleReviewAction;
 import com.putl.articleservice.enums.ArticleStatus;
 import com.putl.articleservice.exception.ArticleNotFoundException;
 import com.putl.articleservice.exception.BusinessException;
-import com.putl.articleservice.mapper.AdminOperationLogMapper;
 import com.putl.articleservice.mapper.ArticleInfoMapper;
 import com.putl.articleservice.mapper.ArticleMapper;
 import com.putl.articleservice.mapper.ArticleReviewLogMapper;
-import com.putl.articleservice.mapper.entity.AdminOperationLogDO;
 import com.putl.articleservice.mapper.entity.ArticleDO;
 import com.putl.articleservice.mapper.entity.ArticleInfoDO;
 import com.putl.articleservice.mapper.entity.ArticleReviewLogDO;
@@ -34,7 +32,6 @@ import com.putl.userservice.api.dto.UserResult;
 import fun.amireux.chat.book.framework.common.context.UserContext;
 import fun.amireux.chat.book.framework.common.pojo.CommonResult;
 import fun.amireux.chat.book.framework.common.utils.BeanUtil;
-import fun.amireux.chat.book.framework.common.utils.JsonUtil;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.cache.annotation.CacheEvict;
@@ -64,7 +61,6 @@ public class ArticleServiceImpl extends BaseAbstractArticle implements ArticleSe
     private final ArticleMapper articleMapper;
     private final ArticleInfoMapper articleInfoMapper;
     private final ArticleReviewLogMapper articleReviewLogMapper;
-    private final AdminOperationLogMapper adminOperationLogMapper;
     private final InteractionClient interactionClient;
     private final UserClient userClient;
     private final ArticleTagService articleTagService;
@@ -86,6 +82,9 @@ public class ArticleServiceImpl extends BaseAbstractArticle implements ArticleSe
         if (article.getStatus() != expected && !(command.action() == WorkspaceArticleCommand.Action.PUBLISH
                 && article.getStatus() == ArticleStatus.UNPUBLISHED)) {
             throw new IllegalArgumentException("文章状态已变化，请重新发起操作");
+        }
+        if (command.action() == WorkspaceArticleCommand.Action.PUBLISH) {
+            requireNoActiveModeration(article);
         }
         var target = switch (command.action()) {
             case PUBLISH -> validateStoredPublication(article);
@@ -129,6 +128,7 @@ public class ArticleServiceImpl extends BaseAbstractArticle implements ArticleSe
             throw new BusinessException(409, "文章状态已变化，请刷新后重试");
         }
         validateOwnership(article);
+        requireNoActiveModeration(article);
         var target = validateStoredPublication(article);
         articleMapper.updateById(ArticleDO.builder().id(articleId).status(target).updateTime(LocalDateTime.now()).build());
     }
@@ -222,6 +222,7 @@ public class ArticleServiceImpl extends BaseAbstractArticle implements ArticleSe
         Page<ArticleDO> page = new Page<>(pageNum, pageSize);
         Page<ArticleDO> articleDOPage = articleMapper.selectPage(page, Wrappers.<ArticleDO>lambdaQuery()
                 .eq(ArticleDO::getStatus, ArticleStatus.PUBLISHED)
+                .isNull(ArticleDO::getModerationId)
                 .orderByDesc(ArticleDO::getCreateTime, ArticleDO::getId));
         List<ArticleVO> articleVOS = BeanUtil.toBean(articleDOPage.getRecords(), ArticleVO.class);
         Map<Integer, List<String>> authorTagMap = authorTagService.getArticleAuthorTagMap(
@@ -367,6 +368,7 @@ public class ArticleServiceImpl extends BaseAbstractArticle implements ArticleSe
             throw new ArticleNotFoundException(command.getId());
         }
         validateOwnership(existing);
+        requireNoActiveModeration(existing);
         validateOptimisticLock(existing, command);
         Integer workspaceDraftId = existing.getWorkspaceDraftId();
         if (existing.getWorkspaceDraftId() != null) {
@@ -378,12 +380,14 @@ public class ArticleServiceImpl extends BaseAbstractArticle implements ArticleSe
                     || (locked.getStatus() != ArticleStatus.DRAFT && locked.getStatus() != ArticleStatus.UNPUBLISHED)) {
                 throw new BusinessException(409, "文章状态已变化，请先下架或等待审核完成");
             }
+            requireNoActiveModeration(locked);
         } else {
             var locked = articleMapper.selectOne(Wrappers.<ArticleDO>lambdaQuery()
                     .eq(ArticleDO::getId, existing.getId()).last("FOR UPDATE"));
             if (locked == null || locked.getStatus() == ArticleStatus.DELETED || locked.getWorkspaceDraftId() != null) {
                 throw new BusinessException(409, "文章已更新，请刷新后重试");
             }
+            requireNoActiveModeration(locked);
             validateOptimisticLock(locked, command);
             var previous = articleInfoMapper.selectOne(Wrappers.<ArticleInfoDO>lambdaQuery()
                     .eq(ArticleInfoDO::getArticleId, locked.getId()).last("FOR UPDATE"));
@@ -563,7 +567,13 @@ public class ArticleServiceImpl extends BaseAbstractArticle implements ArticleSe
     }
 
     private boolean canAccess(ArticleDO articleDO) {
-        return articleDO.getStatus() == ArticleStatus.PUBLISHED || isOwner(articleDO);
+        return articleDO.isPubliclyVisible() || isOwner(articleDO);
+    }
+
+    private static void requireNoActiveModeration(ArticleDO article) {
+        if (article.getModerationId() != null) {
+            throw new BusinessException(409, "文章处于治理下架状态，请查看处置通知");
+        }
     }
 
     private boolean isOwner(ArticleDO articleDO) {
@@ -646,100 +656,6 @@ public class ArticleServiceImpl extends BaseAbstractArticle implements ArticleSe
             throw new BusinessException(400, "驳回时必须填写原因");
         }
         return normalized;
-    }
-
-    // ==================== 后台内容治理动作 ====================
-
-    @Override
-    @Transactional
-    public void publishArticle(Integer articleId) {
-        ArticleDO article = articleMapper.selectById(articleId);
-        if (article == null) {
-            throw new ArticleNotFoundException(articleId);
-        }
-        article.setStatus(ArticleStatus.PUBLISHED);
-        article.setUpdateTime(LocalDateTime.now());
-        articleMapper.updateById(article);
-        insertOpLog("ARTICLE_PUBLISH", "ARTICLE", articleId, null);
-    }
-
-    @Override
-    @Transactional
-    public void unpublishArticle(Integer articleId) {
-        ArticleDO article = articleMapper.selectById(articleId);
-        if (article == null) {
-            throw new ArticleNotFoundException(articleId);
-        }
-        article.setStatus(ArticleStatus.DRAFT);
-        article.setUpdateTime(LocalDateTime.now());
-        articleMapper.updateById(article);
-        insertOpLog("ARTICLE_UNPUBLISH", "ARTICLE", articleId, null);
-    }
-
-    @Override
-    @Transactional
-    public void adminDeleteArticle(Integer articleId) {
-        ArticleDO article = articleMapper.selectById(articleId);
-        if (article == null) {
-            throw new ArticleNotFoundException(articleId);
-        }
-        article.setStatus(ArticleStatus.DELETED);
-        article.setUpdateTime(LocalDateTime.now());
-        articleMapper.updateById(article);
-        insertOpLog("ARTICLE_DELETE", "ARTICLE", articleId, null);
-    }
-
-    @Override
-    @Transactional
-    public void restoreArticle(Integer articleId) {
-        ArticleDO article = articleMapper.selectById(articleId);
-        if (article == null) {
-            throw new ArticleNotFoundException(articleId);
-        }
-        article.setStatus(ArticleStatus.DRAFT);
-        article.setUpdateTime(LocalDateTime.now());
-        articleMapper.updateById(article);
-        insertOpLog("ARTICLE_RESTORE", "ARTICLE", articleId, null);
-    }
-
-    @Override
-    public void batchPublish(List<Integer> articleIds) {
-        articleIds.forEach(this::publishArticle);
-    }
-
-    @Override
-    public void batchUnpublish(List<Integer> articleIds) {
-        articleIds.forEach(this::unpublishArticle);
-    }
-
-    @Override
-    public void batchDelete(List<Integer> articleIds) {
-        articleIds.forEach(this::adminDeleteArticle);
-    }
-
-    private void insertOpLog(String action, String targetType, Integer targetId, Map<String, Object> detail) {
-        Integer operatorId = null;
-        try {
-            operatorId = currentUserId();
-        } catch (Exception e) {
-            log.warn("insertOpLog: 无法获取操作人ID", e);
-        }
-        String operatorName = UserContext.getUsername();
-        AdminOperationLogDO logDO = AdminOperationLogDO.builder()
-                .operatorId(operatorId)
-                .operatorName(operatorName)
-                .action(action)
-                .targetType(targetType)
-                .targetId(targetId)
-                .detail(detail != null ? JsonUtil.toJsonString(detail) : null)
-                .ip(UserContext.getClientIp())
-                .createTime(LocalDateTime.now())
-                .build();
-        try {
-            adminOperationLogMapper.insert(logDO);
-        } catch (Exception e) {
-            log.error("记录管理员操作日志失败: action={}, targetId={}", action, targetId, e);
-        }
     }
 
     @Override

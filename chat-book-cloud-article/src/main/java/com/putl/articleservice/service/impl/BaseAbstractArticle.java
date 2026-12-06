@@ -67,6 +67,7 @@ public abstract class BaseAbstractArticle {
         for (int i = 0; i < articles.size(); i++) {
             ArticleStatus status = articleDOs.get(i).getStatus();
             articles.get(i).setStatus(status == null ? null : status.getStatus());
+            articles.get(i).setModerationId(articleDOs.get(i).getModerationId());
         }
         batchSetArticleVO(articles);
         return articles;

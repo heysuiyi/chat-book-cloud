@@ -7,6 +7,7 @@ import com.putl.articleservice.controller.dto.AdminArticlePageRequestDTO;
 import com.putl.articleservice.controller.dto.MultiFilterPageRequestDTO;
 import com.putl.articleservice.controller.vo.ArticleListVO;
 import com.putl.articleservice.enums.ArticleStatus;
+import com.putl.articleservice.service.ArticleModerationService;
 import com.putl.articleservice.exception.BusinessException;
 import com.putl.articleservice.mapper.entity.ArticleDO;
 import com.putl.articleservice.service.ArticlePageService;
@@ -52,6 +53,9 @@ import java.util.stream.Collectors;
 @Service
 public class ArticlePagePageServiceImpl extends BaseAbstractArticle implements ArticlePageService {
 
+    @Resource
+    private ArticleModerationService moderation;
+
     private static final DateTimeFormatter HOT_DAY_FORMATTER = DateTimeFormatter.BASIC_ISO_DATE;
     private static final int HOT_RANK_SCAN_MULTIPLIER = 3;
 
@@ -81,7 +85,10 @@ public class ArticlePagePageServiceImpl extends BaseAbstractArticle implements A
      */
     @Override
     public PageResult<ArticleListVO> getNewPage(Integer pageNo, Integer pageSize) {
-        return toBean(pageNo, pageSize, Wrappers.<ArticleDO>lambdaQuery().eq(ArticleDO::getStatus, ArticleStatus.PUBLISHED).orderByDesc(ArticleDO::getCreateTime, ArticleDO::getId));
+        return toBean(pageNo, pageSize, Wrappers.<ArticleDO>lambdaQuery()
+                .eq(ArticleDO::getStatus, ArticleStatus.PUBLISHED)
+                .isNull(ArticleDO::getModerationId)
+                .orderByDesc(ArticleDO::getCreateTime, ArticleDO::getId));
     }
 
     /**
@@ -260,6 +267,9 @@ public class ArticlePagePageServiceImpl extends BaseAbstractArticle implements A
                         evictInvalidRankedMember(rankKey, articleMember, article);
                         continue;
                     }
+                    if (!article.isPubliclyVisible()) {
+                        continue;
+                    }
                     if (!currentKeySeen.add(articleId)) {
                         evictDuplicateRankedMember(rankKey, articleMember);
                         continue;
@@ -349,6 +359,7 @@ public class ArticlePagePageServiceImpl extends BaseAbstractArticle implements A
         LocalDateTime thirtyDaysAgo = LocalDateTime.now().minusDays(30);
         return toBean(request.pageNo(), request.pageSize(), Wrappers.<ArticleDO>lambdaQuery()
                 .eq(ArticleDO::getStatus, ArticleStatus.PUBLISHED)
+                .isNull(ArticleDO::getModerationId)
                 .ge(ArticleDO::getCreateTime, thirtyDaysAgo)
                 .orderByDesc(ArticleDO::getCreateTime, ArticleDO::getId));
     }
@@ -356,6 +367,7 @@ public class ArticlePagePageServiceImpl extends BaseAbstractArticle implements A
     private PageResult<ArticleListVO> getTodayHotPageFallback(HotFallbackRequest request) {
         return toBean(request.pageNo(), request.pageSize(), Wrappers.<ArticleDO>lambdaQuery()
                 .eq(ArticleDO::getStatus, ArticleStatus.PUBLISHED)
+                .isNull(ArticleDO::getModerationId)
                 .orderByDesc(ArticleDO::getCreateTime, ArticleDO::getId));
     }
 
@@ -378,6 +390,7 @@ public class ArticlePagePageServiceImpl extends BaseAbstractArticle implements A
         return toBean(pageNo, pageSize, Wrappers.<ArticleDO>lambdaQuery()
                 .eq(ArticleDO::getCategory, category)
                 .eq(ArticleDO::getStatus, ArticleStatus.PUBLISHED)
+                .isNull(ArticleDO::getModerationId)
                 .orderByDesc(ArticleDO::getCreateTime, ArticleDO::getId));
     }
 
@@ -393,6 +406,7 @@ public class ArticlePagePageServiceImpl extends BaseAbstractArticle implements A
     public PageResult<ArticleListVO> getLikePage(Integer pageNo, Integer pageSize, String like) {
         return toBean(pageNo, pageSize, Wrappers.<ArticleDO>lambdaQuery()
                 .eq(ArticleDO::getStatus, ArticleStatus.PUBLISHED)
+                .isNull(ArticleDO::getModerationId)
                 .and(wrapper -> wrapper.like(ArticleDO::getTitle, like).or().like(ArticleDO::getAbstractText, like))
                 .orderByDesc(ArticleDO::getCreateTime, ArticleDO::getId));
     }
@@ -417,6 +431,7 @@ public class ArticlePagePageServiceImpl extends BaseAbstractArticle implements A
         // 降级策略：返回所有审核通过的文章
         return toBean(pageNo, pageSize, Wrappers.<ArticleDO>lambdaQuery()
                         .eq(ArticleDO::getStatus, ArticleStatus.PUBLISHED)
+                        .isNull(ArticleDO::getModerationId)
 //                .ge(ArticleDO::getCreateTime, weekStart)
 //                .le(ArticleDO::getCreateTime, weekEnd)
                         .orderByDesc(ArticleDO::getCreateTime, ArticleDO::getId)
@@ -444,6 +459,7 @@ public class ArticlePagePageServiceImpl extends BaseAbstractArticle implements A
         LocalDateTime sevenDaysAgo = LocalDateTime.now().minusDays(7);
         return toBean(pageNo, pageSize, Wrappers.<ArticleDO>lambdaQuery()
                 .eq(ArticleDO::getStatus, ArticleStatus.PUBLISHED)
+                .isNull(ArticleDO::getModerationId)
                 .ge(ArticleDO::getCreateTime, sevenDaysAgo)
                 .orderByDesc(ArticleDO::getCreateTime, ArticleDO::getId)
         );
@@ -483,6 +499,7 @@ public class ArticlePagePageServiceImpl extends BaseAbstractArticle implements A
         }
         return toBean(pageNo, pageSize, Wrappers.<ArticleDO>lambdaQuery()
                 .eq(ArticleDO::getStatus, ArticleStatus.PUBLISHED)
+                .isNull(ArticleDO::getModerationId)
                 .in(ArticleDO::getId, articleIdList)
                 .orderByDesc(ArticleDO::getCreateTime, ArticleDO::getId));
     }
@@ -500,16 +517,19 @@ public class ArticlePagePageServiceImpl extends BaseAbstractArticle implements A
         return toBean(pageNo, pageSize, Wrappers.<ArticleDO>lambdaQuery()
                 .eq(ArticleDO::getUserId, userId)
                 .eq(ArticleDO::getStatus, ArticleStatus.PUBLISHED)
+                .isNull(ArticleDO::getModerationId)
                 .orderByDesc(ArticleDO::getCreateTime, ArticleDO::getId)
         );
     }
 
     @Override
     public PageResult<ArticleListVO> getManagedArticlePage(Integer pageNo, Integer pageSize, Integer userId) {
-        return toBean(pageNo, pageSize, Wrappers.<ArticleDO>lambdaQuery()
+        var page = toBean(pageNo, pageSize, Wrappers.<ArticleDO>lambdaQuery()
                 .eq(ArticleDO::getUserId, userId)
                 .in(ArticleDO::getStatus, ArticleStatus.PUBLISHED, ArticleStatus.UNPUBLISHED, ArticleStatus.PENDING_REVIEW)
                 .orderByDesc(ArticleDO::getUpdateTime, ArticleDO::getId));
+        moderation.addReasons(page.getList());
+        return page;
     }
 
     /**
@@ -561,6 +581,8 @@ public class ArticlePagePageServiceImpl extends BaseAbstractArticle implements A
         } else {
             wrapper.ne(ArticleDO::getStatus, ArticleStatus.DELETED);
         }
+        wrapper.isNotNull(Boolean.TRUE.equals(request.getModerated()), ArticleDO::getModerationId);
+        wrapper.isNull(Boolean.FALSE.equals(request.getModerated()), ArticleDO::getModerationId);
         wrapper.eq(request.getCategory() != null, ArticleDO::getCategory, request.getCategory());
         wrapper.eq(request.getContentType() != null, ArticleDO::getContentType, request.getContentType());
         wrapper.eq(request.getUserId() != null, ArticleDO::getUserId, request.getUserId());
@@ -573,7 +595,9 @@ public class ArticlePagePageServiceImpl extends BaseAbstractArticle implements A
         } else {
             wrapper.orderByDesc(ArticleDO::getCreateTime, ArticleDO::getId);
         }
-        return toBean(request.getPageNo(), request.getPageSize(), wrapper);
+        var page = toBean(request.getPageNo(), request.getPageSize(), wrapper);
+        moderation.addReasons(page.getList());
+        return page;
     }
 
     private ArticleStatus resolveArticleStatus(Integer code) {
@@ -598,7 +622,8 @@ public class ArticlePagePageServiceImpl extends BaseAbstractArticle implements A
         }
         List<ArticleDO> articleDOS = articleMapper.selectList(Wrappers.<ArticleDO>lambdaQuery()
                 .in(ArticleDO::getId, ids)
-                .eq(ArticleDO::getStatus, ArticleStatus.PUBLISHED));
+                .eq(ArticleDO::getStatus, ArticleStatus.PUBLISHED)
+                .isNull(ArticleDO::getModerationId));
         return toBean(articleDOS);
     }
 
@@ -607,6 +632,7 @@ public class ArticlePagePageServiceImpl extends BaseAbstractArticle implements A
         return toBean(pageNo, pageSize, Wrappers.<ArticleDO>lambdaQuery()
                 .eq(ArticleDO::getContentType, contentType)
                 .eq(ArticleDO::getStatus, ArticleStatus.PUBLISHED)
+                .isNull(ArticleDO::getModerationId)
                 .orderByDesc(ArticleDO::getCreateTime, ArticleDO::getId));
     }
 
@@ -640,7 +666,7 @@ public class ArticlePagePageServiceImpl extends BaseAbstractArticle implements A
             return PageResult.empty();
         }
         ArticleDO currentArticle = articleMapper.selectById(articleId);
-        if (currentArticle == null || currentArticle.getStatus() != ArticleStatus.PUBLISHED) {
+        if (currentArticle == null || !currentArticle.isPubliclyVisible()) {
             return PageResult.empty();
         }
 
@@ -651,6 +677,7 @@ public class ArticlePagePageServiceImpl extends BaseAbstractArticle implements A
         if (authorTags.isEmpty() && systemTags.isEmpty()) {
             return toBean(currentPage, size, Wrappers.<ArticleDO>lambdaQuery()
                     .eq(ArticleDO::getStatus, ArticleStatus.PUBLISHED)
+                    .isNull(ArticleDO::getModerationId)
                     .ne(ArticleDO::getId, articleId)
                     .eq(currentArticle.getContentType() != null, ArticleDO::getContentType, currentArticle.getContentType())
                     .eq(currentArticle.getCategory() != null, ArticleDO::getCategory, currentArticle.getCategory())

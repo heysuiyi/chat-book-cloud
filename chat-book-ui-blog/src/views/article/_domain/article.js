@@ -196,6 +196,10 @@ export function getCreatorDashboard() {
     return request.get('/article/creator/dashboard');
 }
 
+export function getArticleModerationNotices() {
+    return request.get('/article/moderation-notices');
+}
+
 /**
  * 获取用户草稿箱文章列?
  * @param {number} pageNo

@@ -39,6 +39,7 @@ export const articleStatusMap: Record<number, string> = {
   0: "草稿",
   1: "待审核",
   2: "已发布",
+  3: "作者已撤回",
 };
 
 export const articleCategoryMap: Record<number, string> = {

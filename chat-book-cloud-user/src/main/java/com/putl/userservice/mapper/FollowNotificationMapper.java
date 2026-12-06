@@ -20,7 +20,9 @@ public interface FollowNotificationMapper {
     @Select("""
             SELECT n.id, n.sender_id AS senderId, p.username AS senderName,
                    CASE WHEN n.mutual = 1 THEN 'MUTUAL_FOLLOW' ELSE 'FOLLOW' END AS actionType,
-                   n.create_time AS createTime
+                   n.create_time AS createTime,
+                   EXISTS(SELECT 1 FROM user_follow f WHERE f.user_id = n.receiver_id
+                          AND f.follow_id = n.sender_id AND f.deleted = 0 AND f.status IN (0, 1)) AS following
             FROM user_follow_notification n
             LEFT JOIN user_info p ON p.user_id = n.sender_id
             WHERE n.receiver_id = #{receiverId}

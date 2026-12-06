@@ -3,8 +3,10 @@ package com.putl.articleservice.controller;
 import com.putl.articleservice.controller.dto.PageRequestDTO;
 import com.putl.articleservice.controller.vo.ArticleCommandResult;
 import com.putl.articleservice.controller.vo.ArticleListVO;
+import com.putl.articleservice.controller.vo.ArticleModerationNotice;
 import com.putl.articleservice.controller.vo.ArticleVO;
 import com.putl.articleservice.service.ArticleListCacheService;
+import com.putl.articleservice.service.ArticleModerationService;
 import com.putl.articleservice.service.ArticleService;
 import com.putl.articleservice.utils.PageResult;
 import fun.amireux.chat.book.framework.common.pojo.CommonResult;
@@ -21,6 +23,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.List;
+
 @Tag(name = "文章服务")
 @RestController
 @RequestMapping("/article")
@@ -29,6 +33,12 @@ public class ArticleController {
 
     private final ArticleService articleService;
     private final ArticleListCacheService articleListCacheService;
+    private final ArticleModerationService moderation;
+
+    @GetMapping("/moderation-notices")
+    public CommonResult<List<ArticleModerationNotice>> getModerationNotices() {
+        return CommonResult.success(moderation.getAuthorNotices());
+    }
 
     @Operation(summary = "保存草稿")
     @PostMapping("/saveDraft")

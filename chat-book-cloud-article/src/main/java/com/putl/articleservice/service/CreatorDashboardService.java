@@ -60,6 +60,7 @@ public class CreatorDashboardService {
                             .select(ArticleDO::getId, ArticleDO::getTitle, ArticleDO::getCreateTime)
                             .eq(ArticleDO::getUserId, userId)
                             .eq(ArticleDO::getStatus, ArticleStatus.PUBLISHED)
+                            .isNull(ArticleDO::getModerationId)
                             .gt(ArticleDO::getId, lastId)
                             .orderByAsc(ArticleDO::getId)).getRecords();
             if (articles.isEmpty()) {

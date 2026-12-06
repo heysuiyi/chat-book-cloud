@@ -5,8 +5,8 @@
         <RouterLink
           v-for="option in statusOptions"
           :key="option.label"
-          :to="{ path: '/articles/content', query: { ...route.query, page: undefined, status: option.status } }"
-          :aria-current="(route.query.status ?? undefined) === option.status ? 'true' : undefined"
+          :to="{ path: '/articles/content', query: { ...route.query, page: undefined, status: option.status, moderated: option.moderated } }"
+          :aria-current="(route.query.status ?? undefined) === option.status && (route.query.moderated ?? undefined) === option.moderated ? 'true' : undefined"
         >{{ option.label }}</RouterLink>
       </nav>
       <form class="toolbar-grid article-filters" role="search" aria-label="筛选文章" @submit.prevent="applyFilters">
@@ -49,11 +49,11 @@
             <input
               :checked="allSelected"
               :indeterminate.prop="selectedIds.length > 0 && !allSelected"
-              :disabled="submitting || !articlePage.list.length"
+              :disabled="submitting || !eligibleArticles.length"
               type="checkbox"
               @change="toggleAllSelection"
             />
-            <span>当前页全选</span>
+            <span>选择本页可下架文章</span>
           </label>
           <div v-if="selectedIds.length" class="inline-actions article-batch-actions">
             <span class="pill pill-neutral">已选 {{ selectedIds.length }} 篇</span>
@@ -66,28 +66,12 @@
               清空选择
             </button>
             <button
-              class="panel-action-button primary"
-              :disabled="submitting || selectedIds.length === 0"
-              type="button"
-              @click="handleBatchPublish"
-            >
-              批量发布
-            </button>
-            <button
               class="panel-action-button"
               :disabled="submitting || selectedIds.length === 0"
               type="button"
               @click="handleBatchUnpublish"
             >
               批量下架
-            </button>
-            <button
-              class="panel-action-button danger"
-              :disabled="submitting || selectedIds.length === 0"
-              type="button"
-              @click="handleBatchDelete"
-            >
-              批量删除
             </button>
           </div>
         </div>
@@ -131,7 +115,7 @@
                   <input
                     :checked="selectedIds.includes(article.id)"
                     :aria-label="`选择《${article.title}》`"
-                    :disabled="submitting"
+                    :disabled="submitting || !canSuspend(article)"
                     type="checkbox"
                     @change="toggleSelection(article.id)"
                   />
@@ -158,7 +142,9 @@
                   <span
                     :class="[
                       'pill',
-                      article.status === 2
+                      article.moderationId != null
+                        ? 'pill-danger'
+                        : article.status === 2
                         ? 'pill-safe'
                         : article.status === 1
                           ? 'pill-warn'
@@ -167,8 +153,16 @@
                             : 'pill-danger',
                     ]"
                   >
-                    {{ articleStatusMap[article.status] ?? "未知" }}
+                    {{ article.moderationId != null && article.status !== -1 ? "治理下架" : (articleStatusMap[article.status] ?? "未知") }}
                   </span>
+                  <div v-if="article.moderationId != null" class="title-cell">
+                    <span v-if="article.status === 3">作者也已撤回</span>
+                    <span v-if="article.moderatedAt">{{ article.moderatedAt }}</span>
+                    <details v-if="article.moderationReason">
+                      <summary>查看原因</summary>
+                      <p class="whitespace-pre-wrap [overflow-wrap:anywhere]">{{ article.moderationReason }}</p>
+                    </details>
+                  </div>
                 </td>
                 <td>
                   <dl class="article-engagement">
@@ -180,41 +174,26 @@
                 <td class="mono article-date">{{ article.createTime }}</td>
                 <td>
                   <div class="inline-actions">
+                    <RouterLink v-if="article.status === 1" class="table-action-button" to="/articles/review">
+                      前往审核
+                    </RouterLink>
                     <button
-                      v-if="article.status !== 2"
-                      class="table-action-button primary"
-                      :disabled="submitting"
-                      type="button"
-                      @click="handlePublish(article)"
-                    >
-                      发布
-                    </button>
-                    <button
-                      v-if="article.status === 2"
+                      v-if="canSuspend(article)"
                       class="table-action-button"
                       :disabled="submitting"
                       type="button"
                       @click="handleUnpublish(article)"
                     >
-                      下架
+                      治理下架
                     </button>
                     <button
-                      v-if="article.status === -1"
+                      v-if="article.moderationId != null && (article.status === 2 || article.status === 3)"
                       class="table-action-button"
                       :disabled="submitting"
                       type="button"
                       @click="handleRestore(article)"
                     >
-                      恢复
-                    </button>
-                    <button
-                      v-if="article.status !== -1"
-                      class="table-action-button danger"
-                      :disabled="submitting"
-                      type="button"
-                      @click="handleDelete(article)"
-                    >
-                      删除
+                      解除下架
                     </button>
                   </div>
                 </td>
@@ -251,17 +230,13 @@ import { RouterLink, useRoute, useRouter } from "vue-router";
 import AdminTableRegion from "@/components/shared/AdminTableRegion.vue";
 import PaginationControls from "@/components/shared/PaginationControls.vue";
 import WorkspaceFilters from "@/components/shared/WorkspaceFilters.vue";
-import { confirmAction } from "@/composables/useConfirmDialog";
+import { confirmAction, confirmWithReason } from "@/composables/useConfirmDialog";
 import RequestStatePanel from "@/components/shared/RequestStatePanel.vue";
 import { articleCategoryMap, articleStatusMap, contentTypeMap } from "@/data/admin-config";
 import {
-  batchDeleteArticles,
-  batchPublish,
   batchUnpublish,
   BrowserApiError,
-  deleteArticle,
   getContentArticlesPage,
-  publishArticle,
   restoreArticle,
   unpublishArticle,
 } from "@/services/admin-api";
@@ -276,9 +251,11 @@ const submitting = ref(false);
 const message = ref("");
 const errorMessage = ref("");
 
-const statusOptions = [
+const statusOptions: { label: string; status?: string; moderated?: string }[] = [
   { label: "全部", status: undefined },
-  { label: "已发布", status: "2" },
+  { label: "公开中", status: "2", moderated: "false" },
+  { label: "治理下架", moderated: "true" },
+  { label: "作者已撤回", status: "3", moderated: "false" },
   { label: "待审核", status: "1" },
   { label: "草稿", status: "0" },
   { label: "已删除", status: "-1" },
@@ -292,6 +269,7 @@ function filtersFromRoute(): ContentPageParams {
   return {
     keyword: typeof route.query.keyword === "string" ? route.query.keyword : "",
     status: queryNumber(route.query.status),
+    moderated: route.query.moderated === "true" ? true : route.query.moderated === "false" ? false : undefined,
     category: queryNumber(route.query.category),
     contentType: queryNumber(route.query.contentType),
   };
@@ -306,16 +284,19 @@ function parsePositiveInt(value: unknown, fallback: number) {
 
 const page = computed(() => parsePositiveInt(route.query.page, 1));
 
-const allSelected = computed(
-  () =>
-    !!articlePage.value?.list.length &&
-    articlePage.value.list.every((a) => selectedIds.value.includes(a.id))
-);
+function canSuspend(article: ContentArticle) {
+  return article.status === 2 && article.moderationId == null;
+}
+
+const eligibleArticles = computed(() => articlePage.value?.list.filter(canSuspend) ?? []);
+const allSelected = computed(() => eligibleArticles.value.length > 0
+  && eligibleArticles.value.every((article) => selectedIds.value.includes(article.id)));
 
 function buildQuery(nextPage: number) {
   const q: Record<string, string> = {};
   if (nextPage > 1) q.page = String(nextPage);
   if (filter.value.status != null) q.status = String(filter.value.status);
+  if (filter.value.moderated != null) q.moderated = String(filter.value.moderated);
   if (filter.value.category != null) q.category = String(filter.value.category);
   if (filter.value.contentType != null) q.contentType = String(filter.value.contentType);
   if (filter.value.keyword) q.keyword = filter.value.keyword;
@@ -372,14 +353,14 @@ function toggleSelection(id: number) {
 
 function toggleAllSelection() {
   if (!articlePage.value) return;
-  selectedIds.value = allSelected.value ? [] : articlePage.value.list.map((a) => a.id);
+  selectedIds.value = allSelected.value ? [] : eligibleArticles.value.map((article) => article.id);
 }
 
-async function runAction(fn: (id: number) => Promise<void>, id: number, label: string) {
+async function runAction(action: () => Promise<void>, label: string) {
   try {
     submitting.value = true;
     errorMessage.value = "";
-    await fn(id);
+    await action();
     message.value = `${label}操作成功。`;
     await loadContent();
   } catch (error) {
@@ -393,124 +374,48 @@ async function runAction(fn: (id: number) => Promise<void>, id: number, label: s
   }
 }
 
-async function runBatchAction(fn: (ids: number[]) => Promise<void>, ids: number[], label: string) {
-  try {
-    submitting.value = true;
-    errorMessage.value = "";
-    await fn(ids);
-    message.value = `批量${label}成功（${ids.length} 篇）。`;
-    await loadContent();
-  } catch (error) {
-    errorMessage.value =
-      error instanceof BrowserApiError ? error.message : `批量${label}失败，请稍后重试。`;
-  } finally {
-    submitting.value = false;
-    setTimeout(() => {
-      message.value = "";
-    }, 3000);
-  }
-}
-
-async function handlePublish(article: ContentArticle) {
-  const confirmed = await confirmAction({
-    title: `发布文章 ${article.title}`,
-    description: "发布后文章会进入线上可见状态，并参与前台分发与运营曝光。",
-    confirmText: "确认发布",
-    badge: "文章管理",
-  });
-
-  if (!confirmed) return;
-  await runAction(publishArticle, article.id, "发布");
-}
-
 async function handleUnpublish(article: ContentArticle) {
-  const confirmed = await confirmAction({
-    title: `下架文章 ${article.title}`,
-    description: "下架后文章将停止对外展示，但仍保留后台治理与恢复能力。",
-    confirmText: "确认下架",
-    badge: "文章管理",
+  const reason = await confirmWithReason({
+    title: `治理下架《${article.title}》`,
+    description: "文章将停止公开展示，下架原因会发送给作者。",
+    reasonLabel: "下架原因（必填，最多 500 字）",
+    confirmText: "确认下架并通知作者",
+    badge: "内容治理",
     tone: "warning",
   });
 
-  if (!confirmed) return;
-  await runAction(unpublishArticle, article.id, "下架");
-}
-
-async function handleDelete(article: ContentArticle) {
-  const confirmed = await confirmAction({
-    title: `删除文章 ${article.title}`,
-    description: "删除后文章将停止公开展示，并移入「已删除」。",
-    note: "可以在「已删除」中将文章恢复为草稿。",
-    confirmText: "确认删除",
-    badge: "文章管理",
-    tone: "danger",
-  });
-
-  if (!confirmed) return;
-  await runAction(deleteArticle, article.id, "删除");
+  if (reason === null) return;
+  await runAction(() => unpublishArticle(article.id, reason), "治理下架");
 }
 
 async function handleRestore(article: ContentArticle) {
+  const moderationId = article.moderationId;
+  if (moderationId == null) return;
   const confirmed = await confirmAction({
-    title: `恢复《${article.title}》`,
-    description: "恢复后文章回到草稿。",
-    confirmText: "确认恢复",
-    badge: "文章管理",
+    title: `解除《${article.title}》的治理下架`,
+    description: "仍处于发布状态的文章将恢复公开。作者已撤回的文章继续保持撤回。",
+    confirmText: "确认解除下架",
+    badge: "内容治理",
   });
 
   if (!confirmed) return;
-  await runAction(restoreArticle, article.id, "恢复");
-}
-
-async function handleBatchPublish() {
-  if (selectedIds.value.length === 0) {
-    errorMessage.value = "请先选择要批量发布的文章。";
-    return;
-  }
-  const confirmed = await confirmAction({
-    title: `批量发布 ${selectedIds.value.length} 篇文章`,
-    description: "这些文章会同时进入线上分发流程，请确认内容已经满足运营要求。",
-    confirmText: "确认批量发布",
-    badge: "文章管理",
-  });
-
-  if (!confirmed) return;
-  await runBatchAction(batchPublish, [...selectedIds.value], "发布");
+  await runAction(() => restoreArticle(article.id, moderationId), "解除下架");
 }
 
 async function handleBatchUnpublish() {
-  if (selectedIds.value.length === 0) {
-    errorMessage.value = "请先选择要批量下架的文章。";
-    return;
-  }
-  const confirmed = await confirmAction({
-    title: `批量下架 ${selectedIds.value.length} 篇文章`,
-    description: "下架后这些文章会同时停止对外展示。",
+  const ids = [...selectedIds.value];
+  if (!ids.length) return;
+  const reason = await confirmWithReason({
+    title: `批量治理下架 ${ids.length} 篇文章`,
+    description: "这些文章将停止公开展示，所有受影响的作者会收到同一条下架原因。",
+    reasonLabel: "下架原因（必填，最多 500 字）",
     confirmText: "确认批量下架",
     badge: "文章管理",
     tone: "warning",
   });
 
-  if (!confirmed) return;
-  await runBatchAction(batchUnpublish, [...selectedIds.value], "下架");
-}
-
-async function handleBatchDelete() {
-  if (selectedIds.value.length === 0) {
-    errorMessage.value = "请先选择要批量删除的文章。";
-    return;
-  }
-  const confirmed = await confirmAction({
-    title: `批量删除 ${selectedIds.value.length} 篇文章`,
-    description: "这些文章将停止公开展示，并移入「已删除」。",
-    note: "可以在「已删除」中将文章恢复为草稿。",
-    confirmText: "确认批量删除",
-    badge: "文章管理",
-    tone: "danger",
-  });
-
-  if (!confirmed) return;
-  await runBatchAction(batchDeleteArticles, [...selectedIds.value], "删除");
+  if (reason === null) return;
+  await runAction(() => batchUnpublish(ids, reason), "批量治理下架");
 }
 
 watch(

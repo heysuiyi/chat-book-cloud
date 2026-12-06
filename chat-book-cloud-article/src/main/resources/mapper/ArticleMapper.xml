@@ -5,7 +5,7 @@
     <select id="selectPublicFilterPage" resultType="com.putl.articleservice.mapper.entity.ArticleDO">
         SELECT a.*
         FROM article a
-        WHERE a.status = 2
+        WHERE a.status = 2 AND a.moderation_id IS NULL
         <if test="contentType != null">AND a.content_type = #{contentType}</if>
         <if test="category != null">AND a.category = #{category}</if>
         <if test="categories != null and !categories.isEmpty()">
@@ -61,7 +61,7 @@
             GROUP BY matches.article_id
         ) ranked
         JOIN article a ON a.id = ranked.article_id
-        WHERE a.status = 2
+        WHERE a.status = 2 AND a.moderation_id IS NULL
         ORDER BY (ranked.tag_score
                   + CASE WHEN a.content_type = #{source.contentType,jdbcType=INTEGER} THEN 1 ELSE 0 END
                   + CASE WHEN a.category = #{source.category,jdbcType=INTEGER} THEN 1 ELSE 0 END) DESC,
@@ -72,7 +72,7 @@
         SELECT COUNT(DISTINCT matches.article_id)
         FROM (<include refid="sharedTagMatches"/>) matches
         JOIN article a ON a.id = matches.article_id
-        WHERE a.status = 2 AND a.id != #{source.id}
+        WHERE a.status = 2 AND a.moderation_id IS NULL AND a.id != #{source.id}
     </select>
 
 </mapper>

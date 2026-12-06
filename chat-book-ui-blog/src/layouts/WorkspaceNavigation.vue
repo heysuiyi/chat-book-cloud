@@ -146,9 +146,9 @@ const sections = [
 const logoUrl = import.meta.env.BASE_URL + 'favicon.svg';
 const boardIcons = { software: Monitor, everyday: Box, thinking: Compass };
 const homeLinks = [
-    { route: 'Home', label: '全部文章', icon: Collection },
+    { route: 'Home', label: '文章', icon: Collection },
     { route: 'Drafts', label: '我的草稿', icon: DocumentCopy },
-    { route: 'Message', label: '通知', icon: Bell }
+    { route: 'Message', label: '我的消息', icon: Bell }
 ];
 const creationLinks = [
     { route: 'CreativeHome', label: '数据统计', icon: DataAnalysis },
