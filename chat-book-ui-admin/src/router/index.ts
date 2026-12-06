@@ -39,6 +39,7 @@ const router = createRouter({
       meta: { requiresAuth: true },
       children: [
         { path: "dashboard", component: DashboardView },
+        { path: "dashboard/model-channels", component: () => import("@/views/ModelChannelDataView.vue") },
         { path: "users", component: UsersView },
         { path: "users/audit", component: UserAuditView },
         { path: "articles/review", component: ArticleReviewView },

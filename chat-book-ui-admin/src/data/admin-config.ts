@@ -22,6 +22,7 @@ export const adminNavigation: NavGroup[] = [
     items: [
       { href: "/theme", label: "界面主题", description: "切换管理端外观" },
       { href: "/agent-models", label: "模型管理", description: "管理厂商、渠道、模型和任务默认项" },
+      { href: "/dashboard/model-channels", label: "模型渠道数据", description: "查看渠道配置分布和绑定明细" },
       { href: "/system", label: "系统接入", description: "查看服务接入情况" },
     ],
   },

@@ -17,6 +17,8 @@
 
 后台工作区用侧栏底色、内容底色、面板底色和间距交代层级。表头、交替行、悬停和选中状态由[工作区色阶](../chat-book-ui-admin/src/styles/workspace-surfaces.css)及[主题变量](../chat-book-ui-admin/src/theme/styles/tokens/component-aliases.css)维护。输入框边缘和键盘焦点轮廓用于提示可操作区域，强制配色模式保留表格行线。
 
+[评论巡查](../chat-book-ui-admin/src/views/InteractionsView.vue)将评论正文与作者、时间和来源放在一起，状态和处理动作相邻。[模型路由总览](../chat-book-ui-admin/src/views/model-directory/ModelRouteOverview.vue)每行对照一个对外模型、默认任务和上游渠道。窄屏按同一顺序堆叠，并显示各组标签。总览沿用模型目录的可用性判定。
+
 用户端的[基础组件](../chat-book-ui-blog/src/components/ui)提供按钮、输入、弹层等原语。管理端的[共享组件](../chat-book-ui-admin/src/components/shared)提供分页、确认框和请求状态。复用时统一语义和交互，保留页面自身的文案、业务状态和事件处理。只有单一页面引用的业务组件与页面放在一起。
 
 [用户端分页](../chat-book-ui-blog/src/components/ui/UiPagination.vue)和[后台分页](../chat-book-ui-admin/src/components/shared/PaginationControls.vue)都接收用于导航区域命名的 `label`，用「列表名称 + 分页」区分同页的分页区域。两端都用状态区域向屏幕阅读器播报页码与总条数，上一页和下一页在对应边界禁用。用户端支持直接选择页码，管理后台使用后端返回的页数与总量。
@@ -28,6 +30,8 @@
 用户端文章、收藏、通知、个人主页和创作列表通过 [UiRequestState](../chat-book-ui-blog/src/components/ui/UiRequestState.vue) 展示请求状态。页面传入文案，加载中使用 `state="loading"`，失败使用 `state="error"` 并处理 `retry`，成功但无结果使用默认状态。其他操作可通过 `actions` 插槽提供，比如找不到分类时返回全部文章。错误消息单独向屏幕阅读器播报，重试按钮关联该消息。
 
 后台内容、用户、审计日志和评论列表的首屏状态使用 [RequestStatePanel](../chat-book-ui-admin/src/components/shared/RequestStatePanel.vue)。加载和失败沿用上述 `state` 与 `retry` 约定，另外可传入 `description` 补充错误原因或筛选建议。已有可用列表时，页面继续保留列表并展示行内提示。
+
+后台工作台的「模型渠道」卡片进入[渠道数据页](../chat-book-ui-admin/src/views/ModelChannelDataView.vue)。概览与详情共用[渠道状态统计](../chat-book-ui-admin/src/views/model-directory/model-channel-stats.ts)，从模型目录读取配置和验证状态。就绪渠道至少有一个通过现有配置规则的启用模型绑定。按厂商筛选时，图表分母和明细一起更新。
 
 ## 验证与历史清理
 

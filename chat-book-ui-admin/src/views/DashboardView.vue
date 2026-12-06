@@ -86,12 +86,23 @@
         </ul>
       </section>
     </div>
+
+    <section class="panel" aria-labelledby="dashboard-model-channels">
+      <div class="dashboard-panel-heading">
+        <h2 id="dashboard-model-channels">模型渠道</h2>
+        <RouterLink class="inline-link" to="/dashboard/model-channels">查看渠道数据 <span aria-hidden="true">→</span></RouterLink>
+      </div>
+      <p v-if="errors.channels" class="form-message error" role="alert">暂时无法读取模型渠道。</p>
+      <p v-else-if="!channelRows" class="meta-line" role="status">正在读取模型渠道…</p>
+      <ModelChannelSummary v-else :rows="channelRows" />
+    </section>
   </section>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from "vue";
 import { RouterLink } from "vue-router";
+import ModelChannelSummary from "@/components/dashboard/ModelChannelSummary.vue";
 import SitePageViewsPanel from "@/components/dashboard/SitePageViewsPanel.vue";
 import { articleStatusMap, auditActionLabels } from "@/data/admin-config";
 import {
@@ -100,15 +111,19 @@ import {
   getInteractionReviewStats,
   getReviewArticlesPage,
   getUsersPage,
+  requestModelDirectory,
 } from "@/services/admin-api";
 import type { AdminOperationLog, InteractionReviewStats, PaginatedResult, ReviewArticle } from "@/types/admin";
+import { getChannelRows, type ChannelRow } from "./model-directory/model-channel-stats";
+import type { ModelDirectory } from "./model-directory/model-directory";
 
 const reviewPage = ref<PaginatedResult<ReviewArticle>>();
 const auditPage = ref<PaginatedResult<AdminOperationLog>>();
 const commentStats = ref<InteractionReviewStats>();
 const accountCount = ref<number>();
 const articleCounts = ref<{ published: number; draft: number; deleted: number }>();
-const errors = reactive({ articles: false, comments: false, accounts: false, queue: false, audit: false });
+const channelRows = ref<ChannelRow[]>();
+const errors = reactive({ articles: false, comments: false, accounts: false, queue: false, audit: false, channels: false });
 const loading = ref(false);
 const pageViewRefreshKey = ref(0);
 const updatedAt = ref("");
@@ -188,12 +203,13 @@ async function loadDashboard(refreshPageViews = true) {
   if (refreshPageViews) pageViewRefreshKey.value++;
   loading.value = true;
   updatedAt.value = "";
-  Object.assign(errors, { articles: false, comments: false, accounts: false, queue: false, audit: false });
+  Object.assign(errors, { articles: false, comments: false, accounts: false, queue: false, audit: false, channels: false });
   reviewPage.value = undefined;
   auditPage.value = undefined;
   commentStats.value = undefined;
   accountCount.value = undefined;
   articleCounts.value = undefined;
+  channelRows.value = undefined;
 
   try {
     await Promise.all([
@@ -202,9 +218,10 @@ async function loadDashboard(refreshPageViews = true) {
       loadSection("accounts", getUsersPage({ page: 1, size: 1 }), (result) => { accountCount.value = result.total; }),
       loadSection("queue", getReviewArticlesPage({ page: 1, size: 3 }), (result) => { reviewPage.value = result; }),
       loadSection("audit", getAdminOperationLogsPage({ page: 1, size: 3, targetType: "USER" }), (result) => { auditPage.value = result; }),
+      loadSection("channels", requestModelDirectory<ModelDirectory>(), (result) => { channelRows.value = getChannelRows(result); }),
     ]);
 
-    if (reviewPage.value || auditPage.value || commentStats.value || accountCount.value != null || articleCounts.value) {
+    if (reviewPage.value || auditPage.value || commentStats.value || accountCount.value != null || articleCounts.value || channelRows.value) {
       updatedAt.value = timeFormat.format(Date.now());
     }
   } finally {
