@@ -112,11 +112,36 @@ public class ToolApprovalService {
             throw error;
         }
         // 动作已返回。回执状态不明时，重新开放同一审批可能再次执行写操作。
+        return saveReceipt(key, runningJson, running, output);
+    }
+
+    JsonNode recoverRunningPreciseEdit(String userId, Integer sessionId, String id, Function<Approval, Object> lookup) {
+        String key = key(userId, id);
+        String saved = redis.opsForValue().get(key);
+        var approval = requireRecord(saved, sessionId);
+        if (!DraftTools.PRECISE_EDIT_DRAFT.equals(approval.tool())) {
+            throw new IllegalArgumentException("该工具不支持核对精确改稿回执");
+        }
+        if (approval.status() == Status.COMPLETED) return approval.result();
+        if (approval.status() != Status.RUNNING) {
+            throw new IllegalArgumentException("该工具请求的执行状态已变化，请重试");
+        }
+        // 查询只证明业务写入已提交，即使原执行实例仍活跃也不会再次修改稿件。
+        return saveReceipt(key, saved, approval, lookup.apply(approval));
+    }
+
+    private JsonNode saveReceipt(String key, String expected, Approval running, Object output) {
         try {
             JsonNode result = JsonUtil.getObjectMapper().valueToTree(output);
-            var finished = new Approval(approval.tool(), sessionId, approval.baseVersion(), approval.arguments(), Status.COMPLETED, result);
-            if (Long.valueOf(1).equals(redis.execute(DECIDE, List.of(key), runningJson, JsonUtil.toJsonString(finished)))) {
+            var finished = new Approval(running.tool(), running.sessionId(), running.baseVersion(),
+                    running.arguments(), Status.COMPLETED, result);
+            if (Long.valueOf(1).equals(redis.execute(DECIDE, List.of(key), expected, JsonUtil.toJsonString(finished)))) {
                 return result;
+            }
+            String saved = redis.opsForValue().get(key);
+            if (saved != null) {
+                var current = requireRecord(saved, running.sessionId());
+                if (current.status() == Status.COMPLETED) return current.result();
             }
         } catch (RuntimeException receiptError) {
             throw new IllegalStateException(RECEIPT_UNCONFIRMED, receiptError);

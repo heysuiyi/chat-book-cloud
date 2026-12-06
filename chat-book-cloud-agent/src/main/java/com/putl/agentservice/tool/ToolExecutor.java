@@ -91,6 +91,11 @@ public class ToolExecutor {
         var record = approvals.read(userId, sessionId, id);
         if (DraftTools.START_ARTICLE_DRAFT.equals(record.tool())) return decideDraft(userId, sessionId, id, approved);
         if (approved && record.status() == ToolApprovalService.Status.COMPLETED) return record.result();
+        if (approved && record.status() == ToolApprovalService.Status.RUNNING
+                && DraftTools.PRECISE_EDIT_DRAFT.equals(record.tool())) {
+            return approvals.recoverRunningPreciseEdit(userId, sessionId, id,
+                    approval -> workspace.recoverPreciseEdit(userId, sessionId, workspaceArguments(approval), id));
+        }
         if (approved && DraftTools.DELETE_DRAFT.equals(record.tool())) {
             if (!approvals.confirmDeletion(userId, sessionId, id, finalConfirmation)) {
                 return Map.of("requiresSecondConfirmation", true);
@@ -100,7 +105,11 @@ public class ToolExecutor {
         }
         if (!approved) return null;
         return approvals.executeOnce(userId, sessionId, id, approval -> workspace.execute(approval.tool(), userId, sessionId,
-                JsonUtil.getObjectMapper().convertValue(approval.arguments(), WorkspaceToolActions.Arguments.class), files, id));
+                workspaceArguments(approval), files, id));
+    }
+
+    private WorkspaceToolActions.Arguments workspaceArguments(ToolApprovalService.Approval approval) {
+        return JsonUtil.getObjectMapper().convertValue(approval.arguments(), WorkspaceToolActions.Arguments.class);
     }
 
     public ToolResult resultForModel(String userId, Integer sessionId, String id, LongConsumer elapsedNanos) {

@@ -73,14 +73,7 @@ public class WorkspaceToolActions {
             return planTools.execute(tool, userId, sessionId, args);
         }
 
-        var draft = requireDraft(sessionId, userId, nanos -> log.info(
-                "Article draft detail read for tool approval. tool={}, elapsedMs={}", tool, TimeUnit.NANOSECONDS.toMillis(nanos)));
-        // 确认期间可能发生保存、下架或删除。重新解析后才允许各资源处理已确认的操作。
-        registry.requireAvailable(tool, Resources.forDraft(draft, false));
-        if (!Objects.equals(draft.getDraftId(), args.draftId())
-                || (args.article() != null && !Objects.equals(args.article().articleId(), draft.getArticleId()))) {
-            throw new IllegalArgumentException("草稿版本已变化，请重新发起操作");
-        }
+        var draft = requireApprovalDraft(tool, userId, sessionId, args);
         if (!Objects.equals(draft.getCurrentVersionNo(), args.draftVersion())) {
             if (DraftTools.PRECISE_EDIT_DRAFT.equals(tool)) {
                 return recoverPreciseEdit(draft, args.draftVersion(), approvalId);
@@ -94,6 +87,23 @@ public class WorkspaceToolActions {
             case ARTICLE -> articleTools.execute(tool, draft);
             case PLAN_DOCUMENT -> throw new IllegalStateException("计划文档应由计划工具执行");
         };
+    }
+
+    Result recoverPreciseEdit(String userId, Integer sessionId, Arguments args, String approvalId) {
+        var draft = requireApprovalDraft(DraftTools.PRECISE_EDIT_DRAFT, userId, sessionId, args);
+        return recoverPreciseEdit(draft, args.draftVersion(), approvalId);
+    }
+
+    private DraftDetailDTO requireApprovalDraft(String tool, String userId, Integer sessionId, Arguments args) {
+        var draft = requireDraft(sessionId, userId, nanos -> log.info(
+                "Article draft detail read for tool approval. tool={}, elapsedMs={}", tool, TimeUnit.NANOSECONDS.toMillis(nanos)));
+        // 确认期间可能发生保存、下架或删除，恢复回执也要重新核对资源绑定。
+        registry.requireAvailable(tool, Resources.forDraft(draft, false));
+        if (!Objects.equals(draft.getDraftId(), args.draftId())
+                || (args.article() != null && !Objects.equals(args.article().articleId(), draft.getArticleId()))) {
+            throw new IllegalArgumentException("草稿版本已变化，请重新发起操作");
+        }
+        return draft;
     }
 
     private Result recoverPreciseEdit(DraftDetailDTO draft, Integer baseVersionNo, String approvalId) {
