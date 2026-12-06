@@ -3,6 +3,7 @@ package com.putl.userservice.service;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.service.IService;
 import com.putl.userservice.common.enums.RoleEnum;
+import com.putl.userservice.controller.vo.AdminAccountVO;
 import com.putl.userservice.controller.vo.UserVO;
 import com.putl.userservice.mapper.entity.UserDO;
 
@@ -36,6 +37,7 @@ public interface UserService extends IService<UserDO> {
     /**
      * 分页查询用户列表
      *
+     * @param operatorId 操作者ID
      * @param page 页码
      * @param size 每页大小
      * @param keyword 搜索关键词
@@ -43,7 +45,8 @@ public interface UserService extends IService<UserDO> {
      * @param status 状态过滤
      * @return 分页结果
      */
-    IPage<UserVO> selectPage(Integer page, Integer size, String keyword, String role, Integer status);
+    IPage<AdminAccountVO> selectPage(Integer operatorId, Integer page, Integer size, String keyword, String role,
+                                     Integer status);
 
     /**
      * 更新用户信息

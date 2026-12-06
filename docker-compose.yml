@@ -167,6 +167,7 @@ services:
     restart: always
     build: ./chat-book-cloud-user
     environment:
+      CHAT_BOOK_OWNER_USER_ID: ${CHAT_BOOK_OWNER_USER_ID:-0}
       CHAT_BOOK_JWT_SECRET: ${CHAT_BOOK_JWT_SECRET:-}
       SPRING_PROFILES_ACTIVE: local
       NACOS_SERVER_ADDR: nacos:8848

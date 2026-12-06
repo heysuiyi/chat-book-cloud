@@ -95,6 +95,7 @@ services:
     ports:
       - "8083:8083"
     environment:
+      CHAT_BOOK_OWNER_USER_ID: ${CHAT_BOOK_OWNER_USER_ID:-0}
       CHAT_BOOK_JWT_SECRET: ${CHAT_BOOK_JWT_SECRET:-}
       SPRING_PROFILES_ACTIVE: dev
       NACOS_SERVER_ADDR: ${NACOS_SERVER_ADDR:-10.0.0.2:8848}

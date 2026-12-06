@@ -3,7 +3,7 @@
 <mapper namespace="com.putl.userservice.mapper.UserMapper">
     <sql id="userViewColumns">
         p.id, u.id AS userId, p.username, u.email, p.photo, p.profile,
-        CASE WHEN p.role = 0 THEN 'user' ELSE 'admin' END AS role, u.status
+        CASE WHEN p.role = 1 THEN 'admin' ELSE 'user' END AS role, u.status
     </sql>
 
     <select id="findUserView" resultType="com.putl.userservice.controller.vo.UserVO">

@@ -7,9 +7,10 @@ import com.putl.articleservice.api.ArticleClient;
 import com.putl.userservice.common.enums.RoleEnum;
 import com.putl.userservice.controller.dto.UpdateRoleRequest;
 import com.putl.userservice.controller.vo.DataCount;
-import com.putl.userservice.controller.vo.UserVO;
+import com.putl.userservice.controller.vo.AdminAccountVO;
 import com.putl.userservice.mapper.AdminOperationLogMapper;
 import com.putl.userservice.mapper.entity.AdminOperationLogDO;
+import com.putl.userservice.service.AccountManagementPolicy;
 import com.putl.userservice.service.UserService;
 import fun.amireux.chat.book.framework.common.context.UserContext;
 import fun.amireux.chat.book.framework.common.pojo.CommonResult;
@@ -20,6 +21,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.*;
 
@@ -52,13 +54,20 @@ public class AdminController {
     }
 
     @GetMapping("/user")
-    public CommonResult<IPage<UserVO>> getUserPage(
+    public CommonResult<IPage<AdminAccountVO>> getUserPage(
             @RequestParam(defaultValue = "1") Integer page,
             @RequestParam(defaultValue = "20") Integer size,
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) String role,
             @RequestParam(required = false) Integer status) {
-        return CommonResult.success(userService.selectPage(page, size, keyword, role, status));
+        return CommonResult.success(userService.selectPage(Integer.valueOf(UserContext.getUserId()),
+                page, size, keyword, role, status));
+    }
+
+    @ExceptionHandler(AccountManagementPolicy.Forbidden.class)
+    @ResponseStatus(HttpStatus.FORBIDDEN)
+    public CommonResult<Void> accountManagementForbidden(AccountManagementPolicy.Forbidden exception) {
+        return CommonResult.error(ErrorType.ERROR_403.code(), exception.getMessage());
     }
 
     @Operation(summary = "调整用户角色")

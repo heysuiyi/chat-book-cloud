@@ -73,6 +73,7 @@ type BackendAdminUser = {
   profile?: string | null;
   status?: number | string | null;
   createdAt?: string | null;
+  permissions?: Partial<AdminUser["permissions"]>;
 };
 
 type BackendAdminOperationLog = {
@@ -181,6 +182,7 @@ async function requestBrowser<T>(
   options?: {
     auth?: boolean;
     redirectOnUnauthorized?: boolean;
+    redirectOnForbidden?: boolean;
     refreshOnUnauthorized?: boolean;
     _retryCount?: number;
   }
@@ -240,7 +242,7 @@ async function requestBrowser<T>(
       throw error;
     }
 
-    if (error.status === 403 && redirectOnUnauthorized) {
+    if (error.status === 403 && (options?.redirectOnForbidden ?? redirectOnUnauthorized)) {
       if (typeof window !== "undefined" && window.location.pathname !== "/forbidden") {
         window.location.href = "/forbidden";
       }
@@ -259,6 +261,11 @@ function mapAdminUser(user: BackendAdminUser): AdminUser {
     role: user.role || "user",
     status: toNumber(user.status) === 1 ? 1 : 0,
     createdAt: user.createdAt || undefined,
+    permissions: {
+      owner: user.permissions?.owner === true,
+      canChangeRole: user.permissions?.canChangeRole === true,
+      canChangeStatus: user.permissions?.canChangeStatus === true,
+    },
   };
 }
 
@@ -736,13 +743,13 @@ export async function updateUserRole(userId: number, role: string) {
   return requestBrowser<void>(`/user/admin/${userId}/role`, {
     method: "PUT",
     body: JSON.stringify({ role }),
-  }, { redirectOnUnauthorized: true });
+  }, { redirectOnForbidden: false });
 }
 
 export async function disableUser(userId: number) {
-  return requestBrowser<void>(`/user/admin/${userId}/disable`, { method: "PUT" }, { redirectOnUnauthorized: true });
+  return requestBrowser<void>(`/user/admin/${userId}/disable`, { method: "PUT" }, { redirectOnForbidden: false });
 }
 
 export async function enableUser(userId: number) {
-  return requestBrowser<void>(`/user/admin/${userId}/enable`, { method: "PUT" }, { redirectOnUnauthorized: true });
+  return requestBrowser<void>(`/user/admin/${userId}/enable`, { method: "PUT" }, { redirectOnForbidden: false });
 }

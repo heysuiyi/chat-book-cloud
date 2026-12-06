@@ -51,6 +51,11 @@ export type AdminUser = {
   profile?: string | null;
   status: 0 | 1 | number;
   createdAt?: string;
+  permissions: {
+    owner: boolean;
+    canChangeRole: boolean;
+    canChangeStatus: boolean;
+  };
 };
 
 export type ReviewAction = "APPROVE" | "REJECT";

@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.putl.userservice.common.enums.RoleEnum;
+import com.putl.userservice.controller.vo.AdminAccountVO;
 import com.putl.userservice.controller.vo.UserVO;
 import com.putl.userservice.mapper.AdminOperationLogMapper;
 import com.putl.userservice.mapper.UserInfoMapper;
@@ -12,6 +13,7 @@ import com.putl.userservice.mapper.UserMapper;
 import com.putl.userservice.mapper.entity.AdminOperationLogDO;
 import com.putl.userservice.mapper.entity.UserDO;
 import com.putl.userservice.mapper.entity.UserInfoDO;
+import com.putl.userservice.service.AccountManagementPolicy;
 import com.putl.userservice.service.UserInfoService;
 import com.putl.userservice.service.UserService;
 import fun.amireux.chat.book.framework.common.context.UserContext;
@@ -29,6 +31,7 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 
@@ -42,6 +45,7 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, UserDO> implements 
     private final UserInfoService userInfoService;
     private final UserInfoMapper userInfoMapper;
     private final AdminOperationLogMapper adminOperationLogMapper;
+    private final AccountManagementPolicy accountManagementPolicy;
 
     @Override
     @Cacheable(value = "userCache", key = "#id", unless = "#result == null")
@@ -100,11 +104,14 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, UserDO> implements 
     }
 
     @Override
-    public IPage<UserVO> selectPage(Integer page, Integer size, String keyword, String role, Integer status) {
+    public IPage<AdminAccountVO> selectPage(Integer operatorId, Integer page, Integer size, String keyword,
+                                           String role, Integer status) {
+        UserVO operator = requireActiveAdmin(operatorId);
         String normalizedKeyword = StringUtils.hasText(keyword) ? keyword.trim() : null;
         RoleEnum roleEnum = parseRole(role);
         return userMapper.findUserPage(new Page<>(page, size), normalizedKeyword,
-                roleEnum == null ? null : roleEnum.getCode(), status);
+                roleEnum == null ? null : roleEnum.getCode(), status)
+                .convert(target -> new AdminAccountVO(target, accountManagementPolicy.permissionsFor(operator, target)));
     }
 
     @Override
@@ -150,13 +157,17 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, UserDO> implements 
             @CacheEvict(value = "userBatchCache", allEntries = true)
     })
     public void updateUserRole(Integer operatorId, Integer targetUserId, RoleEnum roleEnum) {
-        UserInfoDO info = userInfoService.getByUserId(targetUserId);
-        if (info == null) {
-            throw new RuntimeException("用户不存在");
+        ManagedAccount account = lockManagedAccount(operatorId, targetUserId);
+        if (!account.permissions().canChangeRole()) {
+            throw new AccountManagementPolicy.Forbidden("只有站点所有者可以调整其他账号的角色。");
         }
-        RoleEnum oldRole = info.getRole();
-        info.setRole(roleEnum);
-        userInfoService.update(info);
+        RoleEnum oldRole = parseRole(account.target().getRole());
+        if (oldRole == roleEnum) {
+            return;
+        }
+        userInfoMapper.update(null, Wrappers.<UserInfoDO>lambdaUpdate()
+                .eq(UserInfoDO::getUserId, targetUserId)
+                .set(UserInfoDO::getRole, roleEnum.getCode()));
         insertOpLog(operatorId, "USER_ROLE_CHANGE", "USER", targetUserId,
                 Map.of("oldRole", oldRole.name(), "newRole", roleEnum.name()));
     }
@@ -168,13 +179,7 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, UserDO> implements 
             @CacheEvict(value = "userBatchCache", allEntries = true)
     })
     public void disableUser(Integer operatorId, Integer targetUserId) {
-        UserDO user = this.getById(targetUserId);
-        if (user == null) {
-            throw new RuntimeException("用户不存在");
-        }
-        user.setStatus(1);
-        this.updateById(user);
-        insertOpLog(operatorId, "USER_DISABLE", "USER", targetUserId, null);
+        updateAccountStatus(operatorId, targetUserId, 1, "USER_DISABLE");
     }
 
     @Override
@@ -184,14 +189,42 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, UserDO> implements 
             @CacheEvict(value = "userBatchCache", allEntries = true)
     })
     public void enableUser(Integer operatorId, Integer targetUserId) {
-        UserDO user = this.getById(targetUserId);
-        if (user == null) {
-            throw new RuntimeException("用户不存在");
-        }
-        user.setStatus(0);
-        this.updateById(user);
-        insertOpLog(operatorId, "USER_ENABLE", "USER", targetUserId, null);
+        updateAccountStatus(operatorId, targetUserId, 0, "USER_ENABLE");
     }
+
+    private void updateAccountStatus(Integer operatorId, Integer targetUserId, int status, String action) {
+        ManagedAccount account = lockManagedAccount(operatorId, targetUserId);
+        if (!account.permissions().canChangeStatus()) {
+            throw new AccountManagementPolicy.Forbidden("当前账号无权调整该账号的状态。");
+        }
+        if (Integer.valueOf(status).equals(account.target().getStatus())) {
+            return;
+        }
+        userMapper.update(null, Wrappers.<UserDO>lambdaUpdate()
+                .eq(UserDO::getId, targetUserId)
+                .set(UserDO::getStatus, status));
+        insertOpLog(operatorId, action, "USER", targetUserId, null);
+    }
+
+    private ManagedAccount lockManagedAccount(Integer operatorId, Integer targetUserId) {
+        userMapper.lockUserPair(operatorId, targetUserId);
+        UserVO operator = requireActiveAdmin(operatorId);
+        UserVO target = userMapper.findUserView(targetUserId);
+        if (target == null || target.getId() == null) {
+            throw new IllegalArgumentException("用户不存在或资料尚未初始化");
+        }
+        return new ManagedAccount(target, accountManagementPolicy.permissionsFor(operator, target));
+    }
+
+    private UserVO requireActiveAdmin(Integer operatorId) {
+        UserVO operator = userMapper.findUserView(operatorId);
+        if (!accountManagementPolicy.isActiveAdmin(operator)) {
+            throw new AccountManagementPolicy.Forbidden("当前账号没有账号管理权限。");
+        }
+        return operator;
+    }
+
+    private record ManagedAccount(UserVO target, AccountManagementPolicy.Permissions permissions) {}
 
     private void insertOpLog(Integer operatorId, String action, String targetType,
             Integer targetId, Map<String, Object> detail) {
@@ -212,6 +245,6 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, UserDO> implements 
         if (!StringUtils.hasText(role)) {
             return null;
         }
-        return RoleEnum.valueOf(role.trim().toUpperCase());
+        return RoleEnum.valueOf(role.trim().toUpperCase(Locale.ROOT));
     }
 }

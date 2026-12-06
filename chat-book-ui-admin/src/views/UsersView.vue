@@ -79,7 +79,9 @@
                   </td>
                   <td>{{ user.email }}</td>
                   <td>
-                    <span :class="`pill pill-${getRoleTone(user.role)}`">{{ getRoleLabel(user.role) }}</span>
+                    <span :class="`pill pill-${getRoleTone(user.role)}`">
+                      {{ user.permissions.owner ? "站点所有者" : getRoleLabel(user.role) }}
+                    </span>
                   </td>
                   <td>
                     <span :class="`pill ${user.status === 1 ? 'pill-danger' : 'pill-safe'}`">
@@ -90,20 +92,21 @@
                   <td>
                     <div class="inline-actions">
                       <button
-                        v-if="user.status !== 1"
+                        v-if="user.permissions.canChangeStatus && user.status !== 1"
                         class="table-action-button danger"
                         :disabled="submitting"
                         type="button"
                         @click="handleDisable(user)"
                       >禁用</button>
                       <button
-                        v-if="user.status === 1"
+                        v-if="user.permissions.canChangeStatus && user.status === 1"
                         class="table-action-button primary"
                         :disabled="submitting"
                         type="button"
                         @click="handleEnable(user)"
                       >恢复</button>
                       <button
+                        v-if="user.permissions.canChangeRole"
                         class="table-action-button"
                         :disabled="submitting"
                         type="button"
@@ -145,24 +148,17 @@
         <span class="pill pill-neutral">UID {{ roleDialog.user.userId }}</span>
       </template>
       <div class="dialog-form">
-        <p style="margin-bottom: 1rem;">
-          将用户 <strong>{{ roleDialog.user.username }}</strong> 的角色从
-          <strong>{{ roleDialog.user.role === "admin" ? "管理员" : "普通用户" }}</strong>
-          变更为：
+        <p>
+          将 <strong>{{ roleDialog.user.username }}</strong> 的角色从
+          <strong>{{ getRoleLabel(roleDialog.user.role) }}</strong> 变更为
+          <strong>{{ roleDialog.targetRole === "ADMIN" ? "管理员" : "普通用户" }}</strong>。
         </p>
-        <label class="field">
-          <span>目标角色</span>
-          <select v-model="roleDialog.targetRole" :disabled="submitting">
-            <option value="USER">普通用户</option>
-            <option value="ADMIN">管理员</option>
-          </select>
-        </label>
         <p v-if="errorMessage" class="form-message error" role="alert">{{ errorMessage }}</p>
         <div class="dialog-actions">
           <button class="panel-action-button" :disabled="submitting" type="button" @click="closeRoleDialog">取消</button>
           <button
             class="panel-action-button primary"
-            :disabled="submitting || roleDialog.targetRole === (roleDialog.user.role === 'admin' ? 'ADMIN' : 'USER')"
+            :disabled="submitting"
             type="button"
             @click="handleRoleSubmit"
           >
@@ -312,7 +308,7 @@ async function runUserAction(fn: (userId: number) => Promise<void>, user: AdminU
 async function handleDisable(user: AdminUser) {
   const confirmed = await confirmAction({
     title: `禁用用户 ${user.username}`,
-    description: `账号 UID ${user.userId} 将被限制登录与访问后台外的业务能力。`,
+    description: `账号 UID ${user.userId} 将无法登录。`,
     note: "请确认该账号已经完成人工核查，避免误伤正常用户。",
     confirmText: "确认禁用",
     badge: "Account Governance",

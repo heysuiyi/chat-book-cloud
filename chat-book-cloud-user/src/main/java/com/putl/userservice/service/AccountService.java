@@ -104,7 +104,11 @@ public class AccountService {
                     updated = true;
                 }
                 if (updated) {
-                    userInfoMapper.updateById(userInfo);
+                    userInfoMapper.updateById(UserInfoDO.builder()
+                            .id(userInfo.getId())
+                            .username(userInfo.getUsername())
+                            .photo(userInfo.getPhoto())
+                            .build());
                 }
             }
             return new AuthenticatedUser(existingUser.getId(), userInfo);

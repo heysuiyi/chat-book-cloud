@@ -33,7 +33,6 @@ public class UserInfoServiceImpl implements UserInfoService {
                 .username(info.getUsername())
                 .photo(info.getPhoto())
                 .profile(info.getProfile())
-                .role(info.getRole())
                 .build();
         userInfoMapper.update(update, Wrappers.<UserInfoDO>lambdaUpdate()
                 .eq(UserInfoDO::getUserId, info.getUserId()));
