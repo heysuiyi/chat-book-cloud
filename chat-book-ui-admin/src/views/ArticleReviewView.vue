@@ -1,14 +1,13 @@
 <template>
   <section class="page-shell">
     <p v-if="message" class="form-message success" role="status">{{ message }}</p>
-    <p v-if="reviewPage && errorMessage && !rejectDialog" class="form-message error" role="alert">
-      {{ errorMessage }}
-      <button v-if="loadFailed" class="inline-link" type="button" @click="loadReviewPage()">重新加载</button>
+    <p v-if="actionError && !rejectDialog" class="form-message error" role="alert">
+      {{ actionError }}
     </p>
 
-    <RequestStatePanel v-if="!reviewPage && loadFailed" state="error" title="审核队列加载失败"
-      :description="errorMessage" @retry="loadReviewPage()" />
-    <RequestStatePanel v-else-if="!reviewPage" state="loading" title="正在读取审核队列…" />
+    <RequestStatePanel v-if="loadError" state="error" title="审核队列加载失败"
+      :description="loadError" @retry="loadReviewPage()" />
+    <RequestStatePanel v-else-if="!reviewPage || loading" state="loading" title="正在读取审核队列…" />
     <RequestStatePanel
       v-else-if="!reviewPage.list.length && !hasFocus"
       title="当前没有待审核文章"
@@ -160,7 +159,7 @@
 
         <p class="form-message">驳回后文章会退回草稿态，审核日志会记录审核人、时间和原因。</p>
 
-        <p v-if="errorMessage" class="form-message error" role="alert">{{ errorMessage }}</p>
+        <p v-if="actionError" class="form-message error" role="alert">{{ actionError }}</p>
 
         <div class="dialog-actions">
           <button class="panel-action-button" :disabled="submitting" type="button" @click="closeRejectDialog">
@@ -177,7 +176,7 @@
 
 <script setup lang="ts">
 import { renderReviewContent } from "@/services/review-content";
-import { computed, nextTick, ref, watch } from "vue";
+import { computed, nextTick, onScopeDispose, ref, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import AdminFormDialog from "@/components/shared/AdminFormDialog.vue";
 import PaginationControls from "@/components/shared/PaginationControls.vue";
@@ -212,7 +211,8 @@ const rejectDialog = ref<RejectDialogState>(null);
 const rejectReason = ref("");
 const submitting = ref(false);
 const message = ref("");
-const errorMessage = ref("");
+const actionError = ref("");
+const loadError = ref("");
 
 function parsePositiveInt(value: unknown, fallback: number) {
   const parsed = Number(value);
@@ -226,7 +226,6 @@ const focusId = computed(() => parseArticleId(route.query.focus));
 const preview = ref<HTMLElement>();
 const queueHeading = ref<HTMLElement>();
 const loading = ref(false);
-const loadFailed = ref(false);
 const locatedArticle = ref<ReviewArticle | null>(null);
 const focusLoading = ref(false);
 const focusError = ref("");
@@ -235,8 +234,9 @@ const contentHtml = ref("");
 const contentLoading = ref(false);
 const contentError = ref("");
 const contentRetry = ref(0);
-const busy = computed(() => submitting.value || loading.value || loadFailed.value);
+const busy = computed(() => submitting.value || loading.value || !!loadError.value);
 let requestId = 0;
+onScopeDispose(() => { requestId++; });
 
 const focusOnPage = computed(() => reviewPage.value?.list.find((article) => article.id === focusId.value));
 const focusedArticle = computed(() => {
@@ -258,11 +258,10 @@ function buildQuery(nextPage = page.value, nextFocus?: number) {
 async function loadReviewPage(advanceAfter?: number) {
   const request = ++requestId;
   loading.value = true;
-  loadFailed.value = false;
-  errorMessage.value = "";
+  loadError.value = "";
   try {
     const result = await getReviewArticlesPage({ page: page.value, size: size.value });
-    if (request !== requestId) return;
+    if (request !== requestId || route.path !== "/articles/review") return;
 
     reviewPage.value = result;
     selectedIds.value = [];
@@ -279,8 +278,7 @@ async function loadReviewPage(advanceAfter?: number) {
     }
   } catch (error) {
     if (request !== requestId) return;
-    loadFailed.value = true;
-    errorMessage.value = error instanceof BrowserApiError ? error.message : "审核队列读取失败，请稍后重试。";
+    loadError.value = error instanceof BrowserApiError ? error.message : "审核队列读取失败，请稍后重试。";
   } finally {
     if (request === requestId) loading.value = false;
   }
@@ -312,6 +310,7 @@ function toggleAllSelection() {
 }
 
 async function runReviewAction(articleIds: number[], action: ReviewAction, reason?: string) {
+  if (busy.value || route.path !== "/articles/review") return;
   const current = focusedArticle.value;
   let advanceAfter: number | undefined;
   if (current && articleIds.includes(current.id)) {
@@ -322,7 +321,8 @@ async function runReviewAction(articleIds: number[], action: ReviewAction, reaso
 
   try {
     submitting.value = true;
-    errorMessage.value = "";
+    actionError.value = "";
+    message.value = "";
 
     if (articleIds.length === 1) {
       if (action === "APPROVE") {
@@ -340,12 +340,24 @@ async function runReviewAction(articleIds: number[], action: ReviewAction, reaso
           : `已批量驳回 ${articleIds.length} 篇文章。`;
     }
 
+    if (route.path !== "/articles/review") return;
     closeRejectDialog();
     await loadReviewPage(advanceAfter);
     await nextTick();
     preview.value?.focus({ preventScroll: true });
   } catch (error) {
-    errorMessage.value = error instanceof BrowserApiError ? error.message : "审核操作失败，请稍后重试。";
+    if (route.path !== "/articles/review") return;
+    const code = error instanceof BrowserApiError ? (error.code ?? error.status) : undefined;
+    if (code === 404 || code === 409) {
+      closeRejectDialog();
+      selectedIds.value = [];
+      actionError.value = articleIds.length > 1
+        ? "部分文章已离开待审队列，本批审核未提交。请查看最新队列后重新选择。"
+        : `文章 #${articleIds[0]} 已离开待审队列，请查看最新队列。`;
+      await loadReviewPage();
+    } else {
+      actionError.value = error instanceof BrowserApiError ? error.message : "审核操作失败，请稍后重试。";
+    }
   } finally {
     submitting.value = false;
   }
@@ -364,24 +376,25 @@ async function handleApprove(article: ReviewArticle) {
 }
 
 async function handleBatchApprove() {
-  if (selectedIds.value.length === 0) {
-    errorMessage.value = "请先选择要批量处理的文章。";
+  const ids = [...selectedIds.value];
+  if (ids.length === 0) {
+    actionError.value = "请先选择要批量处理的文章。";
     return;
   }
 
   const confirmed = await confirmAction({
-    title: `批量通过 ${selectedIds.value.length} 篇文章`,
+    title: `批量通过 ${ids.length} 篇文章`,
     description: "这些文章会同时完成审核，请确认抽检已经完成。",
     confirmText: "确认批量通过",
     badge: "文章审核",
   });
 
   if (!confirmed) return;
-  await runReviewAction(selectedIds.value, "APPROVE");
+  await runReviewAction(ids, "APPROVE");
 }
 
 function openSingleReject(article: ReviewArticle) {
-  errorMessage.value = "";
+  actionError.value = "";
   rejectReason.value = "";
   rejectDialog.value = {
     articleIds: [article.id],
@@ -391,14 +404,14 @@ function openSingleReject(article: ReviewArticle) {
 
 function openBatchReject() {
   if (selectedIds.value.length === 0) {
-    errorMessage.value = "请先选择要批量驳回的文章。";
+    actionError.value = "请先选择要批量驳回的文章。";
     return;
   }
 
-  errorMessage.value = "";
+  actionError.value = "";
   rejectReason.value = "";
   rejectDialog.value = {
-    articleIds: selectedIds.value,
+    articleIds: [...selectedIds.value],
     title: `批量退回 ${selectedIds.value.length} 篇文章`,
   };
 }
@@ -412,7 +425,7 @@ async function handleRejectSubmit() {
   if (!rejectDialog.value) return;
 
   if (!rejectReason.value.trim()) {
-    errorMessage.value = "请输入驳回原因，便于后续追溯与作者修改。";
+    actionError.value = "请输入驳回原因，便于后续追溯与作者修改。";
     return;
   }
 
@@ -422,7 +435,7 @@ async function handleRejectSubmit() {
 watch(
   [page, size],
   () => {
-    void loadReviewPage();
+    if (route.path === "/articles/review") void loadReviewPage();
   },
   { immediate: true }
 );
