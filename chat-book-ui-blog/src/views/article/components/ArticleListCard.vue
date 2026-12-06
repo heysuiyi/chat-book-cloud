@@ -2,7 +2,10 @@
     <li class="article-row">
         <div class="article-summary">
             <component :is="heading" class="row-title">
-                <RouterLink v-if="destination" :to="destination">{{ post.title || '无标题' }}</RouterLink>
+                <RouterLink v-if="destination" :to="destination"
+                    @click="$emit('open-article')" @auxclick.middle="$emit('open-article')">
+                    {{ post.title || '无标题' }}
+                </RouterLink>
                 <template v-else>{{ post.title || '无标题' }}</template>
             </component>
             <p v-if="detailed && post.abstractText" class="row-description">{{ post.abstractText }}</p>
@@ -55,6 +58,8 @@ const props = defineProps({
     timestamp: String,
     dateLabel: String,
 });
+
+defineEmits(['open-article']);
 
 const defaultCovers = ['software', 'everyday', 'thinking', 'other'];
 const destination = computed(() => props.to ?? (props.post.id != null

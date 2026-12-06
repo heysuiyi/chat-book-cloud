@@ -20,6 +20,9 @@ let wrapper;
 afterEach(() => {
     wrapper?.unmount();
     vi.resetAllMocks();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
 });
 
 it('keeps recommendations pageable and routes explicit filters to article search', async () => {
@@ -65,4 +68,76 @@ it('keeps recommendations pageable and routes explicit filters to article search
     await router.push({ name: 'Home', query: { sort: 'hot' } });
     await flushPromises();
     expect(getHotPage).toHaveBeenCalledWith(1, 15);
+});
+
+it('reports foreground visibility and title clicks against the returned recommendation batch', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const send = vi.fn().mockResolvedValue({ ok: true });
+    vi.stubGlobal('fetch', send);
+    let notify;
+    let hidden = false;
+    vi.spyOn(document, 'hidden', 'get').mockImplementation(() => hidden);
+    vi.stubGlobal('IntersectionObserver', class {
+        constructor(callback) { notify = callback; }
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+        takeRecords() { return []; }
+    });
+
+    const router = createRouter({
+        history: createMemoryHistory(),
+        routes: [
+            { path: '/', name: 'Home', component: Home },
+            { path: '/article/:id', name: 'Article', component: { template: '<div />' } }
+        ]
+    });
+    await router.push('/?sort=recommend');
+    getSystemRecommendPage.mockResolvedValue({
+        list: [{ id: 17, title: 'Redis 排查' }, { id: 42, title: 'Java 进阶' }],
+        total: 2,
+        recommendationId: 'dfe351dc-340f-47fc-8ef1-b159b0ac9424'
+    });
+    wrapper = mount(Home, { global: { plugins: [router], stubs: { ArticleTagFilter: true } } });
+    await flushPromises();
+
+    const card = wrapper.get('[data-recommended-article-id="17"]').element;
+    const showCard = ratio => notify([{ target: card, isIntersecting: ratio > 0, intersectionRatio: ratio }]);
+    const changeVisibility = value => {
+        hidden = value;
+        document.dispatchEvent(new Event('visibilitychange'));
+    };
+    showCard(0.49);
+    vi.advanceTimersByTime(2000);
+    expect(send).not.toHaveBeenCalled();
+
+    showCard(0.5);
+    vi.advanceTimersByTime(900);
+    changeVisibility(true);
+    vi.advanceTimersByTime(2000);
+    expect(send).not.toHaveBeenCalled();
+
+    changeVisibility(false);
+    showCard(0.5);
+    vi.advanceTimersByTime(999);
+    showCard(0);
+    vi.advanceTimersByTime(2000);
+    expect(send).not.toHaveBeenCalled();
+
+    showCard(0.5);
+    vi.advanceTimersByTime(1000);
+    showCard(0.6);
+    vi.advanceTimersByTime(1000);
+    expect(send).toHaveBeenCalledTimes(1);
+
+    await wrapper.get('[data-recommended-article-id="42"] a[href="/article/42"]').trigger('click');
+    await flushPromises();
+    expect(router.currentRoute.value.name).toBe('Article');
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(send.mock.calls.map(([, options]) => Object.fromEntries(options.body))).toEqual([
+        { recommendationId: 'dfe351dc-340f-47fc-8ef1-b159b0ac9424', articleId: '17', event: 'IMPRESSION' },
+        { recommendationId: 'dfe351dc-340f-47fc-8ef1-b159b0ac9424', articleId: '42', event: 'CLICK' }
+    ]);
+    expect(send.mock.calls[1][0]).toMatch(/\/api\/article\/homeRecommendationEvent$/);
+    expect(send.mock.calls[1][1]).toMatchObject({ keepalive: true, credentials: 'omit' });
 });

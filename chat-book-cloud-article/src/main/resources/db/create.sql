@@ -243,6 +243,21 @@ CREATE TABLE IF NOT EXISTS article_draft_review
     UNIQUE KEY uk_draft_review_version (draft_id, version_no)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT '草稿版本当前登记的独立审稿依据';
 
+CREATE TABLE IF NOT EXISTS article_home_recommendation_item
+(
+    recommendation_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    article_id        INT NOT NULL,
+    page_no           INT NOT NULL,
+    page_position     INT NOT NULL,
+    returned_at       DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    impression_at     DATETIME(3) NULL,
+    clicked_at        DATETIME(3) NULL,
+    PRIMARY KEY (recommendation_id, article_id),
+    KEY idx_home_recommendation_returned (returned_at),
+    KEY idx_home_recommendation_article_returned (article_id, returned_at)
+)
+    COMMENT '首页推荐返回、可见曝光和点击归因';
+
 create table mcp_token
 (
     id             int auto_increment primary key,

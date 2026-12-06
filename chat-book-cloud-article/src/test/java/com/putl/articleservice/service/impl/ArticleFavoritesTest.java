@@ -54,7 +54,7 @@ class ArticleFavoritesTest {
         service = spy(new ArticlePagePageServiceImpl());
         ReflectionTestUtils.setField(service, "interactionClient", interactionClient);
         ReflectionTestUtils.setField(service, "internalSecret", SECRET);
-        controller = new ArticlePageController(service, null);
+        controller = new ArticlePageController(service, null, null);
         request = new PageRequestDTO();
         request.setPageNo(1);
         request.setPageSize(15);

@@ -15,3 +15,9 @@ ChatBook 支持作者把笔记、截图和录屏整理成公开的图文和视�
 YouTube 把首页推荐和详情页的下一条视为不同场景。TikTok 公开说明会混入多样内容。YouTube Hype 为符合条件的创作者提供限时的新作发现入口。ChatBook 采用独立推荐入口和分类交错，平台资料未给出适用于 ChatBook 的排序参数。 [YouTube 推荐说明](https://support.google.com/youtube/answer/16089387) · [TikTok 多样化说明](https://newsroom.tiktok.com/an-update-on-our-work-to-safeguard-and-diversify-recommendations?lang=en) · [YouTube Hype](https://support.google.com/youtube/answer/15509925)
 
 后续验证新作首次曝光时间、零曝光作品占比和每百次曝光带来的有效消费。阅读与观看采用适合各自媒介的口径。
+
+## 第 2 轮 · 首页推荐曝光与点击
+
+接口返回衡量摆在列表里的候选，曝光衡量实际进入前台视口的卡片。首版以卡片至少 50% 可见且连续满 1 秒记曝光。快速点开允许单独归因为点击，点击不会补记曝光。用有曝光且有点击的推荐项除以曝光项数计算曝光点击率，另外保留未达到曝光门槛的点击。
+
+YouTube 对缩略图设置了可视面积和停留门槛，并排除了后台标签页。Google Analytics 的列表示例给展示和点击保留同一列表及位置。本轮采用自己的卡片口径，把返回、曝光和点击关联到同一推荐批次，为后续计算新作曝光覆盖和有效阅读提供基线。 [YouTube 曝光定义](https://support.google.com/youtube/answer/9314486) · [Google Analytics 列表与选择事件](https://developers.google.com/analytics/devguides/collection/ga4/ecommerce#select_list_items)
