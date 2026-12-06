@@ -13,5 +13,7 @@ public interface TagMapService {
 
     void batchAddMappings(List<Integer> authorTagIds, List<Integer> systemTagIds);
 
-    void batchApply(List<Integer> authorTagIds);
+    SyncResult batchApply(List<Integer> authorTagIds);
+
+    record SyncResult(int removedRelations, int rebuiltRelations) {}
 }

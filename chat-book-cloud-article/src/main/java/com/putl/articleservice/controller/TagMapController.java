@@ -50,9 +50,8 @@ public class TagMapController {
 
     @Operation(summary = "按映射批量回刷文章系统标签")
     @PostMapping("/batch-apply")
-    public CommonResult<Void> batchApply(@RequestBody TagMapBatchApplyRequestDTO request) {
-        tagMapService.batchApply(request.getAuthorTagIds());
-        return CommonResult.success(null);
+    public CommonResult<TagMapService.SyncResult> batchApply(@RequestBody TagMapBatchApplyRequestDTO request) {
+        return CommonResult.success(tagMapService.batchApply(request.getAuthorTagIds()));
     }
 
     @Operation(summary = "批量添加作者标签映射并同步文章")

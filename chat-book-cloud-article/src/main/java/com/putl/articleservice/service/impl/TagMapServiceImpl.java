@@ -116,13 +116,14 @@ public class TagMapServiceImpl implements TagMapService {
 
     @Override
     @Transactional
-    public void batchApply(List<Integer> authorTagIds) {
+    public SyncResult batchApply(List<Integer> authorTagIds) {
         if (authorTagIds == null || authorTagIds.isEmpty()) {
-            return;
+            return new SyncResult(0, 0);
         }
         List<Integer> distinctAuthorTagIds = authorTagIds.stream().distinct().toList();
-        articleSystemTagRelMapper.deleteAutoByMappedAuthorTagIds(distinctAuthorTagIds);
-        articleSystemTagRelMapper.insertAutoByMappedAuthorTagIds(distinctAuthorTagIds);
+        int removed = articleSystemTagRelMapper.deleteAutoByMappedAuthorTagIds(distinctAuthorTagIds);
+        int rebuilt = articleSystemTagRelMapper.insertAutoByMappedAuthorTagIds(distinctAuthorTagIds);
+        return new SyncResult(removed, rebuilt);
     }
 
     private List<TagMapVO> toTagMapVOs(List<AuthorTagDO> authorTags) {

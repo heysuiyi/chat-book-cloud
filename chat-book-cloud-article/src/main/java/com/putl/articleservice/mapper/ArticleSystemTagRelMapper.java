@@ -32,7 +32,7 @@ public interface ArticleSystemTagRelMapper extends BaseMapper<ArticleSystemTagRe
             WHERE r.source &lt;&gt; 'ADMIN'
             </script>
             """)
-    void deleteAutoByMappedAuthorTagIds(@Param("authorTagIds") List<Integer> authorTagIds);
+    int deleteAutoByMappedAuthorTagIds(@Param("authorTagIds") List<Integer> authorTagIds);
 
     @Insert("""
             <script>
@@ -47,7 +47,7 @@ public interface ArticleSystemTagRelMapper extends BaseMapper<ArticleSystemTagRe
             ORDER BY affected.article_id, t.id
             </script>
             """)
-    void insertAutoByMappedAuthorTagIds(@Param("authorTagIds") List<Integer> authorTagIds);
+    int insertAutoByMappedAuthorTagIds(@Param("authorTagIds") List<Integer> authorTagIds);
 
     @Select("""
             <script>

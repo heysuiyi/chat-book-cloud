@@ -542,6 +542,13 @@ export function batchAddTagMappings(authorTagIds: number[], systemTagIds: number
   });
 }
 
+export function syncTagMappings(authorTagIds: number[]) {
+  return requestBrowser<{ removedRelations: number; rebuiltRelations: number } | null>("/article/tag-map/batch-apply", {
+    method: "POST",
+    body: JSON.stringify({ authorTagIds }),
+  });
+}
+
 export function createSystemTag(values: AdminSystemTagFormValues) {
   return requestBrowser<AdminSystemTag>(
     "/article/system-tag/create",

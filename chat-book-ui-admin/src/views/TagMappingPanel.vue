@@ -14,14 +14,23 @@
         <button
           class="panel-action-button primary"
           type="button"
-          :disabled="!selectedAuthorTagIds.length || opening || loading"
+          :disabled="!canActOnSelection"
           @click="openBatchEditor"
         >
           批量归类
         </button>
+        <button
+          class="panel-action-button"
+          type="button"
+          :disabled="!canActOnSelection"
+          @click="syncSelectedMappings"
+        >
+          {{ syncing ? "同步中…" : "重新同步文章" }}
+        </button>
       </div>
     </header>
     <p v-if="message" class="form-message success" role="status">{{ message }}</p>
+    <p v-if="syncError" class="form-message error" role="alert">{{ syncError }}</p>
     <RequestStatePanel
       v-if="listError"
       state="error"
@@ -41,7 +50,7 @@
           type="checkbox"
           :checked="allSelected"
           :indeterminate.prop="partiallySelected"
-          :disabled="opening"
+          :disabled="opening || syncing"
           @change="togglePageSelection"
         />
         全选本页
@@ -53,7 +62,7 @@
             type="checkbox"
             :value="mapping.authorTagId"
             :aria-label="'选择作者标签 ' + mapping.authorTagName"
-            :disabled="opening"
+            :disabled="opening || syncing"
           />
           <div class="author-tag-name">
             <strong>{{ mapping.authorTagName }}</strong>
@@ -68,7 +77,7 @@
           <button
             class="table-action-button"
             type="button"
-            :disabled="opening"
+            :disabled="opening || syncing"
             @click="openEditor({ mode: 'single', mapping })"
           >
             {{ mapping.systemTags.length ? "编辑归类" : "归类" }}
@@ -151,10 +160,12 @@ import { computed, ref, watch } from "vue";
 import AdminFormDialog from "@/components/shared/AdminFormDialog.vue";
 import PaginationControls from "@/components/shared/PaginationControls.vue";
 import RequestStatePanel from "@/components/shared/RequestStatePanel.vue";
+import { confirmAction } from "@/composables/useConfirmDialog";
 import {
   batchAddTagMappings,
   getSystemTagList,
   getTagMappingsPage,
+  syncTagMappings,
   updateTagMapping,
 } from "@/services/admin-api";
 import type { AdminSystemTag, AdminTagMapping, PaginatedResult } from "@/types/admin";
@@ -169,8 +180,10 @@ const mappings = ref<PaginatedResult<AdminTagMapping>>();
 const loading = ref(false);
 const opening = ref(false);
 const saving = ref(false);
+const syncing = ref(false);
 const listError = ref("");
 const editorError = ref("");
+const syncError = ref("");
 const message = ref("");
 const editor = ref<Editor>();
 const options = ref<AdminSystemTag[]>([]);
@@ -179,6 +192,9 @@ const selectedAuthorTagIds = ref<number[]>([]);
 const selectedSystemTagIds = ref<number[]>([]);
 let requestId = 0;
 
+const canActOnSelection = computed(
+  () => selectedAuthorTagIds.value.length > 0 && !opening.value && !loading.value && !syncing.value && !listError.value
+);
 const allSelected = computed(
   () =>
     !!selectedAuthorTagIds.value.length &&
@@ -215,7 +231,7 @@ function togglePageSelection(event: Event) {
 }
 
 function changePage(page: number) {
-  if (!opening.value && !loading.value) void loadMappings(page);
+  if (!opening.value && !loading.value && !syncing.value) void loadMappings(page);
 }
 
 async function loadMappings(page = 1) {
@@ -242,6 +258,37 @@ async function loadMappings(page = 1) {
 function openBatchEditor() {
   if (selectedAuthorTagIds.value.length) {
     void openEditor({ mode: "batch", authorTagIds: [...selectedAuthorTagIds.value] });
+  }
+}
+
+async function syncSelectedMappings() {
+  const authorTagIds = [...selectedAuthorTagIds.value];
+  if (!authorTagIds.length || syncing.value) return;
+
+  const confirmed = await confirmAction({
+    title: "重新同步文章的平台标签？",
+    description: `按现有归类重建所选 ${authorTagIds.length} 个作者标签关联文章的自动标签，保留手工添加的标签。`,
+    confirmText: "确认同步",
+    badge: "标签管理",
+  });
+  if (!confirmed || syncing.value) return;
+
+  syncing.value = true;
+  message.value = "";
+  syncError.value = "";
+  try {
+    const result = await syncTagMappings(authorTagIds);
+    if (!result) {
+      message.value = "文章标签同步完成。";
+    } else if (!result.removedRelations && !result.rebuiltRelations) {
+      message.value = "同步完成，没有需要清理或重建的自动标签关联。";
+    } else {
+      message.value = `同步完成，清理 ${result.removedRelations} 条旧关联，重建 ${result.rebuiltRelations} 条关联。`;
+    }
+  } catch (error) {
+    syncError.value = error instanceof Error ? error.message : "文章标签同步失败，请稍后重新同步。";
+  } finally {
+    syncing.value = false;
   }
 }
 
@@ -289,7 +336,10 @@ async function saveMappings() {
 
 watch(
   () => [props.keyword, props.mapped],
-  () => loadMappings(),
+  () => {
+    syncError.value = "";
+    return loadMappings();
+  },
   { immediate: true }
 );
 </script>
