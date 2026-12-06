@@ -1,6 +1,7 @@
 package com.putl.userservice.service;
 
 import com.putl.userservice.common.enums.FriendRelationEnum;
+import com.putl.userservice.controller.vo.FollowCounts;
 import com.putl.userservice.controller.vo.FriendProfile;
 
 import java.util.List;
@@ -9,6 +10,8 @@ import java.util.List;
  * 用户关注服务接口
  */
 public interface UserFollowService {
+
+    FollowCounts getFollowCounts(Integer userId);
 
     /**
      * 关注用户

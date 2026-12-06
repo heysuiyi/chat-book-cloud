@@ -2,6 +2,7 @@ package com.putl.userservice.mapper;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.putl.userservice.common.enums.FriendRelationEnum;
+import com.putl.userservice.controller.vo.FollowCounts;
 import com.putl.userservice.controller.vo.FriendProfile;
 import com.putl.userservice.mapper.entity.UserFollowDO;
 import org.apache.ibatis.annotations.Mapper;
@@ -13,6 +14,14 @@ import java.util.List;
 
 @Mapper
 public interface UserFollowMapper extends BaseMapper<UserFollowDO> {
+    @Select("""
+            SELECT (SELECT COUNT(*) FROM user_follow
+                    WHERE follow_id = #{userId} AND deleted = 0 AND status IN (0, 1)) AS fansCount,
+                   (SELECT COUNT(*) FROM user_follow
+                    WHERE user_id = #{userId} AND deleted = 0 AND status IN (0, 1)) AS followCount
+            """)
+    FollowCounts findFollowCounts(@Param("userId") Integer userId);
+
     @Select("SELECT * FROM user_follow WHERE user_id = #{userId} AND follow_id = #{followId}")
     UserFollowDO findIncludingDeleted(@Param("userId") Integer userId, @Param("followId") Integer followId);
 

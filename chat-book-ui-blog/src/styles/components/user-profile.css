@@ -1,190 +1,161 @@
 .c-user-profile {
-    min-height: 100%;
-    display: flex;
-    flex-direction: column;
-    background-color: var(--bg-color-base);
-    padding-bottom: 60px;
-    background: var(--app-shell-radial), var(--app-shell-bg);
+    --profile-gap: 14px;
+    --profile-panel: var(--bg-color-white);
+    --profile-row: color-mix(in srgb, var(--text-color-primary) 5%, var(--profile-panel));
+    --profile-accent: color-mix(in srgb, var(--color-primary) 10%, var(--profile-panel));
+    background: var(--workspace-content-surface, var(--bg-color-base));
 }
 
 .c-user-profile__container {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    max-width: var(--container-width-lg);
-    padding: 0 20px;
+    display: grid;
+    align-content: start;
+    gap: var(--profile-gap);
+    max-width: 1440px;
+    padding: clamp(12px, 2vw, 24px);
+    container-type: inline-size;
 }
 
-.c-user-profile__cover {
-    position: relative;
-    overflow: hidden;
-    height: 175px;
-    border-radius: 0 0 24px 24px;
-    background: var(--profile-cover-gradient);
-    background-size: 200% 200%;
-    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.05);
-    animation: c-user-profile-cover-shift 10s ease infinite;
-}
-
-.c-user-profile__cover-overlay {
-    position: absolute;
-    inset: 0;
-    background: linear-gradient(to bottom, transparent, var(--dark-surface, rgba(255, 255, 255, 0.3)));
+.c-user-profile__hero,
+.c-user-profile__panel {
+    min-width: 0;
+    border-radius: 12px;
+    background: var(--profile-panel);
 }
 
 .c-user-profile__hero {
-    --surface-padding: 24px 32px;
-    position: relative;
-    display: flex;
-    align-items: flex-end;
-    gap: 32px;
-    margin: -60px 20px 32px;
+    display: grid;
+    gap: 16px;
+    padding: clamp(14px, 1.8vw, 22px);
+    background: linear-gradient(115deg, var(--profile-accent), var(--profile-panel) 80%);
 }
 
-.c-user-profile__avatar-shell {
-    position: relative;
-    flex-shrink: 0;
-    margin-top: -80px;
-    padding: 6px;
-    border-radius: 50%;
-    background: var(--dark-surface, rgba(255, 255, 255, 0.8));
-    backdrop-filter: blur(10px);
-    -webkit-backdrop-filter: blur(10px);
-    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.1);
+.c-user-profile__heading {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 12px;
 }
 
 .c-user-profile__avatar {
-    display: block;
-    border: 2px solid rgba(255, 255, 255, 0.78);
+    box-shadow: 0 0 0 2px var(--profile-panel);
 }
 
 .c-user-profile__identity {
-    flex: 1;
-    padding-bottom: 4px;
+    align-self: center;
+    overflow-wrap: anywhere;
 }
+
+.c-user-profile__identity h1 {
+    margin: 0;
+    font-size: clamp(22px, 2.4vw, 32px);
+    line-height: 1.2;
+}
+
+.c-user-profile__bio {
+    max-width: 75ch;
+    margin: 4px 0 0;
+    color: var(--text-color-secondary);
+    line-height: 1.55;
+    white-space: pre-wrap;
+}
+
+.c-user-profile__edit-button { white-space: nowrap; }
 
 .c-user-profile__stats {
-    --profile-stats-gap: 24px;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 4px;
+    margin: 0;
+    padding: 4px;
+    border-radius: 8px;
+    background: var(--profile-row);
 }
 
-.c-user-profile__actions {
-    padding-bottom: 12px;
+.c-user-profile__stat {
+    display: grid;
+    justify-items: center;
+    align-content: start;
+    gap: 2px;
+    min-width: 0;
+    padding: 6px 4px;
+    border-radius: 6px;
+    background: var(--profile-panel);
 }
 
-.c-user-profile__edit-button {
-    border-radius: 20px;
-    padding: 10px 24px;
-    font-weight: 600;
-    box-shadow: 0 4px 12px rgba(var(--color-primary-rgb), 0.2);
-    transition: all 0.3s;
-}
-
-.c-user-profile__edit-button:hover {
-    transform: translateY(-2px);
-    box-shadow: 0 6px 16px rgba(var(--color-primary-rgb), 0.3);
+.c-user-profile__stat dt { color: var(--text-color-secondary); font-size: 12px; }
+.c-user-profile__stat dd {
+    grid-row: 1;
+    margin: 0;
+    font-size: 18px;
+    font-weight: 650;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
 }
 
 .c-user-profile__content {
-    flex: 1;
-    display: flex;
-    gap: 24px;
-    padding: 0 20px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(260px, 300px);
+    align-items: start;
+    gap: var(--profile-gap);
 }
 
-.c-user-profile__main {
-    min-width: 0;
-    flex: 1;
-    min-height: 500px;
+.c-user-profile__panel { padding: clamp(12px, 1.4vw, 18px); }
+.c-user-profile__panel h2 { margin: 0 0 10px; font-size: 16px; font-weight: 650; }
+.c-user-profile__articles .activity-list { gap: 5px; }
+.c-user-profile__articles .article-row {
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: var(--profile-row);
+}
+.c-user-profile__articles .article-row:is(:hover, :focus-within) { background: var(--profile-accent); }
+.c-user-profile__articles .row-cover { width: clamp(56px, 18cqi, 94px); }
+.c-user-profile__articles .ui-request-state { min-height: 88px; background: var(--profile-row); }
+
+.c-user-profile__theme-list { display: grid; gap: 5px; }
+
+.c-user-profile__theme {
+    display: grid;
+    grid-template-columns: 30px minmax(0, 1fr) 15px;
+    align-items: start;
+    gap: 8px;
+    padding: 8px;
+    border: 0;
+    border-radius: 8px;
+    background: var(--profile-row);
+    color: var(--text-color-primary);
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
 }
 
-.c-user-profile__aside {
-    width: 320px;
-    flex-shrink: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 24px;
+.c-user-profile__theme:is(:hover, [aria-pressed="true"]) { background: var(--profile-accent); }
+.c-user-profile__theme:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+
+.c-user-profile__swatch {
+    display: grid;
+    place-items: center;
+    aspect-ratio: 1;
+    border-radius: 6px;
+    box-shadow: inset 0 0 0 1px var(--profile-row);
 }
 
-.c-user-profile__loading {
-    --feedback-loading-padding: 40px 0;
+.c-user-profile__swatch::after {
+    content: "";
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: currentColor;
 }
 
-.c-user-profile__empty {
-    --empty-panel-bg: var(--dark-surface, rgba(255, 255, 255, 0.5));
+.c-user-profile__theme-copy { display: grid; gap: 2px; font-size: 13px; }
+.c-user-profile__theme-copy > span { color: var(--text-color-secondary); font-size: 12px; line-height: 1.4; }
+.c-user-profile__theme-check { color: var(--color-primary-active); font-weight: 700; text-align: center; }
+
+@container (max-width: 740px) {
+    .c-user-profile__content { grid-template-columns: minmax(0, 1fr); }
 }
 
-.c-user-profile__about {
-    padding: 10px;
-}
-
-.c-user-profile__about-title {
-    margin-bottom: 16px;
-}
-
-.c-user-profile__about-copy {
-    color: var(--text-color-regular);
-    font-size: 15px;
-    line-height: 1.8;
-}
-
-.c-user-profile__about-copy p {
-    margin: 0;
-}
-
-@keyframes c-user-profile-cover-shift {
-    0% {
-        background-position: 0% 50%;
-    }
-
-    50% {
-        background-position: 100% 50%;
-    }
-
-    100% {
-        background-position: 0% 50%;
-    }
-}
-
-@media (max-width: 992px) {
-    .c-user-profile__content {
-        flex-direction: column;
-    }
-
-    .c-user-profile__aside {
-        width: 100%;
-    }
-}
-
-@media (max-width: 768px) {
-    .c-user-profile__container {
-        padding: 0 12px;
-    }
-
-    .c-user-profile__hero {
-        --surface-padding: 24px 16px;
-        flex-direction: column;
-        align-items: center;
-        margin-top: -40px;
-        text-align: center;
-    }
-
-    .c-user-profile__avatar-shell {
-        margin-top: -60px;
-    }
-
-    .c-user-profile__identity {
-        display: flex;
-        width: 100%;
-        flex-direction: column;
-        align-items: center;
-    }
-
-    .c-user-profile__stats {
-        width: 100%;
-        justify-content: center;
-    }
-
-    .c-user-profile__content {
-        padding: 0;
-    }
+@container (max-width: 420px) {
+    .c-user-profile__heading { grid-template-columns: auto minmax(0, 1fr); }
+    .c-user-profile__edit-button { grid-column: 2; justify-self: start; }
 }

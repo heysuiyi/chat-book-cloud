@@ -3,6 +3,7 @@ package com.putl.userservice.service.impl;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.putl.userservice.common.enums.FriendRelationEnum;
+import com.putl.userservice.controller.vo.FollowCounts;
 import com.putl.userservice.controller.vo.FriendProfile;
 import com.putl.userservice.mapper.FollowNotificationMapper;
 import com.putl.userservice.mapper.UserFollowMapper;
@@ -24,6 +25,11 @@ public class UserFollowServiceImpl extends ServiceImpl<UserFollowMapper, UserFol
 
     private final UserMapper userMapper;
     private final FollowNotificationMapper notificationMapper;
+
+    @Override
+    public FollowCounts getFollowCounts(Integer userId) {
+        return baseMapper.findFollowCounts(userId);
+    }
 
     @Override
     @Transactional

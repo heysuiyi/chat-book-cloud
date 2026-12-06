@@ -16,7 +16,7 @@
                 <dl class="c-user-profile__stats" aria-label="个人数据">
                     <div v-for="metric in metrics" :key="metric.key" class="c-user-profile__stat">
                         <dt>{{ metric.label }}</dt>
-                        <dd>{{ user[metric.key] ?? 0 }}</dd>
+                        <dd>{{ statistics[metric.key] ?? '—' }}</dd>
                     </div>
                 </dl>
             </header>
@@ -43,7 +43,7 @@
                                 <strong>{{ option.name }}</strong>
                                 <span>{{ option.description }}</span>
                             </span>
-                            <Check v-if="siteTheme === option.id" class="c-user-profile__theme-check" aria-hidden="true" />
+                            <span v-if="siteTheme === option.id" class="c-user-profile__theme-check" aria-hidden="true">✓</span>
                         </button>
                     </div>
                 </section>
@@ -57,7 +57,6 @@ import { onMounted } from 'vue';
 import UiAvatar from '@/components/ui/UiAvatar.vue';
 import UiButton from '@/components/ui/UiButton.vue';
 import UiRequestState from '@/components/ui/UiRequestState.vue';
-import { Check } from '@/components/ui/icons.js';
 import ArticleListCard from '@/views/article/components/ArticleListCard.vue';
 import { useSiteTheme } from '@/composables/useSiteTheme.js';
 import { useProfileLogic } from './Profile/_hooks/useProfileLogic.js';
@@ -69,8 +68,8 @@ const metrics = [
     { key: 'praiseCount', label: '获赞' },
     { key: 'viewCount', label: '阅读' }
 ];
-const { user, posts, loading, fetchUserData, fetchUserPosts } = useProfileLogic();
+const { user, posts, loading, statistics, loadProfile } = useProfileLogic();
 const { siteTheme, themeOptions, setSiteTheme } = useSiteTheme();
 
-onMounted(() => Promise.all([fetchUserData(), fetchUserPosts()]));
+onMounted(loadProfile);
 </script>

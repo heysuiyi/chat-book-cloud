@@ -49,6 +49,10 @@ export function getFollowNotifications() {
     return request.get('/user/follow/notifications');
 }
 
+export function getFollowCounts() {
+    return request.get('/user/follow/counts');
+}
+
 export function updateUser(data) {
     return request.post('/user/update', data);
 }

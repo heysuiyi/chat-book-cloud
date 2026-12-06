@@ -1,6 +1,7 @@
 package com.putl.userservice.controller;
 
 import com.putl.userservice.common.enums.FriendRelationEnum;
+import com.putl.userservice.controller.vo.FollowCounts;
 import com.putl.userservice.controller.vo.FollowNotification;
 import com.putl.userservice.controller.vo.FriendProfile;
 import com.putl.userservice.mapper.FollowNotificationMapper;
@@ -26,6 +27,16 @@ public class UserRelationController {
 
     private final UserFollowService userFollowService;
     private final FollowNotificationMapper notificationMapper;
+
+    @Operation(summary = "获取当前用户的粉丝数和关注数")
+    @GetMapping("/follow/counts")
+    public CommonResult<FollowCounts> getFollowCounts() {
+        String userId = UserContext.getUserId();
+        if (userId == null) {
+            return CommonResult.error(401, "用户未登录");
+        }
+        return CommonResult.success(userFollowService.getFollowCounts(Integer.valueOf(userId)));
+    }
 
     @Operation(summary = "关注用户")
     @PostMapping("/follow/{followId}")
