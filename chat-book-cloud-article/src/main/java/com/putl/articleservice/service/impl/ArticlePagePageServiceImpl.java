@@ -8,6 +8,7 @@ import com.putl.articleservice.controller.dto.MultiFilterPageRequestDTO;
 import com.putl.articleservice.controller.vo.ArticleListVO;
 import com.putl.articleservice.enums.ArticleStatus;
 import com.putl.articleservice.service.ArticleModerationService;
+import com.putl.articleservice.service.ArticleSearchIndex;
 import com.putl.articleservice.exception.BusinessException;
 import com.putl.articleservice.mapper.entity.ArticleDO;
 import com.putl.articleservice.service.ArticlePageService;
@@ -21,11 +22,14 @@ import fun.amireux.chat.book.framework.common.utils.InternalTokenUtil;
 import fun.amireux.chat.book.framework.redis.constant.RedisKeyConstants;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
+import java.io.IOException;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -54,7 +58,11 @@ import java.util.stream.Collectors;
 public class ArticlePagePageServiceImpl extends BaseAbstractArticle implements ArticlePageService {
 
     @Resource
+    @Lazy
     private ArticleModerationService moderation;
+
+    @Autowired(required = false)
+    private ArticleSearchIndex searchIndex;
 
     private static final DateTimeFormatter HOT_DAY_FORMATTER = DateTimeFormatter.BASIC_ISO_DATE;
     private static final int HOT_RANK_SCAN_MULTIPLIER = 3;
@@ -396,7 +404,7 @@ public class ArticlePagePageServiceImpl extends BaseAbstractArticle implements A
     }
 
     /**
-     * 根据关键词搜索文章，匹配标题或摘要，按照创建时间倒序排列。
+     * 根据关键词搜索文章，按照创建时间倒序排列。
      *
      * @param pageNo   分页页码
      * @param pageSize 每页大小
@@ -405,6 +413,13 @@ public class ArticlePagePageServiceImpl extends BaseAbstractArticle implements A
      */
     @Override
     public PageResult<ArticleListVO> getLikePage(Integer pageNo, Integer pageSize, String like) {
+        if (searchIndex != null && StringUtils.hasText(like)) {
+            try {
+                return toBean(searchIndex.search(pageNo, pageSize, like, null, null, null, null));
+            } catch (IOException unavailable) {
+                log.warn("Using database article search: {}", unavailable.getMessage());
+            }
+        }
         return toBean(pageNo, pageSize, Wrappers.<ArticleDO>lambdaQuery()
                 .eq(ArticleDO::getStatus, ArticleStatus.PUBLISHED)
                 .isNull(ArticleDO::getModerationId)
@@ -662,6 +677,15 @@ public class ArticlePagePageServiceImpl extends BaseAbstractArticle implements A
             return PageResult.empty();
         }
         String keyword = StringUtils.hasText(request.getKeyword()) ? request.getKeyword() : null;
+        if (searchIndex != null && keyword != null) {
+            try {
+                return toBean(searchIndex.search(request.getPageNo(), request.getPageSize(), keyword,
+                        request.getContentType(), request.getCategory(), request.getCategories(),
+                        tagName.isEmpty() ? null : tagName));
+            } catch (IOException unavailable) {
+                log.warn("Using database article search: {}", unavailable.getMessage());
+            }
+        }
         Page<ArticleDO> page = articleMapper.selectPublicFilterPage(new Page<>(request.getPageNo(), request.getPageSize()),
                 request.getContentType(), request.getCategory(), request.getCategories(),
                 keyword, tagName.isEmpty() ? null : tagName);

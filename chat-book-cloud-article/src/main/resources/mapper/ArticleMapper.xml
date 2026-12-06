@@ -2,18 +2,13 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.putl.articleservice.mapper.ArticleMapper">
 
-    <select id="selectPublicFilterPage" resultType="com.putl.articleservice.mapper.entity.ArticleDO">
-        SELECT a.*
-        FROM article a
+    <sql id="publicArticleFilters">
         WHERE a.status = 2 AND a.moderation_id IS NULL
         <if test="contentType != null">AND a.content_type = #{contentType}</if>
         <if test="category != null">AND a.category = #{category}</if>
         <if test="categories != null and !categories.isEmpty()">
             AND a.category IN
             <foreach collection="categories" item="id" open="(" separator="," close=")">#{id}</foreach>
-        </if>
-        <if test="keyword != null">
-            AND (a.title LIKE CONCAT('%', #{keyword}, '%') OR a.abstract_text LIKE CONCAT('%', #{keyword}, '%'))
         </if>
         <if test="tagName != null">
             AND EXISTS (
@@ -23,7 +18,22 @@
                 WHERE r.article_id = a.id AND t.name = #{tagName} AND t.status = 'ACTIVE'
             )
         </if>
+    </sql>
+
+    <select id="selectPublicFilterPage" resultType="com.putl.articleservice.mapper.entity.ArticleDO">
+        SELECT a.* FROM article a
+        <include refid="publicArticleFilters"/>
+        <if test="keyword != null">
+            AND (a.title LIKE CONCAT('%', #{keyword}, '%') OR a.abstract_text LIKE CONCAT('%', #{keyword}, '%'))
+        </if>
         ORDER BY a.create_time DESC, a.id DESC
+    </select>
+
+    <select id="selectPublicSearchMatches" resultType="com.putl.articleservice.mapper.entity.ArticleDO">
+        SELECT a.* FROM article a
+        <include refid="publicArticleFilters"/>
+        AND a.id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
     </select>
 
     <sql id="sharedTagMatches">
