@@ -14,9 +14,29 @@
 
 候选在每次分页请求时重新计算。相同候选下顺序稳定，发布或下架发生在两次请求之间时可能造成跨页移动。需要固定会话内的曝光归因时，再引入推荐批次或游标。
 
+## 第 2 轮 · 首页推荐曝光与点击归因
+
+延用 `POST /article/systemRecommendPage` 的 `list` 和 `total`，给有结果的响应新增 `recommendationId`。Article 一次批量写入已返回的文章、页码和页内位置。归因数据保存在同一服务，浏览器提交批次、文章 ID 和事件，服务端只更新已存在的推荐项。每种事件只保留首次收到的时间，重复上报、事件乱序和跨页读取各自独立。记录不包含账号 ID，也不影响文章阅读量和热榜。
+
+前端用 `IntersectionObserver` 测卡片面积，用页面可见性事件中止前台计时。首页推荐标题点击沿相同批次上报，使用 `keepalive` 减少导航时丢包。计时器在翻页或离开推荐时清理。若浏览器不支持观测，点击仍可归因。服务端无法登记候选时保留推荐列表，本次没有可追踪批次。 [MDN 可见性计时](https://developer.mozilla.org/en-US/docs/Web/API/Intersection_Observer_API/Timing_element_visibility)
+
+既有环境上线前执行 [Article 迁移脚本](../chat-book-cloud-article/src/main/resources/db/migrate-article-home-recommendation.sql)。新库通过 `create.sql` 创建同一张表。用以下查询核对最近七天的三种信号，数据按返回时间归组。
+
+```sql
+SELECT article_id,
+       COUNT(*) AS returned_items,
+       COUNT(impression_at) AS visible_items,
+       COUNT(clicked_at) AS clicked_items,
+       COUNT(CASE WHEN impression_at IS NOT NULL AND clicked_at IS NOT NULL THEN 1 END) AS visible_and_clicked
+FROM article_home_recommendation_item
+WHERE returned_at >= CURRENT_TIMESTAMP - INTERVAL 7 DAY
+GROUP BY article_id;
+```
+
+2026-12-06 本地验收通过。前端 151 项测试和生产构建通过。后端 17 项定向测试通过，其中 MySQL 8.0 实库验证了迁移可重复执行、已返回项与曝光分开、快速点击、跨批次隔离和重复上报去重。尚未部署。
+
 ## 下一轮候选
 
-- 下轮优先处理推荐曝光与点击归因。确定同一次推荐展示的关联 ID，记录入口、位置和实际曝光，验证重复上报的去重行为。
-- 有效阅读。按阅读进度和前台停留定义首版消费信号。
+- 下轮优先处理有效阅读。沿用推荐批次与文章 ID，按阅读进度和前台停留定义首版消费信号。
 - 新作发现。基于真实曝光识别少曝光作品，再验证探索比例与读者体验。
 - 内容与用户模型。接入有出处的内容特征和用户明确的关注信号，为后续视频保留共同的匹配维度。

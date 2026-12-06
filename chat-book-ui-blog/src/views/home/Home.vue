@@ -33,8 +33,10 @@
                         </template>
                     </UiRequestState>
                     <UiRequestState v-else-if="!posts.length" :message="emptyMessage" />
-                    <ul v-else class="activity-list" aria-label="文章列表">
-                        <ArticleListCard v-for="post in posts" :key="post.id" :post="post" />
+                    <ul v-else ref="articleList" class="activity-list" aria-label="文章列表">
+                        <ArticleListCard v-for="post in posts" :key="post.id" :post="post"
+                            :data-recommended-article-id="recommendationId ? post.id : null"
+                            @open-article="recordRecommendationClick(post.id)" />
                     </ul>
                 </div>
 
@@ -59,6 +61,7 @@ import ArticleListCard from '@/views/article/components/ArticleListCard.vue';
 import ArticleSearchBar from './components/ArticleSearchBar.vue';
 import ArticleTagFilter from './components/ArticleTagFilter.vue';
 import { articlePageSize, useHomeLogic } from './_hooks/useHomeLogic.js';
+import { useHomeRecommendationTracking } from './_hooks/useHomeRecommendationTracking.js';
 
 const route = useRoute();
 const router = useRouter();
@@ -120,7 +123,9 @@ const filters = computed(() => {
     };
 });
 
-const { posts, total, loading, failed, retry } = useHomeLogic(filters);
+const { posts, total, loading, failed, recommendationId, retry } = useHomeLogic(filters);
+const articleList = ref(null);
+const { recordRecommendationClick } = useHomeRecommendationTracking(articleList, recommendationId);
 const pageCount = computed(() => Math.ceil(total.value / articlePageSize));
 
 watch(() => [route.path, keyword.value], () => { searchInput.value = keyword.value; }, { immediate: true });
