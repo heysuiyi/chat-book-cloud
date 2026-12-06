@@ -21,6 +21,8 @@
 
 确认操作通过各端的公共入口发起。管理后台调用 [confirmAction](../chat-book-ui-admin/src/composables/useConfirmDialog.ts)，由 [ConfirmDialogHost](../chat-book-ui-admin/src/components/shared/ConfirmDialogHost.vue) 按请求顺序显示。用户端由 [UiFeedback](../chat-book-ui-blog/src/components/ui/UiFeedback.vue) 和 [UiOverlay](../chat-book-ui-blog/src/components/ui/UiOverlay.vue) 显示确认内容。两端都使用原生模态对话框防止焦点进入背景，确认时初始焦点落在取消按钮。后台对话框的说明和备注会一起提供给屏幕阅读器。
 
+后台的用户角色、文章驳回、系统标签和标签映射表单共用 [AdminFormDialog](../chat-book-ui-admin/src/components/shared/AdminFormDialog.vue)。页面用 `v-if` 控制打开状态，响应 `close` 事件，并把提交状态传给 `busy`，防止操作进行中被 Escape 或遮罩关闭。允许遮罩关闭的表单显式传入 `close-on-backdrop`。需要立即编辑的表单可给主输入加 `autofocus`。
+
 ## 验证与历史清理
 
 - 用户端在 `chat-book-ui-blog` 运行 `npm run build` 和 `npm exec -- vitest run`。

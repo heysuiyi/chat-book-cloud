@@ -100,75 +100,83 @@
 
     <TagMappingPanel @applied="loadSystemTags" />
 
-    <div v-if="dialogOpen" class="dialog-backdrop" role="presentation" @click="dialogOpen = false">
-      <section class="dialog-panel" role="dialog" aria-modal="true" @click.stop>
-        <div class="panel-header">
-          <div>
-            <h3>{{ dialogMode === "create" ? "新增系统标签" : "编辑系统标签" }}</h3>
-          </div>
-          <button class="header-icon-button" type="button" @click="dialogOpen = false">x</button>
+    <AdminFormDialog
+      v-if="dialogOpen"
+      :title="dialogMode === 'create' ? '新增系统标签' : '编辑系统标签'"
+      :busy="submitting"
+      close-on-backdrop
+      @close="dialogOpen = false"
+    >
+      <template #header-actions>
+        <button
+          class="header-icon-button"
+          type="button"
+          aria-label="关闭"
+          :disabled="submitting"
+          @click="dialogOpen = false"
+        >×</button>
+      </template>
+
+      <form class="dialog-form" @submit.prevent="handleSubmit">
+        <label class="field">
+          <span>标签名称</span>
+          <input v-model="formValues.name" autofocus />
+        </label>
+
+        <div class="dialog-grid">
+          <label class="field">
+            <span>稳定编码</span>
+            <input v-model="formValues.code" />
+          </label>
+          <label class="field">
+            <span>维度</span>
+            <select v-model="formValues.dimension">
+              <option v-for="dimension in dimensionOptions" :key="dimension" :value="dimension">{{ dimension }}</option>
+            </select>
+          </label>
         </div>
 
-        <form class="dialog-form" @submit.prevent="handleSubmit">
+        <label class="field">
+          <span>描述</span>
+          <textarea v-model="formValues.description" rows="3" />
+        </label>
+
+        <div class="dialog-grid">
           <label class="field">
-            <span>标签名称</span>
-            <input v-model="formValues.name" />
+            <span>状态</span>
+            <select v-model="formValues.status">
+              <option value="ACTIVE">启用</option>
+              <option value="DISABLED">停用</option>
+            </select>
           </label>
-
-          <div class="dialog-grid">
-            <label class="field">
-              <span>稳定编码</span>
-              <input v-model="formValues.code" />
-            </label>
-            <label class="field">
-              <span>维度</span>
-              <select v-model="formValues.dimension">
-                <option v-for="dimension in dimensionOptions" :key="dimension" :value="dimension">{{ dimension }}</option>
-              </select>
-            </label>
-          </div>
-
           <label class="field">
-            <span>描述</span>
-            <textarea v-model="formValues.description" rows="3" />
+            <span>排序</span>
+            <input v-model.number="formValues.sort" min="0" type="number" />
           </label>
+        </div>
 
-          <div class="dialog-grid">
-            <label class="field">
-              <span>状态</span>
-              <select v-model="formValues.status">
-                <option value="ACTIVE">启用</option>
-                <option value="DISABLED">停用</option>
-              </select>
-            </label>
-            <label class="field">
-              <span>排序</span>
-              <input v-model.number="formValues.sort" min="0" type="number" />
-            </label>
-          </div>
+        <label class="field">
+          <span>推荐权重</span>
+          <input v-model.number="formValues.recommendWeight" min="0" step="0.1" type="number" />
+        </label>
 
-          <label class="field">
-            <span>推荐权重</span>
-            <input v-model.number="formValues.recommendWeight" min="0" step="0.1" type="number" />
-          </label>
+        <p v-if="errorMessage" class="form-message error" role="alert">{{ errorMessage }}</p>
 
-          <p v-if="errorMessage" class="form-message error">{{ errorMessage }}</p>
-
-          <div class="dialog-actions">
-            <button class="panel-action-button" type="button" @click="dialogOpen = false">取消</button>
-            <button class="panel-action-button primary" :disabled="submitting" type="submit">
-              {{ submitting ? "提交中..." : dialogMode === "create" ? "创建系统标签" : "保存修改" }}
-            </button>
-          </div>
-        </form>
-      </section>
-    </div>
+        <div class="dialog-actions">
+          <button class="panel-action-button" type="button" :disabled="submitting" @click="dialogOpen = false">取消</button>
+          <button class="panel-action-button primary" :disabled="submitting" type="submit">
+            {{ submitting ? "提交中..." : dialogMode === "create" ? "创建系统标签" : "保存修改" }}
+          </button>
+        </div>
+      </form>
+    </AdminFormDialog>
   </section>
 </template>
 
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
+import AdminFormDialog from "@/components/shared/AdminFormDialog.vue";
 import PaginationControls from "@/components/shared/PaginationControls.vue";
 import TagMappingPanel from "./TagMappingPanel.vue";
 import { confirmAction } from "@/composables/useConfirmDialog";
