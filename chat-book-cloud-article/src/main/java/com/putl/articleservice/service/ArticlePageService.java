@@ -3,6 +3,7 @@ package com.putl.articleservice.service;
 import com.putl.articleservice.controller.dto.AdminArticlePageRequestDTO;
 import com.putl.articleservice.controller.dto.MultiFilterPageRequestDTO;
 import com.putl.articleservice.controller.vo.ArticleListVO;
+import com.putl.articleservice.model.HomeRecommendationPage;
 import com.putl.articleservice.utils.PageResult;
 
 import java.util.List;
@@ -40,7 +41,7 @@ public interface ArticlePageService {
     PageResult<ArticleListVO> getLikePage(Integer pageNo, Integer pageSize, String like);
 
     // 系统每日推荐文章列表
-    PageResult<ArticleListVO> getSystemRecommendPage(Integer pageNo, Integer pageSize);
+    HomeRecommendationPage getSystemRecommendPage(Integer pageNo, Integer pageSize);
 
     // 个性化推荐文章列表
     PageResult<ArticleListVO> getPersonalRecommendPage(Integer pageNo, Integer pageSize);

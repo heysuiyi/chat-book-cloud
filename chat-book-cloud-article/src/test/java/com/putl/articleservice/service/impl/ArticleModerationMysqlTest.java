@@ -49,7 +49,6 @@ import java.util.concurrent.ThreadLocalRandom;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.AdditionalAnswers.returnsFirstArg;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -90,7 +89,7 @@ class ArticleModerationMysqlTest {
         var moderation = new ArticleModerationService(articles, contents, records, revisions, invalidation, workspaceDrafts);
         var pages = new ArticlePagePageServiceImpl();
         ReflectionTestUtils.setField(pages, "moderation", moderation);
-        var following = mock(HomeRecommendationFollowing.class, returnsFirstArg());
+        var following = mock(HomeRecommendationFollowing.class);
         ReflectionTestUtils.setField(pages, "homeRecommendationFollowing", following);
         ReflectionTestUtils.setField(pages, "homeRecommendationDiscovery",
                 new HomeRecommendationDiscovery(mock(HomeRecommendationMapper.class)));
@@ -129,7 +128,7 @@ class ArticleModerationMysqlTest {
         assertThat(articles.selectById(id).getStatus()).isEqualTo(ArticleStatus.PUBLISHED);
         assertThat(articles.selectPublicFilterPage(new Page<>(1, 10), null, null, null, title, null).getRecords())
                 .isEmpty();
-        assertThat(pages.getSystemRecommendPage(1, 10).getList()).extracting(ArticleListVO::getId).doesNotContain(id);
+        assertThat(pages.getSystemRecommendPage(1, 10).list()).extracting(ArticleListVO::getId).doesNotContain(id);
         assertThat(pages.getPersonalRecommendPage(1, 10).getList()).extracting(ArticleListVO::getId).doesNotContain(id);
         assertThat(pages.selectIds(List.of(id))).isEmpty();
         assertThat(pages.relatedPage(id, 1, 10).getList()).isEmpty();

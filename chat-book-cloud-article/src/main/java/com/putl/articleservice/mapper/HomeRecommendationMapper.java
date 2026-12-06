@@ -1,5 +1,6 @@
 package com.putl.articleservice.mapper;
 
+import com.putl.articleservice.model.HomeRecommendationPage.Source;
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
@@ -15,11 +16,11 @@ public interface HomeRecommendationMapper {
     @Insert("""
         <script>
         INSERT INTO article_home_recommendation_item
-            (recommendation_id, article_id, surface, source_article_id, explanation, page_no, page_position)
+            (recommendation_id, article_id, surface, source_article_id, explanation, candidate_source, page_no, page_position)
         VALUES
         <foreach collection="items" item="item" index="position" separator=",">
             (#{batchId}, #{item.articleId}, #{surface}, #{sourceArticleId,jdbcType=INTEGER}, #{item.explanation},
-             #{pageNo}, #{position} + 1)
+             #{item.candidateSource,jdbcType=VARCHAR}, #{pageNo}, #{position} + 1)
         </foreach>
         </script>
         """)
@@ -64,7 +65,7 @@ public interface HomeRecommendationMapper {
 
     record ArticleImpressions(int articleId, long impressionCount) {}
 
-    record ReturnedItem(Integer articleId, Explanation explanation) {}
+    record ReturnedItem(Integer articleId, Explanation explanation, Source candidateSource) {}
 
     enum Surface { HOME, RELATED_ARTICLE }
 

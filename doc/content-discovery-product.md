@@ -125,3 +125,9 @@ Medium 将发现可关注主题与管理已有关注放在同一入口，Reddit 
 登录读者打开首页「推荐」时，平台按已关注的系统主题补入最多三篇近期公开文章。匹配使用作品绑定的主题目录 ID。相同文章只出现一次，作者关注候选仍优先，公共内容和新作探索继续参与。取消关注后，下一次请求即停止使用该主题带来的优先权。作品仍可能通过公共候选、其他关注主题或作者关注出现。
 
 Medium 把主动关注的主题与作者用作首页推荐信号，Reddit 将订阅内容与其他候选混合并维持多样性。ChatBook 先以少量主题候选验证主动兴趣信号，再按候选来源观察读者是否真正看到、点击或读完。 [Medium 推荐偏好](https://help.medium.com/hc/en-us/articles/224488047-Refine-recommendations) · [Reddit 候选生成和多样性](https://support.reddithelp.com/hc/en-us/articles/23511859482388-Reddit-s-Approach-to-Content-Recommendations)
+
+## 第 19 轮 · 按入选来源衡量首页推荐
+
+首页每条推荐在返回时记录促成入选的来源。作品同时入选多个候选集时，依次使用已关注作者、已关注主题、公共候选的优先级。新作探索位调整展示位置，来源随同一篇作品保留。报表按来源看接口返回、实际曝光、点击和有效阅读，旧批次保留为来源未记录。
+
+YouTube 的覆盖报告区分流量来源，并查看曝光如何转化为观看时长。Google Analytics 的列表事件保留列表和项目位置。ChatBook 将来源与实际返回位置保存在同一条归因记录中。不同来源的作品和位置可能不同，报表可以发现差异，评估因果效果还需要控制位置和样本。 [YouTube 覆盖与来源报告](https://support.google.com/youtube/answer/9314355) · [Google Analytics 列表事件](https://developers.google.com/analytics/devguides/collection/ga4/reference/events#view_item_list)

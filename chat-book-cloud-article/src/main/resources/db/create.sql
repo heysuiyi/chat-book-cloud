@@ -308,6 +308,7 @@ CREATE TABLE IF NOT EXISTS article_home_recommendation_item
     surface           VARCHAR(20) NOT NULL DEFAULT 'HOME',
     source_article_id INT NULL,
     explanation       VARCHAR(20) NOT NULL DEFAULT 'NONE',
+    candidate_source  VARCHAR(20) NULL,
     page_no           INT NOT NULL,
     page_position     INT NOT NULL,
     returned_at       DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),

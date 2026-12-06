@@ -7,6 +7,8 @@ import com.putl.articleservice.mapper.HomeRecommendationMapper;
 import com.putl.articleservice.mapper.HomeRecommendationMapper.Explanation;
 import com.putl.articleservice.mapper.HomeRecommendationMapper.ReturnedItem;
 import com.putl.articleservice.mapper.HomeRecommendationMapper.Surface;
+import com.putl.articleservice.model.HomeRecommendationPage;
+import com.putl.articleservice.model.HomeRecommendationPage.Source;
 import com.putl.articleservice.service.ArticleListCacheService;
 import com.putl.articleservice.service.ArticlePageService;
 import com.putl.articleservice.service.ArticleRecommendationTracking;
@@ -19,6 +21,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import java.util.List;
+import java.util.Map;
 
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -43,17 +46,20 @@ class HomeRecommendationControllerTest {
     @Test
     void returnsBatchIdAndRecordsOnlyExplicitClientEvents() throws Exception {
         when(articles.getSystemRecommendPage(1, 15))
-                .thenReturn(new PageResult<>(List.of(ArticleListVO.builder().id(42).build()), 1L));
+                .thenReturn(new HomeRecommendationPage(List.of(ArticleListVO.builder().id(42).build()), 1L,
+                        Map.of(42, Source.FOLLOWED_TOPIC)));
 
         var result = mvc.perform(post("/article/systemRecommendPage").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"pageNo\":1,\"pageSize\":15}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.list[0].id").value(42))
                 .andExpect(jsonPath("$.data.total").value(1))
+                .andExpect(jsonPath("$.data.sources").doesNotExist())
+                .andExpect(jsonPath("$.data.list[0].candidateSource").doesNotExist())
                 .andReturn();
         var batchId = ArgumentCaptor.forClass(String.class);
         verify(trackingRows).insertReturnedItems(batchId.capture(), eq(Surface.HOME), isNull(),
-                eq(1), eq(List.of(new ReturnedItem(42, Explanation.NONE))));
+                eq(1), eq(List.of(new ReturnedItem(42, Explanation.NONE, Source.FOLLOWED_TOPIC))));
         jsonPath("$.data.recommendationId").value(batchId.getValue()).match(result);
         verifyNoMoreInteractions(trackingRows);
 
@@ -75,10 +81,11 @@ class HomeRecommendationControllerTest {
     @Test
     void keepsRecommendationsAvailableWhenTrackingStorageFails() throws Exception {
         when(articles.getSystemRecommendPage(1, 15))
-                .thenReturn(new PageResult<>(List.of(ArticleListVO.builder().id(42).build()), 1L));
+                .thenReturn(new HomeRecommendationPage(List.of(ArticleListVO.builder().id(42).build()), 1L,
+                        Map.of(42, Source.PUBLIC)));
         doThrow(new DataAccessResourceFailureException("unavailable"))
                 .when(trackingRows).insertReturnedItems(anyString(), eq(Surface.HOME), isNull(),
-                        eq(1), eq(List.of(new ReturnedItem(42, Explanation.NONE))));
+                        eq(1), eq(List.of(new ReturnedItem(42, Explanation.NONE, Source.PUBLIC))));
 
         mvc.perform(post("/article/systemRecommendPage").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"pageNo\":1,\"pageSize\":15}"))
@@ -103,8 +110,8 @@ class HomeRecommendationControllerTest {
                 .andReturn();
         var batchId = ArgumentCaptor.forClass(String.class);
         verify(trackingRows).insertReturnedItems(batchId.capture(), eq(Surface.RELATED_ARTICLE), eq(50), eq(1),
-                eq(List.of(new ReturnedItem(42, Explanation.NONE), new ReturnedItem(43, Explanation.TOPIC),
-                        new ReturnedItem(44, Explanation.TOPIC_AND_TASK))));
+                eq(List.of(new ReturnedItem(42, Explanation.NONE, null), new ReturnedItem(43, Explanation.TOPIC, null),
+                        new ReturnedItem(44, Explanation.TOPIC_AND_TASK, null))));
         jsonPath("$.data.recommendationId").value(batchId.getValue()).match(result);
         mvc.perform(post("/article/relatedRecommendationEvent").param("recommendationId", batchId.getValue())
                         .param("articleId", "44").param("event", "CLICK"))

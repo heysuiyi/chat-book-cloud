@@ -15,8 +15,8 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Objects;
 
@@ -35,31 +35,23 @@ public class HomeRecommendationFollowing {
     @Value("${authentication.internal-secret:chat-book-cloud-internal-secret-key-2026}")
     private String internalSecret;
 
-    public List<ArticleDO> includeFollowedTopics(List<ArticleDO> baseline, String userId, int candidateLimit,
-                                                 LocalDateTime now) {
-        if (userId == null) return baseline;
+    public List<ArticleDO> selectFollowedTopics(String userId, LocalDateTime now) {
+        if (userId == null) return List.of();
 
-        List<ArticleDO> recent;
         try {
-            recent = articles.selectFollowedTopicCandidates(Integer.parseInt(userId),
+            return articles.selectFollowedTopicCandidates(Integer.parseInt(userId),
                     now.minusDays(FOLLOWED_ARTICLE_LOOKBACK_DAYS), now, FOLLOWED_TOPIC_SLOTS);
         } catch (DataAccessException | NumberFormatException error) {
             log.warn("Failed to load followed topic recommendation candidates", error);
-            return baseline;
+            return List.of();
         }
-        if (recent.isEmpty()) return baseline;
-
-        var candidates = new LinkedHashMap<Integer, ArticleDO>();
-        recent.forEach(article -> candidates.put(article.getId(), article));
-        return appendBaseline(candidates, baseline, candidateLimit);
     }
 
-    public List<ArticleDO> includeFollowedAuthors(List<ArticleDO> baseline, String userId, int candidateLimit,
-                                                  LocalDateTime now) {
-        if (userId == null) return baseline;
+    public List<ArticleDO> selectFollowedAuthors(String userId, LocalDateTime now) {
+        if (userId == null) return List.of();
 
         List<Integer> authorIds = followedAuthorIds(userId);
-        if (authorIds.isEmpty()) return baseline;
+        if (authorIds.isEmpty()) return List.of();
 
         List<ArticleDO> recent;
         try {
@@ -72,24 +64,18 @@ public class HomeRecommendationFollowing {
                             .orderByDesc(ArticleDO::getCreateTime, ArticleDO::getId)).getRecords();
         } catch (DataAccessException error) {
             log.warn("Failed to load followed authors' recommendation candidates", error);
-            return baseline;
+            return List.of();
         }
 
-        var candidates = new LinkedHashMap<Integer, ArticleDO>();
+        var candidates = new ArrayList<ArticleDO>(FOLLOWED_AUTHOR_SLOTS);
         var includedAuthors = new HashSet<Integer>();
         for (ArticleDO article : recent) {
             if (includedAuthors.add(article.getUserId())) {
-                candidates.put(article.getId(), article);
+                candidates.add(article);
                 if (candidates.size() == FOLLOWED_AUTHOR_SLOTS) break;
             }
         }
-        return appendBaseline(candidates, baseline, candidateLimit);
-    }
-
-    private List<ArticleDO> appendBaseline(LinkedHashMap<Integer, ArticleDO> candidates, List<ArticleDO> baseline,
-                                           int candidateLimit) {
-        baseline.forEach(article -> candidates.putIfAbsent(article.getId(), article));
-        return candidates.values().stream().limit(candidateLimit).toList();
+        return candidates;
     }
 
     private List<Integer> followedAuthorIds(String userId) {

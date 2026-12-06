@@ -14,6 +14,8 @@ import com.putl.articleservice.service.ArticleSearchIndex;
 import com.putl.articleservice.exception.BusinessException;
 import com.putl.articleservice.mapper.entity.ArticleDO;
 import com.putl.articleservice.mapper.dto.RelatedArticleSignal;
+import com.putl.articleservice.model.HomeRecommendationPage;
+import com.putl.articleservice.model.HomeRecommendationPage.Source;
 import com.putl.articleservice.service.ArticlePageService;
 import com.putl.articleservice.service.AuthorTagService;
 import com.putl.articleservice.service.HomeRecommendationDiscovery;
@@ -436,28 +438,37 @@ public class ArticlePagePageServiceImpl extends BaseAbstractArticle implements A
     }
 
     @Override
-    public PageResult<ArticleListVO> getSystemRecommendPage(Integer pageNo, Integer pageSize) {
+    public HomeRecommendationPage getSystemRecommendPage(Integer pageNo, Integer pageSize) {
         List<ArticleDO> recentArticles = articleMapper.selectHomeRecommendationCandidates(HOME_RECOMMENDATION_CANDIDATE_LIMIT);
-
         long offset = (pageNo - 1L) * pageSize;
         LocalDateTime now = LocalDateTime.now();
-        List<ArticleDO> ranked = interleaveCategories(recentArticles);
+        var candidates = new LinkedHashMap<Integer, HomeCandidate>();
         String userId = UserContext.getUserId();
-        if (userId != null && !ranked.isEmpty()) {
-            ranked = homeRecommendationFollowing.includeFollowedTopics(
-                    ranked, userId, HOME_RECOMMENDATION_CANDIDATE_LIMIT, now);
-            ranked = homeRecommendationFollowing.includeFollowedAuthors(
-                    ranked, userId, HOME_RECOMMENDATION_CANDIDATE_LIMIT, now);
+        if (userId != null && !recentArticles.isEmpty()) {
+            addHomeCandidates(candidates, homeRecommendationFollowing.selectFollowedAuthors(userId, now), Source.FOLLOWED_AUTHOR);
+            addHomeCandidates(candidates, homeRecommendationFollowing.selectFollowedTopics(userId, now), Source.FOLLOWED_TOPIC);
         }
-        if (offset >= ranked.size()) return PageResult.empty((long) ranked.size());
+        addHomeCandidates(candidates, interleaveCategories(recentArticles), Source.PUBLIC);
+        long total = Math.min(candidates.size(), HOME_RECOMMENDATION_CANDIDATE_LIMIT);
+        if (offset >= total) return new HomeRecommendationPage(List.of(), total, Map.of());
 
-        List<ArticleDO> currentPage = ranked.stream()
+        List<ArticleDO> currentPage = candidates.values().stream()
+                .limit(total)
                 .skip(offset)
                 .limit(pageSize)
+                .map(HomeCandidate::article)
                 .toList();
-        return new PageResult<>(toBean(homeRecommendationDiscovery.prioritizeUnderexposed(currentPage, now)),
-                (long) ranked.size());
+        List<ArticleDO> rankedPage = homeRecommendationDiscovery.prioritizeUnderexposed(currentPage, now);
+        Map<Integer, Source> sources = rankedPage.stream().collect(Collectors.toMap(
+                ArticleDO::getId, article -> candidates.get(article.getId()).source()));
+        return new HomeRecommendationPage(toBean(rankedPage), total, sources);
     }
+
+    private void addHomeCandidates(Map<Integer, HomeCandidate> candidates, List<ArticleDO> articles, Source source) {
+        articles.forEach(article -> candidates.putIfAbsent(article.getId(), new HomeCandidate(article, source)));
+    }
+
+    private record HomeCandidate(ArticleDO article, Source source) {}
 
     private List<ArticleDO> interleaveCategories(List<ArticleDO> recentArticles) {
         Map<Integer, Integer> categoryPositions = new HashMap<>();

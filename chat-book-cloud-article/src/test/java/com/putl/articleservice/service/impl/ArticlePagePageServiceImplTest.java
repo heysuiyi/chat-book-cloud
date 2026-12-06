@@ -11,6 +11,7 @@ import com.putl.articleservice.mapper.ArticleMapper;
 import com.putl.articleservice.mapper.HomeRecommendationMapper;
 import com.putl.articleservice.mapper.HomeRecommendationMapper.ArticleImpressions;
 import com.putl.articleservice.mapper.entity.ArticleDO;
+import com.putl.articleservice.model.HomeRecommendationPage.Source;
 import com.putl.articleservice.service.AuthorTagService;
 import com.putl.articleservice.service.ArticleModerationService;
 import com.putl.articleservice.service.HomeRecommendationDiscovery;
@@ -134,12 +135,13 @@ class ArticlePagePageServiceImplTest {
         var secondPage = service.getSystemRecommendPage(2, 3);
         var outOfRange = service.getSystemRecommendPage(Integer.MAX_VALUE, 100);
 
-        assertThat(firstPage.getList()).extracting(ArticleListVO::getId).containsExactly(5, 3, 2);
-        assertThat(secondPage.getList()).extracting(ArticleListVO::getId).containsExactly(4, 1);
-        assertThat(firstPage.getTotal()).isEqualTo(5L);
-        assertThat(secondPage.getTotal()).isEqualTo(5L);
-        assertThat(outOfRange.getList()).isEmpty();
-        assertThat(outOfRange.getTotal()).isEqualTo(5L);
+        assertThat(firstPage.list()).extracting(ArticleListVO::getId).containsExactly(5, 3, 2);
+        assertThat(secondPage.list()).extracting(ArticleListVO::getId).containsExactly(4, 1);
+        assertThat(firstPage.sources()).containsEntry(5, Source.PUBLIC);
+        assertThat(firstPage.total()).isEqualTo(5L);
+        assertThat(secondPage.total()).isEqualTo(5L);
+        assertThat(outOfRange.list()).isEmpty();
+        assertThat(outOfRange.total()).isEqualTo(5L);
         verifyNoInteractions(homeRecommendationFollowing);
     }
 
@@ -147,21 +149,23 @@ class ArticlePagePageServiceImplTest {
     void places_author_and_topic_candidates_before_allocating_the_discovery_position() {
         stubRankedArticleMapping();
         LocalDateTime recent = LocalDateTime.now().minusHours(2);
-        var baseline = List.of(recommendedArticle(8, 1));
         var followedCandidate = recommendedArticle(42, 1);
         var topicCandidate = recommendedArticle(31, 2);
         var underexposedCandidate = ArticleDO.builder().id(23).createTime(recent).build();
-        when(articleMapper.selectHomeRecommendationCandidates(150)).thenReturn(baseline);
-        var publicAndTopic = List.of(topicCandidate, underexposedCandidate, baseline.get(0));
-        when(homeRecommendationFollowing.includeFollowedTopics(eq(baseline), eq("7"), eq(150), any()))
-                .thenReturn(publicAndTopic);
-        when(homeRecommendationFollowing.includeFollowedAuthors(eq(publicAndTopic), eq("7"), eq(150), any()))
-                .thenReturn(List.of(followedCandidate, topicCandidate, underexposedCandidate, baseline.get(0)));
+        when(articleMapper.selectHomeRecommendationCandidates(150)).thenReturn(List.of(
+                recommendedArticle(8, 1), followedCandidate, topicCandidate, underexposedCandidate));
+        when(homeRecommendationFollowing.selectFollowedTopics(eq("7"), any()))
+                .thenReturn(List.of(followedCandidate, topicCandidate));
+        when(homeRecommendationFollowing.selectFollowedAuthors(eq("7"), any()))
+                .thenReturn(List.of(followedCandidate));
         when(homeRecommendationMapper.countVisibleImpressions(eq(List.of(23)), any())).thenReturn(List.of());
         UserContext.setUser(UserInfo.builder().userId("7").build());
         try {
-            assertThat(service.getSystemRecommendPage(1, 15).getList())
-                    .extracting(ArticleListVO::getId).containsExactly(42, 23, 31, 8);
+            var page = service.getSystemRecommendPage(1, 15);
+            assertThat(page.list()).extracting(ArticleListVO::getId).containsExactly(42, 23, 31, 8);
+            assertThat(page.sources()).hasSize(4).containsEntry(42, Source.FOLLOWED_AUTHOR)
+                    .containsEntry(31, Source.FOLLOWED_TOPIC).containsEntry(23, Source.PUBLIC)
+                    .containsEntry(8, Source.PUBLIC);
         } finally {
             UserContext.remove();
         }
@@ -181,8 +185,8 @@ class ArticlePagePageServiceImplTest {
 
         var page = service.getSystemRecommendPage(2, 4);
 
-        assertThat(page.getTotal()).isEqualTo(8L);
-        assertThat(page.getList()).extracting(ArticleListVO::getId).containsExactly(4, 1, 3, 2);
+        assertThat(page.total()).isEqualTo(8L);
+        assertThat(page.list()).extracting(ArticleListVO::getId).containsExactly(4, 1, 3, 2);
     }
 
     @Test
