@@ -39,6 +39,9 @@
             <template #actions>
                 <div class="c-user-profile__actions">
                     <RouterLink :to="{ name: 'ReaderTopics' }" class="c-user-profile__manage">主题关注</RouterLink>
+                    <RouterLink :to="{ name: 'ReaderRecommendationFeedback' }" class="c-user-profile__manage">
+                        推荐反馈
+                    </RouterLink>
                     <RouterLink v-if="activeTab === 'articles'" :to="{ name: 'Content' }" class="c-user-profile__manage">
                         管理文章
                         <ArrowUpRight aria-hidden="true" />

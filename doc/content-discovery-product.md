@@ -167,3 +167,9 @@ YouTube 在首页视频操作菜单提供「不感兴趣」。Reddit 曾在首�
 个人反馈记录按标记时间从新到旧展示，为读者离开首页之后仍能撤销提供基础。仍公开的文章可以显示标题。已经撤回或下架的文章只保留可撤销的反馈条目，后续页面使用统一的「文章已不可用」占位。
 
 YouTube 将长期管理反馈集中到 Google 活动记录，Reddit 允许在账号设置查看和调整已隐藏的社区。ChatBook 先提供个人单篇反馈的分页查询，沿用每条记录各自撤销的操作。 [YouTube 管理历史反馈](https://support.google.com/youtube/answer/6342839#clear-not-interested) · [Reddit 管理已隐藏社区](https://support.reddithelp.com/hc/en-us/articles/9810475384084-What-is-community-muting)
+
+## 第 26 轮 · 个人主页管理「不感兴趣」
+
+登录读者可从个人主页进入「推荐反馈」，按标记时间倒序分页查看自己隐藏的文章并逐条撤销。公开文章可打开详情。已下架或撤回的记录显示「文章已不可用」，仍可撤销。撤销末页最后一条记录后回到仍有记录的最近一页。下一次加载首页推荐时，已撤销反馈的文章在符合公开状态等候选条件时可重新参选。
+
+Medium 在推荐偏好页集中查看和移除已静音的作者与出版物，Reddit 在账号设置集中管理已静音的社区，YouTube 可在 Google 活动记录里清除「不感兴趣」反馈。ChatBook 将长期管理入口放在个人主页，延用单篇反馈的粒度，让读者撤销一项时保留其他选择。 [Medium 推荐偏好](https://help.medium.com/hc/en-us/articles/224488047-Refine-recommendations) · [Reddit 账号内管理静音](https://support.reddithelp.com/hc/en-us/articles/9810475384084-What-is-community-muting) · [YouTube 管理推荐反馈](https://support.google.com/youtube/answer/6342839)

@@ -119,6 +119,12 @@ const routes = [
                 meta: { requiresAuth: true, section: 'account' }
             },
             {
+                path: 'profile/recommendation-feedback',
+                name: 'ReaderRecommendationFeedback',
+                component: () => import('@/views/user/ReaderRecommendationFeedback.vue'),
+                meta: { requiresAuth: true, section: 'account' }
+            },
+            {
                 path: 'chat',
                 name: 'Chat',
                 component: () => import('@/views/chat/Chat.vue'),

@@ -1,0 +1,132 @@
+<template>
+    <div class="workspace-page reader-feedback">
+        <RouterLink :to="{ name: 'Profile' }" class="reader-feedback__back">返回个人主页</RouterLink>
+        <h1 class="activity-title">不感兴趣</h1>
+        <UiRequestState v-if="loading" state="loading" message="正在加载推荐反馈…" />
+        <UiRequestState v-else-if="loadFailed" state="error" message="推荐反馈加载失败" @retry="loadPage(page)" />
+        <UiRequestState v-else-if="!records.length" message="暂无「不感兴趣」记录" />
+        <ul v-else class="activity-list reader-feedback__list" aria-label="不感兴趣的文章">
+            <li v-for="record in records" :key="record.articleId" class="reader-feedback__row">
+                <div class="reader-feedback__details">
+                    <h2>
+                        <RouterLink v-if="record.available" :to="{ name: 'Article', params: { id: record.articleId } }">
+                            {{ record.title }}
+                        </RouterLink>
+                        <span v-else>文章已不可用</span>
+                    </h2>
+                    <p>标记于 <time :datetime="record.markedAt">{{ record.markedAt.replace('T', ' ').slice(0, 16) }}</time></p>
+                    <p v-if="failedArticleId === record.articleId" role="alert">撤销失败，请重试</p>
+                </div>
+                <UiButton class="reader-feedback__action" size="small" :disabled="undoingArticleId !== null"
+                    :loading="undoingArticleId === record.articleId"
+                    :aria-label="`撤销不感兴趣：${record.available ? record.title : '文章已不可用'}`"
+                    @click="undoFeedback(record.articleId)">
+                    撤销
+                </UiButton>
+            </li>
+        </ul>
+        <UiPagination class="activity-page-control" label="推荐反馈分页" :current-page="page" :page-size="pageSize"
+            :total="total" :disabled="loading || undoingArticleId !== null" @update:current-page="loadPage" />
+    </div>
+</template>
+
+<script setup>
+import { onMounted, ref } from 'vue';
+import UiButton from '@/components/ui/UiButton.vue';
+import UiPagination from '@/components/ui/UiPagination.vue';
+import UiRequestState from '@/components/ui/UiRequestState.vue';
+import { getArticleNotInterestedPage, setArticleNotInterested } from '@/views/article/_domain/article.js';
+
+const pageSize = 20;
+const page = ref(1);
+const total = ref(0);
+const records = ref([]);
+const loading = ref(true);
+const loadFailed = ref(false);
+const undoingArticleId = ref(null);
+const failedArticleId = ref(null);
+
+async function loadPage(pageNo) {
+    loading.value = true;
+    loadFailed.value = false;
+    failedArticleId.value = null;
+    page.value = pageNo;
+
+    try {
+        let result = await getArticleNotInterestedPage(page.value, pageSize);
+        let lastPage = Math.max(1, Math.ceil(result.total / pageSize));
+        while (page.value > lastPage) {
+            page.value = lastPage;
+            result = await getArticleNotInterestedPage(page.value, pageSize);
+            lastPage = Math.max(1, Math.ceil(result.total / pageSize));
+        }
+        records.value = result.list;
+        total.value = result.total;
+    } catch {
+        loadFailed.value = true;
+    } finally {
+        loading.value = false;
+    }
+}
+
+async function undoFeedback(articleId) {
+    if (loading.value || undoingArticleId.value !== null) return;
+    undoingArticleId.value = articleId;
+    failedArticleId.value = null;
+    try {
+        await setArticleNotInterested(articleId, false);
+        await loadPage(page.value);
+    } catch {
+        failedArticleId.value = articleId;
+    } finally {
+        undoingArticleId.value = null;
+    }
+}
+
+onMounted(() => loadPage(page.value));
+</script>
+
+<style scoped>
+.reader-feedback__back {
+    display: inline-block;
+    margin-bottom: 12px;
+}
+
+.reader-feedback__list {
+    gap: 0;
+}
+
+.reader-feedback__row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 16px;
+    padding: 14px 0;
+    border-bottom: 1px solid var(--border-color-base);
+}
+
+.reader-feedback__details {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.reader-feedback__details h2 {
+    margin: 0;
+    font-size: 16px;
+}
+
+.reader-feedback__details p {
+    margin: 4px 0 0;
+    font-size: 13px;
+    color: var(--text-color-secondary);
+}
+
+.reader-feedback__back,
+.reader-feedback__details a {
+    color: var(--color-primary-active);
+}
+
+.reader-feedback__action {
+    flex: none;
+}
+</style>

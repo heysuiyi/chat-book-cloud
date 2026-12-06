@@ -1,5 +1,9 @@
 import request from '@/utils/http.js'
 
+export function getArticleNotInterestedPage(pageNo, pageSize) {
+    return request.get('/article/recommendation-feedback/not-interested', { params: { pageNo, pageSize } });
+}
+
 export function setArticleNotInterested(articleId, notInterested) {
     const path = `/article/recommendation-feedback/not-interested/${articleId}`;
     return notInterested ? request.put(path) : request.delete(path);

@@ -105,6 +105,11 @@ class ArticleNotInterestedMysqlTest {
             assertThat(feedback.isNotInterested(31, 9004)).isTrue();
             assertThat(feedback.isNotInterested(32, 9001)).isTrue();
 
+            feedback.undo(31, 9004);
+            assertThat(feedback.list(31, 1, 1).getTotal()).isZero();
+            assertThat(db.queryForObject("SELECT moderation_id FROM article WHERE id = 9004", Integer.class))
+                    .isEqualTo(7);
+
             db.update("DELETE FROM article WHERE id = 9001");
             assertThat(feedback.isNotInterested(32, 9001)).isFalse();
         });
