@@ -55,16 +55,16 @@
         />
 
         <template v-else>
-          <div class="table-wrap">
+          <AdminTableRegion label="用户列表">
             <table class="data-table">
               <thead>
                 <tr>
-                  <th>用户</th>
-                  <th>邮箱</th>
-                  <th>角色</th>
-                  <th>状态</th>
-                  <th>简介</th>
-                  <th>操作</th>
+                  <th scope="col">用户</th>
+                  <th scope="col">邮箱</th>
+                  <th scope="col">角色</th>
+                  <th scope="col">状态</th>
+                  <th scope="col">简介</th>
+                  <th scope="col">操作</th>
                 </tr>
               </thead>
               <tbody>
@@ -116,7 +116,7 @@
                 </tr>
               </tbody>
             </table>
-          </div>
+          </AdminTableRegion>
 
           <PaginationControls
             label="用户列表分页"
@@ -176,6 +176,7 @@
 import { computed, ref, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import AdminFormDialog from "@/components/shared/AdminFormDialog.vue";
+import AdminTableRegion from "@/components/shared/AdminTableRegion.vue";
 import PaginationControls from "@/components/shared/PaginationControls.vue";
 import WorkspaceFilters from "@/components/shared/WorkspaceFilters.vue";
 import { confirmAction } from "@/composables/useConfirmDialog";

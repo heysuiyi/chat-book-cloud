@@ -101,7 +101,7 @@
           description="尝试调整筛选条件后重新搜索。"
         />
 
-        <div v-else class="table-wrap" tabindex="0" role="region" aria-label="文章列表">
+        <AdminTableRegion v-else label="文章列表">
           <table class="data-table article-table">
             <colgroup>
               <col class="article-col-select" />
@@ -221,7 +221,7 @@
               </tr>
             </tbody>
           </table>
-        </div>
+        </AdminTableRegion>
 
         <PaginationControls
           v-if="articlePage"
@@ -248,6 +248,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
+import AdminTableRegion from "@/components/shared/AdminTableRegion.vue";
 import PaginationControls from "@/components/shared/PaginationControls.vue";
 import WorkspaceFilters from "@/components/shared/WorkspaceFilters.vue";
 import { confirmAction } from "@/composables/useConfirmDialog";

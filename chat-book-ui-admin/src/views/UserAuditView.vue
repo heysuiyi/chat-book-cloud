@@ -65,16 +65,16 @@
           description="尝试调整筛选条件后重新搜索。"
         />
 
-        <div v-else class="table-wrap">
+        <AdminTableRegion v-else label="操作记录列表">
           <table class="data-table">
             <thead>
               <tr>
-                <th>时间</th>
-                <th>操作人</th>
-                <th>动作</th>
-                <th>对象</th>
-                <th>详情</th>
-                <th>IP</th>
+                <th scope="col">时间</th>
+                <th scope="col">操作人</th>
+                <th scope="col">动作</th>
+                <th scope="col">对象</th>
+                <th scope="col">详情</th>
+                <th scope="col">IP</th>
               </tr>
             </thead>
             <tbody>
@@ -100,7 +100,7 @@
               </tr>
             </tbody>
           </table>
-        </div>
+        </AdminTableRegion>
 
         <PaginationControls
           label="操作日志分页"
@@ -126,6 +126,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
+import AdminTableRegion from "@/components/shared/AdminTableRegion.vue";
 import PaginationControls from "@/components/shared/PaginationControls.vue";
 import WorkspaceFilters from "@/components/shared/WorkspaceFilters.vue";
 import RequestStatePanel from "@/components/shared/RequestStatePanel.vue";

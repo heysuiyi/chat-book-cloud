@@ -149,7 +149,7 @@
           缓存读取和写入属于输入 Token。表中「—」表示该字段未回传。
         </p>
         <p v-if="!rows.length" class="meta-line" role="status">当前筛选条件下暂无明细。</p>
-        <div v-else class="table-wrap" tabindex="0" role="region" aria-label="用量明细表">
+        <AdminTableRegion v-else label="用量明细表">
           <table class="data-table usage-table">
             <thead>
               <tr>
@@ -197,7 +197,7 @@
               </tr>
             </tbody>
           </table>
-        </div>
+        </AdminTableRegion>
       </section>
       <p v-if="data?.collectedSince" class="meta-line">
         {{ days === 1 ? "小时明细" : "明细" }}自
@@ -210,6 +210,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
 import ModelUsageTrend from "@/components/dashboard/ModelUsageTrend.vue";
+import AdminTableRegion from "@/components/shared/AdminTableRegion.vue";
 import { getModelUsageBreakdown, requestModelDirectory } from "@/services/admin-api";
 import type { ModelUsageBreakdown, ModelUsageRoute, ModelUsageTotals } from "@/types/admin";
 import type { ModelDirectory } from "./model-directory/model-directory";
