@@ -7,6 +7,7 @@ import com.putl.articleservice.mapper.HomeRecommendationMapper.Explanation;
 import com.putl.articleservice.mapper.HomeRecommendationMapper.ReturnedItem;
 import com.putl.articleservice.mapper.HomeRecommendationMapper.Surface;
 import com.putl.articleservice.model.HomeRecommendationPage;
+import com.putl.articleservice.model.HomeRecommendationPage.Source;
 import com.putl.articleservice.utils.PageResult;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -14,7 +15,9 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 @Slf4j
 @Service
@@ -26,31 +29,32 @@ public class ArticleRecommendationTracking {
     public TrackedRecommendationPage recordHomePage(int pageNo, HomeRecommendationPage page) {
         var items = page.list().stream().map(article -> new ReturnedItem(article.getId(), Explanation.NONE,
                 page.sources().get(article.getId()))).toList();
-        return recordReturnedPage(Surface.HOME, null, pageNo, page.list(), page.total(), items);
+        var followReasons = items.stream()
+                .filter(item -> item.candidateSource() == Source.FOLLOWED_AUTHOR || item.candidateSource() == Source.FOLLOWED_TOPIC)
+                .collect(Collectors.toMap(ReturnedItem::articleId, ReturnedItem::candidateSource));
+        UUID recommendationId = recordReturnedItems(Surface.HOME, null, pageNo, items);
+        return new TrackedRecommendationPage(page.list(), page.total(), recommendationId, followReasons);
     }
 
     public TrackedRecommendationPage recordRelatedPage(Integer sourceArticleId, Integer pageNo,
                                                        PageResult<ArticleListVO> page) {
         var items = page.getList().stream().map(article ->
                 new ReturnedItem(article.getId(), explanationFor(article), null)).toList();
-        return recordReturnedPage(Surface.RELATED_ARTICLE, sourceArticleId, pageNo == null ? 1 : Math.max(1, pageNo),
-                page.getList(), page.getTotal(), items);
+        UUID recommendationId = recordReturnedItems(Surface.RELATED_ARTICLE, sourceArticleId,
+                pageNo == null ? 1 : Math.max(1, pageNo), items);
+        return new TrackedRecommendationPage(page.getList(), page.getTotal(), recommendationId, Map.of());
     }
 
-    private TrackedRecommendationPage recordReturnedPage(Surface surface, Integer sourceArticleId, int pageNo,
-                                                          List<ArticleListVO> articles, long total,
-                                                          List<ReturnedItem> items) {
-        UUID recommendationId = null;
-        if (!articles.isEmpty()) {
-            UUID batchId = UUID.randomUUID();
-            try {
-                recommendations.insertReturnedItems(batchId.toString(), surface, sourceArticleId, pageNo, items);
-                recommendationId = batchId;
-            } catch (DataAccessException error) {
-                log.warn("Failed to record {} recommendation page {}, batch {}", surface, pageNo, batchId, error);
-            }
+    private UUID recordReturnedItems(Surface surface, Integer sourceArticleId, int pageNo, List<ReturnedItem> items) {
+        if (items.isEmpty()) return null;
+        UUID batchId = UUID.randomUUID();
+        try {
+            recommendations.insertReturnedItems(batchId.toString(), surface, sourceArticleId, pageNo, items);
+            return batchId;
+        } catch (DataAccessException error) {
+            log.warn("Failed to record {} recommendation page {}, batch {}", surface, pageNo, batchId, error);
+            return null;
         }
-        return new TrackedRecommendationPage(articles, total, recommendationId);
     }
 
     private Explanation explanationFor(ArticleListVO article) {

@@ -37,6 +37,7 @@
                     <ul v-else ref="articleList" class="activity-list" aria-label="文章列表">
                         <ArticleListCard v-for="post in posts" :key="post.id" :post="post"
                             :recommendation-id="recommendationId"
+                            :recommendation-reason="followReasonLabel(followReasons[post.id])"
                             :data-recommended-article-id="recommendationId ? post.id : null"
                             @open-article="recordRecommendationClick(post.id)" />
                     </ul>
@@ -127,10 +128,18 @@ const filters = computed(() => {
     };
 });
 
-const { posts, total, loading, failed, recommendationId, retry } = useHomeLogic(filters);
+const { posts, total, loading, failed, recommendationId, followReasons, retry } = useHomeLogic(filters);
 const articleList = ref(null);
 const { recordRecommendationClick } = useRecommendationTracking(articleList, recommendationId);
 const pageCount = computed(() => Math.ceil(total.value / articlePageSize));
+
+function followReasonLabel(source) {
+    switch (source) {
+        case 'FOLLOWED_AUTHOR': return '来自你关注的作者';
+        case 'FOLLOWED_TOPIC': return '来自你关注的主题';
+        default: return undefined;
+    }
+}
 
 watch(() => [route.path, keyword.value], () => { searchInput.value = keyword.value; }, { immediate: true });
 

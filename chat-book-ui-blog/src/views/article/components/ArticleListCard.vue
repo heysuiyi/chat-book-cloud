@@ -9,6 +9,7 @@
                 <template v-else>{{ post.title || '无标题' }}</template>
             </component>
             <p v-if="detailed && post.abstractText" class="row-description">{{ post.abstractText }}</p>
+            <p v-if="recommendationReason" class="row-recommendation-reason">{{ recommendationReason }}</p>
             <template v-if="post.matchedTopics?.length">
                 <p class="row-topic">
                     共同主题 · {{ post.matchedTopics.slice(0, 3).map(topic => topic.name).join('、') }}
@@ -62,6 +63,7 @@ const props = defineProps({
     post: { type: Object, required: true },
     to: [String, Object],
     recommendationId: String,
+    recommendationReason: String,
     recommendationSurface: { type: String, default: 'home' },
     titleLinkOnly: Boolean,
     heading: { type: String, default: 'h2' },
@@ -131,7 +133,7 @@ const date = computed(() => (props.timestamp ?? props.post.createTime)?.slice(0,
     border-radius: var(--border-radius-large);
 }
 
-.row-topic, .row-reader-task {
+.row-recommendation-reason, .row-topic, .row-reader-task {
     margin: 4px 0;
     font-size: 12px;
     color: var(--color-text-secondary);

@@ -131,3 +131,9 @@ Medium 把主动关注的主题与作者用作首页推荐信号，Reddit 将订
 首页每条推荐在返回时记录促成入选的来源。作品同时入选多个候选集时，依次使用已关注作者、已关注主题、公共候选的优先级。新作探索位调整展示位置，来源随同一篇作品保留。报表按来源看接口返回、实际曝光、点击和有效阅读，旧批次保留为来源未记录。
 
 YouTube 的覆盖报告区分流量来源，并查看曝光如何转化为观看时长。Google Analytics 的列表事件保留列表和项目位置。ChatBook 将来源与实际返回位置保存在同一条归因记录中。不同来源的作品和位置可能不同，报表可以发现差异，评估因果效果还需要控制位置和样本。 [YouTube 覆盖与来源报告](https://support.google.com/youtube/answer/9314355) · [Google Analytics 列表事件](https://developers.google.com/analytics/devguides/collection/ga4/reference/events#view_item_list)
+
+## 第 20 轮 · 首页显示主动关注带来的推荐
+
+首页推荐卡片根据作品的最终入选来源显示「来自你关注的作者」或「来自你关注的主题」。如果作者和主题都促成入选，展示实际合并时优先采用的作者来源。公共推荐沿用原卡片样式。
+
+TikTok 把已关注账号等技术信号转为读者可理解的推荐原因，Reddit 在首页推荐旁解释为什么会看到具体帖子。ChatBook 对主动关注提供简短提示，直接使用本次推荐已经识别的来源。 [TikTok 推荐原因](https://newsroom.tiktok.com/learn-why-a-video-is-recommended-for-you?lang=en) · [Reddit 首页推荐说明](https://support.reddithelp.com/hc/en-us/articles/4402284777364-What-are-home-feed-recommendations)

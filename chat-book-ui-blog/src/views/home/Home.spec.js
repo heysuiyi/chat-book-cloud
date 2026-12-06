@@ -80,6 +80,58 @@ it('keeps recommendations pageable and routes explicit filters to article search
     expect(sortButton('推荐').attributes('aria-pressed')).toBe('true');
 });
 
+it('shows the current recommendation reasons and clears them when the list changes', async () => {
+    const router = createRouter({
+        history: createMemoryHistory(),
+        routes: [
+            { path: '/', name: 'Home', component: Home },
+            { path: '/article/:id', name: 'Article', component: { template: '<div />' } }
+        ]
+    });
+    await router.push('/');
+    const posts = [
+        { id: 17, title: '作者文章' },
+        { id: 42, title: '主题文章' },
+        { id: 43, title: '公共文章' },
+        { id: 44, title: '未知来源文章' }
+    ];
+    getSystemRecommendPage
+        .mockResolvedValueOnce({
+            list: posts, total: 20, followReasons: { 17: 'FOLLOWED_AUTHOR', 42: 'FOLLOWED_TOPIC', 44: 'UNKNOWN' }
+        })
+        .mockResolvedValueOnce({ list: [posts[0]], total: 20 });
+    getLatestArticles.mockResolvedValue({
+        list: [posts[1]], total: 1, followReasons: { 42: 'FOLLOWED_TOPIC' }
+    });
+    getFilteredArticles.mockResolvedValue({
+        list: [posts[0]], total: 1, followReasons: { 17: 'FOLLOWED_AUTHOR' }
+    });
+    wrapper = mount(Home, { global: { plugins: [router], stubs: { ArticleTagFilter: true } } });
+    await flushPromises();
+
+    const reasons = () => wrapper.findAll('.row-recommendation-reason').map(reason => reason.text());
+    expect(reasons()).toEqual(['来自你关注的作者', '来自你关注的主题']);
+    const card = id => wrapper.findAll('.article-row')
+        .find(row => row.find(`a[href="/article/${id}"]`).exists());
+    expect(card(17).get('.row-recommendation-reason').text()).toBe('来自你关注的作者');
+    expect(card(42).get('.row-recommendation-reason').text()).toBe('来自你关注的主题');
+
+    await router.push('/?page=2');
+    await flushPromises();
+    expect(card(17)).toBeDefined();
+    expect(reasons()).toEqual([]);
+
+    await router.push('/?sort=latest');
+    await flushPromises();
+    expect(card(42)).toBeDefined();
+    expect(reasons()).toEqual([]);
+
+    await router.push('/?q=Redis');
+    await flushPromises();
+    expect(card(17)).toBeDefined();
+    expect(reasons()).toEqual([]);
+});
+
 it('reports foreground visibility and title clicks against the returned recommendation batch', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const send = vi.fn().mockResolvedValue({ ok: true });

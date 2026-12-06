@@ -46,20 +46,26 @@ class HomeRecommendationControllerTest {
     @Test
     void returnsBatchIdAndRecordsOnlyExplicitClientEvents() throws Exception {
         when(articles.getSystemRecommendPage(1, 15))
-                .thenReturn(new HomeRecommendationPage(List.of(ArticleListVO.builder().id(42).build()), 1L,
-                        Map.of(42, Source.FOLLOWED_TOPIC)));
+                .thenReturn(new HomeRecommendationPage(List.of(ArticleListVO.builder().id(42).build(),
+                        ArticleListVO.builder().id(43).build(), ArticleListVO.builder().id(44).build()), 3L,
+                        Map.of(42, Source.FOLLOWED_TOPIC, 43, Source.FOLLOWED_AUTHOR, 44, Source.PUBLIC)));
 
         var result = mvc.perform(post("/article/systemRecommendPage").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"pageNo\":1,\"pageSize\":15}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.list[0].id").value(42))
-                .andExpect(jsonPath("$.data.total").value(1))
+                .andExpect(jsonPath("$.data.total").value(3))
+                .andExpect(jsonPath("$.data.followReasons['42']").value("FOLLOWED_TOPIC"))
+                .andExpect(jsonPath("$.data.followReasons['43']").value("FOLLOWED_AUTHOR"))
+                .andExpect(jsonPath("$.data.followReasons['44']").doesNotExist())
                 .andExpect(jsonPath("$.data.sources").doesNotExist())
                 .andExpect(jsonPath("$.data.list[0].candidateSource").doesNotExist())
                 .andReturn();
         var batchId = ArgumentCaptor.forClass(String.class);
         verify(trackingRows).insertReturnedItems(batchId.capture(), eq(Surface.HOME), isNull(),
-                eq(1), eq(List.of(new ReturnedItem(42, Explanation.NONE, Source.FOLLOWED_TOPIC))));
+                eq(1), eq(List.of(new ReturnedItem(42, Explanation.NONE, Source.FOLLOWED_TOPIC),
+                        new ReturnedItem(43, Explanation.NONE, Source.FOLLOWED_AUTHOR),
+                        new ReturnedItem(44, Explanation.NONE, Source.PUBLIC))));
         jsonPath("$.data.recommendationId").value(batchId.getValue()).match(result);
         verifyNoMoreInteractions(trackingRows);
 
@@ -91,6 +97,7 @@ class HomeRecommendationControllerTest {
                         .content("{\"pageNo\":1,\"pageSize\":15}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.list[0].id").value(42))
+                .andExpect(jsonPath("$.data.followReasons").doesNotExist())
                 .andExpect(jsonPath("$.data.recommendationId").doesNotExist());
     }
 
@@ -107,6 +114,7 @@ class HomeRecommendationControllerTest {
                         .content("{\"articleId\":50,\"pageNo\":1,\"pageSize\":10}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.total").value(3))
+                .andExpect(jsonPath("$.data.followReasons").doesNotExist())
                 .andReturn();
         var batchId = ArgumentCaptor.forClass(String.class);
         verify(trackingRows).insertReturnedItems(batchId.capture(), eq(Surface.RELATED_ARTICLE), eq(50), eq(1),

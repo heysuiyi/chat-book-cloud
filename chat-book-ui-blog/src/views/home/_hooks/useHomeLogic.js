@@ -13,6 +13,7 @@ export function useHomeLogic(filters) {
     const posts = ref([]);
     const total = ref(0);
     const recommendationId = ref(null);
+    const followReasons = ref({});
     const loading = ref(false);
     const failed = ref(false);
     const retryCount = ref(0);
@@ -21,6 +22,7 @@ export function useHomeLogic(filters) {
         posts.value = [];
         total.value = 0;
         recommendationId.value = null;
+        followReasons.value = {};
         failed.value = false;
         loading.value = valid;
         if (!valid) return;
@@ -46,6 +48,7 @@ export function useHomeLogic(filters) {
             total.value = result.total ?? result.list.length;
             if (sort === 'recommend' && !favorites && !Object.keys(criteria).length) {
                 recommendationId.value = result.recommendationId ?? null;
+                followReasons.value = result.followReasons ?? {};
             }
         } catch {
             if (current) failed.value = true;
@@ -54,5 +57,5 @@ export function useHomeLogic(filters) {
         }
     }, { immediate: true });
 
-    return { posts, total, loading, failed, recommendationId, retry: () => { retryCount.value++; } };
+    return { posts, total, loading, failed, recommendationId, followReasons, retry: () => { retryCount.value++; } };
 }
