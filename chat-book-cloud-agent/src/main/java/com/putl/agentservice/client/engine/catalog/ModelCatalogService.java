@@ -26,6 +26,7 @@ import java.util.regex.Pattern;
 @Service
 public class ModelCatalogService {
 
+    private static final int DEFAULT_CONTEXT_WINDOW_TOKENS = 256 * 1024;
     private static final List<String> LEVELS = List.of("none", "minimal", "low", "medium", "high", "xhigh", "max");
     private static final Pattern MODEL_ID = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}");
     private final ObjectMapper json;
@@ -93,7 +94,7 @@ public class ModelCatalogService {
                 if (id == null || !supportsGeminiText(item)) continue;
                 int limit = item.path("outputTokenLimit").asInt();
                 models.putIfAbsent(id, new Model(id, item.path("displayName").asText(id), List.of(), "native",
-                        limit > 0 ? limit : null, positiveLimit(item.path("inputTokenLimit"))));
+                        limit > 0 ? limit : null, contextWindowOrDefault("gemini", id, positiveLimit(item.path("inputTokenLimit")))));
             }
             String next = payload.path("nextPageToken").asText();
             if (next.isBlank() || next.equals(pageToken)) break;
@@ -167,6 +168,8 @@ public class ModelCatalogService {
         int limit = object.path("max_output_tokens").asInt(object.path("max_tokens").asInt(0));
         String label = object.path("display_name").asText(object.path("name").asText(id));
         Integer contextWindow = positiveLimit(object.path("context_window"));
+        if (contextWindow == null) contextWindow = positiveLimit(object.path("context_window_tokens"));
+        if (contextWindow == null) contextWindow = positiveLimit(object.path("context_length"));
         if (contextWindow == null) contextWindow = positiveLimit(object.path("max_input_tokens"));
         return new Model(id, label, LEVELS.stream().filter(levels::contains).toList(),
                 mode, limit > 0 ? limit : null, contextWindow == null ? fallback.contextWindowTokens() : contextWindow);
@@ -195,7 +198,7 @@ public class ModelCatalogService {
             levels = List.of("none", "low", "medium", "high");
             mode = "budget";
         }
-        return new Model(id, id, levels, mode, null, publishedContextWindow(provider, id));
+        return new Model(id, id, levels, mode, null, contextWindowOrDefault(provider, id, null));
     }
 
     private static Integer positiveLimit(JsonNode value) {
@@ -203,8 +206,13 @@ public class ModelCatalogService {
         return limit > 0 ? limit : null;
     }
 
-    /** Backfill verified model IDs when an existing binding predates context metadata. */
-    public static Integer publishedContextWindow(String provider, String modelId) {
+    public static int contextWindowOrDefault(String provider, String modelId, Integer reported) {
+        if (reported != null && reported > 0) return reported;
+        Integer published = publishedContextWindow(provider, modelId);
+        return published == null ? DEFAULT_CONTEXT_WINDOW_TOKENS : published;
+    }
+
+    private static Integer publishedContextWindow(String provider, String modelId) {
         return switch (provider) {
             case "deepseek" -> switch (modelId) {
                 case "deepseek-flash", "deepseek-v4-pro" -> 1_048_576;
@@ -263,12 +271,17 @@ public class ModelCatalogService {
      * @param efforts 由低到高的可选档位。空列表只允许厂商默认行为
      * @param thinkingMode 适配器使用的思考参数形式
      * @param maxOutputTokens 厂商公布的输出限额，未知时为空
-     * @param contextWindowTokens 厂商报告的上下文容量或输入上限，未知时为空
+     * @param contextWindowTokens 上下文容量或输入上限，目录解析后提供默认值
      */
     public record Model(String id, String label, List<String> efforts, String thinkingMode,
                         Integer maxOutputTokens, Integer contextWindowTokens) {
         public Model(String id, String label, List<String> efforts, String thinkingMode, Integer maxOutputTokens) {
             this(id, label, efforts, thinkingMode, maxOutputTokens, null);
+        }
+
+        public Model withContextFallback(String provider) {
+            return new Model(id, label, efforts, thinkingMode, maxOutputTokens,
+                    contextWindowOrDefault(provider, id, contextWindowTokens));
         }
     }
 

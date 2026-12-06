@@ -33,7 +33,9 @@
                   :aria-label="task.label + '默认模型'"
                   :disabled="busy || !selectable.length"
                 >
-                  <option :value="null" disabled>未设置</option>
+                  <option :value="null" :disabled="!task.inheritsChat">
+                    {{ task.inheritsChat ? "沿用聊天模型" : "未设置" }}
+                  </option>
                   <option
                     v-for="model in task.options"
                     :value="model.id"
@@ -46,7 +48,7 @@
               </td>
               <td>
                 <span class="directory-badge" :data-tone="task.ready ? 'success' : 'warning'">
-                  {{ task.ready ? "可调用" : task.current === null ? "未设置" : "不可调用" }}
+                  {{ task.ready ? "可调用" : task.effective === undefined ? "未设置" : "不可调用" }}
                 </span>
               </td>
             </tr>
@@ -63,8 +65,8 @@
             isDefault
               ? "当前厂商已作为服务端默认。"
               : ready
-                ? "四项任务默认模型均可调用。"
-                : "配置并保存四项可调用的任务默认模型后，即可设为服务端默认。"
+                ? "任务默认模型均可调用。"
+                : "配置可调用的任务默认模型后，即可设为服务端默认。"
           }}
         </p>
       </div>
@@ -141,7 +143,9 @@ import AdminTableRegion from "@/components/shared/AdminTableRegion.vue";
 import DirectoryDialog from "./DirectoryDialog.vue";
 import {
   available,
+  commentReadingTask,
   defaultsReady,
+  taskDefaultId,
   tasks,
   type ModelDirectory,
   type Provider,
@@ -168,10 +172,13 @@ const selectable = computed(() =>
 const rows = computed(() =>
   tasks.map((task) => {
     const current = taskModel(props.provider.id, task.id);
+    const effective = taskDefaultId(props.directory, props.provider.id, task.id);
     return {
       ...task,
       current,
-      ready: selectable.value.some((model) => model.id === current),
+      effective,
+      inheritsChat: task.id === commentReadingTask,
+      ready: selectable.value.some((model) => model.id === effective),
       options: models.value.filter(
         (model) => model.id === current || available(model, props.directory)
       ),
@@ -182,9 +189,9 @@ const changes = computed(() =>
   Object.fromEntries(
     rows.value.flatMap(({ id, current }) => {
       const pending = draft.value[id];
-      return pending !== current && selectable.value.some((model) => model.id === pending)
-        ? [[id, pending]]
-        : [];
+      const valid = (id === commentReadingTask && pending === null)
+        || selectable.value.some((model) => model.id === pending);
+      return pending !== current && valid ? [[id, pending]] : [];
     })
   )
 );

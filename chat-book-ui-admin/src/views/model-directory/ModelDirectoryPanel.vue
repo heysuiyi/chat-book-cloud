@@ -17,7 +17,7 @@
       >
         <div>
           <strong>目录待发布</strong>
-          <p>确认默认厂商的四项任务模型可用后发布，创作端即可调用。</p>
+          <p>确认默认厂商的任务模型可用后发布。</p>
         </div>
         <div class="directory-inline">
           <button

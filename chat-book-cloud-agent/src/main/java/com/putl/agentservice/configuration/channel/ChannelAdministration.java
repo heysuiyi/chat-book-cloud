@@ -17,7 +17,7 @@ import static com.putl.agentservice.configuration.channel.ModelManagementRevisio
 
 @Service
 public class ChannelAdministration {
-    static final Set<String> TASKS = Set.of("chat", "generate", "notebook", "optimize");
+    static final Set<String> TASKS = Set.of("chat", "generate", "notebook", "optimize", COMMENT_READING);
     private static final Pattern MODEL_ID = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}");
     private static final Pattern CHANNEL_CODE = Pattern.compile("[a-z0-9][a-z0-9-]{0,47}");
     private final ModelDirectoryRepository repository;
@@ -132,6 +132,18 @@ public class ChannelAdministration {
     }
 
     @Transactional
+    public long setContextWindow(long id, ContextWindowEdit request, String actor) {
+        Integer tokens = request.contextWindowTokens();
+        if (tokens != null && tokens <= 0) {
+            throw new IllegalArgumentException("上下文大小须为正整数");
+        }
+        var state = revisions.lock(request.revision());
+        model(repository.load(), id);
+        repository.updateContextWindow(id, tokens);
+        return revisions.publish(state, "MODEL_CONTEXT_WINDOW_UPDATED", actor);
+    }
+
+    @Transactional
     public long setModelAvailability(long id, Availability request, String actor) {
         var state = revisions.lock(request.revision());
         var model = model(repository.load(), id);
@@ -183,6 +195,10 @@ public class ChannelAdministration {
         if (request.models() != null && !request.models().isEmpty()) {
             provider(directory, request.providerId());
             request.models().forEach((task, id) -> {
+                if (id == null && COMMENT_READING.equals(task)) {
+                    repository.clearDefault(request.providerId(), task);
+                    return;
+                }
                 if (!TASKS.contains(task) || id == null) throw new IllegalArgumentException("任务默认模型参数无效");
                 var model = model(directory, id);
                 if (!model.providerId().equals(request.providerId()) || directory.route(model, Instant.now()).isEmpty()) {
@@ -212,7 +228,7 @@ public class ChannelAdministration {
     static void requireDefaults(ModelDirectory directory, String providerId) {
         if (TASKS.stream().anyMatch(task -> directory.defaultModel(providerId, task)
                 .flatMap(model -> directory.route(model, Instant.now())).isEmpty())) {
-            throw conflict("默认厂商须有四项可用的任务默认模型");
+            throw conflict("默认厂商的任务默认模型须可调用");
         }
     }
 

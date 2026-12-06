@@ -125,6 +125,7 @@ CREATE TABLE IF NOT EXISTS agent_model (
     provider_id VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
     model_key VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
     display_name VARCHAR(160) NOT NULL,
+    context_window_tokens INT NULL,
     preferred_channel_id BIGINT NULL,
     enabled BOOLEAN NOT NULL DEFAULT FALSE,
     version BIGINT NOT NULL DEFAULT 1,

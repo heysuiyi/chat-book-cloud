@@ -18,6 +18,7 @@ export type Model = {
   displayName: string;
   preferredChannelId: number | null;
   enabled: boolean;
+  contextWindowTokens: number | null;
 };
 export type Binding = {
   channelId: number;
@@ -34,6 +35,7 @@ export type ModelDirectory = {
   providers: Provider[];
   channels: Channel[];
   models: Model[];
+  automaticContextWindows: Record<number, number>;
   bindings: Binding[];
   defaults: { providerId: string; taskCode: string; modelId: number }[];
 };
@@ -51,11 +53,14 @@ export type SubmitChange = (
   success: string
 ) => Promise<boolean>;
 
+export const commentReadingTask = "comment_reading";
+
 export const tasks = [
   { id: "chat", label: "聊天" },
   { id: "notebook", label: "笔记与计划" },
   { id: "generate", label: "首稿生成" },
   { id: "optimize", label: "改写与审稿" },
+  { id: commentReadingTask, label: "评论 @AI" },
 ];
 
 export const modelIdPattern = "[A-Za-z0-9][A-Za-z0-9._:\\/\\-]{0,127}";
@@ -105,14 +110,20 @@ export function available(model: Model, directory: ModelDirectory) {
   return Boolean(channel && binding && bindingReady(binding, channel));
 }
 
+export function taskDefaultId(directory: ModelDirectory, providerId: string, taskId: string) {
+  const defaults = directory.defaults.filter((item) => item.providerId === providerId);
+  const configured = defaults.find((item) => item.taskCode === taskId)?.modelId;
+  return configured ?? (taskId === commentReadingTask
+    ? defaults.find((item) => item.taskCode === "chat")?.modelId
+    : undefined);
+}
+
 export function defaultsReady(providerId: string | null, directory: ModelDirectory) {
   return (
     providerId !== null &&
     tasks.every((task) => {
-      const selection = directory.defaults.find(
-        (item) => item.providerId === providerId && item.taskCode === task.id
-      );
-      const model = directory.models.find((item) => item.id === selection?.modelId);
+      const selection = taskDefaultId(directory, providerId, task.id);
+      const model = directory.models.find((item) => item.id === selection);
       return model !== undefined && available(model, directory);
     })
   );

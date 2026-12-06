@@ -107,6 +107,12 @@ public class ChannelManagementController {
         return CommonResult.success(administration.editModel(id, request, actor(caller)));
     }
 
+    @PutMapping("/models/{id}/context-window")
+    public CommonResult<Long> contextWindow(@PathVariable long id, @RequestBody ContextWindowEdit request,
+                                            HttpServletRequest caller) {
+        return CommonResult.success(administration.setContextWindow(id, request, actor(caller)));
+    }
+
     @PutMapping("/models/{id}/status")
     public CommonResult<Long> modelStatus(@PathVariable long id, @RequestBody Availability request, HttpServletRequest caller) {
         return CommonResult.success(administration.setModelAvailability(id, request, actor(caller)));

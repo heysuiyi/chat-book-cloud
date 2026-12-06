@@ -41,6 +41,6 @@
 
 在评论栏或回复框键入 `@`、选中 `@AI` 建议后发送，Interaction 会在保存评论的事务里加入阅读任务。AI 的身份、出处和任务状态随评论列表返回。提问者可在原评论下重试失败的任务。
 
-现有环境先在 Interaction 数据库执行迁移，再更新 Gateway、Article、Agent、Interaction 和读者端。新库使用 `create.sql` 初始化。阅读任务使用 Agent 管理端所配置的默认聊天模型。 [Interaction 迁移](../chat-book-cloud-interaction/src/main/resources/db/migrate-comment-reading.sql)
+现有环境先在 Interaction 数据库执行迁移，再更新 Gateway、Article、Agent、Interaction 和读者端。新库使用 `create.sql` 初始化。阅读任务使用 Agent 管理端「任务默认项」中的「评论 @AI」模型，未单独设置时沿用聊天模型。 [Interaction 迁移](../chat-book-cloud-interaction/src/main/resources/db/migrate-comment-reading.sql)
 
 后续改进与验收项见 [评论区阅读 Harness 待优化项](article-discussion-harness-backlog.md)。

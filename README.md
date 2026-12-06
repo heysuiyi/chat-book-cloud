@@ -515,13 +515,15 @@ Compose 从 `deploy/secrets/system-config` 只读挂载，密钥文件由部署�
 
 生产目录已发布时，部署新版会直接沿用该目录。尚未迁移的环境，建议先在上一版本发布渠道目录，再排空仍使用本机厂商许可的实例，并统一升级；不同调度版本同时运行时不会共用许可。这里的 SQL 需要由部署方应用。
 
-1. 已有库如果尚未建立渠道目录，先准备 [系统配置表](chat-book-cloud-agent/src/main/resources/db/migrate-system-config.sql) 和 [厂商、渠道与模型建表](chat-book-cloud-agent/src/main/resources/db/migrate-agent-model-management.sql)。已有库在升级 Agent 前应用 [渠道 Base URL 增量 SQL](chat-book-cloud-agent/src/main/resources/db/migrate-agent-channel-base-url.sql)。新库的 Agent 初始化脚本已包含该字段。
+1. 已有库如果尚未建立渠道目录，先准备 [系统配置表](chat-book-cloud-agent/src/main/resources/db/migrate-system-config.sql) 和 [厂商、渠道与模型建表](chat-book-cloud-agent/src/main/resources/db/migrate-agent-model-management.sql)。已有库在升级 Agent 前应用 [渠道 Base URL 增量 SQL](chat-book-cloud-agent/src/main/resources/db/migrate-agent-channel-base-url.sql)。同时应用 [模型上下文大小迁移](chat-book-cloud-agent/src/main/resources/db/migrate-agent-model-context-window.sql)。新库的 Agent 初始化脚本已包含这些字段。
 2. 为全部 Agent 实例保留有效的系统配置加密密钥，并配置同一 Redis 范围。如果直接部署新版而目录还未发布，创作端模型接口会返回 503，管理入口仍可完成导入和验证。
 3. 在「设置 → 模型管理」点「导入旧配置」。导入在应用内重新加密凭证，为每家厂商建立一条 `legacy-default` 渠道。重复导入不会覆盖已导入的配置。新环境也可以直接在后台建立渠道、模型和默认项。
 4. 在启用中的旧渠道获取上游目录，核对四个任务默认项。需要保留全部原有动态目录选项时，点「迁入旧目录的可选模型」。手工模型逐个做调用测试。浏览器私有的手工模型需在后台登记并发布。已发布的同名模型继续匹配原有选择。
 5. 核对后台可用模型与默认项后，点「发布目录」。已有 Web 接口和模型选择格式保持兼容。
 
 新渠道从停用状态开始。在渠道表单中设置 API Key 和上游 Base URL。可以使用厂商默认地址，也可以直接填写自定义 HTTP 或 HTTPS 基础地址。已有别名渠道继续从 `agent.model-management.endpoints.<引用名>` 读取地址，并可以在表单中改用自定义 URL。先升级所有 Agent 实例，再为渠道设置自定义地址。
+
+在「模型」列表的「上下文大小（tokens）」列可单独填写模型容量。留空使用厂商提供或目录已知的容量，两者均缺失时默认 262,144 tokens。
 
 登记对外模型 ID 后，在渠道中保存模型绑定。模型目录验证或调用测试通过后，启用渠道、选择首选渠道并上架模型。更换地址或凭证后，重新验证模型绑定。替换在用渠道的连接设置前，可以先验证新渠道并切换首选渠道，或停用当前渠道。
 

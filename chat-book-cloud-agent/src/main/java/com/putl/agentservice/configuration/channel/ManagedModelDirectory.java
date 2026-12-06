@@ -140,6 +140,7 @@ public class ManagedModelDirectory {
 
     private static String taskDefault(String taskCode) {
         return switch (taskCode) {
+            case "article_reading" -> ModelDirectory.COMMENT_READING;
             case "article_generate" -> "generate";
             case "notebook_summarize" -> "notebook";
             case "article_optimize", "article_editor_assist", "draft_edit_step", "draft_edit_review",

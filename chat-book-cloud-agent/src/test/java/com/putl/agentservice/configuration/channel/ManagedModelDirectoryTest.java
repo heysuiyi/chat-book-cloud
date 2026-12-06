@@ -51,6 +51,7 @@ class ManagedModelDirectoryTest {
         var workerNode = new ManagedModelDirectory(repository, credentials);
         var web = new ModelCatalogController(webNode);
         assertEquals("writer", web.models("openai").getData().models().get(0).id());
+        assertEquals(262_144, web.models("openai").getData().models().get(0).contextWindowTokens());
         assertEquals("openai", web.providers().getData().defaultProviderId());
 
         var provider = mock(ModelProvider.class);
@@ -70,6 +71,26 @@ class ManagedModelDirectoryTest {
             assertThrows(ResponseStatusException.class, () -> web.models("openai"));
             verify(provider, times(1)).execute(any(), eq(settings));
         }
+    }
+
+    @Test
+    void routesCommentReadingToItsDefaultOrInheritsChat() {
+        var initial = directory(1L, true, true, 1L);
+        published.set(initial);
+        var directory = new ManagedModelDirectory(repository, credentials);
+        assertEquals(List.of(new ModelTarget("openai", "writer")), directory.targets(null, "article_reading"));
+
+        var explicit = new Model(3, "openai", "comment-model", "Comment model", 1L, true, 123_000);
+        var binding = new Binding(1, 3, "comment-upstream", true,
+                new ModelCatalogService.Model("comment-upstream", "Comment", List.of(), null, null, 400_000),
+                "CALL", 1L, Instant.now());
+        published.set(new ModelDirectory(new State(2L, true, "openai"), initial.providers(), initial.channels(),
+                List.of(initial.models().get(0), explicit), List.of(initial.bindings().get(0), binding),
+                List.of(initial.defaults().get(0), new TaskDefault("openai", COMMENT_READING, 3))));
+        assertEquals(List.of(new ModelTarget("openai", "comment-model")), directory.targets(null, "article_reading"));
+        assertEquals(List.of(new ModelTarget("openai", "writer")), directory.targets(null, "discussion_chat"));
+        assertEquals(123_000, directory.resolveTarget(new ModelTarget("openai", "comment-model")).metadata().contextWindowTokens());
+        assertEquals(400_000, published.get().automaticContextWindows().get(3L));
     }
 
     @Test
@@ -121,7 +142,7 @@ class ManagedModelDirectoryTest {
                 List.of(new Provider("openai", "openai", "OpenAI", true)),
                 List.of(new Channel(1, "openai", "primary", "Primary", "provider-default", null,
                         enabled, connectionVersion, true, null)),
-                List.of(new Model(2, "openai", "writer", "Writer", 1L, true)),
+                List.of(new Model(2, "openai", "writer", "Writer", 1L, true, null)),
                 List.of(new Binding(1, 2, "writer-v2", true,
                         new ModelCatalogService.Model("writer-v2", "Writer", List.of("low"), null, 512),
                         "CATALOG", 1L, Instant.now())),

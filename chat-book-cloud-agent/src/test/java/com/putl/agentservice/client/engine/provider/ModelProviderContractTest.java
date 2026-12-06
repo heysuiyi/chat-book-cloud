@@ -122,6 +122,7 @@ class ModelProviderContractTest {
                 .map(ModelCatalogService.Model::id).toList());
         assertEquals(8192, catalog.models().get(0).maxOutputTokens());
         assertEquals(1_048_576, catalog.models().get(0).contextWindowTokens());
+        assertEquals(262_144, catalog.models().get(1).contextWindowTokens());
         assertEquals("Gemini Carbon", catalog.models().get(0).label());
         assertEquals("/gemini/v1beta/models?key=fixture-credential-gemini&pageToken=next%2Bpage", seen.get(1).path());
     }

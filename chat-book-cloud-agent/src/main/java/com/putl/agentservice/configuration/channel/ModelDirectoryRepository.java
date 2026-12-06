@@ -60,7 +60,8 @@ public class ModelDirectoryRepository {
                 rs.getLong("connection_version"), rs.getBoolean("configured"), rs.getObject("legacy_source_version", Long.class)));
         var models = jdbc.query("SELECT * FROM agent_model ORDER BY id", (rs, row) ->
                 new Model(rs.getLong("id"), rs.getString("provider_id"), rs.getString("model_key"),
-                        rs.getString("display_name"), rs.getObject("preferred_channel_id", Long.class), rs.getBoolean("enabled")));
+                        rs.getString("display_name"), rs.getObject("preferred_channel_id", Long.class), rs.getBoolean("enabled"),
+                        rs.getObject("context_window_tokens", Integer.class)));
         var bindings = jdbc.query("SELECT * FROM agent_model_channel_binding ORDER BY channel_id, model_id", (rs, row) ->
                 new Binding(rs.getLong("channel_id"), rs.getLong("model_id"), rs.getString("upstream_model_id"),
                         rs.getBoolean("enabled"), metadata(rs.getString("metadata")), rs.getString("verification"),
@@ -72,10 +73,18 @@ public class ModelDirectoryRepository {
     }
 
     Optional<Discovery> discovery(long channelId) {
-        return jdbc.query("SELECT * FROM agent_model_channel_discovery WHERE channel_id=?", (rs, row) ->
-                new Discovery(rs.getLong("connection_version"), discoveredModels(rs.getString("models")),
-                        timestamp(rs, "last_success_at"), timestamp(rs, "last_attempt_at"), rs.getString("last_error")),
-                channelId).stream().findFirst();
+        return jdbc.query("""
+                SELECT d.*, p.adapter_code FROM agent_model_channel_discovery d
+                JOIN agent_model_channel c ON c.id=d.channel_id
+                JOIN agent_model_provider p ON p.id=c.provider_id
+                WHERE d.channel_id=?
+                """, (rs, row) -> {
+                    String adapter = rs.getString("adapter_code");
+                    var models = discoveredModels(rs.getString("models")).stream()
+                            .map(model -> model.withContextFallback(adapter)).toList();
+                    return new Discovery(rs.getLong("connection_version"), models, timestamp(rs, "last_success_at"),
+                            timestamp(rs, "last_attempt_at"), rs.getString("last_error"));
+                }, channelId).stream().findFirst();
     }
 
     void insertChannel(String provider, String code, String name, String endpoint, String baseUrl,
@@ -116,6 +125,10 @@ public class ModelDirectoryRepository {
                 """, label, channel, enabled, id);
     }
 
+    void updateContextWindow(long id, Integer tokens) {
+        jdbc.update("UPDATE agent_model SET context_window_tokens=?, version=version+1 WHERE id=?", tokens, id);
+    }
+
     void saveBinding(Binding binding) {
         jdbc.update("""
                 INSERT INTO agent_model_channel_binding
@@ -135,6 +148,10 @@ public class ModelDirectoryRepository {
                 INSERT INTO agent_model_task_default (provider_id, task_code, model_id) VALUES (?, ?, ?)
                 ON DUPLICATE KEY UPDATE model_id=VALUES(model_id)
                 """, provider, task, modelId);
+    }
+
+    void clearDefault(String provider, String task) {
+        jdbc.update("DELETE FROM agent_model_task_default WHERE provider_id=? AND task_code=?", provider, task);
     }
 
     void saveDiscovery(long channelId, Discovery discovery) {

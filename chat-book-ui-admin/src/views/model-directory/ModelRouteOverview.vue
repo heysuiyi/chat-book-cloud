@@ -135,6 +135,7 @@ import { computed } from "vue";
 import {
   available,
   bindingReady,
+  taskDefaultId,
   tasks,
   verificationLabel,
   type Binding,
@@ -166,13 +167,12 @@ const channelSummary = computed(() => {
     modelCount: bindingCounts.get(channel.id) ?? 0,
   }));
 });
-const taskSelections = computed(() => {
-  const defaults = props.directory.defaults.filter((item) => item.providerId === props.provider.id);
-  return tasks.map((task) => ({
+const taskSelections = computed(() =>
+  tasks.map((task) => ({
     ...task,
-    modelId: defaults.find((item) => item.taskCode === task.id)?.modelId,
-  }));
-});
+    modelId: taskDefaultId(props.directory, props.provider.id, task.id),
+  }))
+);
 const unassignedTasks = computed(() =>
   taskSelections.value.filter((task) => !models.value.some((model) => model.id === task.modelId))
 );
