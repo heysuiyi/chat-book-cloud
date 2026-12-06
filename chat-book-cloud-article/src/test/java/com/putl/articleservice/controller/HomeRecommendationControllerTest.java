@@ -48,7 +48,8 @@ class HomeRecommendationControllerTest {
         when(articles.getSystemRecommendPage(1, 15))
                 .thenReturn(new HomeRecommendationPage(List.of(ArticleListVO.builder().id(42).build(),
                         ArticleListVO.builder().id(43).build(), ArticleListVO.builder().id(44).build()), 3L,
-                        Map.of(42, Source.FOLLOWED_TOPIC, 43, Source.FOLLOWED_AUTHOR, 44, Source.PUBLIC)));
+                        Map.of(42, Source.FOLLOWED_TOPIC, 43, Source.FOLLOWED_AUTHOR, 44, Source.PUBLIC),
+                        Map.of(42, List.of(new MatchedTopicVO(7, "TOPIC_REDIS", "Redis")))));
 
         var result = mvc.perform(post("/article/systemRecommendPage").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"pageNo\":1,\"pageSize\":15}"))
@@ -58,6 +59,9 @@ class HomeRecommendationControllerTest {
                 .andExpect(jsonPath("$.data.followReasons['42']").value("FOLLOWED_TOPIC"))
                 .andExpect(jsonPath("$.data.followReasons['43']").value("FOLLOWED_AUTHOR"))
                 .andExpect(jsonPath("$.data.followReasons['44']").doesNotExist())
+                .andExpect(jsonPath("$.data.followedTopics['42'][0].id").value(7))
+                .andExpect(jsonPath("$.data.followedTopics['42'][0].name").value("Redis"))
+                .andExpect(jsonPath("$.data.followedTopics['43']").doesNotExist())
                 .andExpect(jsonPath("$.data.sources").doesNotExist())
                 .andExpect(jsonPath("$.data.list[0].candidateSource").doesNotExist())
                 .andReturn();
@@ -88,7 +92,7 @@ class HomeRecommendationControllerTest {
     void keepsRecommendationsAvailableWhenTrackingStorageFails() throws Exception {
         when(articles.getSystemRecommendPage(1, 15))
                 .thenReturn(new HomeRecommendationPage(List.of(ArticleListVO.builder().id(42).build()), 1L,
-                        Map.of(42, Source.PUBLIC)));
+                        Map.of(42, Source.PUBLIC), Map.of()));
         doThrow(new DataAccessResourceFailureException("unavailable"))
                 .when(trackingRows).insertReturnedItems(anyString(), eq(Surface.HOME), isNull(),
                         eq(1), eq(List.of(new ReturnedItem(42, Explanation.NONE, Source.PUBLIC))));
@@ -115,6 +119,7 @@ class HomeRecommendationControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.total").value(3))
                 .andExpect(jsonPath("$.data.followReasons").doesNotExist())
+                .andExpect(jsonPath("$.data.followedTopics").doesNotExist())
                 .andReturn();
         var batchId = ArgumentCaptor.forClass(String.class);
         verify(trackingRows).insertReturnedItems(batchId.capture(), eq(Surface.RELATED_ARTICLE), eq(50), eq(1),

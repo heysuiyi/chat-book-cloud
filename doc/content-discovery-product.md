@@ -137,3 +137,9 @@ YouTube 的覆盖报告区分流量来源，并查看曝光如何转化为观看
 首页推荐卡片根据作品的最终入选来源显示「来自你关注的作者」或「来自你关注的主题」。如果作者和主题都促成入选，展示实际合并时优先采用的作者来源。公共推荐沿用原卡片样式。
 
 TikTok 把已关注账号等技术信号转为读者可理解的推荐原因，Reddit 在首页推荐旁解释为什么会看到具体帖子。ChatBook 对主动关注提供简短提示，直接使用本次推荐已经识别的来源。 [TikTok 推荐原因](https://newsroom.tiktok.com/learn-why-a-video-is-recommended-for-you?lang=en) · [Reddit 首页推荐说明](https://support.reddithelp.com/hc/en-us/articles/4402284777364-What-are-home-feed-recommendations)
+
+## 第 21 轮 · 显示实际命中的关注主题
+
+首页卡片可显示「来自你关注的主题 · Redis、缓存」一类说明，最多展示两个与作品关联、读者当前关注且目录仍启用的主题名称。显示顺序沿用目录排序。主题改名后，下一次请求会读取新名称。查不到可核实的名称时，保留通用的关注主题提示。
+
+Medium 公开说明会利用作品主题与读者兴趣匹配，并在作品统计中显示读者实际关注的主题。Reddit 会在推荐帖旁展示具体原因。ChatBook 把作品与读者共同使用的主题目录作为可核对依据，作者优先入选的作品继续显示作者来源。 [Medium 作品与读者关注主题](https://help.medium.com/hc/en-us/articles/34831991136151-Story-s-detailed-stats-page) · [Reddit 推荐说明](https://support.reddithelp.com/hc/en-us/articles/23511859482388-Reddit-s-Approach-to-Content-Recommendations)

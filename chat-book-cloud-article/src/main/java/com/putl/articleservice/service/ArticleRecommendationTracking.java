@@ -33,7 +33,7 @@ public class ArticleRecommendationTracking {
                 .filter(item -> item.candidateSource() == Source.FOLLOWED_AUTHOR || item.candidateSource() == Source.FOLLOWED_TOPIC)
                 .collect(Collectors.toMap(ReturnedItem::articleId, ReturnedItem::candidateSource));
         UUID recommendationId = recordReturnedItems(Surface.HOME, null, pageNo, items);
-        return new TrackedRecommendationPage(page.list(), page.total(), recommendationId, followReasons);
+        return new TrackedRecommendationPage(page.list(), page.total(), recommendationId, followReasons, page.followedTopics());
     }
 
     public TrackedRecommendationPage recordRelatedPage(Integer sourceArticleId, Integer pageNo,
@@ -42,7 +42,7 @@ public class ArticleRecommendationTracking {
                 new ReturnedItem(article.getId(), explanationFor(article), null)).toList();
         UUID recommendationId = recordReturnedItems(Surface.RELATED_ARTICLE, sourceArticleId,
                 pageNo == null ? 1 : Math.max(1, pageNo), items);
-        return new TrackedRecommendationPage(page.getList(), page.getTotal(), recommendationId, Map.of());
+        return new TrackedRecommendationPage(page.getList(), page.getTotal(), recommendationId, Map.of(), Map.of());
     }
 
     private UUID recordReturnedItems(Surface surface, Integer sourceArticleId, int pageNo, List<ReturnedItem> items) {

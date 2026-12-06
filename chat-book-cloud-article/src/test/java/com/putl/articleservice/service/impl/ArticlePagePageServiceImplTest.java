@@ -6,6 +6,7 @@ import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.putl.articleservice.controller.dto.AdminArticlePageRequestDTO;
 import com.putl.articleservice.controller.vo.ArticleListVO;
+import com.putl.articleservice.controller.vo.MatchedTopicVO;
 import com.putl.articleservice.enums.ArticleStatus;
 import com.putl.articleservice.mapper.ArticleMapper;
 import com.putl.articleservice.mapper.HomeRecommendationMapper;
@@ -39,6 +40,7 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -158,6 +160,9 @@ class ArticlePagePageServiceImplTest {
                 .thenReturn(List.of(followedCandidate, topicCandidate));
         when(homeRecommendationFollowing.selectFollowedAuthors(eq("7"), any()))
                 .thenReturn(List.of(followedCandidate));
+        var topic = new MatchedTopicVO(7, "TOPIC_REDIS", "Redis");
+        when(homeRecommendationFollowing.findMatchedTopics("7", List.of(31)))
+                .thenReturn(Map.of(31, List.of(topic)));
         when(homeRecommendationMapper.countVisibleImpressions(eq(List.of(23)), any())).thenReturn(List.of());
         UserContext.setUser(UserInfo.builder().userId("7").build());
         try {
@@ -166,6 +171,7 @@ class ArticlePagePageServiceImplTest {
             assertThat(page.sources()).hasSize(4).containsEntry(42, Source.FOLLOWED_AUTHOR)
                     .containsEntry(31, Source.FOLLOWED_TOPIC).containsEntry(23, Source.PUBLIC)
                     .containsEntry(8, Source.PUBLIC);
+            assertThat(page.followedTopics()).hasSize(1).containsEntry(31, List.of(topic));
         } finally {
             UserContext.remove();
         }

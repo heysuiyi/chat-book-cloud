@@ -2,8 +2,10 @@ package com.putl.articleservice.service;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.putl.articleservice.controller.vo.MatchedTopicVO;
 import com.putl.articleservice.enums.ArticleStatus;
 import com.putl.articleservice.mapper.ArticleMapper;
+import com.putl.articleservice.mapper.dto.FollowedTopicMatch;
 import com.putl.articleservice.mapper.entity.ArticleDO;
 import com.putl.userservice.api.UserClient;
 import com.putl.userservice.api.dto.FollowingPage;
@@ -18,7 +20,9 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.stream.Collectors;
 
 @Service
 @Slf4j
@@ -44,6 +48,18 @@ public class HomeRecommendationFollowing {
         } catch (DataAccessException | NumberFormatException error) {
             log.warn("Failed to load followed topic recommendation candidates", error);
             return List.of();
+        }
+    }
+
+    public Map<Integer, List<MatchedTopicVO>> findMatchedTopics(String userId, List<Integer> articleIds) {
+        try {
+            return articles.selectMatchedFollowedTopics(Integer.parseInt(userId), articleIds).stream()
+                    .collect(Collectors.groupingBy(FollowedTopicMatch::articleId,
+                            Collectors.mapping(match -> new MatchedTopicVO(match.topicId(), match.code(), match.name()),
+                                    Collectors.toList())));
+        } catch (DataAccessException | NumberFormatException error) {
+            log.warn("Failed to load matched topics for home recommendation explanations", error);
+            return Map.of();
         }
     }
 

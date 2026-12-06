@@ -450,7 +450,7 @@ public class ArticlePagePageServiceImpl extends BaseAbstractArticle implements A
         }
         addHomeCandidates(candidates, interleaveCategories(recentArticles), Source.PUBLIC);
         long total = Math.min(candidates.size(), HOME_RECOMMENDATION_CANDIDATE_LIMIT);
-        if (offset >= total) return new HomeRecommendationPage(List.of(), total, Map.of());
+        if (offset >= total) return new HomeRecommendationPage(List.of(), total, Map.of(), Map.of());
 
         List<ArticleDO> currentPage = candidates.values().stream()
                 .limit(total)
@@ -461,7 +461,12 @@ public class ArticlePagePageServiceImpl extends BaseAbstractArticle implements A
         List<ArticleDO> rankedPage = homeRecommendationDiscovery.prioritizeUnderexposed(currentPage, now);
         Map<Integer, Source> sources = rankedPage.stream().collect(Collectors.toMap(
                 ArticleDO::getId, article -> candidates.get(article.getId()).source()));
-        return new HomeRecommendationPage(toBean(rankedPage), total, sources);
+        List<Integer> topicArticleIds = rankedPage.stream().map(ArticleDO::getId)
+                .filter(id -> sources.get(id) == Source.FOLLOWED_TOPIC).toList();
+        Map<Integer, List<MatchedTopicVO>> followedTopics = topicArticleIds.isEmpty()
+                ? Map.of()
+                : homeRecommendationFollowing.findMatchedTopics(userId, topicArticleIds);
+        return new HomeRecommendationPage(toBean(rankedPage), total, sources, followedTopics);
     }
 
     private void addHomeCandidates(Map<Integer, HomeCandidate> candidates, List<ArticleDO> articles, Source source) {

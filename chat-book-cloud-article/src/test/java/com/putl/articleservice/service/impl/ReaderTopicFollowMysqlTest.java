@@ -7,6 +7,7 @@ import com.putl.articleservice.controller.vo.ReaderTopicOptionVO;
 import com.putl.articleservice.exception.BusinessException;
 import com.putl.articleservice.mapper.ArticleMapper;
 import com.putl.articleservice.mapper.ReaderTopicFollowMapper;
+import com.putl.articleservice.mapper.dto.FollowedTopicMatch;
 import com.putl.articleservice.mapper.entity.ArticleDO;
 import com.putl.articleservice.service.ReaderTopicFollowService;
 import org.apache.ibatis.session.LocalCacheScope;
@@ -21,6 +22,7 @@ import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -138,11 +140,27 @@ class ReaderTopicFollowMysqlTest {
                 .containsExactly(8101, 8102, 8103);
         assertThat(articles.selectFollowedTopicCandidates(42, since, now, 3)).isEmpty();
 
+        db.update("""
+                INSERT INTO system_tag (id, name, code, dimension, sort) VALUES
+                    (8006, 'First topic', 'TEST_FIRST_DISPLAY_TOPIC', 'topic', -1)
+                """);
+        db.update("INSERT INTO article_system_tag_rel (article_id, system_tag_id) VALUES (8101, 8006)");
+        follows.followTopic(41, 8006);
+        assertThat(articles.selectMatchedFollowedTopics(41, List.of(8101, 8105)))
+                .containsExactly(new FollowedTopicMatch(8101, 8006, "TEST_FIRST_DISPLAY_TOPIC", "First topic"),
+                        new FollowedTopicMatch(8101, 8001, "TEST_FOLLOW_TOPIC", "Example topic"));
+        assertThat(articles.selectMatchedFollowedTopics(42, List.of(8101))).isEmpty();
+        follows.unfollowTopic(41, 8006);
+        db.update("UPDATE system_tag SET name = 'Renamed match' WHERE id = 8005");
+        assertThat(articles.selectMatchedFollowedTopics(41, List.of(8104)))
+                .containsExactly(new FollowedTopicMatch(8104, 8005, "TEST_ANOTHER_TOPIC", "Renamed match"));
+
         follows.unfollowTopic(41, 8001);
         assertThat(articles.selectFollowedTopicCandidates(41, since, now, 3)).extracting(ArticleDO::getId)
                 .containsExactly(8101, 8104);
         db.update("UPDATE system_tag SET status = 'DISABLED' WHERE id = 8005");
         assertThat(articles.selectFollowedTopicCandidates(41, since, now, 3)).isEmpty();
+        assertThat(articles.selectMatchedFollowedTopics(41, List.of(8101, 8104))).isEmpty();
         db.update("UPDATE system_tag SET status = 'ACTIVE', dimension = 'reader_task' WHERE id = 8005");
         assertThat(articles.selectFollowedTopicCandidates(41, since, now, 3)).isEmpty();
     }

@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.Wrapper;
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.baomidou.mybatisplus.core.toolkit.Constants;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.putl.articleservice.mapper.dto.FollowedTopicMatch;
 import com.putl.articleservice.mapper.dto.RelatedArticleSignal;
 import com.putl.articleservice.mapper.entity.ArticleDO;
 import com.putl.articleservice.utils.PageResult;
@@ -48,6 +49,29 @@ public interface ArticleMapper extends BaseMapper<ArticleDO> {
             """)
     List<ArticleDO> selectFollowedTopicCandidates(@Param("userId") int userId, @Param("since") LocalDateTime since,
                                                   @Param("now") LocalDateTime now, @Param("limit") int limit);
+
+    @Select("""
+            <script>
+            WITH matches AS (
+                SELECT relation.article_id, topic.id AS topic_id, topic.code, topic.name,
+                       ROW_NUMBER() OVER (PARTITION BY relation.article_id ORDER BY topic.sort, topic.id) AS position
+                FROM article_reader_topic_follow follow
+                JOIN system_tag topic ON topic.id = follow.system_tag_id
+                JOIN article_system_tag_rel relation ON relation.system_tag_id = topic.id
+                WHERE follow.user_id = #{userId} AND topic.dimension = 'topic' AND topic.status = 'ACTIVE'
+                  AND relation.article_id IN
+                  <foreach collection="articleIds" item="articleId" open="(" separator="," close=")">
+                      #{articleId}
+                  </foreach>
+            )
+            SELECT article_id AS articleId, topic_id AS topicId, code, name
+            FROM matches
+            WHERE position &lt;= 2
+            ORDER BY article_id, position
+            </script>
+            """)
+    List<FollowedTopicMatch> selectMatchedFollowedTopics(@Param("userId") int userId,
+                                                        @Param("articleIds") List<Integer> articleIds);
 
     @Select("""
             SELECT p.result_status FROM article_publication_approval p

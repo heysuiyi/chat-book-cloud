@@ -93,11 +93,14 @@ it('shows the current recommendation reasons and clears them when the list chang
         { id: 17, title: '作者文章' },
         { id: 42, title: '主题文章' },
         { id: 43, title: '公共文章' },
-        { id: 44, title: '未知来源文章' }
+        { id: 44, title: '未知来源文章' },
+        { id: 45, title: '缺少主题名称的文章' }
     ];
     getSystemRecommendPage
         .mockResolvedValueOnce({
-            list: posts, total: 20, followReasons: { 17: 'FOLLOWED_AUTHOR', 42: 'FOLLOWED_TOPIC', 44: 'UNKNOWN' }
+            list: posts, total: 20,
+            followReasons: { 17: 'FOLLOWED_AUTHOR', 42: 'FOLLOWED_TOPIC', 44: 'UNKNOWN', 45: 'FOLLOWED_TOPIC' },
+            followedTopics: { 17: [{ name: '仅主题说明可读' }], 42: [{ name: 'Redis' }, { name: '缓存' }, { name: '额外主题' }] }
         })
         .mockResolvedValueOnce({ list: [posts[0]], total: 20 });
     getLatestArticles.mockResolvedValue({
@@ -110,11 +113,12 @@ it('shows the current recommendation reasons and clears them when the list chang
     await flushPromises();
 
     const reasons = () => wrapper.findAll('.row-recommendation-reason').map(reason => reason.text());
-    expect(reasons()).toEqual(['来自你关注的作者', '来自你关注的主题']);
+    expect(reasons()).toEqual(['来自你关注的作者', '来自你关注的主题 · Redis、缓存', '来自你关注的主题']);
     const card = id => wrapper.findAll('.article-row')
         .find(row => row.find(`a[href="/article/${id}"]`).exists());
     expect(card(17).get('.row-recommendation-reason').text()).toBe('来自你关注的作者');
-    expect(card(42).get('.row-recommendation-reason').text()).toBe('来自你关注的主题');
+    expect(card(42).get('.row-recommendation-reason').text()).toBe('来自你关注的主题 · Redis、缓存');
+    expect(card(45).get('.row-recommendation-reason').text()).toBe('来自你关注的主题');
 
     await router.push('/?page=2');
     await flushPromises();

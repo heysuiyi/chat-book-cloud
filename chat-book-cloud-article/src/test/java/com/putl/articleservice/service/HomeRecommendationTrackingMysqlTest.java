@@ -67,10 +67,11 @@ class HomeRecommendationTrackingMysqlTest {
         var mapper = new SqlSessionTemplate(factory.getObject()).getMapper(HomeRecommendationMapper.class);
         var tracking = new ArticleRecommendationTracking(mapper);
         var articles = List.of(ArticleListVO.builder().id(17).build(), ArticleListVO.builder().id(42).build());
-        var page = new HomeRecommendationPage(articles, 2L, Map.of(17, Source.FOLLOWED_AUTHOR, 42, Source.FOLLOWED_TOPIC));
+        var page = new HomeRecommendationPage(articles, 2L, Map.of(17, Source.FOLLOWED_AUTHOR, 42, Source.FOLLOWED_TOPIC),
+                Map.of());
         UUID batch = tracking.recordHomePage(3, page).recommendationId();
         UUID otherBatch = tracking.recordHomePage(4, new HomeRecommendationPage(articles, 2L,
-                Map.of(17, Source.PUBLIC, 42, Source.PUBLIC))).recommendationId();
+                Map.of(17, Source.PUBLIC, 42, Source.PUBLIC), Map.of())).recommendationId();
         var topic = new MatchedTopicVO(7, "TOPIC_REDIS", "Redis");
         var task = new MatchedReaderTaskVO(8, "READER_TASK_DO", "完成操作");
         var related = new PageResult<>(List.of(ArticleListVO.builder().id(17).build(),

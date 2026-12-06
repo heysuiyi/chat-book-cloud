@@ -8,5 +8,6 @@ import java.util.Map;
 import java.util.UUID;
 
 public record TrackedRecommendationPage(List<ArticleListVO> list, long total, UUID recommendationId,
-                                        @JsonInclude(JsonInclude.Include.NON_EMPTY) Map<Integer, Source> followReasons) {
+                                        @JsonInclude(JsonInclude.Include.NON_EMPTY) Map<Integer, Source> followReasons,
+                                        @JsonInclude(JsonInclude.Include.NON_EMPTY) Map<Integer, List<MatchedTopicVO>> followedTopics) {
 }
