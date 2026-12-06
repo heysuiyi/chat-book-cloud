@@ -175,7 +175,7 @@
     >
       <form class="directory-form" @submit.prevent="save">
         <label
-          >显示名称<input v-model.trim="form.name" required maxlength="160" :disabled="busy"
+          >显示名称<input v-model.trim="form.name" required autofocus maxlength="160" :disabled="busy"
         /></label>
         <label
           >对外模型 ID<input

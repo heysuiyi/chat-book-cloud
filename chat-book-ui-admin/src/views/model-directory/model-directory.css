@@ -1,15 +1,12 @@
-.directory-panel,
-.directory-dialog {
+.directory-panel {
   color: var(--cb-text-primary);
 }
 
-.directory-panel :is(h3, h4, h5, p),
-.directory-dialog :is(h3, p) {
+.directory-panel :is(h3, h4, h5, p) {
   margin: 0;
 }
 
-.directory-bar,
-.directory-dialog-header {
+.directory-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -140,8 +137,7 @@
   min-width: 0;
 }
 
-.directory-panel :is(h4, h5),
-.directory-dialog h3 {
+.directory-panel :is(h4, h5) {
   font-weight: 700;
 }
 
@@ -375,23 +371,18 @@
 }
 
 .directory-dialog {
-  width: min(520px, calc(100% - 28px));
-  max-height: calc(100dvh - 28px);
+  max-width: 520px;
   padding: 0;
-  margin: auto;
-  background: var(--cb-bg-card);
-  border: 1px solid var(--cb-border-subtle);
-  border-radius: 14px;
-  box-shadow: 0 18px 56px rgb(0 0 0 / 24%);
+  border-radius: var(--cb-radius-card);
 }
 
-.directory-dialog::backdrop {
-  background: rgb(12 19 31 / 54%);
-}
-
-.directory-dialog-header {
+.directory-dialog .panel-header {
+  flex-flow: row wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   padding: 14px 18px;
-  border-bottom: 1px solid var(--cb-border-subtle);
+  background: var(--cb-workspace-table-stripe);
 }
 
 .directory-dialog-body {

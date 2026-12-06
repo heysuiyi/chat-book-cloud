@@ -317,7 +317,7 @@
     >
       <form class="directory-form" @submit.prevent="saveChannel">
         <label
-          >渠道名称<input v-model.trim="channelForm.name" required maxlength="120" :disabled="busy"
+          >渠道名称<input v-model.trim="channelForm.name" required autofocus maxlength="120" :disabled="busy"
         /></label>
         <div class="directory-field-action">
           <label for="channel-code">渠道编码</label>
