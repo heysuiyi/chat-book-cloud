@@ -81,6 +81,7 @@
         description="可以调整筛选条件或新建平台标签。"
       />
       <section v-else class="tag-catalog" aria-label="平台标签列表">
+        <p class="meta-line">共 {{ tagPage.total }} 个标签</p>
         <ul class="tag-cards" role="list">
           <li v-for="tag in tagPage.list" :key="tag.id" class="panel tag-card">
             <header class="tag-card-heading">

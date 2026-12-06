@@ -122,7 +122,6 @@
       </ul>
 
       <PaginationControls
-        v-if="reviewPage.totalPages > 1"
         label="评论列表分页"
         :page="reviewPage.pageNo"
         :total="reviewPage.total"

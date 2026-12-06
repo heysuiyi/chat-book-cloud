@@ -1,5 +1,5 @@
 <template>
-  <nav v-if="total > 0" class="pagination-bar" :aria-label="label">
+  <nav v-if="total > 0 && (totalPages > 1 || page > 1)" class="pagination-bar" :aria-label="label">
     <p class="text-cb-text-secondary text-sm" role="status">
       第 {{ page }} / {{ totalPages }} 页，共 {{ total }} 条
     </p>
@@ -9,7 +9,7 @@
         class="pagination-button"
         :disabled="page <= 1"
         type="button"
-        @click="$emit('change', page - 1)"
+        @click="changePage(Math.min(page - 1, totalPages))"
       >
         上一页
       </button>
@@ -47,7 +47,7 @@
         class="pagination-button"
         :disabled="page >= totalPages"
         type="button"
-        @click="$emit('change', page + 1)"
+        @click="changePage(page + 1)"
       >
         下一页
       </button>
@@ -79,13 +79,15 @@ function selectPage(event: Event) {
   const select = event.target as HTMLSelectElement;
   const nextPage = Number(select.value);
   select.value = String(props.page);
-  emit("change", nextPage);
+  changePage(nextPage);
 }
 
 function jumpToPage() {
-  const nextPage = pageInput.value?.valueAsNumber;
+  changePage(pageInput.value?.valueAsNumber ?? NaN);
+}
+
+function changePage(nextPage: number) {
   if (
-    nextPage != null &&
     Number.isInteger(nextPage) &&
     nextPage >= 1 &&
     nextPage <= props.totalPages &&

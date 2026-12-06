@@ -27,7 +27,7 @@
 
 用户端的[基础组件](../chat-book-ui-blog/src/components/ui)提供按钮、输入、弹层等原语。管理端的[共享组件](../chat-book-ui-admin/src/components/shared)提供分页、确认框和请求状态。复用时统一语义和交互，保留页面自身的文案、业务状态和事件处理。只有单一页面引用的业务组件与页面放在一起。
 
-[用户端分页](../chat-book-ui-blog/src/components/ui/UiPagination.vue)和[后台分页](../chat-book-ui-admin/src/components/shared/PaginationControls.vue)都接收用于导航区域命名的 `label`，用「列表名称 + 分页」区分同页的分页区域。两端都用状态区域向屏幕阅读器播报页码与总条数，上一页和下一页在对应边界禁用。用户端支持直接选择页码，管理后台使用后端返回的页数与总量。
+[用户端分页](../chat-book-ui-blog/src/components/ui/UiPagination.vue)和[后台分页](../chat-book-ui-admin/src/components/shared/PaginationControls.vue)都接收用于导航区域命名的 `label`，用「列表名称 + 分页」区分同页的分页区域。分页显示时，页码与总条数由状态区域播报，上一页和下一页在对应边界禁用。后台在单页结果时收起分页控件，保留列表结果数量。若当前仍在过期页码上，分页可返回有效页。
 
 确认操作通过各端的公共入口发起。管理后台调用 [confirmAction](../chat-book-ui-admin/src/composables/useConfirmDialog.ts)，由 [ConfirmDialogHost](../chat-book-ui-admin/src/components/shared/ConfirmDialogHost.vue) 按请求顺序显示。用户端由 [UiFeedback](../chat-book-ui-blog/src/components/ui/UiFeedback.vue) 和 [UiOverlay](../chat-book-ui-blog/src/components/ui/UiOverlay.vue) 显示确认内容。两端都使用原生模态对话框防止焦点进入背景，确认时初始焦点落在取消按钮。后台对话框的说明和备注会一起提供给屏幕阅读器。
 
