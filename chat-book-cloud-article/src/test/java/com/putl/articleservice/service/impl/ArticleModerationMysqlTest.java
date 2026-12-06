@@ -20,6 +20,7 @@ import com.putl.articleservice.service.ArticleTagService;
 import com.putl.articleservice.service.AuthorTagService;
 import com.putl.articleservice.service.DraftService;
 import com.putl.articleservice.service.HomeRecommendationDiscovery;
+import com.putl.articleservice.service.HomeRecommendationFollowing;
 import com.putl.articleservice.service.SystemTagService;
 import com.putl.articleservice.utils.PageResult;
 import com.putl.interactionservice.api.InteractionClient;
@@ -44,6 +45,7 @@ import java.util.concurrent.ThreadLocalRandom;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.AdditionalAnswers.returnsFirstArg;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -76,6 +78,8 @@ class ArticleModerationMysqlTest {
         var invalidation = mock(ArticleListCacheService.class);
         var moderation = new ArticleModerationService(articles, records, invalidation);
         var pages = new ArticlePagePageServiceImpl();
+        var following = mock(HomeRecommendationFollowing.class, returnsFirstArg());
+        ReflectionTestUtils.setField(pages, "homeRecommendationFollowing", following);
         ReflectionTestUtils.setField(pages, "homeRecommendationDiscovery",
                 new HomeRecommendationDiscovery(mock(HomeRecommendationMapper.class)));
         ReflectionTestUtils.setField(pages, "articleMapper", articles);

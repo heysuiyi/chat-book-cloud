@@ -14,10 +14,12 @@ import com.putl.articleservice.mapper.entity.ArticleDO;
 import com.putl.articleservice.service.ArticlePageService;
 import com.putl.articleservice.service.AuthorTagService;
 import com.putl.articleservice.service.HomeRecommendationDiscovery;
+import com.putl.articleservice.service.HomeRecommendationFollowing;
 import com.putl.articleservice.service.SystemTagService;
 import com.putl.articleservice.utils.PageResult;
 import com.putl.articleservice.utils.TagNameUtils;
 import com.putl.interactionservice.api.InteractionClient;
+import fun.amireux.chat.book.framework.common.context.UserContext;
 import fun.amireux.chat.book.framework.common.pojo.CommonResult;
 import fun.amireux.chat.book.framework.common.utils.InternalTokenUtil;
 import fun.amireux.chat.book.framework.redis.constant.RedisKeyConstants;
@@ -83,6 +85,9 @@ public class ArticlePagePageServiceImpl extends BaseAbstractArticle implements A
 
     @Resource
     private HomeRecommendationDiscovery homeRecommendationDiscovery;
+
+    @Resource
+    private HomeRecommendationFollowing homeRecommendationFollowing;
 
     @Value("${spring.profiles.active:local}")
     private String env;
@@ -441,16 +446,21 @@ public class ArticlePagePageServiceImpl extends BaseAbstractArticle implements A
                         .orderByDesc(ArticleDO::getCreateTime, ArticleDO::getId)).getRecords();
 
         long offset = (pageNo - 1L) * pageSize;
-        if (offset >= recentArticles.size()) {
-            return PageResult.empty((long) recentArticles.size());
+        LocalDateTime now = LocalDateTime.now();
+        List<ArticleDO> ranked = interleaveCategories(recentArticles);
+        String userId = UserContext.getUserId();
+        if (userId != null && !ranked.isEmpty()) {
+            ranked = homeRecommendationFollowing.includeFollowedAuthors(
+                    ranked, userId, HOME_RECOMMENDATION_CANDIDATE_LIMIT, now);
         }
+        if (offset >= ranked.size()) return PageResult.empty((long) ranked.size());
 
-        List<ArticleDO> currentPage = interleaveCategories(recentArticles).stream()
+        List<ArticleDO> currentPage = ranked.stream()
                 .skip(offset)
                 .limit(pageSize)
                 .toList();
-        return new PageResult<>(toBean(homeRecommendationDiscovery.prioritizeUnderexposed(
-                currentPage, LocalDateTime.now())), (long) recentArticles.size());
+        return new PageResult<>(toBean(homeRecommendationDiscovery.prioritizeUnderexposed(currentPage, now)),
+                (long) ranked.size());
     }
 
     private List<ArticleDO> interleaveCategories(List<ArticleDO> recentArticles) {

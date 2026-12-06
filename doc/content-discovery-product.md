@@ -33,3 +33,9 @@ Google Analytics 把前台参与时长与滚动深度分别采集。YouTube 用�
 首页推荐给少曝光文章留出页内发现位置，默认每页 15 篇时使用第 2、7、12 位。候选来自该页现有的公开文章，须在最近七天创建且首页实际曝光少于 10 次。曝光越少越优先，曝光数相同时延用分类交错顺序。达门槛的文章仍可按常规顺序展示。
 
 Instagram Trial Reels 允许先给非关注者展示，YouTube Hype 给符合条件的新作品限时入口，推荐系统研究还把初始曝光作为独立额度分配。ChatBook 先试固定位置和实际曝光门槛，首版额度是本地规则。上线后观测新作零曝光占比、首次曝光时间和每百次曝光的有效阅读，再判断是否扩大发现范围。 [Instagram Trial Reels](https://about.fb.com/news/2024/12/trial-reels-try-content-non-followers-first-see-what-perfoms-best/) · [YouTube Hype](https://support.google.com/youtube/answer/15509925) · [新内容探索额度研究](https://arxiv.org/abs/2505.09033)
+
+## 第 5 轮 · 关注作者信号
+
+登录用户打开首页推荐时，优先召回少量已关注作者的近期公开作品。每位作者最多一篇，一次最多三篇，补入推荐候选后仍分配新作发现位。每次请求重新读取关注关系，取消关注后该作者失去这项优先权。访客和没有可用关注信号的用户继续看到公共发现。
+
+YouTube 将频道订阅作为首页混合推荐的一项信号。Instagram 同时提供混合首页和按时间查看关注更新的独立入口。ChatBook 首轮只把关注加入首页候选，验证它能否带来更多有意义的阅读。 [YouTube 推荐说明](https://support.google.com/youtube/answer/16089387) · [Instagram 首页、关注和收藏](https://about.fb.com/news/2022/03/two-new-ways-to-control-your-instagram-feed/)

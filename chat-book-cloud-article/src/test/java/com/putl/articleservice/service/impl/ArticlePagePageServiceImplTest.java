@@ -13,11 +13,14 @@ import com.putl.articleservice.mapper.HomeRecommendationMapper.ArticleImpression
 import com.putl.articleservice.mapper.entity.ArticleDO;
 import com.putl.articleservice.service.AuthorTagService;
 import com.putl.articleservice.service.HomeRecommendationDiscovery;
+import com.putl.articleservice.service.HomeRecommendationFollowing;
 import com.putl.articleservice.service.SystemTagService;
 import com.putl.articleservice.utils.PageResult;
 import com.putl.interactionservice.api.InteractionClient;
 import com.putl.userservice.api.UserClient;
 import fun.amireux.chat.book.framework.common.pojo.CommonResult;
+import fun.amireux.chat.book.framework.common.context.UserContext;
+import fun.amireux.chat.book.framework.common.context.UserInfo;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -46,6 +49,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -60,6 +64,9 @@ class ArticlePagePageServiceImplTest {
 
     @Mock
     private HomeRecommendationMapper homeRecommendationMapper;
+
+    @Mock
+    private HomeRecommendationFollowing homeRecommendationFollowing;
 
     @Mock
     private RedisTemplate<String, Object> redisTemplate;
@@ -78,6 +85,7 @@ class ArticlePagePageServiceImplTest {
         ReflectionTestUtils.setField(service, "articleMapper", articleMapper);
         ReflectionTestUtils.setField(service, "homeRecommendationDiscovery",
                 new HomeRecommendationDiscovery(homeRecommendationMapper));
+        ReflectionTestUtils.setField(service, "homeRecommendationFollowing", homeRecommendationFollowing);
         ReflectionTestUtils.setField(service, "redisTemplate", redisTemplate);
         ReflectionTestUtils.setField(service, "interactionClient", interactionClient);
         ReflectionTestUtils.setField(service, "env", ENV);
@@ -128,6 +136,31 @@ class ArticlePagePageServiceImplTest {
         assertThat(secondPage.getTotal()).isEqualTo(5L);
         assertThat(outOfRange.getList()).isEmpty();
         assertThat(outOfRange.getTotal()).isEqualTo(5L);
+        verifyNoInteractions(homeRecommendationFollowing);
+    }
+
+    @Test
+    void mixes_followed_candidates_before_allocating_the_discovery_position() {
+        stubRankedArticleMapping();
+        LocalDateTime recent = LocalDateTime.now().minusHours(2);
+        var baseline = List.of(recommendedArticle(8, 1));
+        var followedCandidate = recommendedArticle(42, 1);
+        var underexposedCandidate = ArticleDO.builder().id(23).createTime(recent).build();
+        when(articleMapper.selectPage(any(Page.class), any(Wrapper.class))).thenAnswer(call -> {
+            Page<ArticleDO> selected = call.getArgument(0);
+            selected.setRecords(baseline);
+            return selected;
+        });
+        when(homeRecommendationFollowing.includeFollowedAuthors(eq(baseline), eq("7"), eq(150), any()))
+                .thenReturn(List.of(followedCandidate, baseline.get(0), underexposedCandidate));
+        when(homeRecommendationMapper.countVisibleImpressions(eq(List.of(23)), any())).thenReturn(List.of());
+        UserContext.setUser(UserInfo.builder().userId("7").build());
+        try {
+            assertThat(service.getSystemRecommendPage(1, 15).getList())
+                    .extracting(ArticleListVO::getId).containsExactly(42, 23, 8);
+        } finally {
+            UserContext.remove();
+        }
     }
 
     @Test
