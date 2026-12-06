@@ -6,11 +6,13 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.putl.articleservice.controller.dto.AdminArticlePageRequestDTO;
 import com.putl.articleservice.controller.dto.MultiFilterPageRequestDTO;
 import com.putl.articleservice.controller.vo.ArticleListVO;
+import com.putl.articleservice.controller.vo.MatchedTopicVO;
 import com.putl.articleservice.enums.ArticleStatus;
 import com.putl.articleservice.service.ArticleModerationService;
 import com.putl.articleservice.service.ArticleSearchIndex;
 import com.putl.articleservice.exception.BusinessException;
 import com.putl.articleservice.mapper.entity.ArticleDO;
+import com.putl.articleservice.mapper.dto.RelatedArticleTopic;
 import com.putl.articleservice.service.ArticlePageService;
 import com.putl.articleservice.service.AuthorTagService;
 import com.putl.articleservice.service.HomeRecommendationDiscovery;
@@ -733,14 +735,21 @@ public class ArticlePagePageServiceImpl extends BaseAbstractArticle implements A
 
         List<String> authorTagNames = authorTags.stream().map(TagNameUtils::cleanAuthorTagName)
                 .filter(StringUtils::hasText).distinct().toList();
-        List<String> systemTagNames = systemTags.stream().filter(StringUtils::hasText)
-                .map(String::trim).distinct().toList();
-        if (authorTagNames.isEmpty() && systemTagNames.isEmpty()) {
-            return PageResult.empty();
-        }
         Page<ArticleDO> page = new Page<>(currentPage, size);
         page.setCountId("countRelatedArticles");
-        articleMapper.selectRelatedPage(page, currentArticle, authorTagNames, systemTagNames, authorTags, systemTags);
-        return toBean(new PageResult<>(page.getRecords(), page.getTotal()));
+        articleMapper.selectRelatedPage(page, currentArticle, authorTagNames, authorTags);
+        PageResult<ArticleListVO> result = toBean(new PageResult<>(page.getRecords(), page.getTotal()));
+        if (!systemTags.isEmpty() && !result.getList().isEmpty()) {
+            attachMatchedTopics(articleId, result.getList());
+        }
+        return result;
+    }
+
+    private void attachMatchedTopics(Integer sourceId, List<ArticleListVO> candidates) {
+        List<Integer> candidateIds = candidates.stream().map(ArticleListVO::getId).toList();
+        Map<Integer, List<MatchedTopicVO>> topicsByArticle = articleMapper.selectRelatedTopics(sourceId, candidateIds).stream()
+                .collect(Collectors.groupingBy(RelatedArticleTopic::articleId, Collectors.mapping(
+                        topic -> new MatchedTopicVO(topic.topicId(), topic.code(), topic.name()), Collectors.toList())));
+        candidates.forEach(candidate -> candidate.setMatchedTopics(topicsByArticle.get(candidate.getId())));
     }
 }

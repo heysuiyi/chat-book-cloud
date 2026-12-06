@@ -36,30 +36,26 @@
         <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
     </select>
 
+    <sql id="sharedActiveSystemTags">
+        FROM article_system_tag_rel source_tag
+        JOIN system_tag topic ON topic.id = source_tag.system_tag_id AND topic.status = 'ACTIVE'
+        JOIN article_system_tag_rel candidate_tag ON candidate_tag.system_tag_id = source_tag.system_tag_id
+    </sql>
+
     <sql id="sharedTagMatches">
-        <!-- Match candidates using the column collation, but award points using exact name equality. -->
-        <trim suffixOverrides="UNION ALL">
-            <if test="!authorTagNames.isEmpty()">
-                SELECT r.article_id, CASE WHEN CAST(t.name AS BINARY) IN
-                    <foreach collection="authorTags" item="name" open="(" separator="," close=")">#{name}</foreach>
-                    THEN 3 ELSE 0 END AS points
-                FROM author_tag t
-                JOIN article_author_tag_rel r ON r.author_tag_id = t.id
-                WHERE t.status = 'ACTIVE' AND t.name IN
-                <foreach collection="authorTagNames" item="name" open="(" separator="," close=")">#{name}</foreach>
-                UNION ALL
-            </if>
-            <if test="!systemTagNames.isEmpty()">
-                SELECT r.article_id, CASE WHEN CAST(t.name AS BINARY) IN
-                    <foreach collection="systemTags" item="name" open="(" separator="," close=")">#{name}</foreach>
-                    THEN 2 ELSE 0 END AS points
-                FROM system_tag t
-                JOIN article_system_tag_rel r ON r.system_tag_id = t.id
-                WHERE t.status = 'ACTIVE' AND t.name IN
-                <foreach collection="systemTagNames" item="name" open="(" separator="," close=")">#{name}</foreach>
-                UNION ALL
-            </if>
-        </trim>
+        <if test="!authorTagNames.isEmpty()">
+            SELECT r.article_id, CASE WHEN CAST(t.name AS BINARY) IN
+                <foreach collection="authorTags" item="name" open="(" separator="," close=")">#{name}</foreach>
+                THEN 3 ELSE 0 END AS points
+            FROM author_tag t
+            JOIN article_author_tag_rel r ON r.author_tag_id = t.id
+            WHERE t.status = 'ACTIVE' AND t.name IN
+            <foreach collection="authorTagNames" item="name" open="(" separator="," close=")">#{name}</foreach>
+            UNION ALL
+        </if>
+        SELECT candidate_tag.article_id, 2 AS points
+        <include refid="sharedActiveSystemTags"/>
+        WHERE source_tag.article_id = #{source.id}
     </sql>
 
     <select id="selectRelatedPage" resultType="com.putl.articleservice.mapper.entity.ArticleDO">
@@ -76,6 +72,15 @@
                   + CASE WHEN a.content_type = #{source.contentType,jdbcType=INTEGER} THEN 1 ELSE 0 END
                   + CASE WHEN a.category = #{source.category,jdbcType=INTEGER} THEN 1 ELSE 0 END) DESC,
                  a.create_time DESC, a.id DESC
+    </select>
+
+    <select id="selectRelatedTopics" resultType="com.putl.articleservice.mapper.dto.RelatedArticleTopic">
+        SELECT candidate_tag.article_id AS articleId, topic.id AS topicId, topic.code, topic.name
+        <include refid="sharedActiveSystemTags"/>
+        WHERE source_tag.article_id = #{sourceId} AND topic.dimension = 'topic'
+        AND candidate_tag.article_id IN
+        <foreach collection="candidateIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+        ORDER BY candidate_tag.article_id, topic.sort, topic.id
     </select>
 
     <select id="countRelatedArticles" resultType="long">

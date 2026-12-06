@@ -39,3 +39,9 @@ Instagram Trial Reels 允许先给非关注者展示，YouTube Hype 给符合条
 登录用户打开首页推荐时，优先召回少量已关注作者的近期公开作品。每位作者最多一篇，一次最多三篇，补入推荐候选后仍分配新作发现位。每次请求重新读取关注关系，取消关注后该作者失去这项优先权。访客和没有可用关注信号的用户继续看到公共发现。
 
 YouTube 将频道订阅作为首页混合推荐的一项信号。Instagram 同时提供混合首页和按时间查看关注更新的独立入口。ChatBook 首轮只把关注加入首页候选，验证它能否带来更多有意义的阅读。 [YouTube 推荐说明](https://support.google.com/youtube/answer/16089387) · [Instagram 首页、关注和收藏](https://about.fb.com/news/2022/03/two-new-ways-to-control-your-instagram-feed/)
+
+## 第 6 轮 · 可回查的共同主题
+
+详情页的相关推荐以双方绑定的启用系统标签判断匹配。同一目录 ID 才是同一个标签，名称相同的两条记录各有自己的身份。只有主题维度的共同标签会显示为「共同主题」，读者能看到这组推荐共享的具体主题。作者标签和其他系统维度仍提供原有匹配信号。
+
+Reddit 将帖子分类标签作为多种内容信号之一，并向读者解释部分推荐原因。YouTube 明确把标签作为辅助发现信息。ChatBook 先拿目录关系验证可解释的主题匹配，再单独验证主题覆盖和读者任务特征。 [Reddit 推荐说明](https://support.reddithelp.com/hc/en-us/articles/23511859482388-Reddit-s-Approach-to-Content-Recommendations) · [YouTube 标签说明](https://support.google.com/youtube/answer/146402)

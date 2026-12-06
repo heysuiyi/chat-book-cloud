@@ -9,6 +9,9 @@
                 <template v-else>{{ post.title || '无标题' }}</template>
             </component>
             <p v-if="detailed && post.abstractText" class="row-description">{{ post.abstractText }}</p>
+            <p v-if="post.matchedTopics?.length" class="row-topic">
+                共同主题 · {{ post.matchedTopics.slice(0, 3).map(topic => topic.name).join('、') }}
+            </p>
             <div class="row-meta">
                 <slot name="meta">
                     <RouterLink v-if="postBoard" class="row-board"
@@ -113,6 +116,13 @@ const date = computed(() => (props.timestamp ?? props.post.createTime)?.slice(0,
     inset: 0;
     z-index: 1;
     border-radius: var(--border-radius-large);
+}
+
+.row-topic {
+    margin: 4px 0;
+    font-size: 12px;
+    color: var(--color-text-secondary);
+    overflow-wrap: anywhere;
 }
 
 .row-meta, .row-stats, .row-stats span {
