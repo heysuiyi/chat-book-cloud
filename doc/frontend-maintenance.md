@@ -33,7 +33,9 @@
 
 后台内容、用户、审计日志和评论列表的首屏状态使用 [RequestStatePanel](../chat-book-ui-admin/src/components/shared/RequestStatePanel.vue)。加载和失败沿用上述 `state` 与 `retry` 约定，另外可传入 `description` 补充错误原因或筛选建议。已有可用列表时，页面继续保留列表并展示行内提示。
 
-后台工作台的「模型渠道」卡片进入[渠道数据页](../chat-book-ui-admin/src/views/ModelChannelDataView.vue)。概览与详情共用[渠道状态统计](../chat-book-ui-admin/src/views/model-directory/model-channel-stats.ts)，从模型目录读取配置和验证状态。就绪渠道至少有一个通过现有配置规则的启用模型绑定。按厂商筛选时，图表分母和明细一起更新。
+[后台工作台](../chat-book-ui-admin/src/views/DashboardView.vue)直接显示模型总数、已启用模型数和配置可用模型数。启用数读取模型目录的开关状态，配置可用数沿用[模型管理的可用性判定](../chat-book-ui-admin/src/views/model-directory/model-directory.ts)，包括厂商、首选渠道和绑定验证。渠道明细和配置在「模型管理」查看。
+
+工作台的 Token 用量按北京时间聚合同一 Redis 调度域中完成的模型调用，展示厂商回传的输入与输出 Token，并单独显示有用量回传的调用数。每日计数保留 32 天，统计起点是首次采集到的模型调用。Agent 资源区显示响应请求的单个 Agent 实例，包括进程 CPU、JVM 堆内存、模型并发和队列容量。
 
 ## 验证与历史清理
 

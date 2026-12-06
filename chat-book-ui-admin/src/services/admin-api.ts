@@ -13,6 +13,7 @@ import type {
   AdminSystemTagFormValues,
   AdminTagMapping,
   AdminUser,
+  AgentRuntimeSnapshot,
   ArticleReviewResult,
   CommonApiResponse,
   ContentArticle,
@@ -21,6 +22,7 @@ import type {
   InteractionReview,
   InteractionReviewPage,
   InteractionReviewStats,
+  ModelUsageStats,
   SitePageViewStats,
   PaginatedResult,
   ReviewAction,
@@ -354,6 +356,14 @@ export function requestModelDirectory<T>(path = "", method = "GET", payload?: ob
   });
 }
 
+export function getAgentRuntime(signal: AbortSignal) {
+  return requestBrowser<AgentRuntimeSnapshot>("/agent/admin/operations/runtime", { signal });
+}
+
+export function getModelUsage(days: 7 | 30, signal: AbortSignal) {
+  return requestBrowser<ModelUsageStats>(`/agent/admin/operations/model-usage?days=${days}`, { signal });
+}
+
 export function loginAdmin(username: string, password: string) {
   return requestBrowser<LoginVO>(
     "/user/account/login/password",
@@ -496,10 +506,10 @@ export function getSystemTagList() {
   return requestBrowser<AdminSystemTag[]>("/article/system-tag/list", { method: "GET" });
 }
 
-export async function getTagMappingsPage(page: number, size: number, keyword: string) {
+export async function getTagMappingsPage(page: number, size: number, keyword: string, mapped?: boolean) {
   const result = await requestBrowser<BackendPageResult<AdminTagMapping>>("/article/tag-map/page", {
     method: "POST",
-    body: JSON.stringify({ pageNo: page, pageSize: size, keyword }),
+    body: JSON.stringify({ pageNo: page, pageSize: size, keyword, mapped }),
   });
   return mapPageResult(result, page, size);
 }
@@ -507,14 +517,7 @@ export async function getTagMappingsPage(page: number, size: number, keyword: st
 export function updateTagMapping(authorTagId: number, systemTagIds: number[]) {
   return requestBrowser<void>("/article/tag-map/update", {
     method: "POST",
-    body: JSON.stringify({ authorTagId, systemTagIds }),
-  });
-}
-
-export function applyTagMapping(authorTagId: number) {
-  return requestBrowser<void>("/article/tag-map/batch-apply", {
-    method: "POST",
-    body: JSON.stringify({ authorTagIds: [authorTagId] }),
+    body: JSON.stringify({ authorTagId, systemTagIds, syncArticles: true }),
   });
 }
 

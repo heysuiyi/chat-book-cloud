@@ -18,7 +18,15 @@
         </div>
       </header>
 
-      <main id="workspace-main" ref="mainContent" class="workspace-main" tabindex="-1">
+      <div id="workspace-fixed-content" class="workspace-fixed-content"></div>
+
+      <main
+        id="workspace-main"
+        ref="mainContent"
+        class="workspace-main"
+        aria-labelledby="workspace-page-title"
+        tabindex="0"
+      >
         <RouterView />
       </main>
     </div>
@@ -26,7 +34,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { RouterLink, RouterView, useRoute, useRouter } from "vue-router";
 import { findCurrentNav } from "@/data/admin-config";
 import { useAuthStore } from "@/stores/auth";
@@ -38,6 +46,14 @@ const authStore = useAuthStore();
 const mainContent = ref<HTMLElement | null>(null);
 const currentNav = computed(() => findCurrentNav(route.path));
 const username = computed(() => authStore.user?.username || "管理员");
+
+watch(
+  () => route.path,
+  () => {
+    if (mainContent.value && !route.hash) mainContent.value.scrollTop = 0;
+  },
+  { flush: "post" },
+);
 
 async function handleLogout() {
   await authStore.logout();

@@ -1,6 +1,6 @@
 <template>
   <section class="page-shell moderation-page">
-    <section class="panel">
+    <WorkspaceFilters class="moderation-page" aria-label="评论筛选">
       <nav class="workspace-statuses" aria-label="按评论状态查看">
         <RouterLink
           v-for="option in statusOptions"
@@ -39,7 +39,7 @@
           <button class="panel-action-button" type="button" @click="resetFilters">清空筛选</button>
         </div>
       </form>
-    </section>
+    </WorkspaceFilters>
 
     <p v-if="message" class="form-message success" role="status">{{ message }}</p>
     <p v-if="reviewPage && errorMessage" class="form-message error" role="alert">{{ errorMessage }}</p>
@@ -145,6 +145,7 @@
 import { computed, ref, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import PaginationControls from "@/components/shared/PaginationControls.vue";
+import WorkspaceFilters from "@/components/shared/WorkspaceFilters.vue";
 import { confirmAction } from "@/composables/useConfirmDialog";
 import RequestStatePanel from "@/components/shared/RequestStatePanel.vue";
 import {
@@ -330,16 +331,23 @@ watch(
 </script>
 
 <style scoped>
-.moderation-page {
+.moderation-page,
+:global(.workspace-filters.moderation-page) {
   width: min(100%, 76rem);
   margin-inline: auto;
 }
 
 .moderation-filters {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: end;
   gap: 12px;
+}
+
+@media (width < 700px) {
+  .moderation-filters > :is(:first-child, .inline-actions) {
+    grid-column: 1 / -1;
+  }
 }
 
 .moderation-results,

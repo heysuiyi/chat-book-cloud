@@ -9,6 +9,18 @@ import java.util.concurrent.Executor;
 @Configuration
 public class AgentAsyncConfig {
 
+    @Bean("agentUsageExecutor")
+    public ThreadPoolTaskExecutor agentUsageExecutor() {
+        var executor = new ThreadPoolTaskExecutor();
+        executor.setThreadNamePrefix("agent-usage-");
+        executor.setCorePoolSize(1);
+        executor.setMaxPoolSize(1);
+        executor.setQueueCapacity(256);
+        executor.setWaitForTasksToCompleteOnShutdown(true);
+        executor.setAwaitTerminationSeconds(3);
+        return executor;
+    }
+
     @Bean("agentChatStreamExecutor")
     public Executor agentChatStreamExecutor(AgentChatProperties properties) {
         ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();

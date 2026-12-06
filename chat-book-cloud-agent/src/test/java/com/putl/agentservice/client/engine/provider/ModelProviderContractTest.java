@@ -1,5 +1,6 @@
 package com.putl.agentservice.client.engine.provider;
 
+import com.putl.agentservice.operations.ModelUsageMetrics;
 import com.putl.agentservice.client.engine.ModelTaskContext;
 import com.putl.agentservice.client.engine.ModelTask;
 import com.putl.agentservice.client.engine.catalog.ModelCatalogService;
@@ -145,7 +146,7 @@ class ModelProviderContractTest {
                 return new ManagedModelDirectory.ResolvedModel(target.providerId(), target.modelId(),
                         catalog.describeModel(target.providerId(), target.modelId()), properties.settings(target.providerId()));
             });
-            var engine = new DefaultModelTaskExecutor(factory, directory, scheduler);
+            var engine = new DefaultModelTaskExecutor(factory, directory, scheduler, org.mockito.Mockito.mock(ModelUsageMetrics.class));
 
             assertEquals("visible", invoke(engine, "openai", "gpt-5.4", "high").getData());
             assertEquals("visible", invoke(engine, "deepseek", "deepseek-flash", "max").getData());

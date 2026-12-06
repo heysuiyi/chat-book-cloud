@@ -21,8 +21,8 @@ public interface AuthorTagMapper extends BaseMapper<AuthorTagDO> {
             <if test="keyword != null">
                 AND (t.name LIKE CONCAT('%', #{keyword}, '%') OR t.normalized_name LIKE CONCAT('%', #{keyword}, '%'))
             </if>
-            <if test="mappedOnly">
-                AND EXISTS (
+            <if test="mapped != null">
+                AND <if test="!mapped">NOT</if> EXISTS (
                     SELECT 1 FROM author_tag_system_tag_map m
                     WHERE m.author_tag_id = t.id AND m.status = 'ACTIVE'
                 )
@@ -32,7 +32,7 @@ public interface AuthorTagMapper extends BaseMapper<AuthorTagDO> {
             """)
     Page<AuthorTagDO> selectMappingPage(Page<AuthorTagDO> page,
                                        @Param("keyword") String keyword,
-                                       @Param("mappedOnly") boolean mappedOnly);
+                                       @Param("mapped") Boolean mapped);
 
     @Select("""
             <script>

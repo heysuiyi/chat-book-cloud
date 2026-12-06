@@ -1,6 +1,6 @@
 <template>
   <section class="page-shell">
-    <section class="panel">
+    <WorkspaceFilters aria-label="文章筛选">
       <nav class="workspace-statuses" aria-label="按文章状态查看">
         <RouterLink
           v-for="option in statusOptions"
@@ -39,7 +39,7 @@
           <button class="panel-action-button" type="button" @click="resetFilters">重置</button>
         </div>
       </form>
-    </section>
+    </WorkspaceFilters>
 
     <template v-if="articlePage">
       <section class="panel">
@@ -249,6 +249,7 @@
 import { computed, ref, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import PaginationControls from "@/components/shared/PaginationControls.vue";
+import WorkspaceFilters from "@/components/shared/WorkspaceFilters.vue";
 import { confirmAction } from "@/composables/useConfirmDialog";
 import RequestStatePanel from "@/components/shared/RequestStatePanel.vue";
 import { articleCategoryMap, articleStatusMap, contentTypeMap } from "@/data/admin-config";

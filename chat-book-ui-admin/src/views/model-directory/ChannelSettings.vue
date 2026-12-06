@@ -259,9 +259,11 @@
           当前目录缺少已绑定的上游模型 {{ missingIds.join("、") }}
         </p>
         <template v-if="discovery?.models.length">
-          <label class="directory-search"
-            >搜索上游模型<input v-model.trim="query" type="search" placeholder="输入名称或模型 ID"
-          /></label>
+          <div class="workspace-sticky-filter">
+            <label class="directory-search"
+              >搜索上游模型<input v-model.trim="query" type="search" placeholder="输入名称或模型 ID"
+            /></label>
+          </div>
           <div v-if="discoveredRows.length" class="directory-table-wrap directory-scroll">
             <table class="directory-table">
               <thead>

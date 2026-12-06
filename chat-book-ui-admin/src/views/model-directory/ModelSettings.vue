@@ -12,9 +12,11 @@
         新增模型
       </button>
     </div>
-    <label v-if="models.length" class="directory-search"
-      >搜索模型<input v-model.trim="query" type="search" placeholder="输入名称或模型 ID"
-    /></label>
+    <div v-if="models.length" class="workspace-sticky-filter">
+      <label class="directory-search"
+        >搜索模型<input v-model.trim="query" type="search" placeholder="输入名称或模型 ID"
+      /></label>
+    </div>
     <div v-if="rows.length" class="directory-table-wrap directory-scroll">
       <table class="directory-table">
         <thead>

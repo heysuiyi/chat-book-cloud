@@ -41,11 +41,6 @@ export type CurrentAdminUser = {
   role: "admin" | "user" | string;
 };
 
-export type AdminSession = {
-  token: string;
-  user: CurrentAdminUser;
-};
-
 export type AdminUser = {
   id: number;
   userId: number;
@@ -56,23 +51,6 @@ export type AdminUser = {
   profile?: string | null;
   status: 0 | 1 | number;
   createdAt?: string;
-};
-
-export type AdminArticle = {
-  id: number;
-  title: string;
-  userName: string;
-  userId: number;
-  category: number;
-  contentType: number;
-  status: -1 | 0 | 1 | 2;
-  summary: string;
-  tags: string[];
-  createdAt: string;
-  viewCount: number;
-  commentCount: number;
-  praiseCount: number;
-  collectCount: number;
 };
 
 export type ReviewAction = "APPROVE" | "REJECT";
@@ -154,17 +132,6 @@ export type AdminSystemTagFormValues = {
   recommendWeight: number;
 };
 
-export type InteractionEvent = {
-  id: number;
-  senderName: string;
-  actionType: "PRAISE" | "COLLECT" | "COMMENT" | "BROWSE";
-  articleTitle: string;
-  articleId: number;
-  scope: string;
-  summary: string;
-  createdAt: string;
-};
-
 // 内容管理
 export type ContentArticle = {
   id: number;
@@ -234,4 +201,26 @@ export type SitePageViewStats = {
   todayUniqueVisitors?: number;
   daily: { date: string; views: number; uniqueVisitors?: number }[];
   pages: { page: string; views: number }[];
+};
+
+export type AgentRuntimeSnapshot = {
+  sampledAt: string;
+  uptimeSeconds: number;
+  processCpuLoad: number | null;
+  heapUsedBytes: number;
+  heapMaxBytes: number | null;
+  dispatch: { inFlight: number; workerLimit: number; queued: number; queueLimit: number };
+};
+
+export type ModelUsageDay = {
+  date: string;
+  calls: number;
+  callsWithUsage: number;
+  inputTokens: number;
+  outputTokens: number;
+};
+
+export type ModelUsageStats = {
+  collectedSince: string | null;
+  daily: ModelUsageDay[];
 };

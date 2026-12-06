@@ -1,5 +1,6 @@
 package com.putl.agentservice.client.engine;
 
+import com.putl.agentservice.operations.ModelUsageMetrics;
 import com.putl.agentservice.client.engine.catalog.ModelCatalogService;
 import com.putl.agentservice.client.engine.dispatch.InMemoryProviderPermits;
 import com.putl.agentservice.client.engine.dispatch.ModelCallScheduler;
@@ -30,6 +31,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -38,6 +40,7 @@ class DefaultModelTaskExecutorTest {
     private final ModelProvider anthropic = mock(ModelProvider.class);
     private final ModelProvider openai = mock(ModelProvider.class);
     private final ManagedModelDirectory directory = mock(ManagedModelDirectory.class);
+    private final ModelUsageMetrics usage = mock(ModelUsageMetrics.class);
     private final AgentModelProperties.Provider settings = new AgentModelProperties.Provider();
     private ModelProviderRegistry providerRegistry;
     private ModelCallScheduler scheduler;
@@ -51,7 +54,7 @@ class DefaultModelTaskExecutorTest {
         clearInvocations(anthropic, openai);
         var limits = new ModelDispatchProperties();
         scheduler = new ModelCallScheduler(limits, new InMemoryProviderPermits(limits));
-        engine = new DefaultModelTaskExecutor(providerRegistry, directory, scheduler);
+        engine = new DefaultModelTaskExecutor(providerRegistry, directory, scheduler, usage);
     }
 
     @AfterEach
@@ -93,6 +96,7 @@ class DefaultModelTaskExecutorTest {
         assertEquals(200, result.getLatencyMs());
         assertEquals("configured-model", result.getModel());
         assertEquals(new AiInvocationResult.ContextUsage("configured-model", 10, null), result.getContextUsage());
+        verify(usage).record(10, 2);
         verifyNoInteractions(anthropic);
     }
 
@@ -119,7 +123,7 @@ class DefaultModelTaskExecutorTest {
         assertThrows(StreamingCancelledException.class, () -> engine.execute(
                 numberTask(ModelRequest.builder().build()), ModelTaskContext.builder().build(), null, control));
 
-        verifyNoInteractions(directory, anthropic, openai);
+        verifyNoInteractions(directory, anthropic, openai, usage);
     }
 
     @Test

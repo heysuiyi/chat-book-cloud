@@ -7,7 +7,7 @@
   background: var(--cb-bg-main);
 }
 
-.admin-workspace :is(.panel, .metric-card):not(:hover),
+.admin-workspace .panel:not(:hover),
 .admin-workspace .table-wrap {
   border-color: transparent;
   box-shadow: none;

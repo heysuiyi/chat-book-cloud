@@ -20,7 +20,7 @@
       <RouterLink class="workspace-link workspace-home" to="/dashboard">工作台</RouterLink>
       <div v-for="group in adminNavigation" :key="group.title" class="workspace-nav-group">
         <p>{{ group.title }}</p>
-        <RouterLink v-for="item in group.items" :key="item.href" class="workspace-link" :to="item.href">
+        <RouterLink v-for="item in group.items" :key="item.href" class="workspace-link" :class="{ 'is-current': currentNav?.href === item.href }" :to="item.href">
           {{ item.label }}
         </RouterLink>
       </div>
@@ -29,11 +29,12 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import { RouterLink, useRoute } from "vue-router";
-import { adminNavigation } from "@/data/admin-config";
+import { adminNavigation, findCurrentNav } from "@/data/admin-config";
 
 const route = useRoute();
+const currentNav = computed(() => findCurrentNav(route.path));
 const menuOpen = ref(false);
 const menuToggle = ref<HTMLButtonElement | null>(null);
 

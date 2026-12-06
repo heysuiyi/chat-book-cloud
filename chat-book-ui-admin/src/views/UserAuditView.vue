@@ -1,6 +1,6 @@
 <template>
   <section class="page-shell">
-    <section class="panel">
+    <WorkspaceFilters aria-label="操作记录筛选">
       <div class="panel-header">
         <div>
           <h2>筛选记录</h2>
@@ -43,11 +43,11 @@
           <input v-model="filter.endTime" type="datetime-local" />
         </label>
       </div>
-      <div class="inline-actions" style="margin-top: 1rem;">
+      <div class="inline-actions">
         <button class="panel-action-button primary" type="button" @click="applyFilters">搜索</button>
         <button class="panel-action-button" type="button" @click="resetFilters">重置</button>
       </div>
-    </section>
+    </WorkspaceFilters>
 
     <template v-if="logPage">
       <section class="panel">
@@ -127,6 +127,7 @@
 import { computed, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import PaginationControls from "@/components/shared/PaginationControls.vue";
+import WorkspaceFilters from "@/components/shared/WorkspaceFilters.vue";
 import RequestStatePanel from "@/components/shared/RequestStatePanel.vue";
 import { auditActionLabels } from "@/data/admin-config";
 import { BrowserApiError, getAdminOperationLogsPage } from "@/services/admin-api";

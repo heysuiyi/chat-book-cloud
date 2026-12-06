@@ -1,43 +1,43 @@
 <template>
   <section class="page-shell">
-    <template v-if="userPage">
-      <section class="panel">
-        <div class="panel-header">
-          <div>
-            <h2>筛选账号</h2>
-          </div>
-          <div class="inline-actions">
-            <button class="panel-action-button" type="button" @click="goToAuditView">查看操作审计</button>
-          </div>
+    <WorkspaceFilters aria-label="账号筛选">
+      <div class="panel-header">
+        <div>
+          <h2>筛选账号</h2>
         </div>
-        <div class="toolbar-grid">
-          <label class="field">
-            <span>关键词</span>
-            <input v-model="filter.keyword" placeholder="搜索用户名或邮箱" @keydown.enter="applyFilters" />
-          </label>
-          <label class="field">
-            <span>角色</span>
-            <select v-model="filter.role">
-              <option :value="null">全部角色</option>
-              <option value="USER">普通用户</option>
-              <option value="ADMIN">管理员</option>
-            </select>
-          </label>
-          <label class="field">
-            <span>账号状态</span>
-            <select v-model="filter.status">
-              <option :value="null">全部状态</option>
-              <option :value="0">正常</option>
-              <option :value="1">已禁用</option>
-            </select>
-          </label>
+        <div class="inline-actions">
+          <button class="panel-action-button" type="button" @click="goToAuditView">查看操作审计</button>
         </div>
-        <div class="inline-actions" style="margin-top: 1rem;">
-          <button class="panel-action-button primary" type="button" @click="applyFilters">搜索</button>
-          <button class="panel-action-button" type="button" @click="resetFilters">重置</button>
-        </div>
-      </section>
+      </div>
+      <div class="toolbar-grid">
+        <label class="field">
+          <span>关键词</span>
+          <input v-model="filter.keyword" placeholder="搜索用户名或邮箱" @keydown.enter="applyFilters" />
+        </label>
+        <label class="field">
+          <span>角色</span>
+          <select v-model="filter.role">
+            <option :value="null">全部角色</option>
+            <option value="USER">普通用户</option>
+            <option value="ADMIN">管理员</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>账号状态</span>
+          <select v-model="filter.status">
+            <option :value="null">全部状态</option>
+            <option :value="0">正常</option>
+            <option :value="1">已禁用</option>
+          </select>
+        </label>
+      </div>
+      <div class="inline-actions">
+        <button class="panel-action-button primary" type="button" @click="applyFilters">搜索</button>
+        <button class="panel-action-button" type="button" @click="resetFilters">重置</button>
+      </div>
+    </WorkspaceFilters>
 
+    <template v-if="userPage">
       <section class="panel">
         <div class="panel-header">
           <div>
@@ -177,6 +177,7 @@ import { computed, ref, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import AdminFormDialog from "@/components/shared/AdminFormDialog.vue";
 import PaginationControls from "@/components/shared/PaginationControls.vue";
+import WorkspaceFilters from "@/components/shared/WorkspaceFilters.vue";
 import { confirmAction } from "@/composables/useConfirmDialog";
 import RequestStatePanel from "@/components/shared/RequestStatePanel.vue";
 import { getRoleLabel, getRoleTone } from "@/data/admin-config";

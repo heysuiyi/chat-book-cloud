@@ -7,9 +7,9 @@ import java.util.List;
 
 public interface TagMapService {
 
-    PageResult<TagMapVO> getPage(Integer pageNo, Integer pageSize, String keyword, Boolean mappedOnly);
+    PageResult<TagMapVO> getPage(Integer pageNo, Integer pageSize, String keyword, Boolean mapped);
 
-    void updateMappings(Integer authorTagId, List<Integer> systemTagIds);
+    void updateMappings(Integer authorTagId, List<Integer> systemTagIds, boolean syncArticles);
 
     void batchAddMappings(List<Integer> authorTagIds, List<Integer> systemTagIds);
 

@@ -1,34 +1,4 @@
 @layer components {
-  .admin-sidebar {
-    @apply fixed left-0 top-0 bottom-0 z-40 flex flex-col transition-all;
-    width: var(--cb-sider-width);
-    background-color: var(--cb-bg-sidebar);
-    backdrop-filter: var(--cb-sidebar-backdrop);
-    -webkit-backdrop-filter: var(--cb-sidebar-backdrop);
-    border-right: var(--cb-border-width) var(--cb-border-style) var(--cb-border-subtle);
-    box-shadow: var(--cb-shadow-sidebar);
-  }
-
-  .admin-main-layout {
-    @apply min-h-screen;
-    padding-left: var(--cb-sider-width);
-  }
-
-  .menu-item {
-    color: var(--cb-text-secondary);
-    background: transparent;
-    transition: var(--cb-menu-item-transition);
-  }
-
-  .menu-item:hover {
-    background: color-mix(in srgb, var(--cb-bg-card) 78%, transparent);
-    color: var(--cb-text-primary);
-  }
-
-  .menu-item.active {
-    background: var(--cb-nav-active-bg);
-    color: var(--cb-nav-active-text);
-  }
 
   .page-shell {
     @apply flex flex-col gap-6 pb-8;
@@ -38,48 +8,18 @@
     @apply flex min-h-screen items-center justify-center p-6;
   }
 
-  .page-hero {
-    position: relative;
-    overflow: hidden;
-    border: var(--cb-border-width, 1px) var(--cb-border-style, solid) var(--cb-border-subtle);
-    border-radius: var(--cb-radius-card, 28px);
-    padding: 32px;
-    background: var(--cb-page-hero-background);
-    box-shadow: var(--cb-shadow-card);
-  }
-
-  .page-hero.compact {
-    padding: 28px;
-  }
-
   .eyebrow,
-  .section-kicker,
-  .header-kicker {
+  .section-kicker {
     @apply text-cb-text-secondary mb-2 text-xs font-semibold tracking-[0.24em] uppercase;
-  }
-
-  .page-hero h1 {
-    @apply text-[2rem] leading-tight;
   }
 
   .hero-copy,
   .state-panel p,
   .stack-item p,
-  .review-summary,
-  .meta-line,
-  .metric-detail {
+  .meta-line {
     @apply text-cb-text-secondary text-sm leading-6;
   }
 
-  .metric-grid {
-    @apply grid gap-4 lg:grid-cols-4;
-  }
-
-  .metric-grid.compact-grid {
-    @apply lg:grid-cols-3;
-  }
-
-  .metric-card,
   .panel,
   .state-panel,
   .login-panel {
@@ -94,33 +34,8 @@
       transform 0.3s ease;
   }
 
-  .metric-card:hover,
   .panel:hover {
     box-shadow: var(--cb-hover-shadow, var(--cb-shadow-card));
-  }
-
-  .metric-card {
-    @apply flex flex-col gap-3 p-5;
-  }
-
-  .metric-card h2 {
-    @apply text-3xl;
-  }
-
-  .metric-label {
-    @apply text-cb-text-secondary text-sm font-medium;
-  }
-
-  .metric-trend {
-    @apply text-cb-primary text-xs font-semibold tracking-wide uppercase;
-  }
-
-  .content-grid {
-    @apply grid gap-6;
-  }
-
-  .content-grid.two-column {
-    @apply xl:grid-cols-[1.4fr_1fr];
   }
 
   .panel {
@@ -201,10 +116,6 @@
     background: var(--cb-section-surface);
   }
 
-  .stack-title-row {
-    @apply mb-2 flex flex-wrap items-center justify-between gap-3;
-  }
-
   .toolbar-grid,
   .dialog-grid {
     @apply grid gap-4 md:grid-cols-3;
@@ -275,11 +186,7 @@
   }
 
   .title-cell span,
-  .user-cell span,
-  .tag-meta,
-  .review-footer,
-  .header-profile span,
-  .header-subtitle {
+  .user-cell span {
     @apply text-cb-text-secondary text-xs;
   }
 
@@ -311,20 +218,10 @@
     color: var(--cb-text-secondary);
   }
 
-  .review-card {
-    @apply rounded-[22px] border p-5;
-    border-color: color-mix(in srgb, var(--cb-border-subtle) 88%, transparent);
-    background: var(--cb-section-surface);
-  }
-
-  .review-card-top,
-  .review-footer,
-  .pagination-bar,
-  .breadcrumb-row {
+  .pagination-bar {
     @apply flex flex-wrap items-center justify-between gap-3;
   }
 
-  .review-card-actions,
   .review-bulk-bar {
     @apply mt-4 flex flex-wrap items-center justify-between gap-3;
   }
@@ -361,25 +258,6 @@
     @apply min-h-11;
   }
 
-  .timeline {
-    @apply flex flex-col gap-4;
-  }
-
-  .timeline-item {
-    @apply relative flex gap-4 rounded-[20px] border p-4;
-    border-color: color-mix(in srgb, var(--cb-border-subtle) 84%, transparent);
-    background: var(--cb-section-surface);
-  }
-
-  .timeline-dot {
-    @apply mt-2 h-3 w-3 shrink-0 rounded-full;
-    background: var(--cb-primary);
-  }
-
-  .timeline-body {
-    @apply flex min-w-0 flex-1 flex-col gap-2;
-  }
-
   .pagination-button:disabled {
     @apply pointer-events-none opacity-45;
   }
@@ -402,119 +280,18 @@
     color: var(--cb-text-primary);
   }
 
-  .state-panel-icon,
-  .login-panel-icon,
-  .header-avatar {
+  .state-panel-icon {
     @apply flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl;
     background: color-mix(in srgb, var(--cb-bg-main) 75%, transparent);
     color: var(--cb-primary);
-  }
-
-  .header-icon-button {
-    @apply inline-flex h-10 w-10 items-center justify-center rounded-full border transition;
-    border-color: var(--cb-border-subtle);
-    background: var(--cb-header-surface);
-  }
-
-  .header-icon-button:hover {
-    background: var(--cb-subtle-surface);
-  }
-
-  .header-segment {
-    @apply hidden rounded-full border p-1 lg:flex;
-    border-color: var(--cb-border-subtle);
-    background: var(--cb-header-surface);
-    border-radius: var(--cb-radius-card, 9999px);
-  }
-
-  .header-segment-button {
-    @apply text-cb-text-secondary inline-flex items-center gap-2 rounded-full px-3 py-2 text-xs font-medium transition;
-    border-radius: var(--cb-tab-radius, 9999px);
-  }
-
-  .header-segment-button.is-active {
-    background: var(--cb-primary);
-    color: white;
-    border-radius: var(--cb-tab-active-radius, var(--cb-tab-radius, 9999px));
-  }
-
-  .header-profile {
-    @apply hidden items-center gap-3 rounded-full border px-3 py-2 md:flex;
-    border-color: var(--cb-border-subtle);
-    background: var(--cb-header-surface);
-  }
-
-  .header-chip {
-    @apply hidden items-center rounded-full border px-3 py-2 md:inline-flex;
-    border-color: var(--cb-border-subtle);
-    background: var(--cb-header-surface);
-  }
-
-  .header-profile strong {
-    @apply block text-sm;
-  }
-
-  .breadcrumb-row {
-    @apply text-sm;
-    color: var(--cb-text-secondary);
-  }
-
-  .breadcrumb-row .is-current {
-    color: var(--cb-text-primary);
   }
 
   .login-shell {
     @apply grid min-h-screen gap-6 p-6 xl:grid-cols-[1.3fr_0.9fr];
   }
 
-  .login-showcase {
-    position: relative;
-    overflow: hidden;
-    border: var(--cb-border-width, 1px) var(--cb-border-style, solid) var(--cb-border-subtle);
-    border-radius: var(--cb-radius-card, 32px);
-    padding: 32px;
-    background: var(--cb-showcase-background);
-    box-shadow: var(--cb-shadow-card);
-  }
-
-  .login-showcase h1 {
-    @apply max-w-xl text-[2.6rem] leading-tight;
-  }
-
-  .login-showcase p {
-    @apply text-cb-text-secondary mt-4 max-w-2xl text-base leading-7;
-  }
-
-  .login-showcase-badge {
-    @apply mb-5 inline-flex items-center gap-2 rounded-full border px-4 py-2 text-sm font-medium;
-    border-color: color-mix(in srgb, var(--cb-border-subtle) 72%, transparent);
-    background: var(--cb-showcase-badge-surface);
-  }
-
-  .login-showcase-grid {
-    @apply mt-10 grid gap-4 lg:grid-cols-3;
-  }
-
-  .login-showcase-grid article {
-    @apply rounded-[24px] border p-5;
-    border-color: color-mix(in srgb, var(--cb-border-subtle) 84%, transparent);
-    background: var(--cb-showcase-card-surface);
-  }
-
-  .login-showcase-grid strong {
-    @apply block text-base;
-  }
-
-  .login-showcase-grid span {
-    @apply text-cb-text-secondary mt-2 block text-sm leading-6;
-  }
-
   .login-panel {
     @apply flex flex-col justify-center gap-6 p-8;
-  }
-
-  .login-panel-head {
-    @apply flex items-center gap-4;
   }
 
   .login-form,
@@ -537,14 +314,6 @@
 
   .form-message.success {
     color: #047857;
-  }
-
-  .color-chip {
-    @apply inline-flex items-center gap-2;
-  }
-
-  .tag-dot {
-    @apply inline-flex h-3.5 w-3.5 rounded-full;
   }
 
   .dialog-panel {
@@ -632,41 +401,12 @@
   .confirm-dialog-actions {
     @apply mt-6;
   }
-
-  .skeleton-block {
-    @apply animate-pulse;
-    background: linear-gradient(
-      90deg,
-      rgb(148 163 184 / 0.12) 0%,
-      rgb(148 163 184 / 0.2) 50%,
-      rgb(148 163 184 / 0.12) 100%
-    );
-  }
 }
 
 @media (max-width: 1023px) {
-  .admin-sidebar {
-    position: static;
-    width: auto;
-    height: auto;
-    border-right: none;
-    border-bottom: var(--cb-border-width, 1px) var(--cb-border-style, solid) var(--cb-border-subtle);
-  }
 
-  .admin-main-layout {
-    padding-left: 0;
-  }
-
-  .page-hero,
   .panel,
-  .metric-card,
-  .login-showcase,
   .login-panel {
     border-radius: 24px;
-  }
-
-  .page-hero h1,
-  .login-showcase h1 {
-    font-size: 2rem;
   }
 }

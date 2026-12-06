@@ -33,7 +33,7 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   min-width: 0;
-  overflow: hidden;
+  overflow: clip;
   background: var(--cb-panel-surface);
   border-radius: var(--cb-radius-card);
 }

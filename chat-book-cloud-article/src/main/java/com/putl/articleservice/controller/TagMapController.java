@@ -29,18 +29,22 @@ public class TagMapController {
     @Operation(summary = "映射分页")
     @PostMapping("/page")
     public CommonResult<PageResult<TagMapVO>> page(@RequestBody TagMapPageRequestDTO request) {
+        Boolean mapped = request.getMapped();
+        if (mapped == null && Boolean.TRUE.equals(request.getMappedOnly())) {
+            mapped = true;
+        }
         return CommonResult.success(tagMapService.getPage(
                 request.getPageNo(),
                 request.getPageSize(),
                 request.getKeyword(),
-                request.getMappedOnly()
+                mapped
         ));
     }
 
     @Operation(summary = "更新单个作者标签映射")
     @PostMapping("/update")
     public CommonResult<Void> update(@RequestBody TagMapUpdateRequestDTO request) {
-        tagMapService.updateMappings(request.getAuthorTagId(), request.getSystemTagIds());
+        tagMapService.updateMappings(request.getAuthorTagId(), request.getSystemTagIds(), request.isSyncArticles());
         return CommonResult.success(null);
     }
 

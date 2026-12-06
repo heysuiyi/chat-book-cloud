@@ -11,6 +11,7 @@ import com.putl.agentservice.client.engine.stream.StreamingControl;
 import com.putl.agentservice.configuration.channel.ManagedModelDirectory;
 import com.putl.agentservice.model.vo.AiInvocationResult;
 import com.putl.agentservice.model.dto.AgentModelSelection;
+import com.putl.agentservice.operations.ModelUsageMetrics;
 import org.springframework.util.StringUtils;
 import org.springframework.stereotype.Component;
 import fun.amireux.chat.book.framework.common.context.UserContext;
@@ -28,12 +29,14 @@ public class DefaultModelTaskExecutor implements ModelTaskExecutor {
     private final ModelProviderRegistry providerRegistry;
     private final ManagedModelDirectory directory;
     private final ModelCallScheduler scheduler;
+    private final ModelUsageMetrics usage;
 
     public DefaultModelTaskExecutor(ModelProviderRegistry providerRegistry, ManagedModelDirectory directory,
-                                    ModelCallScheduler scheduler) {
+                                    ModelCallScheduler scheduler, ModelUsageMetrics usage) {
         this.providerRegistry = providerRegistry;
         this.directory = directory;
         this.scheduler = scheduler;
+        this.usage = usage;
     }
 
     @Override
@@ -106,6 +109,7 @@ public class DefaultModelTaskExecutor implements ModelTaskExecutor {
             throw new IllegalStateException("模型调用失败，请稍后重试", ex);
         }
         Integer inputTokens = result.getTokenInput();
+        usage.record(inputTokens, result.getTokenOutput());
         if (inputTokens != null && inputTokens > 0) {
             result.setContextUsage(new AiInvocationResult.ContextUsage(
                     StringUtils.hasText(result.getModel()) ? result.getModel() : route.upstreamModelId(),

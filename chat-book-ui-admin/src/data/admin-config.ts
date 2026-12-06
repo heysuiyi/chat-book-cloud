@@ -7,7 +7,7 @@ export const adminNavigation: NavGroup[] = [
       { href: "/articles/review", label: "审核文章", description: "处理待审投稿" },
       { href: "/articles/content", label: "查找文章", description: "处理文章状态" },
       { href: "/interactions", label: "巡查评论", description: "查看和处置评论" },
-      { href: "/tags", label: "维护标签", description: "维护系统标签" },
+      { href: "/tags", label: "标签管理", description: "整理平台标签和作者标签" },
     ],
   },
   {
@@ -22,7 +22,6 @@ export const adminNavigation: NavGroup[] = [
     items: [
       { href: "/theme", label: "界面主题", description: "切换管理端外观" },
       { href: "/agent-models", label: "模型管理", description: "管理厂商、渠道、模型和任务默认项" },
-      { href: "/dashboard/model-channels", label: "模型渠道数据", description: "查看渠道配置分布和绑定明细" },
       { href: "/system", label: "系统接入", description: "查看服务接入情况" },
     ],
   },
@@ -54,19 +53,6 @@ export const contentTypeMap: Record<number, string> = {
   1: "实战 / 项目",
 };
 
-export const tagTypeMap: Record<number, string> = {
-  3: "主题标签",
-  1: "技术栈",
-  2: "学习路径",
-};
-
-export const actionTypeMap: Record<string, string> = {
-  PRAISE: "点赞",
-  COLLECT: "收藏",
-  COMMENT: "评论",
-  BROWSE: "浏览",
-};
-
 export const dashboardServices: ServiceReadiness[] = [
   {
     service: "chat-book-cloud-user",
@@ -92,7 +78,9 @@ export const dashboardServices: ServiceReadiness[] = [
 ];
 
 export function findCurrentNav(pathname: string) {
-  return adminNavigation.flatMap((group) => group.items).find((item) => item.href === pathname);
+  const items = adminNavigation.flatMap((group) => group.items);
+  return items.find((item) => item.href === pathname) ??
+    items.find((item) => pathname.startsWith(item.href + "/"));
 }
 
 export function getRoleLabel(role: string) {

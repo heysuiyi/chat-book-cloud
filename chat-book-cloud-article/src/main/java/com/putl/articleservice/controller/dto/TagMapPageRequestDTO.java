@@ -8,4 +8,6 @@ public class TagMapPageRequestDTO extends PageRequestDTO {
     private String keyword;
 
     private Boolean mappedOnly;
+
+    private Boolean mapped;
 }

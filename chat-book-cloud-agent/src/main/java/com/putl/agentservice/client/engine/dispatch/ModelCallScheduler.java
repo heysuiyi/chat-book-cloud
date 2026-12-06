@@ -57,6 +57,14 @@ public class ModelCallScheduler implements AutoCloseable {
         return System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(limits.getWaitTimeoutMs());
     }
 
+    public Capacity capacity() {
+        synchronized (lock) {
+            return new Capacity(admitted.size(), limits.getWorkers(), queue.size(), limits.getQueueCapacity());
+        }
+    }
+
+    public record Capacity(int inFlight, int workerLimit, int queued, int queueLimit) {}
+
     public <T> T execute(List<Candidate<T>> candidates, boolean automatic, String owner, StreamingControl control, long deadline) {
         if (candidates.isEmpty()) throw new ModelDispatchException(MODEL_ROUTE_UNAVAILABLE);
         if (!automatic && candidates.size() != 1) throw new IllegalArgumentException("固定模型只能有一个候选");

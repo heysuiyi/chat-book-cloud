@@ -1,5 +1,6 @@
 package com.putl.agentservice.configuration.channel;
 
+import com.putl.agentservice.operations.ModelUsageMetrics;
 import com.putl.agentservice.api.http.ModelCatalogController;
 import com.putl.agentservice.client.engine.DefaultModelTaskExecutor;
 import com.putl.agentservice.client.engine.ModelTask;
@@ -57,7 +58,7 @@ class ManagedModelDirectoryTest {
         when(provider.execute(any(), eq(settings))).thenReturn(new AiInvocationResult<>("ok", 1, 1, 1, "writer-v2"));
         var limits = new ModelDispatchProperties();
         try (var scheduler = new ModelCallScheduler(limits, new InMemoryProviderPermits(limits))) {
-            var executor = new DefaultModelTaskExecutor(new ModelProviderRegistry(List.of(provider)), workerNode, scheduler);
+            var executor = new DefaultModelTaskExecutor(new ModelProviderRegistry(List.of(provider)), workerNode, scheduler, mock(ModelUsageMetrics.class));
             var context = ModelTaskContext.builder().modelSelection(FIXED).build();
 
             assertEquals("ok", executor.execute(task(), context).getData());
@@ -109,7 +110,7 @@ class ManagedModelDirectoryTest {
 
         var limits = new ModelDispatchProperties();
         try (var scheduler = new ModelCallScheduler(limits, new InMemoryProviderPermits(limits))) {
-            var executor = new DefaultModelTaskExecutor(new ModelProviderRegistry(List.of(provider)), directory, scheduler);
+            var executor = new DefaultModelTaskExecutor(new ModelProviderRegistry(List.of(provider)), directory, scheduler, mock(ModelUsageMetrics.class));
             assertEquals("ok", executor.execute(task(), ModelTaskContext.builder().modelSelection(auto).build()).getData());
             verify(provider).execute(argThat(request -> request.getModel().equals("writer-alias")), eq(settings));
         }

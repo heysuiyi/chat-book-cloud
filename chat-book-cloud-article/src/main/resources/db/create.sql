@@ -103,25 +103,22 @@ create table author_tag_system_tag_map
 ) comment '作者标签与系统标签映射表' row_format = DYNAMIC;
 
 insert into system_tag (name, code, dimension, description, sort, recommend_weight) values
-('AI / 大模型', 'TOPIC_AI_LLM', 'topic', 'AI 与大模型相关内容', 10, 1.20),
-('技术选型', 'TOPIC_TECH_SELECTION', 'topic', '技术选型与方案比较', 20, 1.00),
-('架构设计', 'TOPIC_ARCHITECTURE', 'topic', '系统架构与设计方法', 30, 1.10),
-('工程实践', 'TOPIC_ENGINEERING', 'topic', '工程化与交付实践', 40, 1.05),
-('产品思考', 'TOPIC_PRODUCT', 'intent', '面向产品与业务的思考', 50, 0.95),
-('行业观察', 'TOPIC_INDUSTRY', 'scene', '行业趋势与观察', 60, 0.90),
-('Java', 'STACK_JAVA', 'stack', 'Java 技术栈', 110, 1.00),
-('Python', 'STACK_PYTHON', 'stack', 'Python 技术栈', 120, 1.00),
-('Go', 'STACK_GO', 'stack', 'Go 技术栈', 130, 1.00),
-('Vue', 'STACK_VUE', 'stack', 'Vue 技术栈', 140, 1.00),
-('React', 'STACK_REACT', 'stack', 'React 技术栈', 150, 1.00),
-('MySQL', 'STACK_MYSQL', 'stack', 'MySQL 技术栈', 160, 1.00),
-('Spring Boot', 'STACK_SPRING_BOOT', 'stack', 'Spring Boot 技术栈', 170, 1.00),
-('Docker', 'STACK_DOCKER', 'stack', 'Docker 技术栈', 180, 1.00),
-('入门', 'AUDIENCE_BEGINNER', 'audience', '适合入门读者', 210, 0.90),
-('进阶', 'AUDIENCE_ADVANCED', 'audience', '适合进阶读者', 220, 1.00),
-('实战', 'SCENE_PRACTICE', 'scene', '偏实战落地内容', 230, 1.05),
-('源码', 'SCENE_SOURCE_CODE', 'scene', '偏源码分析内容', 240, 0.95),
-('面试', 'SCENE_INTERVIEW', 'scene', '偏面试准备内容', 250, 0.90);
+('文化与艺术', 'TOPIC_CULTURE_ARTS', 'topic', '文学、美术、音乐、影视与文化评论', 100, 1.00),
+('历史与社会', 'TOPIC_HISTORY_SOCIETY', 'topic', '历史、社会议题与公共生活', 110, 1.00),
+('科学与自然', 'TOPIC_SCIENCE_NATURE', 'topic', '科学发现、自然世界与环境', 120, 1.00),
+('教育与成长', 'TOPIC_EDUCATION_GROWTH', 'topic', '教育、学习与个人成长', 130, 1.00),
+('生活方式', 'TOPIC_LIFESTYLE', 'topic', '日常生活、饮食、家居与兴趣', 140, 1.00),
+('旅行与地方', 'TOPIC_TRAVEL_PLACES', 'topic', '旅行体验、地方文化与城市观察', 150, 1.00),
+('商业与经济', 'TOPIC_BUSINESS_ECONOMY', 'topic', '商业、市场与经济观察', 160, 1.00),
+('科技与数字生活', 'TOPIC_DIGITAL_LIFE', 'topic', '科技、计算与数字时代的生活', 170, 1.00),
+('随笔', 'FORMAT_ESSAY', 'format', '个人见闻、经验或思考', 200, 1.00),
+('评论', 'FORMAT_COMMENTARY', 'format', '围绕作品、事件或议题表达观点', 210, 1.00),
+('访谈', 'FORMAT_INTERVIEW', 'format', '以访谈或对话为主体', 220, 1.00),
+('指南', 'FORMAT_GUIDE', 'format', '提供步骤、方法或实用建议', 230, 1.00),
+('日常生活', 'SCENE_EVERYDAY', 'scene', '用于日常生活的内容', 300, 1.00),
+('工作与学习', 'SCENE_WORK_STUDY', 'scene', '用于工作或学习的内容', 310, 1.00),
+('大众读者', 'AUDIENCE_GENERAL', 'audience', '适合不同背景的读者', 400, 1.00),
+('专业读者', 'AUDIENCE_SPECIALIST', 'audience', '适合具有相关背景知识的读者', 410, 1.00);
 
 create table article_info
 (
