@@ -99,3 +99,7 @@ Chat Book Cloud 是一个以技术文章为主的内容社区。读者可以发�
 ![管理工作台中的网站流量、内容状态、审核队列和模型用量](doc/images/agent-model-channels.png)
 
 </details>
+
+### 创作工作台网页搜索
+
+部署者可将 Agent 服务的 `AGENT_WEB_SEARCH_ENDPOINT` 指向已授权并开启 JSON 输出的 SearXNG 搜索路由（如自建实例的 `/search`）。留空时无法检索。打开已有会话，展开「网页搜索」并提交公开检索词。返回的标题、链接和搜索摘要供作者核对；点击「引用标题和链接」会先填入创作输入框，由作者编辑并发送。
