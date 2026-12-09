@@ -33,7 +33,7 @@
 - `read_writing_plan` 读取当前计划，包含版本和完整 Markdown。`save_writing_plan` 创建计划，`update_writing_plan` 以模型实际读到的版本更新完整文档。作者批准后，`PlanDocumentService` 在会话行锁内核对版本并追加文档。首稿关联后锁定计划。
 - 创建或修改计划时，MySQL 在同一事务内记录审批 ID、基准和返回的版本。审批仍在执行态时，重试同一审批会在会话行锁内先检查原回执。已提交时返回原版号，即使计划后来更新或锁定。未提交时，只有原基准仍有效且会话尚未关联稿件，才以冻结正文续做。正文相同的更新也留下该次审批的结果。升级已有数据库时，部署 Agent 前重新执行可重复运行的计划文档迁移。 [计划文档迁移](../chat-book-cloud-agent/src/main/resources/db/migrate-agent-plan-document.sql)
 - `start_article_draft` 优先冻结当前 Markdown 计划。会话尚无计划时，可用工具参数提供足以写作的 Markdown，审批记录以来源版本 `0` 标识。作者批准后，工作台用 `approvalId` 走首稿 WebSocket。生成完毕在会话行锁内校验来源计划版本，再创建和绑定稿件。工作台展示进度与结果，作者可打开编辑器。
-- 历史会话的结构化计划兼容逻辑仍供内部路径读取。当前工作台使用工具审批办理计划读取、保存与首稿。部署已有库时，按仓库说明应用 Markdown 计划与文章身份迁移。 [计划文档服务](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/notebook/PlanDocumentService.java) · [首稿服务](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/draft/DefaultFirstDraftService.java) · [部署迁移](../README.md#agent-服务说明)
+- 历史会话的结构化计划兼容逻辑仍供内部路径读取。当前工作台使用工具审批办理计划读取、保存与首稿。部署已有库时，按仓库说明应用 Markdown 计划与文章身份迁移。 [计划文档服务](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/notebook/PlanDocumentService.java) · [首稿服务](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/draft/DefaultFirstDraftService.java) · [Markdown 计划迁移](../chat-book-cloud-agent/src/main/resources/db/migrate-agent-plan-document.sql) · [文章身份迁移](../chat-book-cloud-article/src/main/resources/db/migrate-workspace-article-identity.sql)
 
 ### 编辑器、审稿与作者操作
 
@@ -78,7 +78,7 @@
 
 ### 共享模型调度与停止
 
-已发布模型目录提供厂商、渠道、公开模型 ID 和按任务的默认配置，包含 Gemini 渠道支持。请求可自动选择或指定模型。调度器在 Redis 范围内共享厂商许可，维护等待预算及租约。聊天与首稿 WebSocket 请求按请求 ID 跨实例传递停止信号，许可在上游退出后归还，异常实例由租约到期回收。首稿章节检查点、修复运行、审批和模型许可分别保存在各自的业务层。通用 Loop 的断点恢复与跨业务重放仍是首版目标。 [模型调度说明](../README.md#模型执行与排队)
+已发布模型目录提供厂商、渠道、公开模型 ID 和按任务的默认配置，包含 Gemini 渠道支持。请求可自动选择或指定模型。调度器在 Redis 范围内共享厂商许可，维护等待预算及租约。聊天与首稿 WebSocket 请求按请求 ID 跨实例传递停止信号，许可在上游退出后归还，异常实例由租约到期回收。首稿章节检查点、修复运行、审批和模型许可分别保存在各自的业务层。通用 Loop 的断点恢复与跨业务重放仍是首版目标。 [模型选择与排队](../README.md#模型选择与排队)
 
 ### 项目资料快照读取
 
