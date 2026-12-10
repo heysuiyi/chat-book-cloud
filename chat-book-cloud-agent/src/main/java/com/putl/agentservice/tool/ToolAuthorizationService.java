@@ -18,6 +18,10 @@ public class ToolAuthorizationService {
         this.registry = registry;
     }
 
+    public void requireOwnedSession(String userId, Integer sessionId) {
+        plans.requireOwnedSession(sessionId, userId);
+    }
+
     public void requireDraftProposal(String userId, Integer sessionId, WritingPlan plan) {
         AgentSessionDO session = plans.requireOwnedSession(sessionId, userId);
         registry.requireAvailable(DraftTools.START_ARTICLE_DRAFT,

@@ -23,6 +23,7 @@ import java.util.Map;
 @Service
 public class ToolExecutor {
 
+    private final WebSearch webSearch;
     private final ToolRegistry registry;
     private final ToolAuthorizationService authorization;
     private final ToolApprovalService approvals;
@@ -32,13 +33,20 @@ public class ToolExecutor {
 
     public ToolExecutor(ToolRegistry registry, ToolAuthorizationService authorization,
                         ToolApprovalService approvals, WritingPlanService plans, WorkspaceToolActions workspace,
-                        ToolActivityUpdates activity) {
+                        ToolActivityUpdates activity, WebSearch webSearch) {
+        this.webSearch = webSearch;
         this.registry = registry;
         this.authorization = authorization;
         this.approvals = approvals;
         this.plans = plans;
         this.workspace = workspace;
         this.activity = activity;
+    }
+
+    /** Only an explicit author-entered query can leave the workspace. */
+    public List<WebSearch.Hit> searchWeb(String userId, Integer sessionId, String query) {
+        authorization.requireOwnedSession(userId, sessionId);
+        return webSearch.search(query);
     }
 
     public DraftProposal propose(DraftToolCall call, String userId, Integer sessionId, LongConsumer elapsedNanos) {
