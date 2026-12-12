@@ -20,8 +20,10 @@ import com.putl.agentservice.model.vo.NotebookSummary;
 import com.putl.agentservice.model.vo.SceneDecision;
 import com.putl.agentservice.chat.ChatSceneRouter;
 import com.putl.articleservice.api.dto.DraftDetailDTO;
+import online.putl.harness.core.ActionLoop;
 import org.springframework.stereotype.Component;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -78,25 +80,44 @@ public class WritingAgentRuntime {
                 .routeAffinity(new java.util.concurrent.atomic.AtomicReference<>())
                 .linkedDraft(linkedDraft)
                 .toolResources(toolResources);
-        var firstReply = modelTasks.chat(context.build(), startPreview.get(), control);
-        if (!requestsDraftRead(firstReply.getData())) {
-            return new ChatTurn(scene, firstReply, false, null);
-        }
-
-        control.throwIfCancelled();
-        DraftDetailDTO draft = linkedDraft ? readDraft.get() : null;
-        control.throwIfCancelled();
-        // 每轮只提供一次读取结果，防止反复读取或跨版本拼接。
-        var finalReply = modelTasks.chat(context.draftReadObservation(DraftReadObservation.from(draft)).build(),
-                startPreview.get(), control);
-        if (requestsDraftRead(finalReply.getData())) {
-            finalReply.setData(AgentAssistantMessage.builder().messageType(AgentMessageTypeConstants.TEXT)
+        // 只允许一次读稿动作。渠道亲和贯穿整轮，每次模型调用仍创建独立的流式预览。
+        var replies = new ArrayList<AiInvocationResult<AgentAssistantMessage>>(2);
+        return ActionLoop.<DraftLookup, ChatTurn>run(2, step -> {
+            var prior = step.observations();
+            if (!prior.isEmpty()) {
+                context.draftReadObservation(DraftReadObservation.from(prior.get(0).draft()));
+            }
+            var reply = modelTasks.chat(context.build(), startPreview.get(), control);
+            replies.add(reply);
+            if (!requestsDraftRead(reply.getData())) {
+                return ActionLoop.finish(completeChat(scene, replies, prior));
+            }
+            return ActionLoop.invoke(AgentMessageTypeConstants.READ_CURRENT_DRAFT, () -> {
+                control.throwIfCancelled();
+                DraftDetailDTO draft = linkedDraft ? readDraft.get() : null;
+                control.throwIfCancelled();
+                return new DraftLookup(draft);
+            });
+        }, (stop, reads) -> {
+            // 模型重复要求读稿时，保留末轮的模型、窗口和计费信息，替换对用户的回复。
+            replies.get(replies.size() - 1).setData(AgentAssistantMessage.builder()
+                    .messageType(AgentMessageTypeConstants.TEXT)
                     .content("这次无法继续读取稿件。你可以贴出希望讨论的段落。").build());
-        }
-        finalReply.setTokenInput(sum(firstReply.getTokenInput(), finalReply.getTokenInput()));
-        finalReply.setTokenOutput(sum(firstReply.getTokenOutput(), finalReply.getTokenOutput()));
-        finalReply.setLatencyMs(sum(firstReply.getLatencyMs(), finalReply.getLatencyMs()));
-        return new ChatTurn(scene, finalReply, true, draft);
+            return completeChat(scene, replies, reads);
+        });
+    }
+
+    private record DraftLookup(DraftDetailDTO draft) {}
+
+    private ChatTurn completeChat(SceneDecision scene, List<AiInvocationResult<AgentAssistantMessage>> replies,
+                                  List<DraftLookup> reads) {
+        var reply = replies.get(replies.size() - 1);
+        if (reads.isEmpty()) return new ChatTurn(scene, reply, false, null);
+        var first = replies.get(0);
+        reply.setTokenInput(sum(first.getTokenInput(), reply.getTokenInput()));
+        reply.setTokenOutput(sum(first.getTokenOutput(), reply.getTokenOutput()));
+        reply.setLatencyMs(sum(first.getLatencyMs(), reply.getLatencyMs()));
+        return new ChatTurn(scene, reply, true, reads.get(0).draft());
     }
 
     private boolean requestsDraftRead(AgentAssistantMessage reply) {
