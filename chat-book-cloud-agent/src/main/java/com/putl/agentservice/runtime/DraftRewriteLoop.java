@@ -7,10 +7,12 @@ import com.putl.agentservice.client.task.DraftRewriteCandidateTask;
 import com.putl.agentservice.model.vo.ArticleDraftResult;
 import com.putl.agentservice.model.vo.DraftRewriteTurn;
 import com.putl.agentservice.model.vo.DraftRewriteTurn.Review;
+import online.putl.harness.orchestration.ReviewLoop;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
 import java.util.List;
+import java.util.Optional;
 
 /**
  * 服务端根据已授权的原稿和检查结果推进改写，模型负责生成与独立评审。
@@ -41,29 +43,27 @@ public class DraftRewriteLoop {
      * @throws IllegalStateException 模型未返回有效评审，或耗尽尝试次数仍未通过检查
      */
     public ArticleDraftResult rewrite(ArticleDraftResult original, int baseVersionNo, String instruction) {
-        DraftRewriteTurn turn = new DraftRewriteTurn(instruction, baseVersionNo, original, null, null);
-        for (int attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-            ArticleDraftResult candidate = engine.execute(rewrite, context(turn)).getData();
-            String invalid = invalidCandidate(candidate);
-            if (invalid != null) {
-                turn = new DraftRewriteTurn(instruction, baseVersionNo, original, null,
-                        new Review(false, List.of(invalid)));
-                continue;
-            }
-            DraftRewriteTurn reviewInput = new DraftRewriteTurn(instruction, baseVersionNo, original, candidate, null);
-            Review observation = engine.execute(review, context(reviewInput)).getData();
-            if (observation == null) {
-                throw new IllegalStateException("模型未返回候选校验结果");
-            }
-            if (observation.accepted()) {
-                return candidate;
-            }
-            if (observation.issues().isEmpty()) {
-                observation = new Review(false, List.of("重新对照原稿和用户要求，补齐尚未完成的修改"));
-            }
-            turn = new DraftRewriteTurn(instruction, baseVersionNo, original, candidate, observation);
+        return ReviewLoop.<ArticleDraftResult, Review>run(MAX_ATTEMPTS,
+                (candidate, feedback) -> engine.execute(rewrite, context(new DraftRewriteTurn(
+                        instruction, baseVersionNo, original, candidate, feedback))).getData(),
+                candidate -> Optional.ofNullable(invalidCandidate(candidate))
+                        .map(issue -> new Review(false, List.of(issue))),
+                candidate -> reviewCandidate(new DraftRewriteTurn(
+                        instruction, baseVersionNo, original, candidate, null)))
+                .orElseThrow(() -> new IllegalStateException("改写在允许的次数内未通过校验，请调整指令后重试"));
+    }
+
+    private Optional<Review> reviewCandidate(DraftRewriteTurn input) {
+        Review observation = engine.execute(review, context(input)).getData();
+        if (observation == null) {
+            throw new IllegalStateException("模型未返回候选校验结果");
         }
-        throw new IllegalStateException("改写在允许的次数内未通过校验，请调整指令后重试");
+        if (observation.accepted()) {
+            return Optional.empty();
+        }
+        return Optional.of(observation.issues().isEmpty()
+                ? new Review(false, List.of("重新对照原稿和用户要求，补齐尚未完成的修改"))
+                : observation);
     }
 
     /**

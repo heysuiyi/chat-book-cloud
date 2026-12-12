@@ -15,6 +15,10 @@
 
     <dependencies>
         <dependency>
+            <groupId>online.putl</groupId>
+            <artifactId>suiyi-harness</artifactId>
+        </dependency>
+        <dependency>
             <groupId>fun.amireux</groupId>
             <artifactId>chat-book-cloud-api-interaction</artifactId>
             <version>${project.version}</version>

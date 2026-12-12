@@ -78,6 +78,25 @@ class DraftRewriteLoopTest {
     }
 
     @Test
+    void retriesPassedReviewsWithOutstandingIssuesAndExplainsBlankRejections() {
+        var contradictory = new Review(true, List.of("遗漏图注"));
+        when(engine.execute(eq(step), any(ModelTaskContext.class))).thenReturn(reply(original));
+        when(engine.execute(eq(check), any(ModelTaskContext.class)))
+                .thenReturn(reply(contradictory), reply(new Review(true, List.of())),
+                        reply(new Review(false, List.of())), reply(new Review(true, List.of())));
+
+        assertSame(original, loop.rewrite(original, 4, "调整结构"));
+        assertSame(original, loop.rewrite(original, 5, "调整措辞"));
+
+        var turns = ArgumentCaptor.forClass(ModelTaskContext.class);
+        verify(engine, times(4)).execute(eq(step), turns.capture());
+        assertSame(contradictory, turns.getAllValues().get(1).getDraftEditTurn().review());
+        assertNull(turns.getAllValues().get(2).getDraftEditTurn().review());
+        assertEquals(List.of("重新对照原稿和用户要求，补齐尚未完成的修改"),
+                turns.getAllValues().get(3).getDraftEditTurn().review().issues());
+    }
+
+    @Test
     void rejectsCandidateWhenReviewerReturnsNoResult() {
         when(engine.execute(eq(step), any(ModelTaskContext.class))).thenReturn(reply(original));
         when(engine.execute(eq(check), any(ModelTaskContext.class))).thenReturn(reply(null));

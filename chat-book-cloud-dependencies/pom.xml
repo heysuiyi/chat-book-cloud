@@ -44,6 +44,7 @@
         <!-- AI 模型集成 -->
         <langchain4j.version>0.31.0</langchain4j.version>
         <anthropic.java.version>2.15.0</anthropic.java.version>
+        <suiyi-harness.version>0.1.0-SNAPSHOT</suiyi-harness.version>
         <mybatis-plus.version>3.5.7</mybatis-plus.version>
         <mybatis.version>3.0.3</mybatis.version>
         <jsoup.version>1.15.3</jsoup.version>
@@ -258,6 +259,12 @@
                 <groupId>dev.langchain4j</groupId>
                 <artifactId>langchain4j-open-ai</artifactId>
                 <version>${langchain4j.version}</version>
+            </dependency>
+
+            <dependency>
+                <groupId>online.putl</groupId>
+                <artifactId>suiyi-harness</artifactId>
+                <version>${suiyi-harness.version}</version>
             </dependency>
 
             <dependency>
