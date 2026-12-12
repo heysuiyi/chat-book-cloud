@@ -98,7 +98,15 @@ jobs:
           mysql -h 127.0.0.1 -u root -proot -e "USE chat_book_user; CREATE TABLE IF NOT EXISTS user_foot (id INT AUTO_INCREMENT PRIMARY KEY, user_id INT, document_id INT, document_type INT, document_user_id INT, collection_stat INT, read_stat INT, comment_stat INT, praise_stat INT, create_time DATETIME, update_time DATETIME); CREATE TABLE IF NOT EXISTS review (id INT AUTO_INCREMENT PRIMARY KEY, text_id INT, user_id INT, parent_id INT, content TEXT, create_time DATETIME, update_time DATETIME);"
 
       - name: Run Maven tests
-        run: mvn -B -ntp test --file pom.xml
+        env:
+          SUIYI_SNAPSHOT_URL: ${{ vars.SUIYI_SNAPSHOT_URL }}
+        run: |
+          set -euo pipefail
+          settings=()
+          if [[ -n "$SUIYI_SNAPSHOT_URL" ]]; then
+            settings=(-s .github/suiyi-snapshots.xml -U)
+          fi
+          mvn -B -ntp "${settings[@]}" test --file pom.xml
 
   frontend-ci:
     runs-on: ubuntu-latest

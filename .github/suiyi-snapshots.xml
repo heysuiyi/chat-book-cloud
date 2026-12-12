@@ -1,0 +1,22 @@
+<settings xmlns="http://maven.apache.org/SETTINGS/1.2.0">
+  <!-- Only a read-only endpoint accessible to PR runners. Never place credentials here. -->
+  <profiles>
+    <profile>
+      <id>suiyi-ci</id>
+      <repositories>
+        <repository>
+          <id>suiyi-snapshots</id>
+          <url>${env.SUIYI_SNAPSHOT_URL}</url>
+          <releases><enabled>false</enabled></releases>
+          <snapshots>
+            <enabled>true</enabled>
+            <checksumPolicy>fail</checksumPolicy>
+          </snapshots>
+        </repository>
+      </repositories>
+    </profile>
+  </profiles>
+  <activeProfiles>
+    <activeProfile>suiyi-ci</activeProfile>
+  </activeProfiles>
+</settings>
