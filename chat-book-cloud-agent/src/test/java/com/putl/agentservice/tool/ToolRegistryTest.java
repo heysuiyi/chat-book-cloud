@@ -53,6 +53,17 @@ class ToolRegistryTest {
         assertThrows(IllegalArgumentException.class, () -> registry.require("list_published_articles"));
     }
 
+    @Test
+    void publicationRevokesPreviouslyAdvertisedEditingTools() {
+        var draft = new Resources(true, DraftState.DRAFT, true);
+        var published = new Resources(true, DraftState.PUBLISHED, true);
+        assertTrue(names(draft).contains(EditorTools.OPEN_DRAFT_EDITOR));
+        assertFalse(names(published).contains(EditorTools.OPEN_DRAFT_EDITOR));
+        assertThrows(IllegalArgumentException.class, () -> registry.requireAvailable(EditorTools.OPEN_DRAFT_EDITOR, published));
+        assertEquals(Set.of(), names(null));
+        assertThrows(IllegalArgumentException.class, () -> registry.requireAvailable(DraftTools.READ_DRAFT, null));
+    }
+
     private Set<String> names(Resources resources) {
         return registry.definitions(resources).stream()
                 .map(ToolRegistry.Definition::name).collect(Collectors.toSet());
