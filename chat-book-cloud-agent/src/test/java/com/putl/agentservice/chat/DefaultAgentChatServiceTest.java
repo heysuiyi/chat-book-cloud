@@ -48,6 +48,7 @@ import com.putl.articleservice.api.dto.DraftDetailDTO;
 import fun.amireux.chat.book.framework.common.pojo.CommonResult;
 import fun.amireux.chat.book.framework.common.utils.JsonUtil;
 import fun.amireux.chat.book.framework.websocket.server.MessagePublisher;
+import com.putl.agentservice.tool.WebSearch;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -207,7 +208,7 @@ class DefaultAgentChatServiceTest {
                 org.mockito.Mockito.mock(DraftTools.class), org.mockito.Mockito.mock(EditorTools.class),
                 org.mockito.Mockito.mock(ArticleTools.class));
         var actualTools = new ToolExecutor(registry, org.mockito.Mockito.mock(ToolAuthorizationService.class),
-                approvals, writingPlans, workspace, org.mockito.Mockito.mock(ToolActivityUpdates.class));
+                approvals, writingPlans, workspace, org.mockito.Mockito.mock(ToolActivityUpdates.class), org.mockito.Mockito.mock(WebSearch.class));
         when(tools.resultForModel(eq("u-1"), eq(101), eq("finished"), any(LongConsumer.class))).thenAnswer(call ->
                 actualTools.resultForModel("u-1", 101, "finished", call.getArgument(3)));
         when(tools.preflight(eq("u-1"), any(AgentSessionDO.class), any(), any(LongConsumer.class))).thenAnswer(call ->

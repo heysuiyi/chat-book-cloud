@@ -94,6 +94,10 @@
                     <ToolApprovalPanel v-if="toolProposal"
                         :key="`${toolProposal.sessionId}:${toolProposal.approvalId}`"
                         ref="toolApprovalPanel" :proposal="toolProposal" />
+                    <WritingMemoryPanel v-if="store.sessionId" :key="'memory-' + store.sessionId" :session-id="store.sessionId"
+                        @apply="text => store.messageDraft += '\n' + text" />
+                    <WebSearchPanel v-if="store.sessionId" :key="'search-' + store.sessionId" :session-id="store.sessionId"
+                        @cite="hit => store.messageDraft += '\n搜索出处（未读原文）：' + hit.title + ' ' + hit.url" />
                     <MessageComposer
                         :key="store.sessionId"
                         ref="messageComposer"
@@ -171,6 +175,8 @@
 </template>
 
 <script setup>
+import WebSearchPanel from "./WebSearchPanel.vue";
+import WritingMemoryPanel from "./WritingMemoryPanel.vue";
 import UiButton from '@/components/ui/UiButton.vue';
 import UiDropdown from '@/components/ui/UiDropdown.vue';
 import UiInput from '@/components/ui/UiInput.vue';
