@@ -8,13 +8,11 @@ import com.putl.agentservice.model.vo.ProjectReadTurn.Action;
 import com.putl.agentservice.model.vo.ProjectReadTurn.Selection;
 import com.putl.agentservice.runtime.resource.ProjectResourceReader.ProjectFile;
 import com.putl.agentservice.runtime.resource.ProjectResourceReader.ReadResult;
+import online.putl.harness.core.ActionLoop;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
-import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 
 @Component
 public class ProjectReadLoop {
@@ -38,10 +36,8 @@ public class ProjectReadLoop {
         }
         var snapshot = reader.open(request.projectId(), request.files());
         List<String> paths = snapshot.paths();
-        List<ReadResult> observations = new ArrayList<>();
-        Set<Selection> reads = new HashSet<>();
-        for (int remaining = MAX_DECISIONS; remaining > 0; remaining--) {
-            var turn = new ProjectReadTurn(request.instruction(), paths, List.copyOf(observations), remaining);
+        return ActionLoop.<ReadResult, Result>run(MAX_DECISIONS, step -> {
+            var turn = new ProjectReadTurn(request.instruction(), paths, step.observations(), step.remaining());
             var invocation = engine.execute(decisionTask, ModelTaskContext.builder().projectReadTurn(turn).build());
             var decision = invocation == null ? null : invocation.getData();
             if (decision == null || decision.action() == null) {
@@ -49,22 +45,22 @@ public class ProjectReadLoop {
             }
             if (decision.action() != Action.READ) {
                 // 只有真实、非空的摘录能作为结束取证的依据。相关性由评审环节判断。
-                boolean hasEvidence = observations.stream()
+                boolean hasEvidence = step.observations().stream()
                         .anyMatch(item -> item.excerpt() != null && StringUtils.hasText(item.excerpt().text()));
                 Status status = decision.action() == Action.FINISH && hasEvidence ? Status.COMPLETE : Status.INSUFFICIENT;
-                return new Result(status, List.copyOf(observations));
+                return ActionLoop.finish(new Result(status, step.observations()));
             }
             Selection selection = decision.read();
             if (selection == null || !StringUtils.hasText(selection.path())) {
                 throw new IllegalStateException("模型未指定读取路径");
             }
-            if (!reads.add(selection)) {
-                return new Result(Status.REPEATED_REQUEST, List.copyOf(observations));
-            }
-            observations.add(snapshot.read(selection.path(), selection.expectedVersion(),
+            // 版本和偏移量都参与去重，允许重新读取新版本或继续读取同一文件的后续区间。
+            return ActionLoop.invoke(selection, () -> snapshot.read(selection.path(), selection.expectedVersion(),
                     selection.startOffset(), selection.endOffset(), MAX_EXCERPT_LENGTH));
-        }
-        return new Result(Status.BUDGET_EXHAUSTED, List.copyOf(observations));
+        }, (stop, observations) -> new Result(switch (stop) {
+            case REPEATED_ACTION -> Status.REPEATED_REQUEST;
+            case TURN_LIMIT -> Status.BUDGET_EXHAUSTED;
+        }, observations));
     }
 
     public record Request(String projectId, List<ProjectFile> files, String instruction) {
