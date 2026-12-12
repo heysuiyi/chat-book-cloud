@@ -10,6 +10,7 @@ import com.putl.agentservice.enums.NotebookMode;
 import com.putl.agentservice.mapper.entity.AgentSessionDO;
 import com.putl.agentservice.model.vo.AgentAssistantMessage;
 import com.putl.agentservice.model.vo.AiInvocationResult;
+import com.putl.agentservice.model.vo.DraftReadObservation;
 import com.putl.agentservice.model.vo.NotebookSummary;
 import com.putl.agentservice.model.vo.WritingNotebook;
 import com.putl.articleservice.api.dto.DraftDetailDTO;
@@ -63,6 +64,14 @@ class WritingAgentRuntimeContractTest {
         assertNull(reply.getTokenOutput());
         assertEquals(16, reply.getLatencyMs());
         assertEquals(window, reply.getContextUsage());
+    }
+
+    @Test
+    void neverSplitsSupplementaryCharactersAtDraftPreviewLimit() {
+        var longDraft = DraftDetailDTO.builder().draftId(42).content("甲".repeat(11_999) + "🧪").build();
+        var observation = DraftReadObservation.from(longDraft);
+        assertEquals(11_999, observation.endOffset());
+        assertEquals("甲".repeat(11_999), observation.excerpt());
     }
 
     @Test

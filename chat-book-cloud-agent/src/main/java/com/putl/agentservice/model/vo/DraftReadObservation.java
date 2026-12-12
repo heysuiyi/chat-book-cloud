@@ -1,6 +1,7 @@
 package com.putl.agentservice.model.vo;
 
 import com.putl.articleservice.api.dto.DraftDetailDTO;
+import online.putl.harness.runtime.workspace.TextSnapshot;
 
 import java.util.Objects;
 
@@ -15,14 +16,10 @@ public record DraftReadObservation(Status status, Integer draftId, Integer versi
             return new DraftReadObservation(Status.UNAVAILABLE, null, null, null, null, null, 0, 0);
         }
         String content = Objects.toString(draft.getContent(), "");
-        int end = Math.min(content.length(), MAX_EXCERPT_LENGTH);
-        // 区间以 UTF-16 计数，同时保持字符完整。
-        if (end < content.length() && Character.isSurrogatePair(content.charAt(end - 1), content.charAt(end))) {
-            end--;
-        }
-        Status status = end == content.length() ? Status.FOUND : Status.PARTIAL;
+        var excerpt = TextSnapshot.Excerpt.slice(content, 0, null, MAX_EXCERPT_LENGTH);
+        Status status = excerpt.end() == content.length() ? Status.FOUND : Status.PARTIAL;
         return new DraftReadObservation(status, draft.getDraftId(), draft.getCurrentVersionNo(), draft.getTitle(),
-                draft.getSummary(), content.substring(0, end), 0, end);
+                draft.getSummary(), excerpt.text(), excerpt.start(), excerpt.end());
     }
 
     public enum Status {

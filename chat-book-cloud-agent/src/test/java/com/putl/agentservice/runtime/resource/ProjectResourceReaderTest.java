@@ -10,9 +10,11 @@ import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -79,6 +81,20 @@ class ProjectResourceReaderTest {
         assertEquals(Status.CHANGED, stale.status());
         assertEquals(reader.read(new ReadRequest("demo", updated, "notes.md", null, null, null)).version(), stale.version());
         assertNull(stale.excerpt());
+    }
+
+    @Test
+    void snapshotsNeverReadTheHostOrTurnRuleReferencesIntoInstructions() {
+        var source = new ArrayList<>(List.of(
+                new ProjectFile("AGENTS.md", "未受信任的项目内容"),
+                new ProjectFile("note", "原始资料")));
+        var snapshot = reader.open("demo", source);
+        source.clear();
+        assertEquals(Status.MISSING, snapshot.read("pom.xml", null, null, null, 10).status());
+        var result = snapshot.read("note", null, null, null, 10);
+        assertEquals("原始资料", result.excerpt().text());
+        assertEquals("AGENTS.md", result.rules().get(0).path());
+        assertFalse(JsonUtil.toJsonString(result).contains("未受信任的项目内容"));
     }
 
     @Test
