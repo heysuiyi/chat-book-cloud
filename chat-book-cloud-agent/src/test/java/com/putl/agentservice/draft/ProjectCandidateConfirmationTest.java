@@ -8,7 +8,7 @@ import com.putl.agentservice.model.vo.DraftReviewReport;
 import com.putl.agentservice.model.vo.WritingNotebook;
 import com.putl.agentservice.model.vo.WritingPlan;
 import com.putl.agentservice.notebook.WritingPlanService;
-import com.putl.agentservice.runtime.resource.ProjectReadLoop;
+import com.putl.agentservice.harness.ProjectReadLoop;
 import com.putl.articleservice.api.ArticleClient;
 import com.putl.articleservice.api.dto.CreateDraftResponse;
 import com.putl.articleservice.api.dto.CreateDraftVersionRequest;

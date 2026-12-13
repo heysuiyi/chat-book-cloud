@@ -1,11 +1,9 @@
 package com.putl.agentservice.tool;
 
-import com.putl.agentservice.chat.ToolActivityUpdates;
-
 import com.fasterxml.jackson.databind.JsonNode;
 import com.putl.agentservice.api.http.ToolApprovalController;
-import com.putl.agentservice.client.engine.stream.StreamingCancelledException;
 import com.putl.agentservice.client.engine.stream.DistributedRunCancellation;
+import com.putl.agentservice.client.engine.stream.StreamingCancelledException;
 import com.putl.agentservice.config.ModelDispatchProperties;
 import com.putl.agentservice.draft.DraftRevisionService;
 import com.putl.agentservice.draft.ProjectCandidateConfirmation;
@@ -14,6 +12,7 @@ import com.putl.agentservice.mapper.entity.AgentSessionDO;
 import com.putl.agentservice.notebook.PlanDocumentService;
 import com.putl.agentservice.notebook.WritingPlanService;
 import com.putl.agentservice.tool.ToolApprovalService.Status;
+import com.putl.agentservice.workspace.WritingTool;
 import com.putl.articleservice.api.ArticleClient;
 import com.putl.articleservice.api.dto.DraftDetailDTO;
 import com.putl.articleservice.api.dto.WorkspaceArticleCommand;
@@ -42,9 +41,9 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.annotation.EnableTransactionManagement;
 import org.springframework.transaction.support.TransactionTemplate;
-import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import java.time.Duration;
 import java.util.List;
@@ -54,8 +53,8 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorCompletionService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -126,7 +125,7 @@ class ToolApprovalRedisTest {
 
     @Test
     void oneClientExecutesAndBothCanReplayTheReceiptWithoutExtendingTheTtl() throws Exception {
-        createApproval(DraftTools.REVISE_DRAFT, null);
+        createApproval(WritingTool.REVISE_DRAFT.id(), null);
         long initialTtl = redis.getExpire(key, TimeUnit.SECONDS);
         assertTrue(initialTtl > 0 && initialTtl <= Duration.ofMinutes(30).toSeconds());
         assertTrue(redis.expire(key, Duration.ofMinutes(1)));
@@ -184,7 +183,7 @@ class ToolApprovalRedisTest {
 
     @Test
     void aLateReceiptCannotRecreateAnApprovalThatExpiredDuringExecution() {
-        createApproval(DraftTools.REVISE_DRAFT, null);
+        createApproval(WritingTool.REVISE_DRAFT.id(), null);
         first.decide(USER, SESSION, approvalId, true);
 
         var error = assertThrows(IllegalStateException.class, () -> first.executeOnce(USER, SESSION, approvalId, approval -> {
@@ -216,14 +215,14 @@ class ToolApprovalRedisTest {
         var articles = mock(ArticleClient.class);
         var articleTools = new ArticleTools(articles);
         var workspace = new WorkspaceToolActions(plans, articles, mock(PlanTools.class),
-                mock(DraftTools.class), new EditorTools(), articleTools);
-        var tools = new ToolExecutor(mock(ToolAuthorizationService.class), second, plans, workspace,
-                mock(ToolActivityUpdates.class), org.mockito.Mockito.mock(WebSearch.class));
+                mock(DraftTools.class), articleTools);
+        var tools = new ToolExecutor(second, plans, workspace,
+                mock(ToolActivityUpdates.class));
         var session = AgentSessionDO.builder().id(SESSION).userId(8).targetDraftId(24).build();
         when(plans.requireOwnedSession(SESSION, USER)).thenReturn(session);
         var base = DraftDetailDTO.builder().draftId(24).articleId(42).userId(8).currentVersionNo(4).status("DRAFT").build();
-        createApproval(ArticleTools.PUBLISH_DRAFT, JsonUtil.getObjectMapper()
-                .valueToTree(WorkspaceToolActions.Arguments.forDraft(1, base)));
+        createApproval(WritingTool.PUBLISH_DRAFT.id(), JsonUtil.getObjectMapper()
+                .valueToTree(ApprovalArguments.forDraft(1, base).build()));
         first.decide(USER, SESSION, approvalId, true);
         assertThrows(AssertionError.class, () -> first.executeOnce(USER, SESSION, approvalId,
                 approval -> { throw new AssertionError("Worker stopped before submitting"); }));
@@ -248,15 +247,14 @@ class ToolApprovalRedisTest {
         var articles = mock(ArticleClient.class);
         var articleTools = new ArticleTools(articles);
         var workspace = new WorkspaceToolActions(plans, articles, mock(PlanTools.class),
-                mock(DraftTools.class), new EditorTools(), articleTools);
-        var authorization = mock(ToolAuthorizationService.class);
-        var firstInstance = new ToolExecutor(authorization, first, plans, workspace, mock(ToolActivityUpdates.class), org.mockito.Mockito.mock(WebSearch.class));
-        var secondInstance = new ToolExecutor(authorization, second, plans, workspace, mock(ToolActivityUpdates.class), org.mockito.Mockito.mock(WebSearch.class));
+                mock(DraftTools.class), articleTools);
+        var firstInstance = new ToolExecutor(first, plans, workspace, mock(ToolActivityUpdates.class));
+        var secondInstance = new ToolExecutor(second, plans, workspace, mock(ToolActivityUpdates.class));
         var session = AgentSessionDO.builder().id(SESSION).userId(8).targetDraftId(24).build();
         when(plans.requireOwnedSession(SESSION, USER)).thenReturn(session);
         var base = DraftDetailDTO.builder().draftId(24).articleId(42).userId(8).currentVersionNo(4).build();
-        createApproval(ArticleTools.DELETE_DRAFT, JsonUtil.getObjectMapper()
-                .valueToTree(WorkspaceToolActions.Arguments.forDraft(1, base)));
+        createApproval(WritingTool.DELETE_DRAFT.id(), JsonUtil.getObjectMapper()
+                .valueToTree(ApprovalArguments.forDraft(1, base).build()));
 
         assertThrows(IllegalArgumentException.class,
                 () -> firstInstance.decide(USER, SESSION, approvalId, true, true, null));
@@ -296,13 +294,13 @@ class ToolApprovalRedisTest {
         var articleTools = new ArticleTools(articles);
         var workspace = new WorkspaceToolActions(plans, articles, planTools,
                 new DraftTools(drafts, mock(ProjectCandidateConfirmation.class), second, planTools),
-                new EditorTools(), articleTools);
-        var retryingInstance = new ToolExecutor(mock(ToolAuthorizationService.class), second, plans, workspace, mock(ToolActivityUpdates.class), org.mockito.Mockito.mock(WebSearch.class));
+                articleTools);
+        var retryingInstance = new ToolExecutor(second, plans, workspace, mock(ToolActivityUpdates.class));
         when(plans.requireOwnedSession(SESSION, USER)).thenReturn(
                 AgentSessionDO.builder().id(SESSION).userId(8).targetDraftId(24).build());
         var base = DraftDetailDTO.builder().draftId(24).articleId(42).userId(8).currentVersionNo(4).build();
-        createApproval(DraftTools.PRECISE_EDIT_DRAFT, JsonUtil.getObjectMapper()
-                .valueToTree(WorkspaceToolActions.Arguments.forDraft(1, base)));
+        createApproval(WritingTool.PRECISE_EDIT_DRAFT.id(), JsonUtil.getObjectMapper()
+                .valueToTree(ApprovalArguments.forDraft(1, base).build()));
         assertEquals(Status.PENDING, retryingInstance.status(USER, SESSION, approvalId).status());
         first.decide(USER, SESSION, approvalId, true);
         // Exit the action before its receipt is written, leaving Redis in RUNNING.
@@ -367,14 +365,14 @@ class ToolApprovalRedisTest {
         var articleTools = new ArticleTools(articles);
         var workspace = new WorkspaceToolActions(plans, articles, planTools,
                 new DraftTools(drafts, mock(ProjectCandidateConfirmation.class), second, planTools),
-                new EditorTools(), articleTools);
-        var tools = new ToolExecutor(mock(ToolAuthorizationService.class), second, plans, workspace, mock(ToolActivityUpdates.class), org.mockito.Mockito.mock(WebSearch.class));
+                articleTools);
+        var tools = new ToolExecutor(second, plans, workspace, mock(ToolActivityUpdates.class));
         when(plans.requireOwnedSession(SESSION, USER)).thenReturn(
                 AgentSessionDO.builder().id(SESSION).userId(8).targetDraftId(24).build());
-        boolean readsPlan = PlanTools.READ_WRITING_PLAN.equals(tool);
+        boolean readsPlan = WritingTool.READ_WRITING_PLAN.matches(tool);
         var draft = DraftDetailDTO.builder().draftId(24).articleId(42).userId(8).currentVersionNo(4).build();
-        var args = readsPlan ? WorkspaceToolActions.Arguments.forPlan(4, null)
-                : WorkspaceToolActions.Arguments.forDraft(0, draft);
+        var args = readsPlan ? ApprovalArguments.forPlan(4, null)
+                : ApprovalArguments.forDraft(0, draft).build();
         createApproval(tool, JsonUtil.getObjectMapper().valueToTree(args));
         first.decide(USER, SESSION, approvalId, true);
         assertThrows(AssertionError.class, () -> first.executeOnce(USER, SESSION, approvalId,
@@ -414,7 +412,7 @@ class ToolApprovalRedisTest {
 
     @Test
     void aDelayedRecoveryCannotPublishAReceiptForTheNextExecution() throws Exception {
-        createApproval(DraftTools.PRECISE_EDIT_DRAFT, null);
+        createApproval(WritingTool.PRECISE_EDIT_DRAFT.id(), null);
         first.decide(USER, SESSION, approvalId, true);
         var originalEntered = new CountDownLatch(1);
         var failOriginal = new CountDownLatch(1);
@@ -460,18 +458,18 @@ class ToolApprovalRedisTest {
     void reviewReceiptRecoveryUsesTheFrozenArchiveDecision(boolean archiveForBook) {
         var arguments = JsonUtil.getObjectMapper().createObjectNode();
         arguments.putObject("review").put("archiveForBook", archiveForBook);
-        createApproval(DraftTools.REVIEW_DRAFT, arguments);
+        createApproval(WritingTool.REVIEW_DRAFT.id(), arguments);
         first.decide(USER, SESSION, approvalId, true);
         assertThrows(AssertionError.class, () -> first.executeOnce(USER, SESSION, approvalId,
                 approval -> { throw new AssertionError("Worker exited before the review receipt was written"); }));
 
         var workspace = mock(WorkspaceToolActions.class);
-        var tools = new ToolExecutor(mock(ToolAuthorizationService.class), second,
-                mock(WritingPlanService.class), workspace, mock(ToolActivityUpdates.class), org.mockito.Mockito.mock(WebSearch.class));
+        var tools = new ToolExecutor(second,
+                mock(WritingPlanService.class), workspace, mock(ToolActivityUpdates.class));
         assertEquals(archiveForBook, tools.status(USER, SESSION, approvalId).canCheckReceipt());
         if (archiveForBook) {
-            var args = JsonUtil.getObjectMapper().convertValue(arguments, WorkspaceToolActions.Arguments.class);
-            when(workspace.recoverReceipt(DraftTools.REVIEW_DRAFT, USER, SESSION, args, approvalId))
+            var args = JsonUtil.getObjectMapper().convertValue(arguments, ApprovalArguments.class);
+            when(workspace.recoverReceipt(WritingTool.REVIEW_DRAFT.id(), USER, SESSION, args, approvalId))
                     .thenReturn(new WorkspaceToolActions.Result(Map.of("archiveId", "archive-24"), null));
             var receipt = (JsonNode) tools.decide(USER, SESSION, approvalId, true, false, List.of());
             assertEquals("archive-24", receipt.path("modelResult").path("archiveId").asText());
@@ -484,7 +482,7 @@ class ToolApprovalRedisTest {
 
     @Test
     void originalCallerReadsTheReceiptWhenAnotherInstanceAlreadyRecoveredIt() {
-        createApproval(DraftTools.PRECISE_EDIT_DRAFT, null);
+        createApproval(WritingTool.PRECISE_EDIT_DRAFT.id(), null);
         first.decide(USER, SESSION, approvalId, true);
         var receipt = first.executeOnce(USER, SESSION, approvalId, approval -> {
             var recovered = second.recoverRunningReceipt(USER, SESSION, approvalId, saved -> Map.of("version", 5));
@@ -529,8 +527,8 @@ class ToolApprovalRedisTest {
             var articleTools = new ArticleTools(articles);
             var workspace = spy(new WorkspaceToolActions(plans, articles, planTools,
                     new DraftTools(drafts, mock(ProjectCandidateConfirmation.class), second, planTools),
-                    new EditorTools(), articleTools));
-            var retryingInstance = new ToolExecutor(mock(ToolAuthorizationService.class), second, plans, workspace, mock(ToolActivityUpdates.class), org.mockito.Mockito.mock(WebSearch.class));
+                    articleTools));
+            var retryingInstance = new ToolExecutor(second, plans, workspace, mock(ToolActivityUpdates.class));
 
             String initial = "# 原计划";
             String createApprovalId = UUID.randomUUID().toString();
@@ -542,8 +540,8 @@ class ToolApprovalRedisTest {
                     () -> documents.save(sessionId, USER, 0, "# 另一份计划", createApprovalId));
 
             String markdown = originalCommitted ? initial : "# 续做后的计划";
-            var args = WorkspaceToolActions.Arguments.forPlan(1, markdown);
-            var tool = PlanTools.UPDATE_WRITING_PLAN;
+            var args = ApprovalArguments.forPlan(1, markdown);
+            var tool = WritingTool.UPDATE_WRITING_PLAN.id();
             approvalId = first.request(USER, tool, sessionId, 1, JsonUtil.getObjectMapper().valueToTree(args));
             key = "chatbook:tool-approval:v1:" + USER + ":" + approvalId;
             first.decide(USER, sessionId, approvalId, true);
@@ -573,8 +571,8 @@ class ToolApprovalRedisTest {
                         () -> documents.save(sessionId, USER, 2, markdown, UUID.randomUUID().toString()));
                 receipt = (JsonNode) retryingInstance.decide(USER, sessionId, approvalId, true, false, List.of());
             } else {
-                var originalInstance = new ToolExecutor(mock(ToolAuthorizationService.class), first,
-                        plans, workspace, mock(ToolActivityUpdates.class), org.mockito.Mockito.mock(WebSearch.class));
+                var originalInstance = new ToolExecutor(first,
+                        plans, workspace, mock(ToolActivityUpdates.class));
                 var workers = Executors.newFixedThreadPool(2);
                 var bothRecovering = new CountDownLatch(2);
                 doAnswer(call -> {
@@ -609,7 +607,7 @@ class ToolApprovalRedisTest {
 
     @Test
     void interruptedRepairRestoresApprovalForRetryAndPreservesTheCallerInterrupt() {
-        createApproval(DraftTools.REPAIR_FINDING, null);
+        createApproval(WritingTool.REPAIR_FINDING.id(), null);
         first.decide(USER, SESSION, approvalId, true);
         assertTrue(redis.expire(key, Duration.ofMinutes(1)));
         var cancellation = new StreamingCancelledException();
@@ -634,13 +632,13 @@ class ToolApprovalRedisTest {
 
     @Test
     void stoppingFromAnotherInstanceCancelsOnlyTheCurrentRepairAttempt() throws Exception {
-        createApproval(DraftTools.REPAIR_FINDING, null);
+        createApproval(WritingTool.REPAIR_FINDING.id(), null);
         first.decide(USER, SESSION, approvalId, true);
         var entered = new CountDownLatch(1);
         var cancelled = new CountDownLatch(1);
         var worker = Executors.newSingleThreadExecutor();
-        var tools = new ToolExecutor(mock(ToolAuthorizationService.class), second,
-                mock(WritingPlanService.class), mock(WorkspaceToolActions.class), mock(ToolActivityUpdates.class), org.mockito.Mockito.mock(WebSearch.class));
+        var tools = new ToolExecutor(second,
+                mock(WritingPlanService.class), mock(WorkspaceToolActions.class), mock(ToolActivityUpdates.class));
         try {
             var execution = worker.submit(() -> first.executeOnce(USER, SESSION, approvalId, (approval, control) -> {
                 control.onCancel(cancelled::countDown);

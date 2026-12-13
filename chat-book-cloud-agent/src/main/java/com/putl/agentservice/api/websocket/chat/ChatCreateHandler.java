@@ -2,7 +2,7 @@ package com.putl.agentservice.api.websocket.chat;
 
 import com.putl.agentservice.constants.AgentStreamEventConstants;
 import com.putl.agentservice.model.dto.AgentChatRequest;
-import com.putl.agentservice.chat.AgentChatService;
+import com.putl.agentservice.api.ChatDelivery;
 import fun.amireux.chat.book.framework.websocket.domain.WebSocketResult;
 import fun.amireux.chat.book.framework.websocket.server.MessageHandler;
 import fun.amireux.chat.book.framework.websocket.server.MessagePublisher;
@@ -16,7 +16,7 @@ import java.util.Map;
 public class ChatCreateHandler implements MessageHandler<ChatCreateCommand> {
 
     @Resource
-    private AgentChatService agentConversationService;
+    private ChatDelivery chatDelivery;
 
     @Resource
     private MessagePublisher messagePublisher;
@@ -49,7 +49,7 @@ public class ChatCreateHandler implements MessageHandler<ChatCreateCommand> {
         }
 
         request.setContent(content);
-        agentConversationService.chatByWebSocket(userId, request);
+        chatDelivery.chatByWebSocket(userId, request);
     }
 
     private void sendError(String userId, String message) {

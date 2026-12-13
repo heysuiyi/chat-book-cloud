@@ -1,88 +1,69 @@
 package com.putl.agentservice.client.task;
 
+import com.putl.agentservice.client.engine.ModelTask;
 import com.putl.agentservice.client.engine.request.AgentMessageAssembler;
-import com.putl.agentservice.client.engine.response.ModelResponseParser;
 import com.putl.agentservice.client.engine.request.ModelRequest;
 import com.putl.agentservice.client.engine.request.ModelRequestFactory;
-import com.putl.agentservice.client.engine.ModelTaskContext;
-import com.putl.agentservice.client.engine.request.PromptTemplateService;
-import com.putl.agentservice.config.AgentModelProperties;
+import com.putl.agentservice.client.engine.response.ModelResponseParser;
 import com.putl.agentservice.constants.PromptTemplates;
+import com.putl.agentservice.enums.NotebookMode;
+import com.putl.agentservice.mapper.entity.AgentMessageDO;
+import com.putl.agentservice.model.dto.AgentModelSelection;
 import com.putl.agentservice.model.vo.NotebookSummary;
+import com.putl.agentservice.model.vo.WritingNotebook;
+import com.putl.agentservice.prompt.PromptTemplateLoader;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
-@Component
-public class NotebookSummaryTask extends AbstractModelTask<NotebookSummary> {
+import java.util.List;
 
-    /**
-     * 构造笔记本摘要任务
-     *
-     * @param properties            配置属性
-     * @param requestFactory        请求工厂
-     * @param promptTemplateService 提示词模板服务
-     * @param agentMessageAssembler 消息转换器
-     * @param aiResponseParser      AI 响应解析器
-     */
-    public NotebookSummaryTask(AgentModelProperties properties,
-                                 ModelRequestFactory requestFactory,
-                                 PromptTemplateService promptTemplateService,
-                                 AgentMessageAssembler agentMessageAssembler,
-                                 ModelResponseParser aiResponseParser) {
-        super(properties, requestFactory, promptTemplateService, agentMessageAssembler, aiResponseParser);
+import static com.putl.agentservice.client.task.PromptText.notebookJson;
+import static com.putl.agentservice.client.task.PromptText.prettyJson;
+
+@Component
+@RequiredArgsConstructor
+public class NotebookSummaryTask implements ModelTask<NotebookSummaryTask.Input, NotebookSummary> {
+    private final ModelRequestFactory requests;
+    private final ModelResponseParser parser;
+    private final PromptTemplateLoader templates;
+    private final AgentMessageAssembler messages;
+
+    public record Input(List<AgentMessageDO> messages, NotebookSummary notebook, WritingNotebook writing,
+                        AgentModelSelection selection) implements ModelTask.Options {
+        @Override
+        public String instructions() {
+            return writing.mode() == NotebookMode.CHAT
+                    ? "本轮任务是记录写作讨论。outline 仅记录用户提出或明确认可的结构；"
+                        + "尚未讨论结构时保持为空。summary 记录已达成的共识和下一项待讨论的内容。"
+                    : "本轮任务是跟踪草稿编辑。更新 editingTargets 和 summary，记录最新修改要求与完成进度。";
+        }
     }
 
-    /**
-     * 获取任务编码
-     *
-     * @return 任务编码
-     */
     @Override
     public String taskCode() {
         return "notebook_summarize";
     }
 
-    /**
-     * 创建笔记本摘要请求参数
-     *
-     * @param context AI 执行上下文
-     * @return ModelRequest
-     */
     @Override
-    public ModelRequest createRequest(ModelTaskContext context) {
-        return newRequest(
-                notebookModel(),
-                notebookMaxTokens(),
-                0.1,
-                loadTemplate(PromptTemplates.NOTEBOOK_SUMMARY))
-                .addUserMessage(buildNotebookPrompt(context))
+    public ModelRequest createRequest(Input input) {
+        return requests.notebook(0.1, templates.load(PromptTemplates.NOTEBOOK_SUMMARY))
+                .addUserMessage(buildNotebookPrompt(input))
                 .build();
     }
 
-    /**
-     * 解析笔记本摘要响应
-     *
-     * @param rawText 原始响应文本
-     * @return 解析后的笔记本摘要
-     */
     @Override
     public NotebookSummary parseResponse(String rawText) {
-        return aiResponseParser.parseJsonObject(rawText, NotebookSummary.class);
+        return parser.parseJsonObject(rawText, NotebookSummary.class);
     }
 
-    /**
-     * 构建笔记本摘要提示词
-     *
-     * @param context AI 执行上下文
-     * @return 渲染后的提示词
-     */
-    private String buildNotebookPrompt(ModelTaskContext context) {
-        String plan = context.getWritingPlan() == null ? "" :
-                "\n\n当前用户可编辑计划 JSON:\n" + prettyJson(context.getWritingPlan());
+    private String buildNotebookPrompt(Input input) {
+        String plan = input.writing().plan() == null ? "" :
+                "\n\n当前用户可编辑计划 JSON:\n" + prettyJson(input.writing().plan());
         return "当前 notebook JSON:\n"
-                + prettyJson(normalizeNotebook(context.getNotebookSummary()))
+                + notebookJson(input.notebook())
                 + plan
                 + "\n\n会话记录:\n"
-                + agentMessageAssembler.toTranscript(context.getMessages())
+                + messages.toTranscript(input.messages())
                 + "\n\n请输出更新后的 notebook JSON。";
     }
 }

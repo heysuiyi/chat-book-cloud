@@ -1,32 +1,30 @@
 package com.putl.agentservice.client.task;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonInclude;
-import com.putl.agentservice.client.engine.ModelTaskContext;
-import com.putl.agentservice.client.engine.request.AgentMessageAssembler;
+import com.putl.agentservice.client.engine.ModelTask;
 import com.putl.agentservice.client.engine.request.ModelRequest;
 import com.putl.agentservice.client.engine.request.ModelRequestFactory;
-import com.putl.agentservice.client.engine.request.PromptTemplateService;
 import com.putl.agentservice.client.engine.response.ModelResponseParser;
-import com.putl.agentservice.config.AgentModelProperties;
 import com.putl.agentservice.model.dto.ReviewDraftRequest.Evidence;
-import com.putl.agentservice.model.vo.FirstDraftSection;
 import com.putl.agentservice.model.vo.DraftReviewReport.ReviewFocus;
 import com.putl.agentservice.model.vo.DraftReviewReport.SupportStatus;
+import com.putl.agentservice.model.vo.FirstDraftSection;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
 
+import static com.putl.agentservice.client.task.PromptText.prettyJson;
+
 @Component
-public class DraftEvidenceReviewTask extends AbstractModelTask<DraftEvidenceReviewTask.Assessment> {
+@RequiredArgsConstructor
+public class DraftEvidenceReviewTask implements ModelTask<DraftEvidenceReviewTask.Input, DraftEvidenceReviewTask.Assessment> {
+    private final ModelRequestFactory requests;
+    private final ModelResponseParser parser;
 
     public static final String RULE_VERSION = "evidence-support-v2";
     public static final String CHAPTER_DEPENDENCY_RULE_VERSION = "chapter-dependency-evidence-v1";
-
-    public DraftEvidenceReviewTask(AgentModelProperties properties, ModelRequestFactory requestFactory,
-                                   PromptTemplateService templates, AgentMessageAssembler messages,
-                                   ModelResponseParser parser) {
-        super(properties, requestFactory, templates, messages, parser);
-    }
 
     @Override
     public String taskCode() {
@@ -34,7 +32,7 @@ public class DraftEvidenceReviewTask extends AbstractModelTask<DraftEvidenceRevi
     }
 
     @Override
-    public ModelRequest createRequest(ModelTaskContext context) {
+    public ModelRequest createRequest(Input input) {
         String prompt = """
                 审查 Markdown 正文中可独立核实的关键断言，优先检查数字、比较、引语、日期和因果。
                 结合标题、摘要和整篇正文理解断言的口径与前提。仅依据输入的资料摘录判断是否有支持。
@@ -52,14 +50,14 @@ public class DraftEvidenceReviewTask extends AbstractModelTask<DraftEvidenceRevi
                 {"findings":[{"claim":"…","status":"INSUFFICIENT","explanation":"…",
                   "evidence":[{"sourceId":"…","quote":"…"}]}]}。
                 """;
-        if (context.isChapterDependencyReview()) {
+        if (input.chapterDependencyReview()) {
             prompt += """
                     本次校验前置章内容发生变化后的跨章一致性。只报告与选定前置章摘录相关的断言。
                     优先检查重用的术语定义、数值及适用条件，内容与前置章不一致时用 INSUFFICIENT 并逐字引用冲突依据。
                     摘录只支持对所选范围的判断。其余正文保持在本次核查范围外。
                     """;
         }
-        if (context.getFirstDraftSection() != null) {
+        if (input.section() != null) {
             prompt += """
                     本次是节级复验。检查正文是否回答 section.objective。返回 objectiveCovered（布尔值）
                     和 objectiveExplanation（说明）。上一节摘要仅作为衔接背景。
@@ -68,19 +66,19 @@ public class DraftEvidenceReviewTask extends AbstractModelTask<DraftEvidenceRevi
                     建议、明确的假设和示例无需当成事实；保留 findings 数组，即使没有条目。
                     """;
         }
-        return newRequest(optimizeModel(), optimizeMaxTokens(), 0.1, prompt)
-                .addUserMessage(prettyJson(new Input(context.getCurrentTitle(), context.getCurrentSummary(), context.getCurrentContent(),
-                        context.getReviewEvidence(), context.getReviewFocus(), context.getFirstDraftSection())))
+        return requests.optimize(0.1, prompt)
+                .addUserMessage(prettyJson(input))
                 .build();
     }
 
     @Override
     public Assessment parseResponse(String rawText) {
-        return aiResponseParser.parseJsonObject(rawText, Assessment.class);
+        return parser.parseJsonObject(rawText, Assessment.class);
     }
 
-    private record Input(String title, String summary, String content, List<Evidence> evidence, ReviewFocus focus,
-                         @JsonInclude(JsonInclude.Include.NON_NULL) FirstDraftSection section) {
+    public record Input(String title, String summary, String content, List<Evidence> evidence, ReviewFocus focus,
+                         @JsonInclude(JsonInclude.Include.NON_NULL) FirstDraftSection section,
+                        @JsonIgnore boolean chapterDependencyReview) {
     }
 
     public record Assessment(List<ClaimAssessment> findings, Boolean objectiveCovered, String objectiveExplanation) {

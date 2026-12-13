@@ -54,7 +54,7 @@
 从仓库根目录执行下列命令。它通过模拟模型输出验证首稿提交的正文与独立证据审稿的输入一致，并检查两处原句区间、来源定位、版号和资料指纹。
 
 ```text
-mvn -B -ntp -pl chat-book-cloud-agent -am -Dtest=DefaultFirstDraftServiceTest#replaysSectionGenerationAndVerbatimEvidenceReviewWithPublishedSource -Dsurefire.failIfNoSpecifiedTests=false test
+mvn -B -ntp -pl chat-book-cloud-agent -am -Dtest=FirstDraftServiceTest#replaysSectionGenerationAndVerbatimEvidenceReviewWithPublishedSource -Dsurefire.failIfNoSpecifiedTests=false test
 ```
 
 实测时将样本的 `plan` 写入并确认，选择按节模式。以生成响应中的稿件版本发起审稿，使用原样本的 `evidence`。另外将对照错误作为单节评审候选，核对该错误的检出与返修。分别记录每个预期目标是否覆盖、目标或断言漏报、误报和来源定位错误。每次保留模型版本、节规则版本、证据审稿规则版本、候选及响应、阶段耗时和可用的 token 用量。自动化回放只衡量执行链路，真实模型指标由实测填入。

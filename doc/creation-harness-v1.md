@@ -1,12 +1,12 @@
 # 创作 Harness 首版设计
 
-当前实现基线为 `30da2b7`，后续开发分支为 `creation-harness/next`。 [产品板块评分与验证记录](product-area-scorecard.md)
+运行路径和两仓校验见[接入说明](suiyi-harness.md)。历史验收见[产品板块评分与验证记录](product-area-scorecard.md)。
 
 ## 产品目标
 
 以数据驱动的创作为核心。数据、文字、文件和媒体都可作为素材，由 Harness 将意图和素材转为候选作品，交由作者审阅。文章是首个完整业务。用同一批资料生成结构化演示大纲，验证第二种表达形式。内核稳定后，再分批接入视频、完整 PPT 导出与发布。
 
-先在现有 Agent 模块内形成可复用内核和写作适配边界。首版验收后，再评估模块、接口和界面名称的迁移。 [写作 Harness 设计](writing-harness-design.md) · [既有迭代记录](writing-harness-iterations.md)
+通用运行时由 suiyi-harness 提供，Agent 模块负责创作流程、用户授权和存储。 [写作 Harness 设计](writing-harness-design.md) · [既有迭代记录](writing-harness-iterations.md)
 
 ## 内核与业务的边界
 
@@ -18,7 +18,7 @@
 
 ## 当前对话与创作流程
 
-`DefaultAgentChatService` 校验会话并保存消息。[写作工作区](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/runtime/WritingWorkspace.java) 将状态、读稿能力和业务工具注册到 suiyi-harness。每轮只向模型提供当前可见的工具。普通回答结束本轮，追问和待审批操作可通过 `Decision.Ask` 等待作者。模型发出结构化 `tool_call` 时，Harness 检查授权并派发工具，`ToolExecutor` 绑定服务端读取的对象、版本和参数，返回 `tool_approval`。工作台沿用现有结构化回复协议。 [聊天入口](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/chat/DefaultAgentChatService.java) · [接入与验证](suiyi-harness.md)
+`ChatConversation` 校验会话，`ChatTranscript` 保存消息。[写作工作区](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/harness/WritingWorkspace.java) 将状态、读稿能力和业务工具注册到 suiyi-harness。每轮只向模型提供当前可见的工具。普通回答结束本轮，追问和待审批操作可通过 `Decision.Ask` 等待作者。模型发出结构化 `tool_call` 时，Harness 检查授权并派发工具，`ToolExecutor` 绑定服务端读取的对象、版本和参数，返回 `tool_approval`。工作台沿用现有结构化回复协议。 [聊天入口](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/api/ChatDelivery.java) · [接入与验证](suiyi-harness.md)
 
 工作台在输入框上方内联展示 `ToolApprovalPanel`。客户端通过 `GET /api/agent/tools/available` 检查当前审批，并通过 `POST /api/agent/tools/decision` 提交同一会话与 `approvalId` 的决定。Redis 审批记录有效期为 30 分钟。审批绑定当前作者和会话，执行前重新校验资源状态与基准版本。普通工具使用原子状态转换取得执行权，并在记录有效期内复用已完成结果。 工具动作返回后，回执成功写入才向调用方返回完成结果。回执写入失败或审批已过期时，返回「回执暂未确认」。已保存的回执可重放。仍在执行态时，只有支持恢复的工具能通过原审批核对或续做。审批过期后不能再次执行。成功执行后，客户端用 `toolResultApprovalId` 发起后续对话，服务端从已存回执重建工具结果并按系统数据记入历史。 [审批服务](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/tool/ToolApprovalService.java) · [工作台审批面板](../chat-book-ui-blog/src/views/creator/components/agent/ToolApprovalPanel.vue)
 
@@ -33,11 +33,11 @@
 - `read_writing_plan` 读取当前计划，包含版本和完整 Markdown。`save_writing_plan` 创建计划，`update_writing_plan` 以模型实际读到的版本更新完整文档。作者批准后，`PlanDocumentService` 在会话行锁内核对版本并追加文档。首稿关联后锁定计划。
 - 创建或修改计划时，MySQL 在同一事务内记录审批 ID、基准和返回的版本。审批仍在执行态时，重试同一审批会在会话行锁内先检查原回执。已提交时返回原版号，即使计划后来更新或锁定。未提交时，只有原基准仍有效且会话尚未关联稿件，才以冻结正文续做。正文相同的更新也留下该次审批的结果。升级已有数据库时，部署 Agent 前重新执行可重复运行的计划文档迁移。 [计划文档迁移](../chat-book-cloud-agent/src/main/resources/db/migrate-agent-plan-document.sql)
 - `start_article_draft` 优先冻结当前 Markdown 计划。会话尚无计划时，可用工具参数提供足以写作的 Markdown，审批记录以来源版本 `0` 标识。作者批准后，工作台用 `approvalId` 走首稿 WebSocket。生成完毕在会话行锁内校验来源计划版本，再创建和绑定稿件。工作台展示进度与结果，作者可打开编辑器。
-- 历史会话的结构化计划兼容逻辑仍供内部路径读取。当前工作台使用工具审批办理计划读取、保存与首稿。部署已有库时，按仓库说明应用 Markdown 计划与文章身份迁移。 [计划文档服务](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/notebook/PlanDocumentService.java) · [首稿服务](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/draft/DefaultFirstDraftService.java) · [Markdown 计划迁移](../chat-book-cloud-agent/src/main/resources/db/migrate-agent-plan-document.sql) · [文章身份迁移](../chat-book-cloud-article/src/main/resources/db/migrate-workspace-article-identity.sql)
+- 历史会话的结构化计划兼容逻辑仍供内部路径读取。当前工作台使用工具审批办理计划读取、保存与首稿。部署已有库时，按仓库说明应用 Markdown 计划与文章身份迁移。 [计划文档服务](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/notebook/PlanDocumentService.java) · [首稿服务](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/draft/FirstDraftService.java) · [Markdown 计划迁移](../chat-book-cloud-agent/src/main/resources/db/migrate-agent-plan-document.sql) · [文章身份迁移](../chat-book-cloud-article/src/main/resources/db/migrate-workspace-article-identity.sql)
 
 ### 编辑器、审稿与作者操作
 
-工作台工具覆盖整篇改写、精确句段替换、审稿、事实标注、定点修复、项目资料改稿和打开编辑器。精确修改绑定唯一匹配的原文和作者批准的替换文本。会话中的改稿工具经审批后可保存并采用候选，Article 负责核对基准版本。编辑器内的 AI 助手另外提供针对正文或选区的对话和候选修改，作者决定是否应用。发布工具把当前保存版本提交审核，发布与下架由 Article 按文章状态处理。删除草稿需要二次确认。 [草稿工具](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/tool/DraftTools.java) · [编辑器助手](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/editor/DefaultEditorAssistService.java)
+工作台工具覆盖整篇改写、精确句段替换、审稿、事实标注、定点修复、项目资料改稿和打开编辑器。精确修改绑定唯一匹配的原文和作者批准的替换文本。会话中的改稿工具经审批后可保存并采用候选，Article 负责核对基准版本。编辑器内的 AI 助手另外提供针对正文或选区的对话和候选修改，作者决定是否应用。发布工具把当前保存版本提交审核，发布与下架由 Article 按文章状态处理。删除草稿需要二次确认。 [草稿工具](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/tool/DraftTools.java) · [编辑器助手](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/editor/EditorAssistService.java)
 
 工作台选择归档审稿时，Article 在同一事务记录审批 ID 和实际采用的审稿归档 ID。只要同一报告仍登记在当前稿件版本上，就可用原审批恢复报告。后续归档替换报告时，旧审批无法恢复。已有数据库需在部署 Article 前重新执行审稿依据迁移，再更新 Agent。 [审稿依据迁移](../chat-book-cloud-article/src/main/resources/db/migrate-draft-review.sql)
 
@@ -65,7 +65,7 @@
 
 首稿工具结果续答先校验审批及会话，读取一次当前稿件详情。结果中的标题和版本由服务端组装，资源预检可复用同一份详情。复用校验作者、会话所绑稿件、版本号和可读状态，生命周期限于当前聊天回合。普通已完成工具从审批记录重放结果。后续提议和审批按各自边界读取稿件。
 
-流式完成事件新增 `telemetry.articleDraftDetails`，包含本轮 Article 草稿详情客户端调用的总次数、累计耗时及四个阶段。旧的 `draftReadCalls` 和 `draftReadLatencyMs` 继续表示模型按需取正文。审批执行前的稿件版本校验属于独立请求，服务日志单独记录该次调用。一次 Feign 客户端方法调用记为一次；连接层重试和其他 Article 接口的流量需要额外测量。真实模型的证据准确率、输入 token 和端到端耗时待测。 [资源判定](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/tool/WorkspaceToolActions.java) · [稿件读取回执](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/model/vo/DraftReadObservation.java)
+服务端 [ChatMetrics](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/chat/ChatMetrics.java) 在日志的 `articleDraftDetails` 中记录本轮 Article 草稿详情客户端调用总次数、累计耗时及四个阶段。流式完成事件的 `telemetry` 仅包含 `previewFallbackApplied`。审批执行前的版本校验单独记录。一次 Feign 客户端方法调用记为一次，连接层重试和其他接口的流量需要另外测量。[资源判定](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/tool/WorkspaceToolActions.java) · [稿件读取回执](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/model/vo/DraftReadObservation.java)
 
 | 阶段 | 计量范围 |
 | --- | --- |

@@ -2,11 +2,11 @@ package com.putl.agentservice.client.engine.response;
 
 import com.putl.agentservice.constants.AgentMessageTypeConstants;
 import com.putl.agentservice.model.vo.AgentAssistantMessage;
+import com.putl.agentservice.model.vo.AgentAssistantMessage.DraftToolCall;
 import com.putl.agentservice.model.vo.InteractiveFormPayload;
 import com.putl.agentservice.model.vo.InteractiveOption;
 import com.putl.agentservice.model.vo.InteractiveQuestion;
-import com.putl.agentservice.model.vo.AgentAssistantMessage.DraftToolCall;
-import com.putl.agentservice.tool.EditorTools;
+import com.putl.agentservice.workspace.WritingTool;
 import fun.amireux.chat.book.framework.common.utils.JsonUtil;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -26,7 +26,7 @@ public class ModelResponseParser {
     private static final String DEEPSEEK_TOOL_MARKER = "｜｜DSML｜｜";
     private static final Pattern DEEPSEEK_OPEN_EDITOR = Pattern.compile(
             "<" + DEEPSEEK_TOOL_MARKER + " calls>\\s*"
-                    + "<" + DEEPSEEK_TOOL_MARKER + " invoke name=\"" + EditorTools.OPEN_DRAFT_EDITOR + "\">\\s*"
+                    + "<" + DEEPSEEK_TOOL_MARKER + " invoke name=\"" + WritingTool.OPEN_DRAFT_EDITOR.id() + "\">\\s*"
                     + "</" + DEEPSEEK_TOOL_MARKER + " invoke>\\s*"
                     + "</" + DEEPSEEK_TOOL_MARKER + " calls>");
 
@@ -102,7 +102,7 @@ public class ModelResponseParser {
         if (allowConversationActions && DEEPSEEK_OPEN_EDITOR.matcher(text).matches()) {
             return AgentAssistantMessage.builder().messageType(AgentMessageTypeConstants.TOOL_CALL)
                     .content("在编辑器中打开当前草稿")
-                    .toolCall(new DraftToolCall(EditorTools.OPEN_DRAFT_EDITOR, null))
+                    .toolCall(new DraftToolCall(WritingTool.OPEN_DRAFT_EDITOR.id(), null))
                     .build();
         }
         return AgentAssistantMessage.builder().messageType(AgentMessageTypeConstants.TEXT)

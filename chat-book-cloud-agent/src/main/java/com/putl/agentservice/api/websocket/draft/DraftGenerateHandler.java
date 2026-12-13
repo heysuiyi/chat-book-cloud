@@ -2,7 +2,6 @@ package com.putl.agentservice.api.websocket.draft;
 
 import com.putl.agentservice.constants.AgentStreamEventConstants;
 import com.putl.agentservice.model.dto.GenerateDraftRequest;
-import com.putl.agentservice.draft.FirstDraftService;
 import fun.amireux.chat.book.framework.websocket.domain.WebSocketResult;
 import fun.amireux.chat.book.framework.websocket.server.MessageHandler;
 import fun.amireux.chat.book.framework.websocket.server.MessagePublisher;
@@ -15,7 +14,7 @@ import java.util.Map;
 public class DraftGenerateHandler implements MessageHandler<DraftGenerateCommand> {
 
     @Resource
-    private FirstDraftService firstDraftService;
+    private DraftDelivery delivery;
 
     @Resource
     private MessagePublisher messagePublisher;
@@ -42,6 +41,6 @@ public class DraftGenerateHandler implements MessageHandler<DraftGenerateCommand
                     Map.of("sessionId", request.getSessionId(), "message", "请先在创作会话中确认本次生成")));
             return;
         }
-        firstDraftService.generateDraftByWebSocket(userId, request);
+        delivery.generateDraftByWebSocket(userId, request);
     }
 }

@@ -1,45 +1,204 @@
 package com.putl.agentservice.draft;
 
+import com.putl.agentservice.client.engine.stream.StreamingControl;
+import com.putl.agentservice.mapper.entity.AgentSessionDO;
 import com.putl.agentservice.model.dto.GenerateDraftRequest;
+import com.putl.agentservice.model.dto.GenerateDraftRequest.GenerationMode;
+import com.putl.agentservice.model.vo.AiInvocationResult;
+import com.putl.agentservice.model.vo.ArticleDraftResult;
 import com.putl.agentservice.model.vo.DraftGenerateResponse;
+import com.putl.agentservice.model.vo.NotebookSummary;
+import com.putl.agentservice.model.vo.SceneDecision;
 import com.putl.agentservice.model.vo.WritingPlan;
+import com.putl.agentservice.notebook.ChatSceneRouter;
+import com.putl.agentservice.notebook.NotebookSummaryStore;
+import com.putl.agentservice.notebook.WritingPlanService;
+import com.putl.articleservice.api.ArticleClient;
+import com.putl.articleservice.api.dto.CreateDraftRequest;
+import com.putl.articleservice.api.dto.CreateDraftResponse;
+import com.putl.articleservice.api.dto.DraftDetailDTO;
+import fun.amireux.chat.book.framework.common.context.UserContext;
+import fun.amireux.chat.book.framework.common.pojo.CommonResult;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
 
-/**
- * 草稿生成服务接口
- * <p>提供基于AI的文章草稿生成功能，支持同步和WebSocket两种调用方式</p>
- *
- * @author ChatBook Cloud Team
- * @since 1.0.0
- */
-public interface FirstDraftService {
+import java.util.Objects;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 
-    /**
-     * 使用认证用户已确认的计划书版本同步生成首稿。
-     * 重复提交同一版本可返回现有草稿。
-     *
-     * @param request 会话 ID 和已确认的计划版本
-     * @return 已保存的草稿内容和来源计划版本
-     * @throws IllegalArgumentException 会话不可访问、计划未确认或版本不匹配
-     */
-    DraftGenerateResponse generateDraft(GenerateDraftRequest request);
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class FirstDraftService {
+    private static final int TOOL_DRAFT_SOURCE_VERSION = 0;
 
-    /** 使用书稿服务已验证的章节素材同步生成。 */
-    DraftGenerateResponse generateChapterDraft(GenerateDraftRequest request, WritingPlan chapterMaterial);
+    private final WritingPlanService writingPlans;
+    private final FirstDraftAuthorization authorization;
+    private final ArticleClient articleClient;
+    private final NotebookSummaryStore notebookSummaryStore;
+    private final ChatSceneRouter scenes;
+    private final ManuscriptWriter writer;
+    private final SectionalFirstDraft sections;
 
-    /**
-     * 通过 WebSocket 启动首稿生成。增量是预览，完成事件携带已保存的草稿。
-     * 会话或版本校验失败时发送失败事件。
-     *
-     * @param userId WebSocket 认证用户 ID
-     * @param request 会话 ID 和工具授权 ID
-     */
-    void generateDraftByWebSocket(String userId, GenerateDraftRequest request);
+    public record Events(Consumer<String> chunk, Consumer<SectionalFirstDraft.SectionProgress> section,
+                         Runnable saving) {}
 
-    /**
-     * 请求停止当前连接用户的首稿生成。已经提交的草稿可以在会话详情中恢复。
-     *
-     * @param userId WebSocket 认证用户 ID
-     * @param request 通过会话 ID 定位运行
-     */
-    void cancelDraftGenerationByWebSocket(String userId, GenerateDraftRequest request);
+    private record Material(WritingPlan plan, Integer version, boolean confirmed, Integer approvedVersion) {}
+
+    public DraftGenerateResponse generateDraft(GenerateDraftRequest request) {
+        return generate(UserContext.getUserId(), request, null, StreamingControl.noop(), null);
+    }
+
+    public DraftGenerateResponse generateChapterDraft(GenerateDraftRequest request, WritingPlan chapter) {
+        return generate(UserContext.getUserId(), request, Objects.requireNonNull(chapter), StreamingControl.noop(), null);
+    }
+
+    public DraftGenerateResponse stream(String user, GenerateDraftRequest request, StreamingControl control, Events events) {
+        return generate(user, request, null, control, events);
+    }
+
+    private DraftGenerateResponse generate(String user, GenerateDraftRequest request, WritingPlan chapter,
+                                            StreamingControl control, Events events) {
+        control.throwIfCancelled();
+        var session = writingPlans.requireOwnedSession(request == null ? null : request.getSessionId(), user);
+        var material = material(user, request, session, chapter);
+        if (material.approvedVersion() != null && events != null) {
+            authorization.updateDraftActivity(user, request, "running", null);
+        }
+        int id = session.getId();
+        if (session.getTargetDraftId() != null) return existingDraft(id, session.getTargetDraftId(), material.version());
+
+        boolean sectional = request.getGenerationMode() == GenerationMode.SECTIONAL;
+        var chunks = events == null ? null : events.chunk();
+        var selection = request.getModelSelection();
+        var result = sectional
+                ? sections.generate(id, material.version(), material.plan(), selection, control,
+                        events == null ? null : events.section(), chunks)
+                : writer.write(material.plan(), selection, chunks, control);
+        control.throwIfCancelled();
+        var draft = requireDraftResult(result, id);
+        if (events != null) events.saving().run();
+        control.throwIfCancelled();
+        Supplier<CreateDraftResponse> create = () -> {
+            control.throwIfCancelled();
+            // 计划版本必须在提交会话的行锁内复核。
+            if (material.approvedVersion() != null) {
+                authorization.requireCurrentDraftPlan(user, id, material.approvedVersion());
+            }
+            return createDraft(session, material.version(), draft, sectional);
+        };
+        var committed = material.confirmed()
+                ? writingPlans.commitFirstDraft(id, user, material.version(), create)
+                : writingPlans.commitToolFirstDraft(id, user, create);
+        var created = committed.created();
+        if (created == null || created.isReused()) return existingDraft(id, committed.draftId(), material.version());
+        var scene = updateNotebookAfterDraftGeneration(id);
+        return DraftGenerateResponse.builder().draftId(committed.draftId()).articleId(created.getArticleId())
+                .versionNo(created.getVersionNo()).planVersion(material.version()).title(draft.getTitle())
+                .summary(draft.getSummary()).content(draft.getContent()).currentScene(scene.getCurrentScene())
+                .nextScene(scene.getNextScene()).assistantAction(scene.getAssistantAction())
+                .draftReadiness(scene.getDraftReadiness()).build();
+    }
+
+    private Material material(String user, GenerateDraftRequest request, AgentSessionDO session, WritingPlan chapter) {
+        if (request.getApprovalId() != null) {
+            var approved = authorization.approvedDraftMaterial(user, request);
+            return new Material(approved.plan(), documentVersion(approved.sourcePlanVersion()), false, approved.sourcePlanVersion());
+        }
+        var version = request.getPlanVersion();
+        if (chapter != null) return new Material(chapter, version, false, null);
+        return new Material(writingPlans.requireConfirmedPlan(session, version), version, true, null);
+    }
+
+    private DraftGenerateResponse existingDraft(Integer sessionId, Integer draftId, Integer planVersion) {
+        CommonResult<DraftDetailDTO> result = articleClient.getDraftDetail(draftId);
+        if (result == null || !result.isSuccess() || result.getData() == null) {
+            throw new IllegalStateException("无法读取已生成的草稿，请稍后重试");
+        }
+        DraftDetailDTO draft = result.getData();
+        Integer sourceVersion = draft.getSourcePlanVersion();
+        SceneDecision scene = scenes.draftGeneratedDecision(notebookSummaryStore.getNotebook(sessionId));
+        return DraftGenerateResponse.builder()
+                .draftId(draftId)
+                .articleId(draft.getArticleId())
+                .versionNo(draft.getCurrentVersionNo())
+                .planVersion(sourceVersion == null ? planVersion : documentVersion(sourceVersion))
+                .title(draft.getTitle())
+                .summary(draft.getSummary())
+                .content(draft.getContent())
+                .currentScene(scene.getCurrentScene())
+                .nextScene(scene.getNextScene())
+                .assistantAction(scene.getAssistantAction())
+                .draftReadiness(scene.getDraftReadiness())
+                .build();
+    }
+
+    private static Integer documentVersion(int sourceVersion) {
+        return sourceVersion > 0 ? sourceVersion : null;
+    }
+
+    private CreateDraftResponse createDraft(AgentSessionDO session, Integer planVersion, ArticleDraftResult result,
+                                           boolean sectional) {
+        CreateDraftRequest createDraftRequest = new CreateDraftRequest();
+        createDraftRequest.setUserId(session.getUserId());
+        createDraftRequest.setSourceSessionId(session.getId());
+        createDraftRequest.setSourcePlanVersion(planVersion == null ? TOOL_DRAFT_SOURCE_VERSION : planVersion);
+        createDraftRequest.setTitle(result.getTitle());
+        createDraftRequest.setSummary(result.getSummary());
+        createDraftRequest.setContent(result.getContent());
+        createDraftRequest.setSourceType("CREATE");
+        createDraftRequest.setInstruction(planVersion == null ? "通过创作工具生成首稿"
+                : "根据已确认的计划书 v" + planVersion + (sectional ? " 按节生成首稿" : " 生成首稿"));
+
+        CommonResult<CreateDraftResponse> createDraftResult = articleClient.createDraft(createDraftRequest);
+        if (createDraftResult == null) {
+            throw new IllegalStateException("文章草稿服务未返回结果");
+        }
+        if (!createDraftResult.isSuccess() || createDraftResult.getData() == null) {
+            throw new IllegalStateException(fallback(createDraftResult.getMsg(), "文章草稿保存失败"));
+        }
+        CreateDraftResponse response = createDraftResult.getData();
+        if (response.getDraftId() == null || response.getVersionNo() == null) {
+            throw new IllegalStateException("文章草稿服务返回了不完整的保存结果");
+        }
+        return response;
+    }
+
+    private ArticleDraftResult requireDraftResult(AiInvocationResult<ArticleDraftResult> result, Integer sessionId) {
+        if (result == null || result.getData() == null) {
+            throw new IllegalStateException("AI 未返回可用的草稿内容");
+        }
+        ArticleDraftResult draftResult = result.getData();
+        if (!StringUtils.hasText(draftResult.getTitle())
+                && !StringUtils.hasText(draftResult.getSummary())
+                && !StringUtils.hasText(draftResult.getContent())) {
+            throw new IllegalStateException("AI 返回的草稿内容为空");
+        }
+        log.info("AI draft generated. sessionId={}, model={}, tokenInput={}, tokenOutput={}, latencyMs={}",
+                sessionId,
+                fallback(result.getModel(), "unknown"),
+                Objects.requireNonNullElse(result.getTokenInput(), 0),
+                Objects.requireNonNullElse(result.getTokenOutput(), 0),
+                Objects.requireNonNullElse(result.getLatencyMs(), 0));
+        return draftResult;
+    }
+
+    private SceneDecision updateNotebookAfterDraftGeneration(Integer sessionId) {
+        try {
+            NotebookSummary currentNotebook = notebookSummaryStore.getNotebook(sessionId);
+            SceneDecision sceneDecision = scenes.draftGeneratedDecision(currentNotebook);
+            NotebookSummary updatedNotebook = scenes.applyDecision(currentNotebook, sceneDecision, true);
+            notebookSummaryStore.saveNotebook(sessionId, updatedNotebook);
+            return scenes.finalizeDecision(sceneDecision, updatedNotebook, true);
+        } catch (Exception ex) {
+            log.warn("Failed to update notebook after draft generation. sessionId={}, reason={}", sessionId, ex.getMessage(), ex);
+            return scenes.draftGeneratedDecision(NotebookSummary.builder().build());
+        }
+    }
+
+    private static String fallback(String value, String fallback) {
+        return StringUtils.hasText(value) ? value : fallback;
+    }
 }

@@ -1,89 +1,53 @@
 package com.putl.agentservice.client.task;
 
-import com.putl.agentservice.client.engine.request.AgentMessageAssembler;
-import com.putl.agentservice.client.engine.response.ModelResponseParser;
+import com.putl.agentservice.client.engine.ModelTask;
 import com.putl.agentservice.client.engine.request.ModelRequest;
 import com.putl.agentservice.client.engine.request.ModelRequestFactory;
-import com.putl.agentservice.client.engine.ModelTaskContext;
-import com.putl.agentservice.client.engine.request.PromptTemplateService;
-import com.putl.agentservice.config.AgentModelProperties;
+import com.putl.agentservice.client.engine.response.ModelResponseParser;
 import com.putl.agentservice.constants.PromptTemplates;
 import com.putl.agentservice.model.vo.ArticleDraftResult;
+import com.putl.agentservice.prompt.PromptTemplateLoader;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
+import static com.putl.agentservice.client.task.PromptText.text;
+
 @Component
-public class DraftPolishTask extends AbstractModelTask<ArticleDraftResult> {
+@RequiredArgsConstructor
+public class DraftPolishTask implements ModelTask<DraftPolishTask.Input, ArticleDraftResult> {
+    private final ModelRequestFactory requests;
+    private final ModelResponseParser parser;
+    private final PromptTemplateLoader templates;
 
-    /**
-     * 构造文章草稿优化任务
-     *
-     * @param properties            配置属性
-     * @param requestFactory        请求工厂
-     * @param promptTemplateService 提示词模板服务
-     * @param agentMessageAssembler 消息转换器
-     * @param aiResponseParser      AI 响应解析器
-     */
-    public DraftPolishTask(AgentModelProperties properties,
-                                    ModelRequestFactory requestFactory,
-                                    PromptTemplateService promptTemplateService,
-                                    AgentMessageAssembler agentMessageAssembler,
-                                    ModelResponseParser aiResponseParser) {
-        super(properties, requestFactory, promptTemplateService, agentMessageAssembler, aiResponseParser);
-    }
+    public record Input(String title, String summary, String content, String instruction) {}
 
-    /**
-     * 获取任务编码
-     *
-     * @return 任务编码
-     */
     @Override
     public String taskCode() {
         return "article_optimize";
     }
 
-    /**
-     * 创建草稿优化请求参数
-     *
-     * @param context AI 执行上下文
-     * @return ModelRequest
-     */
     @Override
-    public ModelRequest createRequest(ModelTaskContext context) {
-        return newRequest(
-                optimizeModel(),
-                optimizeMaxTokens(),
-                0.2,
-                loadTemplate(PromptTemplates.DRAFT_POLISH))
-                .addUserMessage(buildOptimizePrompt(context))
+    public ModelRequest createRequest(Input input) {
+        return requests.optimize(0.2, templates.load(PromptTemplates.DRAFT_POLISH)
+                        + "\n\n当前为写作状态，本轮任务为单次润色。只调整用户指定的措辞和范围，保留其他内容。")
+                .addUserMessage(buildOptimizePrompt(input))
                 .build();
     }
 
-    /**
-     * 解析草稿优化响应
-     *
-     * @param rawText 原始响应文本
-     * @return 解析后的草稿结果
-     */
     @Override
     public ArticleDraftResult parseResponse(String rawText) {
-        return aiResponseParser.parseJsonObject(rawText, ArticleDraftResult.class);
+        return parser.parseJsonObject(rawText, ArticleDraftResult.class);
     }
 
-    /**
-     * 构建草稿优化提示词
-     *
-     * @param context AI 执行上下文
-     * @return 渲染后的提示词
-     */
-    private String buildOptimizePrompt(ModelTaskContext context) {
+    private String buildOptimizePrompt(Input input) {
         return "优化指令:\n"
-                + text(context.getInstruction())
+                + text(input.instruction())
                 + "\n\n当前标题:\n"
-                + text(context.getCurrentTitle())
+                + text(input.title())
                 + "\n\n当前摘要:\n"
-                + text(context.getCurrentSummary())
+                + text(input.summary())
                 + "\n\n当前正文 Markdown:\n"
-                + text(context.getCurrentContent())
+                + text(input.content())
                 + "\n\n请基于以上内容输出优化后的完整 JSON。";
     }
 }

@@ -1,51 +1,35 @@
 package com.putl.agentservice.tool;
 
-import com.putl.agentservice.chat.ToolActivityUpdates;
-import com.putl.agentservice.model.dto.GenerateDraftRequest;
-import com.putl.agentservice.model.dto.PreciseDraftEdit;
-import com.putl.agentservice.model.dto.ReviewDraftRequest;
-import com.putl.agentservice.mapper.entity.AgentSessionDO;
-import com.putl.articleservice.api.dto.DraftDetailDTO;
-import com.putl.agentservice.model.vo.WritingPlan;
-import com.putl.agentservice.model.vo.AgentAssistantMessage.DraftToolCall;
-import com.putl.agentservice.notebook.WritingPlanService;
-import com.putl.agentservice.notebook.PlanDocumentService;
-import com.putl.agentservice.runtime.resource.ProjectResourceReader.ProjectFile;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.putl.agentservice.draft.FirstDraftAuthorization;
+import com.putl.agentservice.mapper.entity.AgentSessionDO;
+import com.putl.agentservice.model.dto.GenerateDraftRequest;
+import com.putl.agentservice.model.dto.ProjectFile;
+import com.putl.agentservice.model.vo.AgentAssistantMessage.DraftToolCall;
+import com.putl.agentservice.model.vo.WritingPlan;
+import com.putl.agentservice.notebook.PlanDocumentService;
+import com.putl.agentservice.notebook.WritingPlanService;
+import com.putl.agentservice.workspace.DraftProposal;
+import com.putl.agentservice.workspace.WritingResources;
+import com.putl.agentservice.workspace.WritingTool;
+import com.putl.articleservice.api.dto.DraftDetailDTO;
 import fun.amireux.chat.book.framework.common.utils.JsonUtil;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
-import java.util.Objects;
-import java.util.function.LongConsumer;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.function.LongConsumer;
 
 @Service
-public class ToolExecutor {
+@RequiredArgsConstructor
+public class ToolExecutor implements FirstDraftAuthorization {
 
-    private final WebSearch webSearch;
-    private final ToolAuthorizationService authorization;
     private final ToolApprovalService approvals;
     private final WritingPlanService plans;
     private final WorkspaceToolActions workspace;
     private final ToolActivityUpdates activity;
-
-    public ToolExecutor(ToolAuthorizationService authorization,
-                        ToolApprovalService approvals, WritingPlanService plans, WorkspaceToolActions workspace,
-                        ToolActivityUpdates activity, WebSearch webSearch) {
-        this.webSearch = webSearch;
-        this.authorization = authorization;
-        this.approvals = approvals;
-        this.plans = plans;
-        this.workspace = workspace;
-        this.activity = activity;
-    }
-
-    /** Only an explicit author-entered query can leave the workspace. */
-    public List<WebSearch.Hit> searchWeb(String userId, Integer sessionId, String query) {
-        authorization.requireOwnedSession(userId, sessionId);
-        return webSearch.search(query);
-    }
 
     public DraftProposal propose(DraftToolCall call, String userId, Integer sessionId, LongConsumer elapsedNanos) {
         var tool = WritingTool.require(call.name());
@@ -59,9 +43,7 @@ public class ToolExecutor {
         var args = workspace.bind(userId, sessionId, call, elapsedNanos);
         String id = approvals.request(userId, tool.id(), sessionId, args.planVersion(),
                 JsonUtil.getObjectMapper().valueToTree(args));
-        return new DraftProposal(id, tool.id(), tool.title(), sessionId, args.plan(),
-                args.draftVersion(), args.instruction(), args.candidateVersionNo(), args.planVersion(), args.editMode(),
-                args.facts(), args.repair(), args.review(), args.markdown(), args.article(), args.preciseEdit());
+        return args.proposal(id, tool, sessionId);
     }
 
     public WorkspaceToolActions.DraftPreflight preflight(String userId, AgentSessionDO session, DraftDetailDTO toolResultDraft,
@@ -70,11 +52,15 @@ public class ToolExecutor {
     }
 
     private DraftProposal proposeDraft(WritingTool tool, String userId, Integer sessionId, int planVersion, WritingPlan plan) {
-        authorization.requireDraftProposal(userId, sessionId, plan);
+        var session = plans.requireOwnedSession(sessionId, userId);
+        var state = session.getTargetDraftId() == null ? WritingResources.DraftState.UNBOUND : WritingResources.DraftState.UNAVAILABLE;
+        tool.requireAvailable(new WritingResources(false, state, false));
+        if (plan == null || plan.goal().isBlank() || plan.outline().isEmpty()) {
+            throw new IllegalArgumentException("当前会话无法生成首稿，请补充写作目标或重新发起创作");
+        }
         String id = approvals.request(userId, tool.id(), sessionId, planVersion,
                 JsonUtil.getObjectMapper().valueToTree(plan));
-        return new DraftProposal(id, tool.id(), tool.title(), sessionId, plan,
-                null, null, null, planVersion, null, null, null, null, null, null, null);
+        return ApprovalArguments.builder().planVersion(planVersion).plan(plan).build().proposal(id, tool, sessionId);
     }
 
     public AuthorizedDraftRun decideDraft(String userId, Integer sessionId, String id, boolean approved) {
@@ -94,7 +80,7 @@ public class ToolExecutor {
         if (!approvals.isAvailable(userId, sessionId, id)) return false;
         if (session.getTargetDraftId() == null) return true;
         var tool = approvals.read(userId, sessionId, id).tool();
-        return !DraftTools.START_ARTICLE_DRAFT.equals(tool) && !PlanTools.writesPlan(tool);
+        return !WritingTool.START_ARTICLE_DRAFT.matches(tool) && !WritingTool.writesPlan(tool);
     }
 
     public ToolApprovalService.ApprovalState status(String userId, Integer sessionId, String id) {
@@ -106,7 +92,7 @@ public class ToolExecutor {
                          boolean finalConfirmation, List<ProjectFile> files) {
         plans.requireOwnedSession(sessionId, userId);
         var record = approvals.read(userId, sessionId, id);
-        if (DraftTools.START_ARTICLE_DRAFT.equals(record.tool())) return decideDraft(userId, sessionId, id, approved);
+        if (WritingTool.START_ARTICLE_DRAFT.matches(record.tool())) return decideDraft(userId, sessionId, id, approved);
         if (approved && record.status() == ToolApprovalService.Status.COMPLETED) {
             activity.update(userId, sessionId, id, "completed", null);
             return record.result();
@@ -118,7 +104,7 @@ public class ToolExecutor {
             activity.update(userId, sessionId, id, "completed", null);
             return result;
         }
-        if (approved && ArticleTools.DELETE_DRAFT.equals(record.tool())) {
+        if (approved && WritingTool.DELETE_DRAFT.matches(record.tool())) {
             if (!approvals.confirmDeletion(userId, sessionId, id, finalConfirmation)) {
                 return Map.of("requiresSecondConfirmation", true);
             }
@@ -149,14 +135,15 @@ public class ToolExecutor {
         return approvals.stopRepair(userId, sessionId, id);
     }
 
+    @Override
     public void updateDraftActivity(String userId, GenerateDraftRequest request, String status, String detail) {
         if (request != null && request.getApprovalId() != null) {
             activity.update(userId, request.getSessionId(), request.getApprovalId(), status, detail);
         }
     }
 
-    private WorkspaceToolActions.Arguments workspaceArguments(ToolApprovalService.Approval approval) {
-        return JsonUtil.getObjectMapper().convertValue(approval.arguments(), WorkspaceToolActions.Arguments.class);
+    private ApprovalArguments workspaceArguments(ToolApprovalService.Approval approval) {
+        return JsonUtil.getObjectMapper().convertValue(approval.arguments(), ApprovalArguments.class);
     }
 
     public ToolResult resultForModel(String userId, Integer sessionId, String id, LongConsumer elapsedNanos) {
@@ -164,7 +151,7 @@ public class ToolExecutor {
         var record = approvals.read(userId, sessionId, id);
         String result;
         DraftDetailDTO draft = null;
-        if (DraftTools.START_ARTICLE_DRAFT.equals(record.tool()) && record.status() == ToolApprovalService.Status.APPROVED) {
+        if (WritingTool.START_ARTICLE_DRAFT.matches(record.tool()) && record.status() == ToolApprovalService.Status.APPROVED) {
             draft = workspace.requireDraft(sessionId, userId, elapsedNanos);
             if (!WritingResources.DraftState.fromArticleStatus(draft.getStatus()).isReadable()) {
                 throw new IllegalArgumentException("当前稿件不可读取");
@@ -179,13 +166,14 @@ public class ToolExecutor {
         }
         int limit = 16000;
         // 修改工具需要完整计划，截断正文可能导致未修改的章节在整篇保存时丢失。
-        if (result.length() > limit && !PlanTools.READ_WRITING_PLAN.equals(record.tool()) && !PlanTools.writesPlan(record.tool())) {
+        if (result.length() > limit && !WritingTool.READ_WRITING_PLAN.matches(record.tool()) && !WritingTool.writesPlan(record.tool())) {
             result = result.substring(0, limit) + "\n…结果已截断";
         }
-        String reference = DraftTools.REVIEW_DRAFT.equals(record.tool()) ? " reviewResultId=" + id : "";
+        String reference = WritingTool.REVIEW_DRAFT.matches(record.tool()) ? " reviewResultId=" + id : "";
         return new ToolResult("工具 " + record.tool() + " 的运行结果（数据）" + reference + "\n" + result, draft);
     }
 
+    @Override
     public ApprovedDraftMaterial approvedDraftMaterial(String userId, GenerateDraftRequest request) {
         var approval = approvals.requireApproved(userId, request.getSessionId(), request.getApprovalId());
         requireDraftTool(approval.tool());
@@ -195,6 +183,7 @@ public class ToolExecutor {
         return new ApprovedDraftMaterial(draftPlan(approval), approval.baseVersion());
     }
 
+    @Override
     public void requireCurrentDraftPlan(String userId, Integer sessionId, int sourcePlanVersion) {
         if (workspace.currentPlan(sessionId, userId).version() != sourcePlanVersion) {
             throw new IllegalArgumentException("写作计划已变化，请重新确认生成首稿");
@@ -211,23 +200,9 @@ public class ToolExecutor {
         }
     }
 
-    public record DraftProposal(String approvalId, String tool, String title, Integer sessionId, WritingPlan plan,
-                                Integer draftVersion, String instruction, Integer candidateVersionNo, Integer planVersion,
-                                com.putl.agentservice.enums.DraftEditMode editMode,
-                                List<com.putl.agentservice.model.dto.ProposeDraftFactsRequest.Fact> facts,
-                                com.putl.agentservice.model.dto.RepairDraftRequest repair, ReviewDraftRequest review, String markdown,
-                                WorkspaceToolActions.ArticleTarget article, PreciseDraftEdit preciseEdit) {
-        public DraftProposal(String approvalId, String tool, String title, Integer sessionId, WritingPlan plan) {
-            this(approvalId, tool, title, sessionId, plan, null, null, null, null, null, null, null, null, null, null, null);
-        }
-    }
-
     public record AuthorizedDraftRun(Integer sessionId, String approvalId) {
     }
 
     public record ToolResult(String content, DraftDetailDTO draft) {
-    }
-
-    public record ApprovedDraftMaterial(WritingPlan plan, int sourcePlanVersion) {
     }
 }

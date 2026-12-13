@@ -1,12 +1,8 @@
 package com.putl.agentservice.draft;
 
 import com.putl.agentservice.api.http.ProjectArticleCandidateController;
-import com.putl.agentservice.client.ModelTaskGateway;
-import com.putl.agentservice.client.engine.ModelTaskContext;
 import com.putl.agentservice.client.engine.ModelTaskExecutor;
-import com.putl.agentservice.client.engine.request.AgentMessageAssembler;
 import com.putl.agentservice.client.engine.request.ModelRequestFactory;
-import com.putl.agentservice.client.engine.request.PromptTemplateService;
 import com.putl.agentservice.client.engine.response.ModelResponseParser;
 import com.putl.agentservice.client.task.DraftEvidenceReviewTask;
 import com.putl.agentservice.client.task.DraftEvidenceReviewTask.Assessment;
@@ -15,6 +11,9 @@ import com.putl.agentservice.client.task.DraftEvidenceReviewTask.Quote;
 import com.putl.agentservice.client.task.FirstDraftTask;
 import com.putl.agentservice.client.task.ProjectReadDecisionTask;
 import com.putl.agentservice.config.AgentModelProperties;
+import com.putl.agentservice.harness.ProjectReadLoop;
+import com.putl.agentservice.harness.ProjectResourceReader;
+import com.putl.agentservice.model.dto.ProjectFile;
 import com.putl.agentservice.model.dto.ReviewDraftRequest.Evidence;
 import com.putl.agentservice.model.vo.AiInvocationResult;
 import com.putl.agentservice.model.vo.DraftReviewReport.SupportStatus;
@@ -23,10 +22,6 @@ import com.putl.agentservice.model.vo.ProjectReadTurn.Decision;
 import com.putl.agentservice.model.vo.ProjectReadTurn.Selection;
 import com.putl.agentservice.model.vo.WritingPlan;
 import com.putl.agentservice.prompt.PromptTemplateLoader;
-import com.putl.agentservice.runtime.WritingAgentRuntime;
-import com.putl.agentservice.runtime.resource.ProjectReadLoop;
-import com.putl.agentservice.runtime.resource.ProjectResourceReader;
-import com.putl.agentservice.runtime.resource.ProjectResourceReader.ProjectFile;
 import fun.amireux.chat.book.framework.common.utils.JsonUtil;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
@@ -50,12 +45,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class ProjectArticleCandidateTest {
 
     private final ModelTaskExecutor engine = mock(ModelTaskExecutor.class);
-    private final ModelTaskGateway gateway = mock(ModelTaskGateway.class);
+    private final FirstDraftTask generate = mock(FirstDraftTask.class);
     private final ProjectReadDecisionTask decision = mock(ProjectReadDecisionTask.class);
     private final DraftEvidenceReviewTask evidenceReview = mock(DraftEvidenceReviewTask.class);
     private final ProjectArticleCandidate service = new ProjectArticleCandidate(
             new ProjectReadLoop(new ProjectResourceReader(), engine, decision),
-            new WritingAgentRuntime(null, gateway, null), new DraftEvidenceReview(engine, evidenceReview));
+            engine, generate, new DraftEvidenceReview(engine, evidenceReview));
 
     @Test
     void generatesAndIndependentlyReviewsWithTheSameRfcExcerpt() throws Exception {
@@ -70,15 +65,15 @@ class ProjectArticleCandidateTest {
             int end = offset + quote.length();
             var files = List.of(new ProjectFile(path, "Proxy: " + quote + "\n"));
             var request = new ProjectArticleCandidate.Request("rfc9110", files, plan);
-            when(engine.execute(eq(decision), any(ModelTaskContext.class)))
+            when(engine.execute(eq(decision), any()))
                     .thenReturn(result(new Decision(Action.READ, new Selection(path, null, offset, end))),
                             result(new Decision(Action.FINISH, null)));
             List<Evidence> generationEvidence = new ArrayList<>();
-            var firstDraft = new FirstDraftTask(new AgentModelProperties(), new ModelRequestFactory(),
-                    new PromptTemplateService(new PromptTemplateLoader()), new AgentMessageAssembler(), new ModelResponseParser());
-            when(gateway.generateDraft(any(ModelTaskContext.class), isNull(), any())).thenAnswer(call -> {
-                ModelTaskContext context = call.getArgument(0);
-                generationEvidence.addAll(context.getReviewEvidence());
+            var firstDraft = new FirstDraftTask(new ModelRequestFactory(new AgentModelProperties()),
+                new ModelResponseParser(), new PromptTemplateLoader());
+            when(engine.execute(eq(generate), any(FirstDraftTask.FromEvidence.class))).thenAnswer(call -> {
+                FirstDraftTask.FromEvidence context = call.getArgument(1);
+                generationEvidence.addAll(context.evidence());
                 assertEquals(1, generationEvidence.size());
                 assertEquals(quote, generationEvidence.get(0).excerpt());
                 var modelRequest = firstDraft.createRequest(context);
@@ -89,11 +84,11 @@ class ProjectArticleCandidateTest {
                 return result(firstDraft.parseResponse(mapper.createObjectNode().put("title", "HTTP 重试")
                         .put("summary", "自动重试条件").put("content", claim).toString()));
             });
-            when(engine.execute(eq(evidenceReview), any(ModelTaskContext.class), isNull(), any())).thenAnswer(call -> {
-                ModelTaskContext context = call.getArgument(1);
-                assertEquals(claim, context.getCurrentContent());
-                assertEquals(generationEvidence, context.getReviewEvidence());
-                var source = context.getReviewEvidence().get(0);
+            when(engine.execute(eq(evidenceReview), any(), isNull(), any())).thenAnswer(call -> {
+                DraftEvidenceReviewTask.Input context = call.getArgument(1);
+                assertEquals(claim, context.content());
+                assertEquals(generationEvidence, context.evidence());
+                var source = context.evidence().get(0);
                 return result(new Assessment(List.of(new ClaimAssessment(claim, SupportStatus.INSUFFICIENT,
                         "来源约束代理，不能推广到所有客户端。", List.of(new Quote(source.sourceId(), quote))))));
             });
@@ -116,7 +111,7 @@ class ProjectArticleCandidateTest {
 
     @Test
     void incompleteCollectionReturnsItsStatusWithoutGeneratingOrReviewing() throws Exception {
-        when(engine.execute(eq(decision), any(ModelTaskContext.class)))
+        when(engine.execute(eq(decision), any()))
                 .thenReturn(result(new Decision(Action.INSUFFICIENT, null)));
         var request = new ProjectArticleCandidate.Request("demo", List.of(),
                 new WritingPlan("写一篇说明", null, null, null, null, null));
@@ -129,7 +124,8 @@ class ProjectArticleCandidateTest {
                 .andExpect(jsonPath("$.data.evidence").isEmpty())
                 .andExpect(jsonPath("$.data.candidate").doesNotExist())
                 .andExpect(jsonPath("$.data.review").doesNotExist());
-        verifyNoInteractions(gateway, evidenceReview);
+        verifyNoInteractions(generate, evidenceReview);
+        org.mockito.Mockito.verify(engine, org.mockito.Mockito.never()).execute(eq(generate), any());
     }
 
     private static <T> AiInvocationResult<T> result(T data) {

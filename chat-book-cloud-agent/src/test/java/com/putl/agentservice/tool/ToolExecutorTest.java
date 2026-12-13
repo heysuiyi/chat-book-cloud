@@ -1,11 +1,13 @@
 package com.putl.agentservice.tool;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.putl.agentservice.draft.FirstDraftAuthorization;
 import com.putl.agentservice.model.dto.GenerateDraftRequest;
 import com.putl.agentservice.model.vo.AgentAssistantMessage.DraftToolCall;
 import com.putl.agentservice.model.vo.WritingPlan;
 import com.putl.agentservice.notebook.PlanDocumentService;
 import com.putl.agentservice.notebook.WritingPlanService;
-import com.fasterxml.jackson.databind.JsonNode;
+import com.putl.agentservice.workspace.WritingTool;
 import fun.amireux.chat.book.framework.common.utils.JsonUtil;
 import org.junit.jupiter.api.Test;
 
@@ -23,16 +25,15 @@ import static org.mockito.Mockito.when;
 
 class ToolExecutorTest {
 
-    private static final String DRAFT = DraftTools.START_ARTICLE_DRAFT;
+    private static final String DRAFT = WritingTool.START_ARTICLE_DRAFT.id();
     private static final WritingPlan PLAN = new WritingPlan("文章主题", "", List.of("从案例展开"), null, null, null);
     private static final JsonNode ARGUMENTS = JsonUtil.getObjectMapper().valueToTree(PLAN);
 
-    private final ToolAuthorizationService authorization = mock(ToolAuthorizationService.class);
     private final ToolApprovalService approvals = mock(ToolApprovalService.class);
     private final WritingPlanService plans = mock(WritingPlanService.class);
     private final WorkspaceToolActions workspace = mock(WorkspaceToolActions.class);
-    private final ToolExecutor tools = new ToolExecutor(authorization, approvals, plans, workspace,
-            mock(com.putl.agentservice.chat.ToolActivityUpdates.class), org.mockito.Mockito.mock(WebSearch.class));
+    private final ToolExecutor tools = new ToolExecutor(approvals, plans, workspace,
+            mock(ToolActivityUpdates.class));
 
     @Test
     void registersOnlyKnownActionsAndDoesNotWriteAPlanWhenProposed() {
@@ -42,10 +43,12 @@ class ToolExecutorTest {
         when(approvals.request("8", DRAFT, 12, 3, JsonUtil.getObjectMapper().valueToTree(plan))).thenReturn("approval");
         when(workspace.currentPlan(12, "8")).thenReturn(document);
 
+        when(plans.requireOwnedSession(12, "8")).thenReturn(
+                com.putl.agentservice.mapper.entity.AgentSessionDO.builder().id(12).userId(8).build());
         var proposal = tools.propose(new DraftToolCall(DRAFT, null), "8", 12, ignored -> {});
 
-        verify(authorization).requireDraftProposal("8", 12, plan);
-        verifyNoInteractions(plans);
+        verify(plans).requireOwnedSession(12, "8");
+        org.mockito.Mockito.verifyNoMoreInteractions(plans);
         assertEquals("approval", proposal.approvalId());
         assertEquals(plan, proposal.plan());
         assertEquals(3, proposal.planVersion());
@@ -57,7 +60,7 @@ class ToolExecutorTest {
 
         verify(plans).requireOwnedSession(12, "8");
         verify(approvals).decide("8", 12, "approval", false);
-        verifyNoInteractions(authorization);
+        verifyNoInteractions(workspace);
     }
 
     @Test
@@ -66,7 +69,7 @@ class ToolExecutorTest {
         JsonNode result = JsonUtil.getObjectMapper().valueToTree(
                 Map.of("modelResult", Map.of("version", 4, "markdown", markdown)));
         when(approvals.read("8", 12, "approval")).thenReturn(new ToolApprovalService.Approval(
-                PlanTools.READ_WRITING_PLAN, 12, 4, null, ToolApprovalService.Status.COMPLETED, result));
+                WritingTool.READ_WRITING_PLAN.id(), 12, 4, null, ToolApprovalService.Status.COMPLETED, result));
 
         var replayed = tools.resultForModel("8", 12, "approval", ignored -> {});
         assertTrue(replayed.content().contains("## 最后一节"));
@@ -104,7 +107,7 @@ class ToolExecutorTest {
         assertThrows(IllegalArgumentException.class, () -> tools.approvedDraftMaterial("8", request));
         request.setGenerationMode(null);
 
-        assertEquals(new ToolExecutor.ApprovedDraftMaterial(PLAN, 0), tools.approvedDraftMaterial("8", request));
+        assertEquals(new FirstDraftAuthorization.ApprovedDraftMaterial(PLAN, 0), tools.approvedDraftMaterial("8", request));
         verify(plans).requireOwnedSession(12, "8");
         org.mockito.Mockito.verifyNoMoreInteractions(plans);
     }

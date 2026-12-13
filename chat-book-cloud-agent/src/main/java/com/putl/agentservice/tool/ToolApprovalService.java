@@ -5,6 +5,7 @@ import com.putl.agentservice.client.engine.stream.AgentRunControl;
 import com.putl.agentservice.client.engine.stream.DistributedRunCancellation;
 import com.putl.agentservice.client.engine.stream.StreamingCancelledException;
 import com.putl.agentservice.client.engine.stream.StreamingControl;
+import com.putl.agentservice.workspace.WritingTool;
 import fun.amireux.chat.book.framework.common.utils.JsonUtil;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
@@ -81,7 +82,7 @@ public class ToolApprovalService {
         String key = key(userId, id);
         String saved = redis.opsForValue().get(key);
         var approval = requireRecord(saved, sessionId);
-        if (!ArticleTools.DELETE_DRAFT.equals(approval.tool())) throw new IllegalArgumentException("授权与删除操作不一致");
+        if (!WritingTool.DELETE_DRAFT.matches(approval.tool())) throw new IllegalArgumentException("授权与删除操作不一致");
         if (!finalConfirmation && approval.status() == Status.CONFIRM_DELETION) return false;
         if (finalConfirmation && approval.status() == Status.APPROVED) return true;
         Status expected = finalConfirmation ? Status.CONFIRM_DELETION : Status.PENDING;
@@ -116,7 +117,7 @@ public class ToolApprovalService {
         }
         Object output;
         try {
-            if (!DraftTools.REPAIR_FINDING.equals(approval.tool())) {
+            if (!WritingTool.REPAIR_FINDING.matches(approval.tool())) {
                 output = action.apply(approval, StreamingControl.noop());
             } else {
                 var run = new AgentRunControl(userId, sessionId, attemptId);
@@ -157,21 +158,21 @@ public class ToolApprovalService {
 
     private boolean canRequestStop(Approval approval) {
         // RUNNING 表示已取得执行权，不能证明对应实例仍在线。
-        return approval.status() == Status.RUNNING && DraftTools.REPAIR_FINDING.equals(approval.tool())
+        return approval.status() == Status.RUNNING && WritingTool.REPAIR_FINDING.matches(approval.tool())
                 && approval.attemptId() != null;
     }
 
     static boolean supportsReceiptRecovery(Approval approval) {
         String tool = approval.tool();
-        return canRepeatRead(tool) || DraftTools.PRECISE_EDIT_DRAFT.equals(tool)
-                || DraftTools.REPAIR_FINDING.equals(tool) || PlanTools.writesPlan(tool) || ArticleTools.supportsStatusReceipt(tool)
-                || (DraftTools.REVIEW_DRAFT.equals(tool) && approval.arguments() != null
+        return canRepeatRead(tool) || WritingTool.PRECISE_EDIT_DRAFT.matches(tool)
+                || WritingTool.REPAIR_FINDING.matches(tool) || WritingTool.writesPlan(tool) || WritingTool.changesArticleStatus(tool)
+                || (WritingTool.REVIEW_DRAFT.matches(tool) && approval.arguments() != null
                 && approval.arguments().path("review").path("archiveForBook").asBoolean(false));
     }
 
     static boolean canRepeatRead(String tool) {
         // 只允许纯读取。审稿等工具可能有归档写入，不能直接重放。
-        return PlanTools.READ_WRITING_PLAN.equals(tool) || DraftTools.READ_DRAFT.equals(tool);
+        return WritingTool.READ_WRITING_PLAN.matches(tool) || WritingTool.READ_DRAFT.matches(tool);
     }
 
     JsonNode recoverRunningReceipt(String userId, Integer sessionId, String id, Function<Approval, Object> lookup) {

@@ -3,6 +3,7 @@ package com.putl.agentservice.tool;
 import com.putl.agentservice.client.engine.stream.DistributedRunCancellation;
 import com.putl.agentservice.tool.ToolApprovalService.Approval;
 import com.putl.agentservice.tool.ToolApprovalService.Status;
+import com.putl.agentservice.workspace.WritingTool;
 import fun.amireux.chat.book.framework.common.utils.JsonUtil;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -40,7 +41,7 @@ class ToolApprovalServiceTest {
 
     @BeforeEach
     void mockAtomicRedisTransitions() {
-        stored = JsonUtil.toJsonString(new Approval(DraftTools.REVISE_DRAFT, SESSION, 4, null, Status.APPROVED));
+        stored = JsonUtil.toJsonString(new Approval(WritingTool.REVISE_DRAFT.id(), SESSION, 4, null, Status.APPROVED));
         @SuppressWarnings("unchecked")
         ValueOperations<String, String> values = mock(ValueOperations.class);
         when(redis.opsForValue()).thenReturn(values);

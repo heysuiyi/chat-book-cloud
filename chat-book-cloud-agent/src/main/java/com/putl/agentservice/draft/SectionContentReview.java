@@ -1,6 +1,5 @@
 package com.putl.agentservice.draft;
 
-import com.putl.agentservice.client.engine.ModelTaskContext;
 import com.putl.agentservice.client.engine.ModelTaskExecutor;
 import com.putl.agentservice.client.engine.stream.StreamingControl;
 import com.putl.agentservice.client.task.DraftEvidenceReviewTask;
@@ -41,9 +40,9 @@ class SectionContentReview {
 
     List<Issue> check(ArticleDraftResult draft, FirstDraftSection section, Map<String, Evidence> sources,
                       StreamingControl control, List<AiInvocationResult<?>> usage) {
-        var result = engine.execute(task, ModelTaskContext.builder().firstDraftSection(section)
-                .currentTitle(draft.getTitle()).currentSummary(draft.getSummary()).currentContent(draft.getContent())
-                .reviewEvidence(List.copyOf(sources.values())).build(), null, control);
+        var input = new DraftEvidenceReviewTask.Input(draft.getTitle(), draft.getSummary(), draft.getContent(),
+                List.copyOf(sources.values()), null, section, false);
+        var result = engine.execute(task, input, null, control);
         control.throwIfCancelled();
         if (result != null) usage.add(result);
         var assessment = result == null ? null : result.getData();

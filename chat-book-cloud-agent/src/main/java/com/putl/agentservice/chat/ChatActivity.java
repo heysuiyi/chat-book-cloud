@@ -8,7 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 
-final class ChatActivity {
+public final class ChatActivity {
     private final Map<String, Item> items = new LinkedHashMap<>();
     private Consumer<Change> observer = ignored -> {};
     private int revision;
@@ -60,7 +60,7 @@ final class ChatActivity {
         return result;
     }
 
-    record Item(String id, String kind, String title, String status, String detail, String approvalId) {}
-    record Change(int revision, Item item, String delta) {}
+    public record Item(String id, String kind, String title, String status, String detail, String approvalId) {}
+    public record Change(int revision, Item item, String delta) {}
     record Snapshot(int revision, List<Item> items, long durationMs) {}
 }

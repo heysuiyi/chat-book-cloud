@@ -1,38 +1,28 @@
 package com.putl.agentservice.tool;
 
 import com.putl.agentservice.tool.WorkspaceToolActions.Result;
+import com.putl.agentservice.workspace.WritingTool;
 import com.putl.articleservice.api.ArticleClient;
 import com.putl.articleservice.api.dto.DraftDetailDTO;
 import com.putl.articleservice.api.dto.WorkspaceArticleCommand;
 import com.putl.articleservice.api.dto.WorkspaceArticleCommand.Action;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import java.util.Map;
 
 /** 管理当前稿件所关联文章的状态。 */
 @Component
+@RequiredArgsConstructor
 public class ArticleTools {
-
-    public static final String PUBLISH_DRAFT = "publish_article_draft";
-    public static final String UNPUBLISH_ARTICLE = "unpublish_article";
-
-    public static final String DELETE_DRAFT = "delete_article_draft";
 
     private final ArticleClient articles;
 
-    public ArticleTools(ArticleClient articles) {
-        this.articles = articles;
-    }
-
-    Result execute(String tool, DraftDetailDTO draft, String approvalId) {
+    Result execute(WritingTool tool, DraftDetailDTO draft, String approvalId) {
         return execute(command(tool, draft, draft.getCurrentVersionNo(), approvalId));
     }
 
-    static boolean supportsStatusReceipt(String tool) {
-        return PUBLISH_DRAFT.equals(tool) || UNPUBLISH_ARTICLE.equals(tool) || DELETE_DRAFT.equals(tool);
-    }
-
-    private Action statusAction(String tool) {
+    private Action statusAction(WritingTool tool) {
         return switch (tool) {
             case PUBLISH_DRAFT -> Action.PUBLISH;
             case UNPUBLISH_ARTICLE -> Action.UNPUBLISH;
@@ -41,7 +31,7 @@ public class ArticleTools {
         };
     }
 
-    private WorkspaceArticleCommand command(String tool, DraftDetailDTO draft, Integer version, String approvalId) {
+    private WorkspaceArticleCommand command(WritingTool tool, DraftDetailDTO draft, Integer version, String approvalId) {
         return new WorkspaceArticleCommand(draft.getArticleId(), draft.getDraftId(), draft.getUserId(), version,
                 statusAction(tool), approvalId);
     }
@@ -55,7 +45,7 @@ public class ArticleTools {
         return new Result(Map.of("articleId", command.articleId(), "status", result.getData()), null);
     }
 
-    Result recoverStatus(String tool, DraftDetailDTO draft, Integer version, String approvalId) {
+    Result recoverStatus(WritingTool tool, DraftDetailDTO draft, Integer version, String approvalId) {
         return recoverStatus(command(tool, draft, version, approvalId));
     }
 

@@ -1,6 +1,5 @@
 package com.putl.agentservice.draft;
 
-import com.putl.agentservice.client.engine.ModelTaskContext;
 import com.putl.agentservice.client.engine.ModelTaskExecutor;
 import com.putl.agentservice.client.engine.stream.StreamingControl;
 import com.putl.agentservice.client.task.ArticleSummaryTask;
@@ -57,7 +56,7 @@ class FirstDraftCheckpointMysqlTest {
         var summaryTask = mock(ArticleSummaryTask.class);
         var firstEngine = mock(ModelTaskExecutor.class);
         var first = new ArticleDraftResult("投递", "按序投递", "🧪 按序提交。");
-        when(firstEngine.execute(eq(firstTask), any(ModelTaskContext.class), isNull(), any()))
+        when(firstEngine.execute(eq(firstTask), any(), isNull(), any()))
                 .thenReturn(new AiInvocationResult<>(first, 1, 1, 1, "fixture"))
                 .thenThrow(new IllegalStateException("第二节中断"));
         var failed = new SectionalFirstDraft(firstEngine, firstTask, summaryTask, original, review(firstEngine));
@@ -69,13 +68,13 @@ class FirstDraftCheckpointMysqlTest {
 
         var restartedMapper = mapper(dataSource());
         var resumedEngine = mock(ModelTaskExecutor.class);
-        when(resumedEngine.execute(eq(firstTask), any(ModelTaskContext.class), isNull(), any())).thenAnswer(call -> {
-            ModelTaskContext context = call.getArgument(1);
-            assertEquals(2, context.getFirstDraftSection().position());
-            assertEquals("按序投递", context.getFirstDraftSection().previousSummary());
+        when(resumedEngine.execute(eq(firstTask), any(), isNull(), any())).thenAnswer(call -> {
+            FirstDraftTask.Section context = call.getArgument(1);
+            assertEquals(2, context.section().position());
+            assertEquals("按序投递", context.section().previousSummary());
             return new AiInvocationResult<>(new ArticleDraftResult("重试", null, "重试保留事件 ID。"), 1, 1, 1, "fixture");
         });
-        when(resumedEngine.execute(eq(summaryTask), any(ModelTaskContext.class), isNull(), any()))
+        when(resumedEngine.execute(eq(summaryTask), any(), isNull(), any()))
                 .thenReturn(new AiInvocationResult<>(new ArticleSummaryResponse("投递与重试"), 1, 1, 1, "fixture"));
         var resumed = new SectionalFirstDraft(resumedEngine, firstTask, summaryTask, restartedMapper, review(resumedEngine));
         var progress = new ArrayList<SectionalFirstDraft.SectionProgress>();
@@ -136,9 +135,9 @@ class FirstDraftCheckpointMysqlTest {
         var summaryTask = mock(ArticleSummaryTask.class);
         var engine = mock(ModelTaskExecutor.class);
         var regenerated = new ArrayList<Integer>();
-        when(engine.execute(eq(draftTask), any(ModelTaskContext.class), isNull(), any())).thenAnswer(call -> {
-            ModelTaskContext context = call.getArgument(1);
-            var section = context.getFirstDraftSection();
+        when(engine.execute(eq(draftTask), any(), isNull(), any())).thenAnswer(call -> {
+            FirstDraftTask.Section context = call.getArgument(1);
+            var section = context.section();
             regenerated.add(section.position());
             if (section.position() == 2) {
                 assertEquals(first.getSummary(), section.previousSummary());
@@ -147,7 +146,7 @@ class FirstDraftCheckpointMysqlTest {
             assertEquals("新摘要", section.previousSummary());
             return new AiInvocationResult<>(new ArticleDraftResult("新末节", "", "新末节正文。"), 1, 1, 1, "fixture");
         });
-        when(engine.execute(eq(summaryTask), any(ModelTaskContext.class), isNull(), any()))
+        when(engine.execute(eq(summaryTask), any(), isNull(), any()))
                 .thenReturn(new AiInvocationResult<>(new ArticleSummaryResponse("新合稿摘要"), 1, 1, 1, "fixture"));
         var runner = new SectionalFirstDraft(engine, draftTask, summaryTask, checkpoints, review(engine));
 
@@ -162,7 +161,7 @@ class FirstDraftCheckpointMysqlTest {
 
     private SectionContentReview review(ModelTaskExecutor engine) {
         var task = mock(DraftEvidenceReviewTask.class);
-        when(engine.execute(eq(task), any(ModelTaskContext.class), isNull(), any()))
+        when(engine.execute(eq(task), any(), isNull(), any()))
                 .thenReturn(new AiInvocationResult<>(new Assessment(List.of(), true, "覆盖目标"), 1, 1, 1, "fixture"));
         return new SectionContentReview(engine, task);
     }

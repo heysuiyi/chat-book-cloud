@@ -7,7 +7,7 @@ import com.putl.agentservice.model.vo.AgentChatResponse;
 import com.putl.agentservice.model.vo.AgentSessionCreateResponse;
 import com.putl.agentservice.model.vo.AgentSessionDetailResponse;
 import com.putl.agentservice.model.vo.AgentSessionPageResponse;
-import com.putl.agentservice.chat.AgentChatService;
+import com.putl.agentservice.api.ChatDelivery;
 import com.putl.agentservice.chat.ConversationTurns;
 import com.putl.agentservice.session.AgentSessionService;
 import fun.amireux.chat.book.framework.common.context.UserContext;
@@ -31,13 +31,13 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 public class AgentSessionController {
 
     private final AgentSessionService agentSessionService;
-    private final AgentChatService agentConversationService;
+    private final ChatDelivery chatDelivery;
     private final ConversationTurns conversationTurns;
 
     public AgentSessionController(AgentSessionService agentSessionService,
-                                  AgentChatService agentConversationService, ConversationTurns conversationTurns) {
+                                  ChatDelivery chatDelivery, ConversationTurns conversationTurns) {
         this.agentSessionService = agentSessionService;
-        this.agentConversationService = agentConversationService;
+        this.chatDelivery = chatDelivery;
         this.conversationTurns = conversationTurns;
     }
 
@@ -56,7 +56,7 @@ public class AgentSessionController {
     @Operation(summary = "发送消息并获取回复")
     @PostMapping("/chat")
     public CommonResult<AgentChatResponse> chat(@RequestBody AgentChatRequest request) {
-        return CommonResult.success(agentConversationService.chat(request));
+        return CommonResult.success(chatDelivery.chat(request));
     }
 
     @Operation(summary = "发送消息并流式获取回复")
@@ -65,7 +65,7 @@ public class AgentSessionController {
         return ResponseEntity.ok()
                 .header("X-Accel-Buffering", "no")
                 .header("Cache-Control", "no-cache, no-transform")
-                .body(agentConversationService.chatStream(request));
+                .body(chatDelivery.chatStream(request));
     }
 
     @Operation(summary = "恢复上一版问答")

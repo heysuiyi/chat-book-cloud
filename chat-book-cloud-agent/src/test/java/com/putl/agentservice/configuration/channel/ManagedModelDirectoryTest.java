@@ -1,13 +1,11 @@
 package com.putl.agentservice.configuration.channel;
 
-import com.putl.agentservice.operations.ModelUsageMetrics;
 import com.putl.agentservice.api.http.ModelCatalogController;
-import com.putl.agentservice.client.engine.DefaultModelTaskExecutor;
 import com.putl.agentservice.client.engine.ModelTask;
-import com.putl.agentservice.client.engine.ModelTaskContext;
+import com.putl.agentservice.client.engine.ModelTaskExecutor;
 import com.putl.agentservice.client.engine.catalog.ModelCatalogService;
-import com.putl.agentservice.client.engine.dispatch.ModelCallScheduler;
 import com.putl.agentservice.client.engine.dispatch.InMemoryProviderPermits;
+import com.putl.agentservice.client.engine.dispatch.ModelCallScheduler;
 import com.putl.agentservice.client.engine.dispatch.ModelDispatchException;
 import com.putl.agentservice.client.engine.dispatch.ModelTarget;
 import com.putl.agentservice.client.engine.provider.ModelProvider;
@@ -17,6 +15,7 @@ import com.putl.agentservice.config.AgentModelProperties;
 import com.putl.agentservice.config.ModelDispatchProperties;
 import com.putl.agentservice.model.dto.AgentModelSelection;
 import com.putl.agentservice.model.vo.AiInvocationResult;
+import com.putl.agentservice.operations.ModelUsageMetrics;
 import org.junit.jupiter.api.Test;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -32,6 +31,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 class ManagedModelDirectoryTest {
+    private record Input(AgentModelSelection selection) implements ModelTask.Options {}
     private static final AgentModelSelection FIXED = new AgentModelSelection("codex", "writer", "low");
     private final ModelDirectoryRepository repository = mock(ModelDirectoryRepository.class);
     private final ChannelCredentials credentials = mock(ChannelCredentials.class);
@@ -59,8 +59,8 @@ class ManagedModelDirectoryTest {
         when(provider.execute(any(), eq(settings))).thenReturn(new AiInvocationResult<>("ok", 1, 1, 1, "writer-v2"));
         var limits = new ModelDispatchProperties();
         try (var scheduler = new ModelCallScheduler(limits, new InMemoryProviderPermits(limits))) {
-            var executor = new DefaultModelTaskExecutor(new ModelProviderRegistry(List.of(provider)), workerNode, scheduler, mock(ModelUsageMetrics.class));
-            var context = ModelTaskContext.builder().modelSelection(FIXED).build();
+            var executor = new ModelTaskExecutor(new ModelProviderRegistry(List.of(provider)), workerNode, scheduler, mock(ModelUsageMetrics.class));
+            var context = new Input(FIXED);
 
             assertEquals("ok", executor.execute(task(), context).getData());
             verify(provider).execute(argThat(request -> request.getModel().equals("writer-v2")
@@ -134,8 +134,8 @@ class ManagedModelDirectoryTest {
 
         var limits = new ModelDispatchProperties();
         try (var scheduler = new ModelCallScheduler(limits, new InMemoryProviderPermits(limits))) {
-            var executor = new DefaultModelTaskExecutor(new ModelProviderRegistry(List.of(provider)), directory, scheduler, mock(ModelUsageMetrics.class));
-            assertEquals("ok", executor.execute(task(), ModelTaskContext.builder().modelSelection(auto).build()).getData());
+            var executor = new ModelTaskExecutor(new ModelProviderRegistry(List.of(provider)), directory, scheduler, mock(ModelUsageMetrics.class));
+            assertEquals("ok", executor.execute(task(), new Input(auto)).getData());
             verify(provider).execute(argThat(request -> request.getModel().equals("writer-alias")), eq(settings));
         }
     }
@@ -152,10 +152,10 @@ class ManagedModelDirectoryTest {
                 List.of(new TaskDefault("openai", "chat", 2)), List.of());
     }
 
-    private ModelTask<String> task() {
+    private ModelTask<Input, String> task() {
         return new ModelTask<>() {
             @Override public String taskCode() { return "discussion_chat"; }
-            @Override public ModelRequest createRequest(ModelTaskContext context) {
+            @Override public ModelRequest createRequest(Input context) {
                 return ModelRequest.builder().addUserMessage("hello").maxOutputTokens(1024).build();
             }
             @Override public String parseResponse(String rawText) { return rawText; }

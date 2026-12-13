@@ -15,7 +15,7 @@
 ## 现有代码
 
 - `ChatController.vue` 渲染消息。 `agentStudio.js` 使用会话 ID 和请求 ID 管理发送、续答与流式结果，目前发送只追加新消息。
-- `DefaultAgentChatService.executeChat` 在模型调用前追加用户消息，读取按会话缓存的最近消息、写作计划和会话摘要。完成后追加回复。 `AgentMessageDO` 没有父消息或回合版本，`AgentMessageMapper.selectRecentMessages` 从会话尾部按 ID 取历史。
+- `ChatConversation` 在模型调用前加载会话、计划与摘要。`ChatTranscript` 追加新消息或读取已替换的尾轮，完成后追加回复。 `AgentMessageDO` 没有父消息或回合版本，`AgentMessageMapper.selectRecentMessages` 从会话尾部按 ID 取历史。
 - `RedisConversationWindow` 以会话 ID 为缓存范围。前端改文字或直接更新消息行，都会留下旧答复、旧工具回执或由后续消息产生的摘要。编辑后需要从已选消息路径重建上下文。
 - 工具审批带会话、具体动作和稿件版本约束。修改问题后新的工具提议需要自己的审批。原来已经保存的稿件和已发布的结果继续按文章业务记录管理。
 

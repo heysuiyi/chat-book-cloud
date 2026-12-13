@@ -3,56 +3,51 @@ package com.putl.agentservice.tool;
 import com.putl.agentservice.model.vo.AgentAssistantMessage.DraftToolCall;
 import com.putl.agentservice.model.vo.WritingPlan;
 import com.putl.agentservice.notebook.PlanDocumentService;
-import com.putl.agentservice.tool.WorkspaceToolActions.Arguments;
 import com.putl.agentservice.tool.WorkspaceToolActions.Result;
+import com.putl.agentservice.workspace.WritingResources;
+import com.putl.agentservice.workspace.WritingTool;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import java.util.Objects;
 
 /** 当前会话的 Markdown 计划读写及其版本校验。 */
 @Component
+@RequiredArgsConstructor
 public class PlanTools {
-
-    public static final String READ_WRITING_PLAN = "read_writing_plan";
-    public static final String SAVE_WRITING_PLAN = "save_writing_plan";
-    public static final String UPDATE_WRITING_PLAN = "update_writing_plan";
 
     private final PlanDocumentService documents;
 
-    public PlanTools(PlanDocumentService documents) {
-        this.documents = documents;
-    }
-
-    Arguments bind(String userId, Integer sessionId, DraftToolCall call) {
+    ApprovalArguments bind(WritingTool tool, String userId, Integer sessionId, DraftToolCall call) {
         var plan = documents.currentInSession(sessionId, userId);
-        WritingTool.requireAvailable(call.name(), WritingResources.forPlan(plan));
+        tool.requireAvailable(WritingResources.forPlan(plan));
         var document = plan.document();
-        if (READ_WRITING_PLAN.equals(call.name())) {
-            return Arguments.forPlan(document.version(), null);
+        if (tool == WritingTool.READ_WRITING_PLAN) {
+            return ApprovalArguments.forPlan(document.version(), null);
         }
         // 绑定模型实际读取的版本，避免模型基于旧正文拟出的修改覆盖更新后的计划。
-        if (UPDATE_WRITING_PLAN.equals(call.name()) && !Objects.equals(call.basePlanVersion(), document.version())) {
+        if (tool == WritingTool.UPDATE_WRITING_PLAN && !Objects.equals(call.basePlanVersion(), document.version())) {
             throw new IllegalArgumentException("请重新读取当前写作计划，再基于最新版本提出修改");
         }
         String markdown = call.markdown();
         if (markdown == null || markdown.isBlank() || markdown.length() > 64000) {
             throw new IllegalArgumentException("请提供有效的 Markdown 计划文档");
         }
-        return Arguments.forPlan(document.version(), markdown);
+        return ApprovalArguments.forPlan(document.version(), markdown);
     }
 
-    Result execute(String tool, String userId, Integer sessionId, Arguments args, String approvalId) {
+    Result execute(WritingTool tool, String userId, Integer sessionId, ApprovalArguments args, String approvalId) {
         var plan = documents.currentInSession(sessionId, userId);
-        WritingTool.requireAvailable(tool, WritingResources.forPlan(plan));
+        tool.requireAvailable(WritingResources.forPlan(plan));
         var current = plan.document();
         if (current.version() != args.planVersion()) {
             throw new IllegalArgumentException("写作计划已变化，请重新发起操作");
         }
-        if (writesPlan(tool)) return saveApprovedPlan(userId, sessionId, args, approvalId);
+        if (tool != WritingTool.READ_WRITING_PLAN) return saveApprovedPlan(userId, sessionId, args, approvalId);
         return new Result(current, null);
     }
 
-    Result saveApprovedPlan(String userId, Integer sessionId, Arguments args, String approvalId) {
+    Result saveApprovedPlan(String userId, Integer sessionId, ApprovalArguments args, String approvalId) {
         return new Result(documents.save(sessionId, userId, args.planVersion(), args.markdown(), approvalId), null);
     }
 
@@ -68,7 +63,4 @@ public class PlanTools {
         return PlanDocumentService.forWriting(currentDocument(sessionId, userId).markdown());
     }
 
-    static boolean writesPlan(String tool) {
-        return SAVE_WRITING_PLAN.equals(tool) || UPDATE_WRITING_PLAN.equals(tool);
-    }
 }

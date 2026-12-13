@@ -1,16 +1,19 @@
 package com.putl.agentservice.tool;
 
 import com.putl.agentservice.api.http.WebSearchController;
+import com.putl.agentservice.notebook.WritingPlanService;
+import com.sun.net.httpserver.HttpServer;
 import fun.amireux.chat.book.framework.common.context.UserContext;
 import fun.amireux.chat.book.framework.common.context.UserInfo;
+import org.junit.jupiter.api.Test;
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
-import com.sun.net.httpserver.HttpServer;
-import org.junit.jupiter.api.Test;
+
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.atomic.AtomicReference;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 class WebSearchTest {
@@ -40,9 +43,9 @@ class WebSearchTest {
         server.start();
         try {
             String base = "http://127.0.0.1:" + server.getAddress().getPort();
-            var authorization = org.mockito.Mockito.mock(ToolAuthorizationService.class);
-            var controller = new WebSearchController(new ToolExecutor(authorization, null, null, null, null,
-                    new WebSearch(base + "/search", 2000)));
+            var authorization = org.mockito.Mockito.mock(WritingPlanService.class);
+            var controller = new WebSearchController(authorization,
+                    new WebSearch(base + "/search", 2000));
             var mvc = MockMvcBuilders.standaloneSetup(controller).build();
             UserContext.setUser(
                     UserInfo.builder().userId("17").build());
@@ -51,7 +54,7 @@ class WebSearchTest {
                         .contentType("application/json").content("{\"sessionId\":8,\"query\":\"a&b\"}"))
                     .andExpect(MockMvcResultMatchers.status().isOk())
                     .andExpect(MockMvcResultMatchers.jsonPath("$.data[0].sourceType").value("SEARCH_SNIPPET"));
-                org.mockito.Mockito.verify(authorization).requireOwnedSession("17", 8);
+                org.mockito.Mockito.verify(authorization).requireOwnedSession(8, "17");
             } finally { UserContext.remove(); }
             var hits = new WebSearch(base + "/search", 2000).search("a&b");
             assertEquals("format=json&q=a%26b", query.get());

@@ -1,0 +1,369 @@
+package com.putl.agentservice.harness;
+
+import com.putl.agentservice.client.engine.ModelTaskExecutor;
+import com.putl.agentservice.client.engine.dispatch.ModelDispatchException;
+import com.putl.agentservice.client.engine.dispatch.ModelTarget;
+import com.putl.agentservice.client.engine.stream.StreamingCancelledException;
+import com.putl.agentservice.client.engine.stream.StreamingControl;
+import com.putl.agentservice.client.task.DiscussionChatTask;
+import com.putl.agentservice.mapper.entity.AgentSessionDO;
+import com.putl.agentservice.model.vo.AgentAssistantMessage;
+import com.putl.agentservice.model.vo.AiInvocationResult;
+import com.putl.agentservice.model.vo.DraftReadObservation;
+import com.putl.agentservice.model.vo.NotebookSummary;
+import com.putl.agentservice.workspace.DraftProposal;
+import com.putl.agentservice.workspace.WritingResources;
+import com.putl.agentservice.workspace.WritingTool;
+import com.putl.articleservice.api.dto.DraftDetailDTO;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
+
+import static com.putl.agentservice.constants.AgentMessageTypeConstants.READ_CURRENT_DRAFT;
+import static com.putl.agentservice.constants.AgentMessageTypeConstants.TEXT;
+import static com.putl.agentservice.constants.AgentMessageTypeConstants.TOOL_CALL;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.same;
+import static org.mockito.Mockito.*;
+
+class ChatAgentContractTest {
+    private final ModelTaskExecutor engine = mock(ModelTaskExecutor.class);
+    private final DiscussionChatTask discussion = mock(DiscussionChatTask.class);
+    private final ChatAgent agent = new ChatAgent(engine, discussion);
+    private final ChatAgent.Request question = new ChatAgent.Request(List.of(), new NotebookSummary(), null);
+    private final DraftDetailDTO draft = DraftDetailDTO.builder().draftId(42).content("原稿").build();
+    private final List<StringBuilder> previews = new ArrayList<>();
+
+    @Test
+    void sharesRouteButSeparatesStreamsAndPreservesLastWindowWhenTotalsAreUnknown() {
+        var route = new ModelTarget("provider", "model");
+        var window = new AiInvocationResult.ContextUsage("model", 37, 8192);
+        var contexts = new ArrayList<DiscussionChatTask.Input>();
+        when(engine.execute(eq(discussion), any(DiscussionChatTask.Input.class), any(), any())).thenAnswer(call -> {
+            DiscussionChatTask.Input context = call.getArgument(1);
+            Consumer<String> preview = call.getArgument(2);
+            contexts.add(context);
+            if (contexts.size() == 1) {
+                context.affinity().set(route);
+                preview.accept("读稿");
+                return readRequest();
+            }
+            assertSame(contexts.get(0).affinity(), context.affinity());
+            assertEquals(route, context.affinity().get());
+            preview.accept("回复");
+            var text = AgentAssistantMessage.builder().messageType(TEXT).content("建议").build();
+            return new AiInvocationResult<>(text, 37, null, 9, "model", window);
+        });
+
+        var reply = chat(() -> draft, StreamingControl.noop()).reply();
+
+        assertEquals(List.of("读稿", "回复"), previews.stream().map(StringBuilder::toString).toList());
+        assertNull(reply.getTokenInput());
+        assertNull(reply.getTokenOutput());
+        assertEquals(16, reply.getLatencyMs());
+        assertEquals(window, reply.getContextUsage());
+    }
+
+    @Test
+    void closesEachModelStreamAndKeepsDraftProgressOutOfPreviews() {
+        var order = new ArrayList<String>();
+        var channels = new ArrayList<Consumer<String>>();
+        var output = new ChatAgent.Output() {
+            public Consumer<String> startPreview() {
+                order.add("start");
+                return order::add;
+            }
+
+            public void draftProgress(String status, String title) {
+                order.add(status + "/" + title);
+            }
+        };
+        draft.setTitle("标题");
+        draft.setCurrentVersionNo(4);
+        when(engine.execute(eq(discussion), any(DiscussionChatTask.Input.class), any(), any())).thenAnswer(call -> {
+            Consumer<String> chunks = call.getArgument(2);
+            DiscussionChatTask.Input context = call.getArgument(1);
+            channels.add(chunks);
+            if (channels.size() == 1) {
+                assertTrue(context.instructions().contains(READ_CURRENT_DRAFT));
+                chunks.accept("读稿");
+                return readRequest();
+            }
+            channels.get(0).accept("迟到的预览");
+            assertNull(context.instructions());
+            assertEquals(WritingWorkspace.excerpt(draft), context.view().draft());
+            chunks.accept("<agent_preview>已读");
+            chunks.accept("完");
+            assertEquals("完", order.get(order.size() - 1));
+            return new AiInvocationResult<>(AgentAssistantMessage.builder().messageType(TEXT).content("最终建议").build(),
+                    3, 5, 7, "model");
+        });
+        var turn = chat(() -> { order.add("read"); return draft; }, StreamingControl.noop(), output);
+        channels.get(1).accept("迟到的正文");
+        assertEquals(List.of("start", "读稿", "running/null", "read", "completed/标题", "start", "已读", "完"), order);
+        assertEquals("最终建议", turn.reply().getData().getContent());
+        assertEquals("tagged_preview", turn.previewMode());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"model", "running", "completed"})
+    void changingTheSessionTargetStopsTheOldReadOrItsDelivery(String switchAt) {
+        var session = AgentSessionDO.builder().targetDraftId(42).build();
+        var reads = new AtomicInteger();
+        when(engine.execute(eq(discussion), any(DiscussionChatTask.Input.class), any(), any())).thenAnswer(call -> {
+            if ("model".equals(switchAt)) session.setTargetDraftId(43);
+            return readRequest();
+        });
+        var output = new ChatAgent.Output() {
+            public Consumer<String> startPreview() { return ignored -> {}; }
+            public void draftProgress(String status, String title) {
+                if (switchAt.equals(status)) session.setTargetDraftId(43);
+            }
+        };
+        var actions = new ChatAgent.Actions(session::getTargetDraftId, () -> {
+            reads.incrementAndGet();
+            return draft;
+        }, null, null, null);
+        assertThrows(IllegalStateException.class, () -> agent.respond(question, actions, output, StreamingControl.noop()));
+        assertEquals("completed".equals(switchAt) ? 1 : 0, reads.get());
+        verify(engine).execute(eq(discussion), any(DiscussionChatTask.Input.class), any(), any());
+    }
+
+    @Test
+    void rejectsADifferentDraftBeforePublishingItsTitleOrStartingASecondPreview() {
+        var progress = new ArrayList<String>();
+        var other = DraftDetailDTO.builder().draftId(43).title("其他稿件").content("其他正文").build();
+        when(engine.execute(eq(discussion), any(DiscussionChatTask.Input.class), any(), any())).thenReturn(readRequest());
+        var output = new ChatAgent.Output() {
+            public Consumer<String> startPreview() { return ignored -> {}; }
+            public void draftProgress(String status, String title) { progress.add(status + "/" + title); }
+        };
+        assertThrows(IllegalStateException.class, () -> chat(() -> other, StreamingControl.noop(), output));
+        assertEquals(List.of("running/null"), progress);
+        verify(engine).execute(eq(discussion), any(DiscussionChatTask.Input.class), any(), any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"原稿", ""})
+    void rejectsAChangedDraftVersionBeforeSendingTheExcerpt(String content) {
+        draft.setContent(content);
+        draft.setCurrentVersionNo(4);
+        when(engine.execute(eq(discussion), any(DiscussionChatTask.Input.class), any(), any())).thenReturn(readRequest());
+        var output = new ChatAgent.Output() {
+            public Consumer<String> startPreview() { return ignored -> {}; }
+
+            public void draftProgress(String status, String title) {
+                if ("completed".equals(status)) draft.setCurrentVersionNo(5);
+            }
+        };
+        assertThrows(IllegalStateException.class, () -> chat(() -> draft, StreamingControl.noop(), output));
+        verify(engine).execute(eq(discussion), any(DiscussionChatTask.Input.class), any(), any());
+    }
+
+    @Test
+    void neverAdvertisesOrFetchesAnUnlinkedDraft() {
+        when(engine.execute(eq(discussion), any(DiscussionChatTask.Input.class), any(), any())).thenAnswer(call -> {
+            DiscussionChatTask.Input context = call.getArgument(1);
+            assertNull(context.instructions());
+            if (context.view().draft() == null) return readRequest();
+            assertEquals(DraftReadObservation.Status.UNAVAILABLE, context.view().draft().status());
+            return new AiInvocationResult<>(AgentAssistantMessage.builder().messageType(TEXT).content("请提供原文").build(),
+                    1, 1, 1, "model");
+        });
+        var actions = new ChatAgent.Actions(() -> null, () -> fail("must not read"), null, null, null);
+        var turn = agent.respond(question, actions, () -> ignored -> {}, StreamingControl.noop());
+        assertEquals("请提供原文", turn.reply().getData().getContent());
+        assertNull(turn.draft());
+    }
+
+    @Test
+    void previewAloneCannotCompleteAChat() {
+        when(engine.execute(eq(discussion), any(DiscussionChatTask.Input.class), any(), any())).thenAnswer(call -> {
+            Consumer<String> chunks = call.getArgument(2);
+            chunks.accept("未完成的预览");
+            return new AiInvocationResult<AgentAssistantMessage>();
+        });
+        assertThrows(IllegalStateException.class, () -> chat(() -> draft, StreamingControl.noop()));
+    }
+
+    @Test
+    void stopsEvenWhenTheProviderSwallowsPreviewDeliveryFailure() {
+        when(engine.execute(eq(discussion), any(DiscussionChatTask.Input.class), any(), any())).thenAnswer(call -> {
+            Consumer<String> chunks = call.getArgument(2);
+            var stopped = assertThrows(CancellationException.class, () -> chunks.accept("先看"));
+            assertFalse(stopped.getMessage().contains("private"));
+            return readRequest();
+        });
+        var failure = assertThrows(IllegalStateException.class, () ->
+                chat(() -> fail("must not read"), StreamingControl.noop(),
+                        () -> text -> { throw new IllegalStateException("private"); }));
+        assertFalse(failure.getMessage().contains("private"));
+        verify(engine).execute(eq(discussion), any(DiscussionChatTask.Input.class), any(), any());
+    }
+
+    @Test
+    void cancellingToolProgressPreventsDispatch() {
+        when(engine.execute(eq(discussion), any(DiscussionChatTask.Input.class), any(), any())).thenReturn(readRequest());
+        assertThrows(StreamingCancelledException.class, () -> chat(() -> fail("must not read"),
+                StreamingControl.noop(), new ChatAgent.Output() {
+                    public Consumer<String> startPreview() { return ignored -> {}; }
+                    public void draftProgress(String status, String title) { throw new StreamingCancelledException(); }
+                }));
+        verify(engine).execute(eq(discussion), any(DiscussionChatTask.Input.class), any(), any());
+    }
+
+    @Test
+    void preservesReadFailureWithoutSubmittingAnotherModelRequest() {
+        var failure = new IllegalStateException("读稿失败");
+        when(engine.execute(eq(discussion), any(DiscussionChatTask.Input.class), any(), any())).thenReturn(readRequest());
+        assertSame(failure, assertThrows(IllegalStateException.class,
+                () -> chat(() -> { throw failure; }, StreamingControl.noop())));
+        verify(engine).execute(eq(discussion), any(DiscussionChatTask.Input.class), any(), any());
+    }
+
+    @Test
+    void preservesSecondTurnDispatchFailureAfterARead() {
+        var failure = new ModelDispatchException(ModelDispatchException.Code.MODEL_QUEUE_TIMEOUT);
+        when(engine.execute(eq(discussion), any(DiscussionChatTask.Input.class), any(), any())).thenReturn(readRequest()).thenThrow(failure);
+        assertSame(failure, assertThrows(ModelDispatchException.class, () -> chat(() -> draft, StreamingControl.noop())));
+        verify(engine, times(2)).execute(eq(discussion), any(DiscussionChatTask.Input.class), any(), any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"🧪", "😀尾部"})
+    void neverSplitsSupplementaryCharactersAtDraftPreviewLimit(String suffix) {
+        var longDraft = DraftDetailDTO.builder().draftId(42).currentVersionNo(4)
+                .content("甲".repeat(11_999) + suffix).build();
+        var observation = WritingWorkspace.excerpt(longDraft);
+        assertEquals(DraftReadObservation.Status.PARTIAL, observation.status());
+        assertEquals(0, observation.startOffset());
+        assertEquals(11_999, observation.endOffset());
+        assertEquals("甲".repeat(11_999), observation.excerpt());
+    }
+
+    @Test
+    void secondReadRequestFallsBackToTextEvenWhenTheDraftWasFound() {
+        var reads = new AtomicInteger();
+        when(engine.execute(eq(discussion), any(DiscussionChatTask.Input.class), any(), any())).thenAnswer(call -> readRequest());
+
+        var turn = chat(() -> { reads.incrementAndGet(); return draft; }, StreamingControl.noop());
+
+        assertEquals(1, reads.get());
+        assertTrue(turn.draftRead());
+        assertSame(draft, turn.draft());
+        assertEquals(TEXT, turn.reply().getData().getMessageType());
+        assertTrue(turn.reply().getData().getContent().contains("无法继续读取"));
+        verify(engine, times(2)).execute(eq(discussion), any(DiscussionChatTask.Input.class), any(), any());
+    }
+
+    @Test
+    void cancellationDuringReadPreventsStartingAnotherPreviewOrModelCall() {
+        var control = mock(StreamingControl.class, CALLS_REAL_METHODS);
+        when(engine.execute(eq(discussion), any(DiscussionChatTask.Input.class), any(), same(control))).thenReturn(readRequest());
+
+        assertThrows(StreamingCancelledException.class, () -> chat(() -> {
+            when(control.isCancelled()).thenReturn(true);
+            return draft;
+        }, control));
+
+        assertEquals(1, previews.size());
+        verify(engine).execute(eq(discussion), any(DiscussionChatTask.Input.class), any(), any());
+    }
+
+    @Test
+    void grantsEditingAfterReadAndStopsAtApprovalWithoutAnotherModelRequest() {
+        draft.setStatus("DRAFT");
+        draft.setArticleId(23);
+        draft.setCurrentVersionNo(3);
+        draft.setContent("稿".repeat(12_001));
+        var edit = new AgentAssistantMessage.DraftToolCall(WritingTool.REVISE_DRAFT.id(), "调整开头");
+        var approval = new DraftProposal("approval-id", edit.name(), "修改草稿", 1, null);
+        var proposed = new AtomicInteger();
+        var actions = new ChatAgent.Actions(() -> 42, () -> draft,
+                new WritingResources(true, WritingResources.DraftState.UNAVAILABLE, false), edit.instruction(), call -> {
+                    assertSame(edit, call);
+                    proposed.incrementAndGet();
+                    return approval;
+                });
+        when(engine.execute(eq(discussion), any(DiscussionChatTask.Input.class), any(), any())).thenAnswer(invocation -> {
+            DiscussionChatTask.Input context = invocation.getArgument(1);
+            boolean canEdit = context.view().tools().stream().anyMatch(spec -> edit.name().equals(spec.name()));
+            assertTrue(context.view().facts().stream().anyMatch(item -> item.contains("写作计划")));
+            if (context.view().draft() == null) {
+                assertFalse(canEdit);
+                return readRequest();
+            }
+            assertTrue(canEdit);
+            assertEquals(12_000, context.view().draft().endOffset());
+            return toolReply(edit);
+        });
+
+        var turn = agent.respond(question, actions, () -> ignored -> {}, StreamingControl.noop());
+
+        assertSame(approval, turn.proposal());
+        assertEquals(1, proposed.get());
+        assertEquals(5, turn.reply().getTokenOutput());
+        verify(engine, times(2)).execute(eq(discussion), any(DiscussionChatTask.Input.class), any(), any());
+    }
+
+    @Test
+    void doesNotDispatchAnApprovalIfTheBindingChangesDuringTheModelCall() {
+        var session = AgentSessionDO.builder().targetDraftId(42).build();
+        var actions = new ChatAgent.Actions(session::getTargetDraftId, () -> draft,
+                new WritingResources(false, WritingResources.DraftState.DRAFT, true), "修改", call -> fail("不应审批"));
+        when(engine.execute(eq(discussion), any(DiscussionChatTask.Input.class), any(), any())).thenAnswer(invocation -> {
+            session.setTargetDraftId(43);
+            return toolReply(new AgentAssistantMessage.DraftToolCall(WritingTool.REVISE_DRAFT.id(), "调整开头"));
+        });
+        assertThrows(IllegalStateException.class, () -> agent.respond(question, actions, () -> ignored -> {}, StreamingControl.noop()));
+        verify(engine).execute(eq(discussion), any(DiscussionChatTask.Input.class), any(), any());
+    }
+
+    @Test
+    void reportsBusinessRejectionWithoutAnotherModelCallOrApproval() {
+        var actions = new ChatAgent.Actions(() -> 42, () -> draft,
+                new WritingResources(false, WritingResources.DraftState.DRAFT, true), "修改", call -> {
+                    throw new IllegalArgumentException("草稿版本已变化");
+                });
+        when(engine.execute(eq(discussion), any(DiscussionChatTask.Input.class), any(), any())).thenReturn(
+                toolReply(new AgentAssistantMessage.DraftToolCall(WritingTool.REVISE_DRAFT.id(), "修改")));
+        var turn = agent.respond(question, actions, () -> ignored -> {}, StreamingControl.noop());
+        assertNull(turn.proposal());
+        assertFalse(turn.draftRead());
+        assertEquals(TEXT, turn.reply().getData().getMessageType());
+        assertEquals("草稿版本已变化", turn.reply().getData().getContent());
+        verify(engine).execute(eq(discussion), any(DiscussionChatTask.Input.class), any(), any());
+    }
+
+    private AiInvocationResult<AgentAssistantMessage> toolReply(AgentAssistantMessage.DraftToolCall edit) {
+        var reply = AgentAssistantMessage.builder().messageType(TOOL_CALL).toolCall(edit).build();
+        return new AiInvocationResult<>(reply, 1, 1, 1, "model");
+    }
+
+    private ChatAgent.Turn chat(Supplier<DraftDetailDTO> read, StreamingControl control) {
+        return chat(read, control, () -> {
+            var preview = new StringBuilder();
+            previews.add(preview);
+            return preview::append;
+        });
+    }
+
+    private ChatAgent.Turn chat(Supplier<DraftDetailDTO> read, StreamingControl control,
+                                               ChatAgent.Output output) {
+        var actions = new ChatAgent.Actions(() -> 42, read, null, null, null);
+        return agent.respond(question, actions, output, control);
+    }
+
+    private AiInvocationResult<AgentAssistantMessage> readRequest() {
+        var read = AgentAssistantMessage.builder().messageType(READ_CURRENT_DRAFT).build();
+        return new AiInvocationResult<>(read, null, 4, 7, "model", new AiInvocationResult.ContextUsage("model", 18, 8192));
+    }
+}

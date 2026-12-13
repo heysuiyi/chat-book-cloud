@@ -1,6 +1,5 @@
 package com.putl.agentservice.client.task;
 
-import com.putl.agentservice.client.engine.ModelTaskContext;
 import com.putl.agentservice.client.engine.request.ModelRequest;
 import com.putl.agentservice.client.engine.request.ModelRequestFactory;
 import com.putl.agentservice.client.engine.response.ModelResponseParser;
@@ -15,11 +14,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 class CommentReadingTaskTest {
     @Test
     void sendsOnlyReadingContextAndParsesCitationNumbers() {
-        var task = new CommentReadingTask(new AgentModelProperties(), new ModelRequestFactory(), null, null,
+        var task = new CommentReadingTask(new ModelRequestFactory(new AgentModelProperties()),
                 new ModelResponseParser());
         String publicData = "{\"question\":\"如何核对？\",\"evidence\":[{\"paragraph\":2,\"quote\":\"按清单核对\"}]}";
-        var request = task.createRequest(ModelTaskContext.builder()
-                .currentContent(publicData).workspaceFacts(List.of("已关联文章")).instruction("写稿指令").build());
+        var request = task.createRequest(publicData);
 
         assertThat(request.getMessages()).singleElement().satisfies(message -> {
             assertThat(message.getRole()).isEqualTo(ModelRequest.Role.USER);

@@ -3,11 +3,10 @@ package com.putl.agentservice.chat;
 import com.putl.agentservice.config.AgentChatProperties;
 import com.putl.agentservice.mapper.AgentMessageMapper;
 import com.putl.agentservice.mapper.entity.AgentMessageDO;
-import com.putl.agentservice.chat.ConversationWindow;
 import fun.amireux.chat.book.framework.common.utils.JsonUtil;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.data.redis.core.ListOperations;
+import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.util.CollectionUtils;
 

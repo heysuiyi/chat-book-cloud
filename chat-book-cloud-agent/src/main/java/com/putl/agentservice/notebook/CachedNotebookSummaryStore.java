@@ -4,7 +4,6 @@ import com.putl.agentservice.config.AgentChatProperties;
 import com.putl.agentservice.mapper.AgentSessionMapper;
 import com.putl.agentservice.mapper.entity.AgentSessionDO;
 import com.putl.agentservice.model.vo.NotebookSummary;
-import com.putl.agentservice.notebook.NotebookSummaryStore;
 import fun.amireux.chat.book.framework.common.utils.JsonUtil;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.RedisTemplate;

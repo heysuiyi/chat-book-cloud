@@ -4,7 +4,6 @@ import com.putl.agentservice.book.BookDraftService.PrerequisiteExcerpt;
 import com.putl.agentservice.book.BookDraftService.RecheckChapterRequest;
 import com.putl.agentservice.book.BookDraftService.RecheckSourceRequest;
 import com.putl.agentservice.book.BookWritingPlan.PrerequisiteVersion;
-import com.putl.agentservice.client.engine.ModelTaskContext;
 import com.putl.agentservice.client.engine.ModelTaskExecutor;
 import com.putl.agentservice.client.task.DraftEvidenceReviewTask;
 import com.putl.agentservice.client.task.DraftEvidenceReviewTask.Assessment;
@@ -20,8 +19,8 @@ import com.putl.agentservice.model.vo.AiInvocationResult;
 import com.putl.agentservice.model.vo.DraftGenerateResponse;
 import com.putl.agentservice.model.vo.DraftReviewReport.SupportStatus;
 import com.putl.agentservice.model.vo.WritingPlan;
-import com.putl.agentservice.notebook.WritingPlanService;
 import com.putl.agentservice.notebook.PlanDocumentService;
+import com.putl.agentservice.notebook.WritingPlanService;
 import com.putl.articleservice.api.ArticleClient;
 import com.putl.articleservice.api.dto.DraftDetailDTO;
 import fun.amireux.chat.book.framework.common.context.UserContext;
@@ -36,9 +35,9 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -180,11 +179,11 @@ class BookDraftServiceTest {
     @Test
     void reviewsTheDownstreamClaimAgainstARealExcerptFromTheNewPrerequisiteVersion() {
         var scenario = dependencyScenario();
-        when(reviewEngine.execute(eq(reviewTask), any(ModelTaskContext.class), isNull(), any())).thenAnswer(call -> {
-            ModelTaskContext context = call.getArgument(1);
-            assertTrue(context.isChapterDependencyReview());
-            assertEquals("本例沿用旧定义，活跃用户按登录统计。", context.getCurrentContent());
-            var evidence = context.getReviewEvidence().get(0);
+        when(reviewEngine.execute(eq(reviewTask), any(DraftEvidenceReviewTask.Input.class), isNull(), any())).thenAnswer(call -> {
+            DraftEvidenceReviewTask.Input context = call.getArgument(1);
+            assertTrue(context.chapterDependencyReview());
+            assertEquals("本例沿用旧定义，活跃用户按登录统计。", context.content());
+            var evidence = context.evidence().get(0);
             assertEquals("chapter:basics", evidence.sourceId());
             assertEquals("4", evidence.version());
             assertEquals("draft:101#utf16=3-16", evidence.locator());
@@ -250,7 +249,7 @@ class BookDraftServiceTest {
     @Test
     void rejectsFabricatedQuotesAndReportsThatRaceWithAdoption() {
         var scenario = dependencyScenario();
-        when(reviewEngine.execute(eq(reviewTask), any(ModelTaskContext.class), isNull(), any()))
+        when(reviewEngine.execute(eq(reviewTask), any(DraftEvidenceReviewTask.Input.class), isNull(), any()))
                 .thenReturn(new AiInvocationResult<>(conflict("活跃用户以阅读为准。"), 1, 2, 3, "test"))
                 .thenAnswer(call -> {
                     scenario.source().setCurrentVersionNo(5);

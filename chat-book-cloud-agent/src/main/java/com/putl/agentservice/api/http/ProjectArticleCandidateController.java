@@ -5,7 +5,7 @@ import com.putl.agentservice.draft.ProjectCandidateConfirmation;
 import com.putl.agentservice.model.dto.ReviewDraftRequest.Evidence;
 import com.putl.agentservice.model.vo.ArticleDraftResult;
 import com.putl.agentservice.model.vo.DraftReviewReport;
-import com.putl.agentservice.runtime.resource.ProjectReadLoop;
+import com.putl.agentservice.harness.ProjectReadLoop;
 import fun.amireux.chat.book.framework.common.pojo.CommonResult;
 import io.swagger.v3.oas.annotations.Operation;
 import java.util.List;

@@ -1,8 +1,7 @@
 package com.putl.agentservice.draft;
 
-import com.putl.agentservice.client.engine.stream.StreamingControl;
-import com.putl.agentservice.client.engine.ModelTaskContext;
 import com.putl.agentservice.client.engine.ModelTaskExecutor;
+import com.putl.agentservice.client.engine.stream.StreamingControl;
 import com.putl.agentservice.client.task.DraftEvidenceReviewTask;
 import com.putl.agentservice.client.task.DraftEvidenceReviewTask.ClaimAssessment;
 import com.putl.agentservice.client.task.DraftEvidenceReviewTask.Quote;
@@ -12,7 +11,6 @@ import com.putl.agentservice.model.vo.DraftReviewReport.EvidenceReference;
 import com.putl.agentservice.model.vo.DraftReviewReport.Finding;
 import com.putl.agentservice.model.vo.DraftReviewReport.ReviewFocus;
 import com.putl.agentservice.model.vo.DraftReviewReport.SupportStatus;
-import com.putl.agentservice.runtime.WritingTask;
 import com.putl.articleservice.api.dto.DraftDetailDTO;
 import fun.amireux.chat.book.framework.common.utils.JsonUtil;
 import org.springframework.stereotype.Component;
@@ -63,11 +61,15 @@ public class DraftEvidenceReview {
         if (focus != null && !fingerprint.equals(expectedFingerprint)) {
             throw new IllegalArgumentException("审稿资料已变化，请重新审稿后再修复");
         }
-        var input = ModelTaskContext.builder().currentTitle(draft.getTitle()).currentSummary(draft.getSummary())
-                .currentContent(content).reviewEvidence(ordered).reviewFocus(focus)
-                .chapterDependencyReview(chapterDependencyReview).build();
-        var assessment = new WritingTask("稿件证据复核", control).run(() -> engine.execute(task, input, null, control),
-                data -> data == null || data.findings() == null ? "模型未返回完整的审稿结果" : null).getData();
+        var input = new DraftEvidenceReviewTask.Input(draft.getTitle(), draft.getSummary(), content, ordered,
+                focus, null, chapterDependencyReview);
+        control.throwIfCancelled();
+        var result = engine.execute(task, input, null, control);
+        control.throwIfCancelled();
+        var assessment = result == null ? null : result.getData();
+        if (assessment == null || assessment.findings() == null) {
+            throw new IllegalStateException("模型未返回完整的审稿结果");
+        }
         List<Finding> findings = assessment.findings().stream()
                 .map(item -> locate(content, item, sources, focus))
                 .sorted(Comparator.comparingInt(Finding::startOffset))

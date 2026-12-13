@@ -1,9 +1,9 @@
 package com.putl.agentservice.api.http;
 
-import com.putl.agentservice.runtime.resource.ProjectReadLoop;
-import com.putl.agentservice.runtime.resource.ProjectResourceReader;
-import com.putl.agentservice.runtime.resource.ProjectResourceReader.ReadRequest;
-import com.putl.agentservice.runtime.resource.ProjectResourceReader.ReadResult;
+import com.putl.agentservice.harness.ProjectReadLoop;
+import com.putl.agentservice.harness.ProjectResourceReader;
+import com.putl.agentservice.harness.ProjectResourceReader.ReadRequest;
+import com.putl.agentservice.model.vo.ProjectReadTurn.ReadResult;
 import fun.amireux.chat.book.framework.common.pojo.CommonResult;
 import io.swagger.v3.oas.annotations.Operation;
 import org.springframework.web.bind.annotation.PostMapping;

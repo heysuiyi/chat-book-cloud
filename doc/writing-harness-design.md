@@ -17,8 +17,8 @@
 | 环节 | 已有实现 | 对长文的影响 |
 | --- | --- | --- |
 | 从对话到计划 | `NotebookSummary` 记录主题、读者、素材和待确认问题。作者可以主动生成大纲，编辑并确认 `planVersion`，会话随后进入 `WRITING`。 | 保留作者确认这一关。当前 `outline` 和 `materials` 是字符串列表，下一步需要稳定的节 ID、每节目标和可引用的素材 ID。 [WritingPlan](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/model/vo/WritingPlan.java) · [WritingPlanService](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/notebook/WritingPlanService.java#L109) |
-| 从计划到首稿 | `FirstDraftTask` 将已确认计划序列化为模型输入，一次返回标题、摘要和完整正文。会话通过 `targetDraftId` 关联一个草稿，文章服务按来源会话和计划版本防止重复建稿。 | 可以复用模型执行器、流式预览和成稿保存。按节流程需要独立的节产物和检查点，同一计划可以派生多个节。 [FirstDraftTask](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/client/task/FirstDraftTask.java#L60) · [DefaultFirstDraftService](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/draft/DefaultFirstDraftService.java#L141) · [草稿表](../chat-book-cloud-article/src/main/resources/db/create.sql#L150) |
-| 从草稿到修订 | 复杂改写已有有界循环，检查候选后才返回。Article 服务保存候选版本，采用时核验 `baseVersionNo`。 | 可以沿用候选、校验和采用的语义。跨章节修订还需要记录候选写作时使用的依赖版本，并让审查结果指向具体段落。 [DraftRewriteLoop](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/runtime/DraftRewriteLoop.java#L46) · [DraftServiceImpl](../chat-book-cloud-article/src/main/java/com/putl/articleservice/service/impl/DraftServiceImpl.java#L148) |
+| 从计划到首稿 | `FirstDraftTask` 将已确认计划序列化为模型输入，一次返回标题、摘要和完整正文。会话通过 `targetDraftId` 关联一个草稿，文章服务按来源会话和计划版本防止重复建稿。 | 可以复用模型执行器、流式预览和成稿保存。按节流程需要独立的节产物和检查点，同一计划可以派生多个节。 [FirstDraftTask](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/client/task/FirstDraftTask.java) · [FirstDraftService](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/draft/FirstDraftService.java) · [草稿表](../chat-book-cloud-article/src/main/resources/db/create.sql#L150) |
+| 从草稿到修订 | 复杂改写已有有界循环，检查候选后才返回。Article 服务保存候选版本，采用时核验 `baseVersionNo`。 | 可以沿用候选、校验和采用的语义。跨章节修订还需要记录候选写作时使用的依赖版本，并让审查结果指向具体段落。 [DraftRewriteLoop](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/draft/DraftRewriteLoop.java) · [DraftServiceImpl](../chat-book-cloud-article/src/main/java/com/putl/articleservice/service/impl/DraftServiceImpl.java#L148) |
 
 现有运行时文档已提出预览和最终产物分离。书稿可以延续这条边界。流式事件显示当前进度，持久化检查点记录任务完成到哪里，已采纳的稿件版本负责编辑与导出。 [Agent Run Refactor V1](agent-run-refactor-v1.md)
 
@@ -66,7 +66,7 @@ Codex App Server 的线程、轮次、事件和审批为客户端提供了可追
 | `UNRESOLVED` | 替换后的目标或报告中的相关断言仍缺依据。返回预览、差异和应处理的问题。 |
 | `TARGET_NOT_CHECKED` | 报告遗漏了完整替换内容。返回预览和已有报告供作者检查。 |
 
-标题、摘要和选区外正文保持基准稿内容。候选保存仍使用 Article 服务的版本检查，基准稿在复验期间变化时会拒绝保存。当前接口处理正文中的一处替换。 [稿件修复服务](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/draft/DefaultDraftRevisionService.java)
+标题、摘要和选区外正文保持基准稿内容。候选保存仍使用 Article 服务的版本检查，基准稿在复验期间变化时会拒绝保存。当前接口处理正文中的一处替换。 [稿件修复服务](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/draft/DraftRevisionService.java)
 
 ### 修复运行持久化和重试
 

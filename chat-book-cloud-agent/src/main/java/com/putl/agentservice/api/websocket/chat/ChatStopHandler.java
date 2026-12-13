@@ -2,7 +2,7 @@ package com.putl.agentservice.api.websocket.chat;
 
 import com.putl.agentservice.constants.AgentStreamEventConstants;
 import com.putl.agentservice.model.dto.AgentChatRequest;
-import com.putl.agentservice.chat.AgentChatService;
+import com.putl.agentservice.api.ChatDelivery;
 import fun.amireux.chat.book.framework.websocket.domain.WebSocketResult;
 import fun.amireux.chat.book.framework.websocket.server.MessageHandler;
 import fun.amireux.chat.book.framework.websocket.server.MessagePublisher;
@@ -15,7 +15,7 @@ import java.util.Map;
 public class ChatStopHandler implements MessageHandler<ChatStopCommand> {
 
     @Resource
-    private AgentChatService agentConversationService;
+    private ChatDelivery chatDelivery;
 
     @Resource
     private MessagePublisher messagePublisher;
@@ -37,6 +37,6 @@ public class ChatStopHandler implements MessageHandler<ChatStopCommand> {
             messagePublisher.sendToUser(userId, WebSocketResult.of(AgentStreamEventConstants.MESSAGE_FAILED, Map.of("message", "会话不存在或已失效")));
             return;
         }
-        agentConversationService.cancelChatByWebSocket(userId, request);
+        chatDelivery.cancelChatByWebSocket(userId, request);
     }
 }

@@ -1,0 +1,111 @@
+package com.putl.agentservice.chat;
+
+import com.putl.agentservice.client.engine.stream.StreamingCancelledException;
+import com.putl.agentservice.client.engine.stream.StreamingControl;
+import com.putl.agentservice.client.task.NotebookSummaryTask;
+import com.putl.agentservice.draft.DraftDetailRead;
+import com.putl.agentservice.harness.ChatAgent;
+import com.putl.agentservice.mapper.entity.AgentMessageDO;
+import com.putl.agentservice.mapper.entity.AgentSessionDO;
+import com.putl.agentservice.model.dto.AgentChatRequest;
+import com.putl.agentservice.model.vo.AiInvocationResult;
+import com.putl.agentservice.model.vo.SceneDecision;
+import com.putl.agentservice.model.vo.WritingNotebook;
+import com.putl.agentservice.notebook.WritingPlanService;
+import com.putl.agentservice.tool.ToolExecutor;
+import com.putl.articleservice.api.ArticleClient;
+import com.putl.articleservice.api.dto.DraftDetailDTO;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
+
+import java.util.function.Consumer;
+
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class ChatConversation {
+    private final ConversationTurns turns;
+    private final WritingPlanService plans;
+    private final ChatTranscript transcript;
+    private final ChatNotebook notebooks;
+    private final ChatAgent agent;
+    private final ToolExecutor tools;
+    private final ArticleClient articles;
+
+    public record Events(Consumer<String> delta, Consumer<ChatActivity.Change> activity) {
+        public static final Events SILENT = new Events(ignored -> {}, ignored -> {});
+    }
+
+    public record Result(AgentMessageDO user, AgentMessageDO assistant, SceneDecision scene, WritingNotebook notebook,
+                         AiInvocationResult.ContextUsage usage, boolean direct, boolean mismatch, boolean fallback) {}
+
+    public Result respond(String user, AgentChatRequest request, StreamingControl control, Events events) {
+        control.throwIfCancelled();
+        var turn = turns.begin(user, request);
+        boolean completed = false;
+        try {
+            var result = execute(user, request, turn.replacement(), control, events);
+            completed = true;
+            return result;
+        } finally {
+            turns.finish(turn, completed);
+        }
+    }
+
+    private Result execute(String user, AgentChatRequest request, AgentMessageDO replacement,
+                           StreamingControl control, Events events) {
+        control.throwIfCancelled();
+        var metrics = new ChatMetrics();
+        var session = plans.requireOwnedSession(request.getSessionId(), user);
+        int id = session.getId();
+        var receipt = StringUtils.hasText(request.getToolResultApprovalId())
+                ? tools.resultForModel(user, id, request.getToolResultApprovalId(), metrics.toolResult) : null;
+        var writing = plans.snapshot(session);
+        var state = notebooks.load(session);
+        var input = transcript.begin(request, replacement, receipt == null ? null : receipt.content(), control);
+        var preflight = tools.preflight(user, session, receipt == null ? null : receipt.draft(), metrics.preflight);
+        metrics.reusedReceipt = preflight.reusedToolResultDraft();
+        var actions = new ChatAgent.Actions(session::getTargetDraftId, () -> read(session, preflight.draft(), metrics),
+                preflight.resources(), input.message().getContent(), request.getInteractionResponse() != null ? null
+                        : call -> tools.propose(call, user, id, metrics.proposal));
+        var question = new ChatAgent.Request(input.history(), state.summary(), request.getModelSelection());
+        var progress = new ChatProgress(control, events, metrics);
+        ChatAgent.Turn turn;
+        try (progress) {
+            turn = agent.respond(question, actions, progress, control);
+        }
+        control.throwIfCancelled();
+        boolean update = request.getInteractionResponse() != null || turn.reply().getData().isUpdateNotebook();
+        var answer = progress.resolve(turn, writing.mode(), update, input.message().getId());
+        var saved = transcript.finish(id, input, answer, turn.reply(), control);
+        var scene = state.scene();
+        if (update) {
+            boolean hasDraft = turn.draftRead() ? turn.draft() != null : state.linked();
+            var notes = new NotebookSummaryTask.Input(saved.history(), state.summary(), writing, request.getModelSelection());
+            scene = notebooks.refresh(id, notes, scene, hasDraft, control);
+        }
+        var latest = plans.snapshot(plans.requireOwnedSession(id, user));
+        metrics.completed(id, answer, turn.reply(), update);
+        return new Result(input.message(), saved.message(), scene, latest, turn.reply().getContextUsage(),
+                answer.direct(), answer.mismatch(), answer.fallback());
+    }
+
+    private DraftDetailDTO read(AgentSessionDO session, DraftDetailDTO preflight, ChatMetrics metrics) {
+        if (DraftDetailRead.readable(session, preflight)) {
+            metrics.reusedPreflight = true;
+            return preflight;
+        }
+        try {
+            var result = DraftDetailRead.fetch(articles, session.getTargetDraftId(), metrics.modelRead);
+            var draft = result != null && result.isSuccess() ? result.getData() : null;
+            return DraftDetailRead.readable(session, draft) ? draft : null;
+        } catch (StreamingCancelledException cancelled) {
+            throw cancelled;
+        } catch (RuntimeException failure) {
+            log.warn("Chat draft unavailable. sessionId={}, cause={}", session.getId(), failure.getClass().getSimpleName());
+            return null;
+        }
+    }
+}

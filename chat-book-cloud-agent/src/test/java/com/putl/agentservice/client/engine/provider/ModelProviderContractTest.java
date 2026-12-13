@@ -1,24 +1,23 @@
 package com.putl.agentservice.client.engine.provider;
 
-import com.putl.agentservice.operations.ModelUsageMetrics;
-import com.putl.agentservice.client.engine.ModelTaskContext;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.putl.agentservice.client.engine.ModelTask;
+import com.putl.agentservice.client.engine.ModelTaskExecutor;
 import com.putl.agentservice.client.engine.catalog.ModelCatalogService;
 import com.putl.agentservice.client.engine.dispatch.InMemoryProviderPermits;
 import com.putl.agentservice.client.engine.dispatch.ModelCallScheduler;
 import com.putl.agentservice.client.engine.dispatch.ModelTarget;
-import com.putl.agentservice.config.ModelDispatchProperties;
-import com.putl.agentservice.configuration.channel.ManagedModelDirectory;
-import com.putl.agentservice.client.engine.DefaultModelTaskExecutor;
 import com.putl.agentservice.client.engine.request.ModelRequest;
 import com.putl.agentservice.client.engine.stream.AgentRunControl;
 import com.putl.agentservice.client.engine.stream.StreamingControl;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.putl.agentservice.config.AgentModelProperties;
 import com.putl.agentservice.config.MessagesProviderConfiguration;
+import com.putl.agentservice.config.ModelDispatchProperties;
+import com.putl.agentservice.configuration.channel.ManagedModelDirectory;
 import com.putl.agentservice.model.dto.AgentModelSelection;
 import com.putl.agentservice.model.vo.AiInvocationResult;
+import com.putl.agentservice.operations.ModelUsageMetrics;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
@@ -44,6 +43,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ModelProviderContractTest {
+    private record Input(AgentModelSelection selection) implements ModelTask.Options {}
 
     private final ObjectMapper json = new ObjectMapper();
     private final List<ObservedRequest> seen = new CopyOnWriteArrayList<>();
@@ -150,7 +150,7 @@ class ModelProviderContractTest {
                 return new ManagedModelDirectory.ResolvedModel(target.providerId(), target.modelId(),
                         catalog.describeModel(target.providerId(), target.modelId()), properties.settings(target.providerId()), 12L);
             });
-            var engine = new DefaultModelTaskExecutor(factory, directory, scheduler, org.mockito.Mockito.mock(ModelUsageMetrics.class));
+            var engine = new ModelTaskExecutor(factory, directory, scheduler, org.mockito.Mockito.mock(ModelUsageMetrics.class));
 
             assertEquals("visible", invoke(engine, "openai", "gpt-5.4", "high").getData());
             assertEquals("visible", invoke(engine, "deepseek", "deepseek-flash", "max").getData());
@@ -399,15 +399,15 @@ class ModelProviderContractTest {
         assertFalse(error.getMessage().contains("rejected-fixture"));
     }
 
-    private AiInvocationResult<String> invoke(DefaultModelTaskExecutor engine, String id, String model, String effort) {
-        return engine.execute(new ModelTask<String>() {
+    private AiInvocationResult<String> invoke(ModelTaskExecutor engine, String id, String model, String effort) {
+        return engine.execute(new ModelTask<Input, String>() {
             @Override public String taskCode() { return "fixture"; }
-            @Override public ModelRequest createRequest(ModelTaskContext context) {
+            @Override public ModelRequest createRequest(Input context) {
                 return ModelRequest.builder().model("task-default").maxOutputTokens(5000)
                         .systemPrompt("write clearly").addUserMessage("write").build();
             }
             @Override public String parseResponse(String rawText) { return rawText; }
-        }, ModelTaskContext.builder().modelSelection(new AgentModelSelection(id, model, effort)).build());
+        }, new Input(new AgentModelSelection(id, model, effort)));
     }
 
     private void respond(HttpExchange exchange) throws IOException {

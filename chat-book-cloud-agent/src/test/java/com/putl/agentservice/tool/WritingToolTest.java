@@ -1,31 +1,28 @@
 package com.putl.agentservice.tool;
 
-import com.putl.agentservice.chat.ChatSceneRouter;
-import com.putl.agentservice.client.ModelTaskGateway;
-import com.putl.agentservice.client.engine.ModelTaskContext;
+import com.putl.agentservice.client.engine.ModelTaskExecutor;
 import com.putl.agentservice.client.engine.stream.StreamingControl;
-import com.putl.agentservice.enums.NotebookMode;
-import com.putl.agentservice.mapper.entity.AgentSessionDO;
+import com.putl.agentservice.client.task.DiscussionChatTask;
+import com.putl.agentservice.client.task.ToolDescription;
+import com.putl.agentservice.harness.ChatAgent;
 import com.putl.agentservice.model.vo.AgentAssistantMessage;
 import com.putl.agentservice.model.vo.AiInvocationResult;
 import com.putl.agentservice.model.vo.NotebookSummary;
-import com.putl.agentservice.model.vo.WritingNotebook;
-import com.putl.agentservice.runtime.WritingAgentRuntime;
-import com.putl.agentservice.tool.WritingResources.DraftState;
-import online.putl.harness.runtime.tool.Tool;
-import org.mockito.ArgumentCaptor;
+import com.putl.agentservice.workspace.WritingResources;
+import com.putl.agentservice.workspace.WritingResources.DraftState;
+import com.putl.agentservice.workspace.WritingTool;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
-import java.util.Set;
 import java.util.List;
+import java.util.Set;
 
-import static org.mockito.Mockito.*;
-
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.*;
 
 class WritingToolTest {
 
@@ -55,7 +52,7 @@ class WritingToolTest {
         assertEquals("此工具当前不可用", assertThrows(IllegalArgumentException.class,
                 () -> WritingTool.requireAvailable(null, resources)).getMessage());
         assertEquals("当前会话的资源状态不支持此工具", assertThrows(IllegalArgumentException.class,
-                () -> WritingTool.requireAvailable(DraftTools.START_ARTICLE_DRAFT, resources)).getMessage());
+                () -> WritingTool.requireAvailable(WritingTool.START_ARTICLE_DRAFT.id(), resources)).getMessage());
     }
 
     @Test
@@ -69,10 +66,10 @@ class WritingToolTest {
     void requiresTheSameResourcesForModelExposureAndToolCalls() {
         var draftWithoutArticle = new WritingResources(false, DraftState.DRAFT, false);
 
-        assertDoesNotThrow(() -> WritingTool.requireAvailable(DraftTools.READ_DRAFT, draftWithoutArticle));
-        assertFalse(names(draftWithoutArticle).contains(EditorTools.OPEN_DRAFT_EDITOR));
+        assertDoesNotThrow(() -> WritingTool.requireAvailable(WritingTool.READ_DRAFT.id(), draftWithoutArticle));
+        assertFalse(names(draftWithoutArticle).contains(WritingTool.OPEN_DRAFT_EDITOR.id()));
         assertThrows(IllegalArgumentException.class,
-                () -> WritingTool.requireAvailable(EditorTools.OPEN_DRAFT_EDITOR, draftWithoutArticle));
+                () -> WritingTool.requireAvailable(WritingTool.OPEN_DRAFT_EDITOR.id(), draftWithoutArticle));
         assertThrows(IllegalArgumentException.class, () -> WritingTool.require("list_article_drafts"));
         assertThrows(IllegalArgumentException.class, () -> WritingTool.require("list_published_articles"));
     }
@@ -81,11 +78,11 @@ class WritingToolTest {
     void publicationRevokesPreviouslyAdvertisedEditingTools() {
         var draft = new WritingResources(true, DraftState.DRAFT, true);
         var published = new WritingResources(true, DraftState.PUBLISHED, true);
-        assertTrue(names(draft).contains(EditorTools.OPEN_DRAFT_EDITOR));
-        assertFalse(names(published).contains(EditorTools.OPEN_DRAFT_EDITOR));
-        assertThrows(IllegalArgumentException.class, () -> WritingTool.requireAvailable(EditorTools.OPEN_DRAFT_EDITOR, published));
+        assertTrue(names(draft).contains(WritingTool.OPEN_DRAFT_EDITOR.id()));
+        assertFalse(names(published).contains(WritingTool.OPEN_DRAFT_EDITOR.id()));
+        assertThrows(IllegalArgumentException.class, () -> WritingTool.requireAvailable(WritingTool.OPEN_DRAFT_EDITOR.id(), published));
         assertEquals(Set.of(), names(null));
-        assertThrows(IllegalArgumentException.class, () -> WritingTool.requireAvailable(DraftTools.READ_DRAFT, null));
+        assertThrows(IllegalArgumentException.class, () -> WritingTool.requireAvailable(WritingTool.READ_DRAFT.id(), null));
     }
 
     private Set<String> names(WritingResources resources) {
@@ -93,17 +90,17 @@ class WritingToolTest {
     }
 
     private List<String> visible(WritingResources resources) {
-        var gateway = mock(ModelTaskGateway.class);
-        when(gateway.chat(any(), any(), any())).thenReturn(new AiInvocationResult<>(
+        var engine = mock(ModelTaskExecutor.class);
+        var task = mock(DiscussionChatTask.class);
+        when(engine.execute(eq(task), any(), any(), any())).thenReturn(new AiInvocationResult<>(
                 AgentAssistantMessage.builder().messageType("text").content("ok").build(), 1, 1, 1, "test"));
-        var runtime = new WritingAgentRuntime(mock(ChatSceneRouter.class), gateway, null);
         boolean linked = resources != null && resources.draftState() != DraftState.UNBOUND;
-        runtime.chat(AgentSessionDO.builder().targetDraftId(linked ? 7 : null).build(), List.of(), new NotebookSummary(),
-                new WritingNotebook(NotebookMode.CHAT, 0, null), () -> null, null, () -> ignored -> {},
-                new WritingAgentRuntime.ChatActions(resources, "测试", call -> { throw new AssertionError(); }),
-                StreamingControl.noop());
-        var context = ArgumentCaptor.forClass(ModelTaskContext.class);
-        verify(gateway).chat(context.capture(), any(), any());
-        return context.getValue().getWorkspaceTools().stream().map(Tool.Spec::name).toList();
+        var request = new ChatAgent.Request(List.of(), new NotebookSummary(), null);
+        var actions = new ChatAgent.Actions(() -> linked ? 7 : null, () -> null, resources, "测试",
+                call -> { throw new AssertionError(); });
+        new ChatAgent(engine, task).respond(request, actions, () -> ignored -> {}, StreamingControl.noop());
+        var context = ArgumentCaptor.forClass(DiscussionChatTask.Input.class);
+        verify(engine).execute(eq(task), context.capture(), any(), any());
+        return context.getValue().view().tools().stream().map(ToolDescription::name).toList();
     }
 }

@@ -1,15 +1,14 @@
 package com.putl.agentservice.draft;
 
-import com.putl.agentservice.model.dto.AgentModelSelection;
-import com.putl.agentservice.runtime.WritingTask;
-
-import com.putl.agentservice.client.engine.ModelTaskContext;
 import com.putl.agentservice.client.engine.ModelTaskExecutor;
+import com.putl.agentservice.client.engine.dispatch.ModelTarget;
 import com.putl.agentservice.client.engine.stream.StreamingControl;
 import com.putl.agentservice.client.task.ArticleSummaryTask;
 import com.putl.agentservice.client.task.FirstDraftTask;
+import com.putl.agentservice.harness.DraftReviewStages;
 import com.putl.agentservice.mapper.FirstDraftSectionMapper;
 import com.putl.agentservice.mapper.FirstDraftSectionMapper.Key;
+import com.putl.agentservice.model.dto.AgentModelSelection;
 import com.putl.agentservice.model.dto.ReviewDraftRequest.Evidence;
 import com.putl.agentservice.model.vo.AiInvocationResult;
 import com.putl.agentservice.model.vo.ArticleDraftResult;
@@ -17,7 +16,6 @@ import com.putl.agentservice.model.vo.FirstDraftSection;
 import com.putl.agentservice.model.vo.FirstDraftSection.Issue;
 import com.putl.agentservice.model.vo.FirstDraftSection.Repair;
 import com.putl.agentservice.model.vo.WritingPlan;
-import com.putl.agentservice.runtime.DraftReviewStages;
 import fun.amireux.chat.book.framework.common.utils.JsonUtil;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
@@ -27,6 +25,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
@@ -109,9 +108,12 @@ public class SectionalFirstDraft {
         }
 
         String markdown = content.toString();
-        var input = ModelTaskContext.builder().currentTitle(title).currentContent(markdown).build();
-        var summary = new WritingTask("按节首稿摘要", control).run(() -> engine.execute(summaryTask, input, null, control),
-                data -> data == null || !StringUtils.hasText(data.getSummary()) ? "按节首稿未返回可用的文章摘要" : null);
+        control.throwIfCancelled();
+        var summary = engine.execute(summaryTask, new ArticleSummaryTask.Input(title, markdown), null, control);
+        control.throwIfCancelled();
+        if (summary == null || summary.getData() == null || !StringUtils.hasText(summary.getData().getSummary())) {
+            throw new IllegalStateException("按节首稿未返回可用的文章摘要");
+        }
         String abstractText = summary.getData().getSummary().strip();
         usage.add(summary);
         if (chunks != null) chunks.accept("\",\"summary\":" + JsonUtil.toJsonString(abstractText) + "}");
@@ -127,10 +129,9 @@ public class SectionalFirstDraft {
                                                 AgentModelSelection selection, StreamingControl control,
                                                 List<AiInvocationResult<?>> usage) {
         Repair repair = null;
-        var affinity = new java.util.concurrent.atomic.AtomicReference<com.putl.agentservice.client.engine.dispatch.ModelTarget>();
+        var affinity = new AtomicReference<ModelTarget>();
         for (int attempt = 0; ; attempt++) {
-            var input = ModelTaskContext.builder().writingPlan(plan).firstDraftSection(section)
-                    .firstDraftSectionRepair(repair).modelSelection(selection).routeAffinity(affinity).build();
+            var input = new FirstDraftTask.Section(plan, section, repair, selection, affinity);
             var result = assess(() -> {
                 var response = engine.execute(draftTask, input, null, control);
                 if (response != null) usage.add(response);
@@ -150,12 +151,15 @@ public class SectionalFirstDraft {
                 draft -> contentReview.check(draft, section, sources, control, usage), List::isEmpty);
     }
 
-    record SectionProgress(FirstDraftSection section, boolean reused) {
+    public record SectionProgress(FirstDraftSection section, boolean reused) {
     }
 
-    static final class QualityFailure extends IllegalStateException {
+    public static final class QualityFailure extends IllegalStateException {
         final String sectionId;
         final List<Issue> issues;
+
+        public String sectionId() { return sectionId; }
+        public List<Issue> issues() { return issues; }
 
         QualityFailure(FirstDraftSection section, List<Issue> issues) {
             super(message(section, issues.get(0)));
