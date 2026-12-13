@@ -98,6 +98,17 @@ class ProjectResourceReaderTest {
     }
 
     @Test
+    void reportsMalformedUnicodeWhenComputingResourceOrRuleVersions() {
+        var invalidText = new ProjectFile(VUE_PATH, "原稿" + Character.MIN_HIGH_SURROGATE);
+        var invalidRule = new ProjectFile("web/AGENTS.md", "约".repeat(8192) + Character.MIN_LOW_SURROGATE);
+        for (var files : List.of(List.of(invalidText), List.of(new ProjectFile(VUE_PATH, VUE_TEXT), invalidRule))) {
+            var error = assertThrows(IllegalArgumentException.class, () -> reader.read(
+                    new ReadRequest("demo", files, VUE_PATH, null, 0, 2)));
+            assertEquals("资料或适用的约定文件包含无效的 Unicode 字符", error.getMessage());
+        }
+    }
+
+    @Test
     void rejectsAmbiguousPathsAndInvalidExcerptBoundaries() {
         var file = new ProjectFile(VUE_PATH, VUE_TEXT);
         for (String path : List.of("../Panel.vue", "/Panel.vue", "web/./Panel.vue", "web//Panel.vue", "C:/Panel.vue")) {
@@ -106,8 +117,9 @@ class ProjectResourceReaderTest {
         }
         assertThrows(IllegalArgumentException.class, () -> reader.read(
                 new ReadRequest("demo", List.of(file, file), VUE_PATH, null, null, null)));
-        assertThrows(IllegalArgumentException.class, () -> reader.read(
+        var splitPair = assertThrows(IllegalArgumentException.class, () -> reader.read(
                 new ReadRequest("demo", List.of(file), VUE_PATH, null, 1, 2)));
+        assertEquals("资料摘录范围无效，请使用原文的 UTF-16 边界", splitPair.getMessage());
         assertThrows(IllegalArgumentException.class, () -> reader.read(
                 new ReadRequest("demo", List.of(file), VUE_PATH, null, 0, VUE_TEXT.length() + 1)));
     }

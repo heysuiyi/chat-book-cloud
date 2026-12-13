@@ -80,8 +80,8 @@ public class DeepSeekModelProvider implements ModelProvider {
             control.throwIfCancelled();
             HttpResponse<InputStream> response = http.send(call(request, true, snapshot), HttpResponse.BodyHandlers.ofInputStream());
             try (InputStream body = response.body();
+                 var registration = control.subscribeCancellation(() -> close(body));
                  BufferedReader reader = new BufferedReader(new InputStreamReader(body, StandardCharsets.UTF_8))) {
-                control.onCancel(() -> close(body));
                 requireSuccess(response.statusCode());
                 String model = request.getModel();
                 JsonNode usage = null;
@@ -101,7 +101,11 @@ public class DeepSeekModelProvider implements ModelProvider {
                     if (event.hasNonNull("error")) throw new IllegalStateException("DeepSeek 返回流式错误");
                     model = event.path("model").asText(model);
                     if (event.hasNonNull("usage")) usage = event.path("usage");
-                    JsonNode delta = event.path("choices").path(0).path("delta");
+                    JsonNode choice = event.path("choices").path(0);
+                    if (choice.hasNonNull("finish_reason") && !"stop".equals(choice.path("finish_reason").asText())) {
+                        throw new IllegalStateException("DeepSeek 未能完成正文生成");
+                    }
+                    JsonNode delta = choice.path("delta");
                     String reasoningChunk = delta.path("reasoning_content").asText("");
                     if (!reasoningChunk.isEmpty()) {
                         if (!reasoning) {

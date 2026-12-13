@@ -11,7 +11,23 @@ public final class ChatResponseEnvelope {
     }
 
     public static String extractPreview(String rawText) {
-        return extractSection(rawText, PREVIEW_OPEN_TAG, PREVIEW_CLOSE_TAG, true);
+        if (rawText == null || !rawText.stripLeading().startsWith(PREVIEW_OPEN_TAG)) return "";
+        // 缺少预览闭合标签时也不能把下一段控制回执当成正文。
+        return beforeEnvelope(extractSection(rawText, PREVIEW_OPEN_TAG, PREVIEW_CLOSE_TAG, true));
+    }
+
+    static String beforeEnvelope(String raw) {
+        int end = raw.length();
+        int preview = raw.indexOf(PREVIEW_OPEN_TAG);
+        int action = raw.indexOf(FINAL_OPEN_TAG);
+        if (preview >= 0) end = preview;
+        if (action >= 0) end = Math.min(action, end);
+        int last = raw.lastIndexOf('<');
+        if (last >= 0 && last < end) {
+            String suffix = raw.substring(last);
+            if (PREVIEW_OPEN_TAG.startsWith(suffix) || FINAL_OPEN_TAG.startsWith(suffix)) end = last;
+        }
+        return raw.substring(0, end);
     }
 
     public static String extractFinalPayload(String rawText) {

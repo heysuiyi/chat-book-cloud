@@ -44,7 +44,7 @@
         <!-- AI 模型集成 -->
         <langchain4j.version>0.31.0</langchain4j.version>
         <anthropic.java.version>2.15.0</anthropic.java.version>
-        <suiyi-harness.version>0.1.0-SNAPSHOT</suiyi-harness.version>
+        <suiyi-harness.version>0.2.0</suiyi-harness.version>
         <mybatis-plus.version>3.5.7</mybatis-plus.version>
         <mybatis.version>3.0.3</mybatis.version>
         <jsoup.version>1.15.3</jsoup.version>

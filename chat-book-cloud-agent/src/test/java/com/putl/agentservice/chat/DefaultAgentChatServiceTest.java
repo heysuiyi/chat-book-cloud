@@ -840,6 +840,29 @@ class DefaultAgentChatServiceTest {
     }
 
     @Test
+    void failedStreamDiscardsThePreviewAndDoesNotSaveAnAssistantReply() {
+        when(modelTaskGateway.chat(any(), any(), any())).thenAnswer(call -> {
+            java.util.function.Consumer<String> chunks = call.getArgument(1);
+            chunks.accept("<agent_preview>部分回复");
+            throw new IllegalStateException("响应流提前结束");
+        });
+        var request = new AgentChatRequest();
+        request.setSessionId(101);
+        request.setContent("讨论一下");
+        service.chatByWebSocket("u-1", request);
+
+        var events = ArgumentCaptor.forClass(Object.class);
+        verify(messagePublisher, times(3)).sendToUser(eq("u-1"), events.capture());
+        assertTrue(events.getAllValues().get(1).toString().contains("部分回复"));
+        assertTrue(events.getValue().toString().contains(AgentStreamEventConstants.MESSAGE_FAILED));
+        assertFalse(events.getValue().toString().contains("部分回复"));
+        var saved = ArgumentCaptor.forClass(AgentMessageDO.class);
+        verify(agentMessageMapper).insert(saved.capture());
+        assertEquals(AgentMessageRole.USER, saved.getValue().getRole());
+        verify(notebookSummaryStore, never()).saveNotebook(anyInt(), any());
+    }
+
+    @Test
     void cancelChatByWebSocketShouldPublishStoppedEventAndSkipDone() {
         when(writingPlans.requireOwnedSession(anyInt(), org.mockito.ArgumentMatchers.nullable(String.class)))
                 .thenReturn(AgentSessionDO.builder().id(101).userId(7).targetDraftId(24).build());

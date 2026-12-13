@@ -99,12 +99,12 @@ jobs:
 
       - name: Run Maven tests
         env:
-          SUIYI_SNAPSHOT_URL: ${{ vars.SUIYI_SNAPSHOT_URL }}
+          SUIYI_RELEASE_URL: ${{ vars.SUIYI_RELEASE_URL }}
         run: |
           set -euo pipefail
           settings=()
-          if [[ -n "$SUIYI_SNAPSHOT_URL" ]]; then
-            settings=(-s .github/suiyi-snapshots.xml -U)
+          if [[ -n "$SUIYI_RELEASE_URL" ]]; then
+            settings=(-s .github/suiyi-releases.xml)
           fi
           mvn -B -ntp "${settings[@]}" test --file pom.xml
 

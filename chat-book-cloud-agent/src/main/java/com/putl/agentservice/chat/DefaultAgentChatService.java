@@ -13,7 +13,6 @@ import com.putl.agentservice.tool.ToolRegistry;
 
 import com.putl.agentservice.notebook.WritingPlanService;
 import com.putl.agentservice.draft.DraftDetailRead;
-import com.putl.agentservice.client.engine.response.ChatResponseEnvelope;
 import com.putl.agentservice.client.engine.stream.StreamingCancelledException;
 import com.putl.agentservice.client.engine.stream.StreamingControl;
 import com.putl.agentservice.config.AgentChatProperties;
@@ -62,6 +61,7 @@ import java.util.Map;
 import java.util.StringJoiner;
 import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 
 @Slf4j
 @Service
@@ -247,24 +247,18 @@ public class DefaultAgentChatService implements AgentChatService {
         var preflight = tools.preflight(userId, session, toolResult == null ? null : toolResult.draft(),
                 measurements.preflight::record);
         measurements.preflightReusedToolResult = preflight.reusedToolResultDraft();
-        WritingAgentRuntime.ChatTurn turn = runtime.chat(session, messages, currentNotebook, writingNotebook,
-                () -> readDraftForChat(session, preflight.draft(), measurements, activity), request.getModelSelection(), () -> {
-                    // 第一段可能是内部读取动作，续轮的可见增量独立解析。
-                    previewState.rawBuffer.setLength(0);
-                    if (streamingControl instanceof AgentRunControl run) {
-                        int callNumber = ++previewState.modelCallNumber;
-                        run.observeReasoningSummary((id, delta) -> activity.appendSummary(
-                                "summary:" + callNumber + ":" + id, delta));
-                        String thinkingId = "thinking:" + callNumber;
-                        run.observeReasoningState(active -> activity.setThinking(thinkingId, active));
-                        run.observeReasoningContent(delta -> activity.appendThinking(thinkingId, delta));
-                    }
-                    return chunk -> handleStreamingChunk(chunk, previewConsumer, previewState);
-                }, preflight.resources(), streamingControl);
-        if (streamingControl instanceof AgentRunControl run) {
-            run.observeReasoningSummary(null);
-            run.observeReasoningState(null);
-            run.observeReasoningContent(null);
+        WritingAgentRuntime.ChatTurn turn;
+        try {
+            turn = runtime.chat(session, messages, currentNotebook, writingNotebook,
+                    () -> readDraftForModel(session, preflight.draft(), measurements), request.getModelSelection(),
+                    chatOutput(previewState, previewConsumer, streamingControl), preflight.resources(), streamingControl);
+            previewState.previewMode = turn.previewMode();
+        } finally {
+            if (streamingControl instanceof AgentRunControl run) {
+                run.observeReasoningSummary(null);
+                run.observeReasoningState(null);
+                run.observeReasoningContent(null);
+            }
         }
         activity.finishThinking();
         measurements.chatModelCalls = turn.draftRead() ? 2 : 1;
@@ -418,167 +412,30 @@ public class DefaultAgentChatService implements AgentChatService {
         }
     }
 
-    private void handleStreamingChunk(String chunk,
-                                      java.util.function.Consumer<String> previewConsumer,
-                                      StreamingChatPreviewState previewState) {
-        if (previewState == null || chunk == null || chunk.isEmpty()) {
-            return;
-        }
-        previewState.rawBuffer.append(chunk);
-        String rawBuffer = previewState.rawBuffer.toString();
-        String previewContent = ChatResponseEnvelope.extractPreview(rawBuffer);
-        if (StringUtils.hasText(previewContent)) {
-            previewState.previewMode = "tagged_preview";
-            publishPreviewDelta(previewContent, previewConsumer, previewState);
-            return;
-        }
-
-        String rawTextPreview = extractRawTextPreview(rawBuffer);
-        if (StringUtils.hasText(rawTextPreview)) {
-            previewState.previewMode = "raw_text";
-            publishPreviewDelta(rawTextPreview, previewConsumer, previewState);
-            return;
-        }
-
-        StructuredContentPreview structuredContentPreview = extractStructuredContentPreview(rawBuffer);
-        if (structuredContentPreview.hasContent()) {
-            previewState.previewMode = structuredContentPreview.previewMode();
-            publishPreviewDelta(structuredContentPreview.content(), previewConsumer, previewState);
-        }
-    }
-
-    private String extractRawTextPreview(String rawBuffer) {
-        String candidate = defaultText(rawBuffer);
-        int firstEnvelopeTagIndex = firstEnvelopeTagIndex(candidate);
-        if (firstEnvelopeTagIndex >= 0) {
-            candidate = candidate.substring(0, firstEnvelopeTagIndex);
-        }
-
-        String normalized = candidate.trim();
-        if (!StringUtils.hasText(normalized) || looksLikeStructuredPayload(normalized)) {
-            return "";
-        }
-        return candidate;
-    }
-
-    private int firstEnvelopeTagIndex(String rawText) {
-        int previewIndex = rawText.indexOf(ChatResponseEnvelope.PREVIEW_OPEN_TAG);
-        int finalIndex = rawText.indexOf(ChatResponseEnvelope.FINAL_OPEN_TAG);
-        if (previewIndex < 0) {
-            return finalIndex;
-        }
-        if (finalIndex < 0) {
-            return previewIndex;
-        }
-        return Math.min(previewIndex, finalIndex);
-    }
-
-    private boolean looksLikeStructuredPayload(String content) {
-        return content.startsWith("{")
-                || content.startsWith("[")
-                || content.startsWith("```")
-                || content.startsWith("<");
-    }
-
-    private StructuredContentPreview extractStructuredContentPreview(String rawBuffer) {
-        String partialFinalPayload = ChatResponseEnvelope.extractPartialFinalPayload(rawBuffer);
-        if (StringUtils.hasText(partialFinalPayload)) {
-            String contentPreview = extractJsonStringField(partialFinalPayload, "content");
-            if (StringUtils.hasText(contentPreview)) {
-                return new StructuredContentPreview(contentPreview, "final_content");
-            }
-        }
-
-        String normalized = stripCodeFence(defaultText(rawBuffer)).trim();
-        if (!normalized.startsWith("{")) {
-            return StructuredContentPreview.empty();
-        }
-
-        String contentPreview = extractJsonStringField(normalized, "content");
-        if (!StringUtils.hasText(contentPreview)) {
-            return StructuredContentPreview.empty();
-        }
-        return new StructuredContentPreview(contentPreview, "json_content");
-    }
-
-    private String extractJsonStringField(String jsonText, String fieldName) {
-        if (!StringUtils.hasText(jsonText) || !StringUtils.hasText(fieldName)) {
-            return "";
-        }
-
-        String fieldPattern = "\"" + fieldName + "\"";
-        int keyIndex = jsonText.indexOf(fieldPattern);
-        if (keyIndex < 0) {
-            return "";
-        }
-
-        int colonIndex = jsonText.indexOf(':', keyIndex + fieldPattern.length());
-        if (colonIndex < 0) {
-            return "";
-        }
-
-        int valueStart = colonIndex + 1;
-        while (valueStart < jsonText.length() && Character.isWhitespace(jsonText.charAt(valueStart))) {
-            valueStart += 1;
-        }
-        if (valueStart >= jsonText.length() || jsonText.charAt(valueStart) != '"') {
-            return "";
-        }
-
-        return readPartialJsonString(jsonText, valueStart + 1);
-    }
-
-    private String readPartialJsonString(String jsonText, int startIndex) {
-        StringBuilder builder = new StringBuilder();
-        boolean escaping = false;
-
-        for (int index = startIndex; index < jsonText.length(); index++) {
-            char current = jsonText.charAt(index);
-            if (escaping) {
-                if (current == 'u' && index + 4 < jsonText.length()) {
-                    String hex = jsonText.substring(index + 1, index + 5);
-                    if (hex.chars().allMatch(ch -> Character.digit(ch, 16) >= 0)) {
-                        builder.append((char) Integer.parseInt(hex, 16));
-                        index += 4;
-                        escaping = false;
-                        continue;
-                    }
+    private WritingAgentRuntime.ChatOutput chatOutput(StreamingChatPreviewState state, Consumer<String> consumer,
+                                                       StreamingControl control) {
+        return new WritingAgentRuntime.ChatOutput() {
+            @Override
+            public Consumer<String> startPreview() {
+                state.lastPreview.setLength(0);
+                if (control instanceof AgentRunControl run) {
+                    int callNumber = ++state.modelCallNumber;
+                    run.observeReasoningSummary((id, delta) -> state.activity.appendSummary(
+                            "summary:" + callNumber + ":" + id, delta));
+                    String thinkingId = "thinking:" + callNumber;
+                    run.observeReasoningState(active -> state.activity.setThinking(thinkingId, active));
+                    run.observeReasoningContent(delta -> state.activity.appendThinking(thinkingId, delta));
                 }
-                builder.append(switch (current) {
-                    case 'n' -> '\n';
-                    case 'r' -> '\r';
-                    case 't' -> '\t';
-                    case 'b' -> '\b';
-                    case 'f' -> '\f';
-                    case '"', '\\', '/' -> current;
-                    default -> current;
-                });
-                escaping = false;
-                continue;
+                return delta -> publishPreviewDelta(delta, consumer, state);
             }
 
-            if (current == '\\') {
-                escaping = true;
-                continue;
+            @Override
+            public void draftProgress(String status, String title) {
+                state.activity.finishThinking();
+                state.activity.update(new ChatActivity.Item("read-draft", "tool", "读取当前稿件", status,
+                        "failed".equals(status) ? "未能读取关联稿件" : title, null));
             }
-            if (current == '"') {
-                return builder.toString();
-            }
-            builder.append(current);
-        }
-        return builder.toString();
-    }
-
-    private String stripCodeFence(String text) {
-        String trimmed = defaultText(text).trim();
-        if (trimmed.startsWith("```")) {
-            int firstLineEnd = trimmed.indexOf('\n');
-            int lastFence = trimmed.lastIndexOf("```");
-            if (firstLineEnd >= 0 && lastFence > firstLineEnd) {
-                return trimmed.substring(firstLineEnd + 1, lastFence).trim();
-            }
-        }
-        return trimmed;
+        };
     }
 
     private void sendActive(ChatStreamRegistry.ChatStreamingHandle handle, String event, Map<String, Object> payload) {
@@ -673,16 +530,6 @@ public class DefaultAgentChatService implements AgentChatService {
 
     private String defaultText(String value, String fallback) {
         return StringUtils.hasText(value) ? value : defaultText(fallback);
-    }
-
-    private DraftDetailDTO readDraftForChat(AgentSessionDO session, DraftDetailDTO preflight,
-                                            ChatMeasurements measurements, ChatActivity activity) {
-        activity.finishThinking();
-        activity.update(new ChatActivity.Item("read-draft", "tool", "读取当前稿件", "running", null, null));
-        DraftDetailDTO draft = readDraftForModel(session, preflight, measurements);
-        activity.update(new ChatActivity.Item("read-draft", "tool", "读取当前稿件",
-                draft == null ? "failed" : "completed", draft == null ? "未能读取关联稿件" : draft.getTitle(), null));
-        return draft;
     }
 
     private DraftDetailDTO readDraftForModel(AgentSessionDO session, DraftDetailDTO preflight, ChatMeasurements measurements) {
@@ -783,7 +630,7 @@ public class DefaultAgentChatService implements AgentChatService {
     private AssistantMessageResolution reconcileAssistantMessage(AgentAssistantMessage message,
                                                                 StreamingChatPreviewState previewState) {
         AgentAssistantMessage normalized = normalizeAssistantMessage(message);
-        String previewText = previewState == null ? "" : defaultText(previewState.lastPreview).trim();
+        String previewText = previewState == null ? "" : previewState.lastPreview.toString().trim();
         if (!StringUtils.hasText(previewText)) {
             return new AssistantMessageResolution(normalized, false, false);
         }
@@ -817,20 +664,8 @@ public class DefaultAgentChatService implements AgentChatService {
         return new AssistantMessageResolution(normalized, previewMismatch, false);
     }
 
-    private void publishPreviewDelta(String previewContent,
-                                     java.util.function.Consumer<String> previewConsumer,
-                                     StreamingChatPreviewState previewState) {
-        if (!StringUtils.hasText(previewContent) || previewContent.equals(previewState.lastPreview)) {
-            return;
-        }
-
-        String delta = previewContent.startsWith(previewState.lastPreview)
-                ? previewContent.substring(previewState.lastPreview.length())
-                : previewContent;
-        previewState.lastPreview = previewContent;
-        if (delta.isEmpty()) {
-            return;
-        }
+    private void publishPreviewDelta(String delta, Consumer<String> previewConsumer, StreamingChatPreviewState previewState) {
+        previewState.lastPreview.append(delta);
         previewState.deltaCount += 1;
         if (previewState.firstDeltaLatencyMs == null) {
             previewState.firstDeltaLatencyMs = elapsedMillis(previewState.startedAtNanos);
@@ -841,7 +676,7 @@ public class DefaultAgentChatService implements AgentChatService {
     private void publishCompletionPreviewFallbackIfNeeded(AgentAssistantMessage assistant,
                                                           java.util.function.Consumer<String> previewConsumer,
                                                           StreamingChatPreviewState previewState) {
-        if (previewState == null || previewState.deltaCount > 0 || assistant == null) {
+        if (previewState == null || !previewState.lastPreview.isEmpty() || assistant == null) {
             return;
         }
 
@@ -862,7 +697,7 @@ public class DefaultAgentChatService implements AgentChatService {
     private StreamingChatSummary buildStreamSummary(StreamingChatPreviewState previewState,
                                                    AssistantMessageResolution resolution) {
         return new StreamingChatSummary(
-                previewState == null ? "" : defaultText(previewState.lastPreview),
+                previewState == null ? "" : previewState.lastPreview.toString(),
                 previewState == null ? "none" : defaultText(previewState.previewMode),
                 previewState == null || previewState.firstDeltaLatencyMs == null
                         ? null
@@ -1008,17 +843,6 @@ public class DefaultAgentChatService implements AgentChatService {
                                         boolean previewFallbackApplied) {
     }
 
-    private record StructuredContentPreview(String content, String previewMode) {
-
-        private static StructuredContentPreview empty() {
-            return new StructuredContentPreview("", "none");
-        }
-
-        private boolean hasContent() {
-            return StringUtils.hasText(content);
-        }
-    }
-
     /** 按一个聊天回合记录调用，不跨到审批执行请求。 */
     private static final class ChatMeasurements {
         private final long startedAtNanos = System.nanoTime();
@@ -1078,8 +902,7 @@ public class DefaultAgentChatService implements AgentChatService {
         private int modelCallNumber;
 
         private final long startedAtNanos = System.nanoTime();
-        private final StringBuilder rawBuffer = new StringBuilder();
-        private String lastPreview = "";
+        private final StringBuilder lastPreview = new StringBuilder();
         private String previewMode = "none";
         private Long firstDeltaLatencyMs;
         private int deltaCount;

@@ -1,7 +1,6 @@
 package com.putl.agentservice.runtime;
 
 import com.putl.agentservice.client.ModelTaskGateway;
-import com.putl.agentservice.constants.AgentMessageTypeConstants;
 import com.putl.agentservice.model.dto.AgentModelSelection;
 import com.putl.agentservice.model.dto.ReviewDraftRequest.Evidence;
 import com.putl.agentservice.client.engine.stream.StreamingControl;
@@ -15,16 +14,16 @@ import com.putl.agentservice.mapper.entity.AgentSessionDO;
 import com.putl.agentservice.model.vo.AgentAssistantMessage;
 import com.putl.agentservice.model.vo.AiInvocationResult;
 import com.putl.agentservice.model.vo.ArticleDraftResult;
-import com.putl.agentservice.model.vo.DraftReadObservation;
 import com.putl.agentservice.model.vo.NotebookSummary;
 import com.putl.agentservice.model.vo.SceneDecision;
 import com.putl.agentservice.chat.ChatSceneRouter;
 import com.putl.articleservice.api.dto.DraftDetailDTO;
-import online.putl.harness.core.ActionLoop;
+import online.putl.harness.client.Decision;
 import org.springframework.stereotype.Component;
 
-import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
@@ -56,7 +55,7 @@ public class WritingAgentRuntime {
      * @param writingNotebook 进入本轮时读取的持久化状态及计划版本
      * @param readDraft 从当前会话读取已校验归属的稿件
      * @param modelSelection 用户本轮所选厂商、模型和思考档位
-     * @param startPreview 每次模型调用开始时创建独立的流式增量接收方
+     * @param output 每次模型调用独立接收可见正文，读稿进度单独通知
      * @param control 当前任务的取消信号
      * @return 本轮路由和完整模型回复，增量仅用于预览
      * @throws RuntimeException 模型请求、解析失败或任务取消
@@ -67,7 +66,7 @@ public class WritingAgentRuntime {
                          WritingNotebook writingNotebook,
                          Supplier<DraftDetailDTO> readDraft,
                          AgentModelSelection modelSelection,
-                         Supplier<Consumer<String>> startPreview,
+                         ChatOutput output,
                          com.putl.agentservice.tool.ToolRegistry.Resources toolResources,
                          StreamingControl control) {
         boolean linkedDraft = session.getTargetDraftId() != null && session.getTargetDraftId() > 0;
@@ -77,55 +76,17 @@ public class WritingAgentRuntime {
                 .notebookSummary(notebook)
                 .writingPlan(writingNotebook.plan())
                 .modelSelection(modelSelection)
-                .routeAffinity(new java.util.concurrent.atomic.AtomicReference<>())
+                .routeAffinity(new AtomicReference<>())
                 .linkedDraft(linkedDraft)
                 .toolResources(toolResources);
-        // 只允许一次读稿动作。渠道亲和贯穿整轮，每次模型调用仍创建独立的流式预览。
-        var replies = new ArrayList<AiInvocationResult<AgentAssistantMessage>>(2);
-        return ActionLoop.<DraftLookup, ChatTurn>run(2, step -> {
-            var prior = step.observations();
-            if (!prior.isEmpty()) {
-                context.draftReadObservation(DraftReadObservation.from(prior.get(0).draft()));
-            }
-            var reply = modelTasks.chat(context.build(), startPreview.get(), control);
-            replies.add(reply);
-            if (!requestsDraftRead(reply.getData())) {
-                return ActionLoop.finish(completeChat(scene, replies, prior));
-            }
-            return ActionLoop.invoke(AgentMessageTypeConstants.READ_CURRENT_DRAFT, () -> {
-                control.throwIfCancelled();
-                DraftDetailDTO draft = linkedDraft ? readDraft.get() : null;
-                control.throwIfCancelled();
-                return new DraftLookup(draft);
-            });
-        }, (stop, reads) -> {
-            // 模型重复要求读稿时，保留末轮的模型、窗口和计费信息，替换对用户的回复。
-            replies.get(replies.size() - 1).setData(AgentAssistantMessage.builder()
-                    .messageType(AgentMessageTypeConstants.TEXT)
-                    .content("这次无法继续读取稿件。你可以贴出希望讨论的段落。").build());
-            return completeChat(scene, replies, reads);
-        });
+        return new StreamingChatLoop(modelTasks, control, output).run(scene, context, session::getTargetDraftId, readDraft);
     }
 
-    private record DraftLookup(DraftDetailDTO draft) {}
+    @FunctionalInterface
+    public interface ChatOutput {
+        Consumer<String> startPreview();
 
-    private ChatTurn completeChat(SceneDecision scene, List<AiInvocationResult<AgentAssistantMessage>> replies,
-                                  List<DraftLookup> reads) {
-        var reply = replies.get(replies.size() - 1);
-        if (reads.isEmpty()) return new ChatTurn(scene, reply, false, null);
-        var first = replies.get(0);
-        reply.setTokenInput(sum(first.getTokenInput(), reply.getTokenInput()));
-        reply.setTokenOutput(sum(first.getTokenOutput(), reply.getTokenOutput()));
-        reply.setLatencyMs(sum(first.getLatencyMs(), reply.getLatencyMs()));
-        return new ChatTurn(scene, reply, true, reads.get(0).draft());
-    }
-
-    private boolean requestsDraftRead(AgentAssistantMessage reply) {
-        return reply != null && AgentMessageTypeConstants.READ_CURRENT_DRAFT.equals(reply.getMessageType());
-    }
-
-    private Integer sum(Integer first, Integer second) {
-        return first == null || second == null ? null : first + second;
+        default void draftProgress(String status, String title) {}
     }
 
     /**
@@ -145,12 +106,23 @@ public class WritingAgentRuntime {
 
     public AiInvocationResult<ArticleDraftResult> generateDraft(WritingPlan plan, AgentModelSelection modelSelection,
                                                                 Consumer<String> chunkConsumer, StreamingControl control) {
-        return modelTasks.generateDraft(ModelTaskContext.builder()
+        var context = ModelTaskContext.builder()
                 .writingPlan(plan)
                 .modelSelection(modelSelection)
                 .runtimeInstructions("当前为写作状态，本轮任务为首稿生成。参考本次计划或写作素材完成文章，保留其目标、"
                         + "目标读者、结构和风格。待确认问题不得写成确定的事实。使用任务指定的 JSON 格式。")
-                .build(), chunkConsumer, control);
+                .build();
+        if (chunkConsumer == null) return modelTasks.generateDraft(context, null, control);
+
+        var result = new AtomicReference<AiInvocationResult<ArticleDraftResult>>();
+        var stream = new WritingStream(control, delta -> chunkConsumer.accept(delta.text()));
+        stream.run("首稿生成", 1, (workspace, run) -> {}, (request, emit) -> {
+            var reply = modelTasks.generateDraft(context, emit, control);
+            if (reply == null || reply.getData() == null) throw new IllegalStateException("AI 未返回可用的草稿内容");
+            result.set(reply);
+            return new Decision.Finish(Objects.toString(reply.getData().getContent(), ""));
+        });
+        return result.get();
     }
 
     /** 在保存前预览同一批项目证据支撑的候选，校验及生命周期由业务适配器处理。 */
@@ -265,6 +237,6 @@ public class WritingAgentRuntime {
 
     /** 读取过但稿件不可用时，draftRead 为 true，draft 为空。 */
     public record ChatTurn(SceneDecision scene, AiInvocationResult<AgentAssistantMessage> reply,
-                           boolean draftRead, DraftDetailDTO draft) {
+                           boolean draftRead, DraftDetailDTO draft, String previewMode) {
     }
 }

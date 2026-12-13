@@ -10,7 +10,9 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $harness = (Resolve-Path $HarnessPath).Path
-$options = @('-B', '-ntp', '-nsu')
+# 两次构建共用项目内的写入目录，避免本地源码覆盖 ~/.m2 中的同版正式制品。
+$repository = Join-Path $root 'build/harness-repository'
+$options = @('-B', '-ntp', '-nsu', "-Dmaven.repo.local.head=$repository")
 if ($Settings) { $options += @('-s', (Resolve-Path $Settings).Path) }
 if ($Offline) { $options += '-o' }
 
@@ -42,8 +44,11 @@ $jars = @(Get-ChildItem -LiteralPath (Join-Path $root 'chat-book-cloud-agent/tar
 if ($jars.Count -ne 1) { throw 'Expected a single Agent application JAR' }
 $bundle = [IO.Compression.ZipFile]::OpenRead($jars[0].FullName)
 try {
-    $entry = $bundle.GetEntry("BOOT-INF/lib/$name")
-    if (!$entry) { throw "Missing dependency $name" }
+    $dependencies = @($bundle.Entries | Where-Object { $_.FullName -like 'BOOT-INF/lib/suiyi-harness-*.jar' })
+    if ($dependencies.Count -ne 1 -or $dependencies[0].Name -ne $name) {
+        throw "Expected only $name in the Agent package, found: $($dependencies.Name -join ', ')"
+    }
+    $entry = $dependencies[0]
     $stream = $entry.Open()
     try {
         $embedded = Get-FileHash -InputStream $stream -Algorithm SHA256

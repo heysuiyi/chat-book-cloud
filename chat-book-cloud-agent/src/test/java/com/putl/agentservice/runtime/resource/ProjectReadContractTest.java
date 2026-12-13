@@ -58,6 +58,35 @@ class ProjectReadContractTest {
     }
 
     @Test
+    void keepsLongPathsWithTheSameHashDistinctAndStopsOnAnExactRepeat() {
+        String prefix = "sub/".repeat(70);
+        String first = prefix + "Aa.md";
+        String second = prefix + "BB.md";
+        assertEquals(first.hashCode(), second.hashCode());
+        var request = new ProjectReadLoop.Request("demo", List.of(
+                new ProjectFile(first, "甲"), new ProjectFile(second, "乙")), "核对原文");
+        var one = result(new Decision(Action.READ, new Selection(first, null, null, null)));
+        var two = result(new Decision(Action.READ, new Selection(second, null, null, null)));
+        when(engine.execute(eq(task), any(ModelTaskContext.class))).thenReturn(one).thenReturn(two).thenReturn(one);
+
+        var collected = loop.collect(request);
+
+        assertEquals(Status.REPEATED_REQUEST, collected.status());
+        assertEquals(List.of("甲", "乙"), collected.observations().stream().map(item -> item.excerpt().text()).toList());
+        verify(engine, times(3)).execute(eq(task), any(ModelTaskContext.class));
+    }
+
+    @Test
+    void lastToolFailureTakesPrecedenceOverTheTurnLimit() {
+        when(engine.execute(eq(task), any(ModelTaskContext.class)))
+                .thenReturn(read(0, 1, null)).thenReturn(read(1, 2, null))
+                .thenReturn(read(2, 3, null)).thenReturn(read(3, 2, null));
+
+        assertThrows(IllegalArgumentException.class, () -> loop.collect(REQUEST));
+        verify(engine, times(4)).execute(eq(task), any(ModelTaskContext.class));
+    }
+
+    @Test
     void requiresNonBlankEvidenceAndAnExplicitFinishWithinTheSameCollection() {
         when(engine.execute(eq(task), any(ModelTaskContext.class)))
                 .thenReturn(read(0, 2, null)).thenReturn(result(new Decision(Action.FINISH, null)))

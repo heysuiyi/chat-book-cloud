@@ -50,6 +50,7 @@ class ModelProviderContractTest {
     private final AgentModelProperties properties = new AgentModelProperties();
     private HttpServer server;
     private String base;
+    private volatile String streamOverride;
 
     @BeforeEach
     void startLocalProviderFixtures() throws IOException {
@@ -241,6 +242,7 @@ class ModelProviderContractTest {
                 assertEquals(List.of("visible", " ", "text"), chunks, provider.id());
                 assertEquals("visible text", result.getData(), provider.id());
                 assertEquals("openai".equals(provider.id()) ? 2 : 11, result.getTokenInput(), provider.id());
+                assertEquals(3, result.getTokenOutput(), provider.id());
                 assertEquals("openai".equals(provider.id()) ? 0L : 5L, result.getCacheUsage().readTokens(), provider.id());
                 assertEquals("openai".equals(provider.id()) ? 1L : 4L, result.getCacheUsage().writeTokens(), provider.id());
             }
@@ -248,6 +250,80 @@ class ModelProviderContractTest {
             anthropic.close();
             minimax.close();
         }
+    }
+
+    @Test
+    void openAiRequiresACompletedResponseEvenAfterVisibleDeltas() {
+        var provider = new OpenAiModelProvider(properties, json);
+        String preview = """
+                data: {"type":"response.output_text.delta","delta":"visible"}
+
+                """;
+        assertIncomplete(provider, preview);
+        assertIncomplete(provider, preview + "data: [DONE]\n\n");
+        assertIncomplete(provider, preview + """
+                data: {"type":"response.incomplete","response":{"status":"incomplete"}}
+
+                """);
+        assertIncomplete(provider, preview + """
+                data: {"type":"response.completed","response":{"status":"incomplete"}}
+
+                """);
+    }
+
+    @Test
+    void messagesRequiresMessageStopAndRejectsTokenTruncation() {
+        var sdk = new MessagesProviderConfiguration();
+        var client = sdk.anthropicClient(properties);
+        try {
+            var provider = sdk.anthropicProvider(client, properties);
+            String preview = """
+                    event: content_block_delta
+                    data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"visible"}}
+
+                    """;
+            assertIncomplete(provider, preview);
+            assertIncomplete(provider, preview + """
+                    event: message_delta
+                    data: {"type":"message_delta","delta":{"stop_reason":"max_tokens"},"usage":{"output_tokens":1}}
+
+                    event: message_stop
+                    data: {"type":"message_stop"}
+
+                    """);
+        } finally {
+            client.close();
+        }
+    }
+
+    @Test
+    void doneMarkerCannotOverrideTruncation() {
+        assertIncomplete(new DeepSeekModelProvider(properties, json), """
+                data: {"choices":[{"delta":{"content":"visible"}}]}
+
+                data: {"choices":[{"delta":{},"finish_reason":"length"}]}
+
+                data: [DONE]
+
+                """);
+        assertIncomplete(new GeminiModelProvider(properties, json), """
+                data: {"candidates":[{"content":{"parts":[{"text":"visible"}]}}]}
+
+                data: {"candidates":[{"finishReason":"MAX_TOKENS"}]}
+
+                data: [DONE]
+
+                """);
+    }
+
+    private void assertIncomplete(ModelProvider provider, String response) {
+        streamOverride = response;
+        var chunks = new ArrayList<String>();
+        var request = ModelRequest.builder().model("fixture-model").maxOutputTokens(5000)
+                .addUserMessage("write").build();
+        assertThrows(IllegalStateException.class, () -> provider.executeStream(request, chunks::add, StreamingControl.noop()),
+                provider.id());
+        assertEquals(List.of("visible"), chunks, provider.id());
     }
 
     @Test
@@ -345,7 +421,9 @@ class ModelProviderContractTest {
         boolean stream = body.path("stream").asBoolean() || path.contains(":streamGenerateContent?");
         String model = body.path("model").asText("test");
         String result;
-        if (path.equals("/gemini/v1beta/models?key=fixture-credential-gemini")) {
+        if (stream && streamOverride != null) {
+            result = streamOverride;
+        } else if (path.equals("/gemini/v1beta/models?key=fixture-credential-gemini")) {
             result = """
                 {"models":[{"name":"models/gemini-4-carbon","displayName":"Gemini Carbon","outputTokenLimit":8192,"inputTokenLimit":1048576,
                  "supportedGenerationMethods":["generateContent"]},
@@ -443,6 +521,9 @@ class ModelProviderContractTest {
 
                 event: content_block_delta
                 data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"text"}}
+
+                event: message_delta
+                data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":3}}
 
                 event: message_stop
                 data: {"type":"message_stop"}

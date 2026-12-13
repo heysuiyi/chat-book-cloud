@@ -3,6 +3,7 @@ package com.putl.agentservice.runtime.resource;
 import online.putl.harness.runtime.workspace.TextSnapshot;
 import org.springframework.stereotype.Component;
 
+import java.nio.charset.CharacterCodingException;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -46,8 +47,11 @@ public class ProjectResourceReader {
             TextSnapshot.Read read;
             try {
                 read = files.read(path, expectedVersion, startOffset, endOffset, maxLength);
-            } catch (IllegalArgumentException invalidRange) {
-                throw new IllegalArgumentException("资料摘录范围无效，请使用原文的 UTF-16 边界", invalidRange);
+            } catch (IllegalArgumentException invalid) {
+                if (invalid.getCause() instanceof CharacterCodingException) {
+                    throw new IllegalArgumentException("资料或适用的约定文件包含无效的 Unicode 字符", invalid);
+                }
+                throw new IllegalArgumentException("资料摘录范围无效，请使用原文的 UTF-16 边界", invalid);
             }
             var part = read.excerpt();
             var excerpt = part == null ? null : new Excerpt(part.start(), part.end(), part.text());

@@ -5,13 +5,13 @@
       <id>suiyi-ci</id>
       <repositories>
         <repository>
-          <id>suiyi-snapshots</id>
-          <url>${env.SUIYI_SNAPSHOT_URL}</url>
-          <releases><enabled>false</enabled></releases>
-          <snapshots>
+          <id>suiyi-releases</id>
+          <url>${env.SUIYI_RELEASE_URL}</url>
+          <releases>
             <enabled>true</enabled>
             <checksumPolicy>fail</checksumPolicy>
-          </snapshots>
+          </releases>
+          <snapshots><enabled>false</enabled></snapshots>
         </repository>
       </repositories>
     </profile>

@@ -14,6 +14,7 @@ import com.anthropic.models.messages.MessageCreateParams;
 import com.anthropic.models.messages.MessageDeltaUsage;
 import com.anthropic.models.messages.RawContentBlockDelta;
 import com.anthropic.models.messages.RawMessageStreamEvent;
+import com.anthropic.models.messages.StopReason;
 import com.putl.agentservice.config.ModelVendor;
 import com.putl.agentservice.config.AgentModelProperties;
 import com.putl.agentservice.model.vo.AiInvocationResult;
@@ -186,13 +187,18 @@ abstract class MessagesModelClient implements AutoCloseable {
         Consumer<String> safeChunkConsumer = chunkConsumer == null ? ignored -> { } : chunkConsumer;
         StreamingControl safeStreamingControl = streamingControl == null ? StreamingControl.noop() : streamingControl;
         safeStreamingControl.throwIfCancelled();
-        try (StreamResponse<RawMessageStreamEvent> streamResponse = client.messages().createStreaming(params)) {
-            safeStreamingControl.onCancel(streamResponse::close);
+        boolean completed = false;
+        try (StreamResponse<RawMessageStreamEvent> streamResponse = client.messages().createStreaming(params);
+             var registration = safeStreamingControl.subscribeCancellation(streamResponse::close)) {
             var eventIterator = streamResponse.stream().iterator();
             while (eventIterator.hasNext()) {
                 safeStreamingControl.throwIfCancelled();
                 RawMessageStreamEvent event = eventIterator.next();
                 safeStreamingControl.throwIfCancelled();
+                if (event.isMessageStop()) {
+                    completed = true;
+                    break;
+                }
                 if (event.isMessageStart()) {
                     Message message = event.asMessageStart().message();
                     tokenInput = message.usage().inputTokens();
@@ -203,7 +209,12 @@ abstract class MessagesModelClient implements AutoCloseable {
                     continue;
                 }
                 if (event.isMessageDelta()) {
-                    MessageDeltaUsage usage = event.asMessageDelta().usage();
+                    var update = event.asMessageDelta();
+                    var reason = update.delta().stopReason().orElse(null);
+                    if (reason != null && !StopReason.END_TURN.equals(reason) && !StopReason.STOP_SEQUENCE.equals(reason)) {
+                        throw new IllegalStateException(vendor.displayName() + " 未能完成正文生成");
+                    }
+                    MessageDeltaUsage usage = update.usage();
                     tokenOutput.set(toInt(usage.outputTokens()));
                     tokenInput = usage.inputTokens().orElse(tokenInput);
                     cacheCreationInput = usage.cacheCreationInputTokens().orElse(cacheCreationInput);
@@ -236,6 +247,7 @@ abstract class MessagesModelClient implements AutoCloseable {
             throw ex;
         }
         safeStreamingControl.throwIfCancelled();
+        if (!completed) throw new IllegalStateException(vendor.displayName() + " 响应流提前结束");
         int latencyMs = toInt(Duration.between(startedAt, Instant.now()).toMillis());
         if (!StringUtils.hasText(content.toString())) {
             throw new IllegalStateException(vendor.displayName() + " 流式响应未返回可解析的文本内容");

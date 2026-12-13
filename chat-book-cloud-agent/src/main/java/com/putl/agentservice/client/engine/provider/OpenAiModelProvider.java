@@ -26,8 +26,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
@@ -92,19 +90,16 @@ public class OpenAiModelProvider implements ModelProvider {
                                                     StreamingControl streamingControl, AgentModelProperties.Provider snapshot) {
         Instant startedAt = Instant.now();
         StringBuilder content = new StringBuilder();
-        AtomicInteger tokenInput = new AtomicInteger(0);
-        AtomicInteger tokenOutput = new AtomicInteger(0);
-        AiInvocationResult.CacheUsage cacheUsage = null;
-        AtomicReference<String> model = new AtomicReference<>(request.getModel());
+        JsonNode completed = null;
         Consumer<String> safeChunkConsumer = chunkConsumer == null ? ignored -> { } : chunkConsumer;
         StreamingControl safeStreamingControl = streamingControl == null ? StreamingControl.noop() : streamingControl;
         safeStreamingControl.throwIfCancelled();
         try {
             HttpResponse<InputStream> response = openStream(request, snapshot, safeStreamingControl);
             try (InputStream body = response.body();
+                 var registration = safeStreamingControl.subscribeCancellation(() -> closeQuietly(body));
                  BufferedReader reader = new BufferedReader(new InputStreamReader(body, StandardCharsets.UTF_8))) {
                 ensureSuccess(response.statusCode());
-                safeStreamingControl.onCancel(() -> closeQuietly(body));
                 String line;
                 while ((line = reader.readLine()) != null) {
                     safeStreamingControl.throwIfCancelled();
@@ -112,7 +107,8 @@ public class OpenAiModelProvider implements ModelProvider {
                         continue;
                     }
                     String data = line.substring("data:".length()).trim();
-                    if (!StringUtils.hasText(data) || "[DONE]".equals(data)) {
+                    if ("[DONE]".equals(data)) break;
+                    if (!StringUtils.hasText(data)) {
                         continue;
                     }
                     JsonNode event = objectMapper.readTree(data);
@@ -131,25 +127,29 @@ public class OpenAiModelProvider implements ModelProvider {
                         continue;
                     }
                     if ("response.completed".equals(type)) {
-                        JsonNode completed = event.path("response");
-                        tokenInput.set(completed.path("usage").path("input_tokens").asInt(tokenInput.get()));
-                        tokenOutput.set(completed.path("usage").path("output_tokens").asInt(tokenOutput.get()));
-                        cacheUsage = cacheUsage(completed.path("usage"));
-                        model.set(completed.path("model").asText(model.get()));
-                        continue;
+                        completed = event.path("response");
+                        if (!completed.isObject() || completed.hasNonNull("error")
+                                || !"completed".equals(completed.path("status").asText("completed"))) {
+                            throw new IllegalStateException("OpenAI Responses 未能完成正文生成");
+                        }
+                        break;
                     }
-                    if ("error".equals(type) || "response.failed".equals(type)) {
+                    if ("error".equals(type) || "response.failed".equals(type)
+                            || "response.incomplete".equals(type) || "response.cancelled".equals(type)) {
                         throw new IllegalStateException("OpenAI 返回流式错误");
                     }
                 }
             }
             safeStreamingControl.throwIfCancelled();
+            if (completed == null) throw new IllegalStateException("OpenAI Responses 响应流提前结束");
             if (!StringUtils.hasText(content.toString())) {
                 throw new IllegalStateException("OpenAI Responses 流式响应未返回可解析的文本内容");
             }
             int latencyMs = toInt(Duration.between(startedAt, Instant.now()).toMillis());
-            return new AiInvocationResult<>(content.toString(), tokenInput.get(), tokenOutput.get(),
-                    latencyMs, model.get(), null, cacheUsage);
+            JsonNode usage = completed.path("usage");
+            return new AiInvocationResult<>(content.toString(), usage.path("input_tokens").asInt(),
+                    usage.path("output_tokens").asInt(), latencyMs, completed.path("model").asText(request.getModel()),
+                    null, cacheUsage(usage));
         } catch (StreamingCancelledException ex) {
             throw ex;
         } catch (InterruptedException ex) {

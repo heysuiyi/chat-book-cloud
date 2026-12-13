@@ -2,23 +2,37 @@ package com.putl.agentservice.tool;
 
 import com.putl.agentservice.notebook.PlanDocumentService;
 import com.putl.articleservice.api.dto.DraftDetailDTO;
-import online.putl.harness.runtime.tool.ToolCatalog;
 import org.springframework.stereotype.Component;
 
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 import java.util.function.Predicate;
 
 @Component
 public class ToolRegistry {
 
-    // 各资源持有工具定义。注册表负责合并目录，并让曝光与调用复用同一套条件。
-    private static final ToolCatalog<Registration, Resources> TOOLS = new ToolCatalog<>(
-            List.of(PlanTools.registrations(), DraftTools.registrations(), EditorTools.registrations(),
-                    ArticleTools.registrations()).stream().flatMap(List::stream).toList(),
-            tool -> tool.definition().name(), (tool, resources) -> tool.available().test(resources));
+    // 工作台工具经宿主审批后执行，不能注册成模型可直接调用的 Harness 工具。
+    private static final Map<String, Registration> TOOLS = index();
+
+    private static Map<String, Registration> index() {
+        var tools = new TreeMap<String, Registration>();
+        for (var group : List.of(PlanTools.registrations(), DraftTools.registrations(),
+                EditorTools.registrations(), ArticleTools.registrations())) {
+            for (var tool : group) {
+                String name = tool.definition().name();
+                if (name.isBlank() || tools.putIfAbsent(name, tool) != null) {
+                    throw new IllegalStateException("工具名称为空或重复：" + name);
+                }
+            }
+        }
+        return Collections.unmodifiableMap(tools);
+    }
 
     public List<Definition> definitions(Resources resources) {
-        return TOOLS.visible(resources).stream().map(Registration::definition).toList();
+        return TOOLS.values().stream().filter(tool -> tool.isAvailable(resources))
+                .map(Registration::definition).toList();
     }
 
     public Definition require(String name) {
@@ -30,7 +44,8 @@ public class ToolRegistry {
     }
 
     boolean returnsPlanDocument(String name) {
-        return TOOLS.lookup(name).map(Registration::resource).orElse(null) == Resource.PLAN_DOCUMENT;
+        var tool = name == null ? null : TOOLS.get(name);
+        return tool != null && tool.resource() == Resource.PLAN_DOCUMENT;
     }
 
     public void requireAvailable(String name, Resources resources) {
@@ -40,12 +55,13 @@ public class ToolRegistry {
     }
 
     boolean isAvailable(String name, Resources resources) {
-        registration(name); // 保留未知工具与当前不可用两种业务错误。
-        return TOOLS.resolve(name, resources).isPresent();
+        return registration(name).isAvailable(resources);
     }
 
     private static Registration registration(String name) {
-        return TOOLS.lookup(name).orElseThrow(() -> new IllegalArgumentException("此工具当前不可用"));
+        var tool = name == null ? null : TOOLS.get(name);
+        if (tool == null) throw new IllegalArgumentException("此工具当前不可用");
+        return tool;
     }
 
     static Registration register(Resource resource, String name, String title, String description,
@@ -58,6 +74,9 @@ public class ToolRegistry {
     }
 
     record Registration(Resource resource, Definition definition, Predicate<Resources> available) {
+        boolean isAvailable(Resources resources) {
+            return resources != null && available.test(resources);
+        }
     }
 
     public record Definition(String name, String title, String description) {

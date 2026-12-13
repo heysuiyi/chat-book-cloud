@@ -35,6 +35,18 @@ class ToolRegistryTest {
     }
 
     @Test
+    void catalogIsSortedAndSeparatesUnknownToolsFromUnavailableOnes() {
+        var resources = new Resources(true, DraftState.DRAFT, true);
+        var names = registry.definitions(resources).stream().map(ToolRegistry.Definition::name).toList();
+        assertEquals(names.stream().distinct().sorted().toList(), names);
+        assertFalse(registry.returnsPlanDocument(null));
+        assertEquals("此工具当前不可用", assertThrows(IllegalArgumentException.class,
+                () -> registry.requireAvailable(null, resources)).getMessage());
+        assertEquals("当前会话的资源状态不支持此工具", assertThrows(IllegalArgumentException.class,
+                () -> registry.requireAvailable(DraftTools.START_ARTICLE_DRAFT, resources)).getMessage());
+    }
+
+    @Test
     void planToolsDistinguishCreationFromReadingAndUpdating() {
         assertEquals(Set.of("read_writing_plan", "update_writing_plan", "start_article_draft"),
                 names(new Resources(true, DraftState.UNBOUND, false)));

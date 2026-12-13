@@ -122,6 +122,25 @@ class DraftRewriteLoopTest {
     }
 
     @Test
+    void invalidCandidateOnlySuppliesFeedbackAndDoesNotReachTheReviewer() {
+        var invalid = new ArticleDraftResult("长".repeat(256), "", "不应交给评审");
+        when(engine.execute(eq(step), any(ModelTaskContext.class))).thenReturn(reply(invalid)).thenReturn(reply(original));
+        when(engine.execute(eq(check), any(ModelTaskContext.class))).thenReturn(reply(new Review(true, List.of())));
+
+        assertSame(original, loop.rewrite(original, 4, "改写"));
+
+        var calls = ArgumentCaptor.forClass(ModelTaskContext.class);
+        verify(engine, times(2)).execute(eq(step), calls.capture());
+        var retry = calls.getAllValues().get(1).getDraftEditTurn();
+        assertNull(retry.candidate());
+        assertEquals(List.of("候选标题不能超过 255 个字符"), retry.review().issues());
+        verify(engine).execute(eq(check), calls.capture());
+        var reviewed = calls.getValue().getDraftEditTurn();
+        assertSame(original, reviewed.candidate());
+        assertNull(reviewed.review());
+    }
+
+    @Test
     void stopsWhenBothCandidatesAreRejected() {
         when(engine.execute(eq(step), any(ModelTaskContext.class))).thenReturn(reply(original));
         when(engine.execute(eq(check), any(ModelTaskContext.class)))

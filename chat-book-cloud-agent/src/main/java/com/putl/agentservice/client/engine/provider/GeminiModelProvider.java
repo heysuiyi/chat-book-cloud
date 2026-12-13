@@ -104,10 +104,13 @@ public class GeminiModelProvider implements ModelProvider {
             } else if (line.isEmpty() && !data.isEmpty()) {
                 if ("[DONE]".contentEquals(data)) return;
                 output.append(json.readTree(data.toString()), consumer);
+                if ("MAX_TOKENS".equals(output.finishReason)) {
+                    throw new IllegalStateException("Gemini 流式正文超过输出上限");
+                }
                 data.setLength(0);
             }
         }
-        if (!output.finished) {
+        if (output.finishReason == null) {
             control.throwIfCancelled();
             throw new IllegalStateException("Gemini 响应流提前结束");
         }
@@ -153,7 +156,7 @@ public class GeminiModelProvider implements ModelProvider {
         private int promptTokens;
         private int completionTokens;
         private AiInvocationResult.CacheUsage cacheUsage;
-        private boolean finished;
+        private String finishReason;
 
         private Generation(String model) {
             this.model = model;
@@ -170,7 +173,7 @@ public class GeminiModelProvider implements ModelProvider {
                 if (!"STOP".equals(finishReason) && !"MAX_TOKENS".equals(finishReason)) {
                     throw new IllegalStateException("Gemini 未能完成正文生成");
                 }
-                finished = true;
+                this.finishReason = finishReason;
             }
             for (JsonNode part : candidate.path("content").path("parts")) {
                 String chunk = part.path("text").asText("");
