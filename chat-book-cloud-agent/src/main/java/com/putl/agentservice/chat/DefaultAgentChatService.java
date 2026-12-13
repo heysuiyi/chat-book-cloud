@@ -8,8 +8,7 @@ import com.putl.agentservice.client.engine.stream.DistributedRunCancellation;
 import java.util.concurrent.RejectedExecutionException;
 
 import com.putl.agentservice.tool.ToolExecutor;
-import com.putl.agentservice.tool.DraftTools;
-import com.putl.agentservice.tool.ToolRegistry;
+import com.putl.agentservice.tool.WritingResources;
 
 import com.putl.agentservice.notebook.WritingPlanService;
 import com.putl.agentservice.draft.DraftDetailRead;
@@ -247,11 +246,15 @@ public class DefaultAgentChatService implements AgentChatService {
         var preflight = tools.preflight(userId, session, toolResult == null ? null : toolResult.draft(),
                 measurements.preflight::record);
         measurements.preflightReusedToolResult = preflight.reusedToolResultDraft();
+        var actions = new WritingAgentRuntime.ChatActions(preflight.resources(), preparedUserMessage.content(),
+                request.getInteractionResponse() == null
+                        ? call -> tools.propose(call, userId, session.getId(), measurements.proposal::record)
+                        : null);
         WritingAgentRuntime.ChatTurn turn;
         try {
             turn = runtime.chat(session, messages, currentNotebook, writingNotebook,
                     () -> readDraftForModel(session, preflight.draft(), measurements), request.getModelSelection(),
-                    chatOutput(previewState, previewConsumer, streamingControl), preflight.resources(), streamingControl);
+                    chatOutput(previewState, previewConsumer, streamingControl), actions, streamingControl);
             previewState.previewMode = turn.previewMode();
         } finally {
             if (streamingControl instanceof AgentRunControl run) {
@@ -279,23 +282,12 @@ public class DefaultAgentChatService implements AgentChatService {
             }
             reply = AgentAssistantMessage.builder().messageType(AgentMessageTypeConstants.TEXT).content(content).build();
         }
-        ToolExecutor.DraftProposal toolProposal = null;
-        var call = resolveToolCall(reply, preparedUserMessage.content());
-        if (call != null) {
-            streamingControl.throwIfCancelled();
-            try {
-                if (request.getInteractionResponse() != null) {
-                    throw new IllegalArgumentException("工具请求缺少必要参数");
-                }
-                toolProposal = tools.propose(call, userId, session.getId(), measurements.proposal::record);
-                activity.update(new ChatActivity.Item(toolProposal.approvalId(), "tool", toolProposal.title(),
-                        "awaiting_approval", null, toolProposal.approvalId()));
-                reply = AgentAssistantMessage.builder().messageType(AgentMessageTypeConstants.TOOL_APPROVAL)
-                        .content(reply.getContent()).build();
-            } catch (IllegalArgumentException ex) {
-                reply = AgentAssistantMessage.builder().messageType(AgentMessageTypeConstants.TEXT)
-                        .content(ex.getMessage()).build();
-            }
+        var toolProposal = turn.proposal();
+        if (toolProposal != null) {
+            activity.update(new ChatActivity.Item(toolProposal.approvalId(), "tool", toolProposal.title(),
+                    "awaiting_approval", null, toolProposal.approvalId()));
+            reply = AgentAssistantMessage.builder().messageType(AgentMessageTypeConstants.TOOL_APPROVAL)
+                    .content(reply.getContent()).build();
         }
         AssistantMessageResolution resolution = reconcileAssistantMessage(reply, previewState);
         publishCompletionPreviewFallbackIfNeeded(resolution.message(), previewConsumer, previewState);
@@ -563,7 +555,7 @@ public class DefaultAgentChatService implements AgentChatService {
         return draft != null && Objects.equals(draft.getDraftId(), session.getTargetDraftId())
                 && session.getUserId() != null && Objects.equals(draft.getUserId(), session.getUserId())
                 && draft.getCurrentVersionNo() != null && draft.getCurrentVersionNo() > 0
-                && ToolRegistry.DraftState.fromArticleStatus(draft.getStatus()).isReadable();
+                && WritingResources.DraftState.fromArticleStatus(draft.getStatus()).isReadable();
     }
 
     private NotebookSummary refreshNotebook(AgentSessionDO session, WritingNotebook writingNotebook,
@@ -585,16 +577,6 @@ public class DefaultAgentChatService implements AgentChatService {
         NotebookSummary stabilized = runtime.updateNotebook(summary, scene, hasDraft);
         notebookSummaryStore.saveNotebook(session.getId(), stabilized);
         return stabilized;
-    }
-
-    private AgentAssistantMessage.DraftToolCall resolveToolCall(AgentAssistantMessage reply, String instruction) {
-        if (reply == null) return null;
-        return switch (defaultText(reply.getMessageType())) {
-            case AgentMessageTypeConstants.TOOL_CALL -> reply.getToolCall();
-            case AgentMessageTypeConstants.PROJECT_CANDIDATE -> new AgentAssistantMessage.DraftToolCall(
-                    DraftTools.PROJECT_REVISION, instruction);
-            default -> null;
-        };
     }
 
     private AgentAssistantMessage normalizeAssistantMessage(AgentAssistantMessage message) {

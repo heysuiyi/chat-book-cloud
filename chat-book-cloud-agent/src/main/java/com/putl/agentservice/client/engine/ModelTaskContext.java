@@ -14,6 +14,7 @@ import com.putl.agentservice.model.dto.AgentModelSelection;
 import com.putl.agentservice.model.dto.ProposeDraftFactsRequest.Fact;
 import com.putl.agentservice.model.dto.ReviewDraftRequest.Evidence;
 import com.putl.agentservice.model.vo.DraftReviewReport.ReviewFocus;
+import online.putl.harness.runtime.tool.Tool;
 import lombok.Builder;
 import lombok.Getter;
 
@@ -60,9 +61,13 @@ public class ModelTaskContext {
      */
     private final String currentContent;
 
-    private final boolean linkedDraft;
-    private final com.putl.agentservice.tool.ToolRegistry.Resources toolResources;
+    /** 工作区在本轮选入的状态说明，以数据消息发送。 */
+    @Builder.Default
+    private final List<String> workspaceFacts = List.of();
 
+    /** Harness 本轮实际选入的工作台工具。内部读稿使用独立回执协议。 */
+    @Builder.Default
+    private final List<Tool.Spec> workspaceTools = List.of();
 
     /** 缺省表示本轮尚未读取。不可用的读取也会产生观察。 */
     private final DraftReadObservation draftReadObservation;

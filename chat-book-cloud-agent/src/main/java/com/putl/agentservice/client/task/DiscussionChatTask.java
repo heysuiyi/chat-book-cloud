@@ -4,17 +4,15 @@ import com.putl.agentservice.client.engine.request.AgentMessageAssembler;
 import com.putl.agentservice.client.engine.response.ModelResponseParser;
 import com.putl.agentservice.client.engine.request.ModelRequest;
 import com.putl.agentservice.client.engine.request.ModelRequestFactory;
+import com.putl.agentservice.client.engine.request.PromptTemplateService;
 import com.putl.agentservice.client.engine.ModelTaskContext;
 import com.putl.agentservice.config.AgentModelProperties;
 import com.putl.agentservice.constants.PromptTemplates;
 import com.putl.agentservice.model.vo.AgentAssistantMessage;
-import com.putl.agentservice.tool.ToolRegistry;
 import org.springframework.stereotype.Component;
 
 @Component
 public class DiscussionChatTask extends AbstractModelTask<AgentAssistantMessage> {
-
-    private final ToolRegistry tools;
 
     /**
      * 构造文章对话任务
@@ -24,16 +22,13 @@ public class DiscussionChatTask extends AbstractModelTask<AgentAssistantMessage>
      * @param promptTemplateService 提示词模板服务
      * @param agentMessageAssembler 消息转换器
      * @param aiResponseParser      AI 响应解析器
-     * @param tools                 工具目录
      */
     public DiscussionChatTask(AgentModelProperties properties,
                            ModelRequestFactory requestFactory,
-                           com.putl.agentservice.client.engine.request.PromptTemplateService promptTemplateService,
+                           PromptTemplateService promptTemplateService,
                            AgentMessageAssembler agentMessageAssembler,
-                           ModelResponseParser aiResponseParser,
-                           ToolRegistry tools) {
+                           ModelResponseParser aiResponseParser) {
         super(properties, requestFactory, promptTemplateService, agentMessageAssembler, aiResponseParser);
-        this.tools = tools;
     }
 
     /**
@@ -64,21 +59,19 @@ public class DiscussionChatTask extends AbstractModelTask<AgentAssistantMessage>
                 chatMaxTokens(),
                 0.2,
                 loadTemplate(PromptTemplates.DISCUSSION_CHAT) + "\n\n可用工具能力：\n"
-                        + prettyJson(tools.definitions(context.getToolResources())));
+                        + prettyJson(context.getWorkspaceTools().stream()
+                                .map(spec -> new Description(spec.name(), spec.description()))
+                                .toList()));
         builder.addUserMessage("当前记事本数据:\n" + prettyJson(normalizeNotebook(context.getNotebookSummary())));
         if (context.getDraftReadObservation() != null) {
             builder.addUserMessage("当前稿件读取结果，仅供本轮参考：\n" + prettyJson(context.getDraftReadObservation()));
-        } else if (context.isLinkedDraft()) {
-            builder.addUserMessage("当前会话已关联文章。");
-        } else {
-            builder.addUserMessage("当前会话尚未关联工作区稿件。");
         }
-        if (context.getToolResources() != null && context.getToolResources().hasPlan()) {
-            builder.addUserMessage("当前会话已有写作计划，可在工具调用中沿用。");
-        }
+        context.getWorkspaceFacts().forEach(builder::addUserMessage);
         agentMessageAssembler.toArticleMessages(context.getMessages()).forEach(builder::addMessage);
         return builder.build();
     }
+
+    private record Description(String name, String description) {}
 
     /**
      * 解析对话响应

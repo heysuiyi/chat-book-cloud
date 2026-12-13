@@ -24,6 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -70,6 +71,13 @@ class DefaultEditorAssistServiceTest {
         assertEquals(raw.getReply(), explanation.getReply());
         assertEquals("", explanation.getResult());
         assertNull(explanation.getTool());
+
+        var inputs = ArgumentCaptor.forClass(ModelTaskContext.class);
+        verify(tasks, times(3)).execute(eq(task), inputs.capture());
+        var tools = inputs.getValue().getWorkspaceTools();
+        assertEquals(1, tools.size());
+        assertEquals(DraftTools.PRECISE_EDIT_DRAFT, tools.get(0).name());
+        assertEquals(java.util.Set.of("originalText", "replacement"), tools.get(0).parameters().keySet());
     }
 
     @Test
@@ -93,6 +101,7 @@ class DefaultEditorAssistServiceTest {
         assertEquals("完整修改结果", service.assist("1", request).getResult());
         var context = ArgumentCaptor.forClass(ModelTaskContext.class);
         verify(tasks).execute(eq(task), context.capture());
+        assertTrue(context.getValue().getWorkspaceTools().isEmpty());
         assertEquals(request.getContent(), context.getValue().getCurrentContent());
         assertTrue(context.getValue().getInstruction().contains("应用目标: REPLACE_DRAFT"));
     }
@@ -122,6 +131,7 @@ class DefaultEditorAssistServiceTest {
 
         var context = ArgumentCaptor.forClass(ModelTaskContext.class);
         verify(tasks).execute(eq(task), context.capture());
+        assertTrue(context.getValue().getWorkspaceTools().isEmpty());
         assertEquals(List.of(earlier), context.getValue().getMessages());
         assertEquals("写作计划", context.getValue().getWritingPlan().goal());
         assertTrue(context.getValue().getInstruction().contains("任务模式: CHAT"));

@@ -29,11 +29,16 @@ public class EditorAssistTask extends AbstractModelTask<EditorAssistResponse> {
 
     @Override
     public ModelRequest createRequest(ModelTaskContext context) {
+        String prompt = loadTemplate(PromptTemplates.EDITOR_ASSIST);
+        if (!context.getWorkspaceTools().isEmpty()) {
+            prompt += "\n调用选区工具时，result 置空。在 toolCall 对象中写入 name 和 parameters 列出的各个字段。\n"
+                    + prettyJson(context.getWorkspaceTools());
+        }
         var request = newRequest(
                 optimizeModel(),
                 optimizeMaxTokens(),
                 0.2,
-                loadTemplate(PromptTemplates.EDITOR_ASSIST));
+                prompt);
         if (context.getNotebookSummary() != null) {
             request.addUserMessage("创作会话摘要，仅作参考：\n" + prettyJson(context.getNotebookSummary()));
         }

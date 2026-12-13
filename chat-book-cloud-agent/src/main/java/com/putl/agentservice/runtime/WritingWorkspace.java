@@ -1,0 +1,205 @@
+package com.putl.agentservice.runtime;
+
+import com.putl.agentservice.client.engine.ModelTaskContext;
+import com.putl.agentservice.model.vo.AgentAssistantMessage;
+import com.putl.agentservice.model.vo.AgentAssistantMessage.DraftToolCall;
+import com.putl.agentservice.model.vo.DraftReadObservation;
+import com.putl.agentservice.tool.DraftTools;
+import com.putl.agentservice.tool.ToolExecutor.DraftProposal;
+import com.putl.agentservice.tool.WritingResources;
+import com.putl.agentservice.tool.WritingTool;
+import com.putl.articleservice.api.dto.DraftDetailDTO;
+import online.putl.harness.ContextAssembler.Block;
+import online.putl.harness.Workspace;
+import online.putl.harness.WorkspaceContext;
+import online.putl.harness.client.Decision;
+import online.putl.harness.client.ModelRequest;
+import online.putl.harness.runtime.observation.Observation;
+import online.putl.harness.runtime.observation.TextEvidence;
+import online.putl.harness.runtime.tool.Tool;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.function.Supplier;
+
+import static com.putl.agentservice.constants.AgentMessageTypeConstants.INTERACTIVE_FORM;
+import static com.putl.agentservice.constants.AgentMessageTypeConstants.PROJECT_CANDIDATE;
+import static com.putl.agentservice.constants.AgentMessageTypeConstants.READ_CURRENT_DRAFT;
+import static com.putl.agentservice.constants.AgentMessageTypeConstants.TOOL_CALL;
+
+/** 每条聊天消息打开一个工作区。模型可以读取当前稿件或申请审批，不能直接写入。 */
+final class WritingWorkspace implements Workspace {
+    private static final Tool.Spec READ = new Tool.Spec(READ_CURRENT_DRAFT, "读取当前会话的稿件", Map.of());
+    private static final Tool.Call READ_ONCE = new Tool.Call(READ.name(), READ.name(), Map.of());
+    private static final String READ_INSTRUCTIONS = """
+            仅当回答用户的稿件问题需要参考原文时，可先请求一次内部只读摘录。
+            此时只输出 <agent_final>{"messageType":"%s"}</agent_final>，省略预览和其他字段。
+            用户要求显式查看稿件或执行操作时，仍按工具目录发起审批。
+            """.formatted(READ.name());
+
+    private final HarnessRun run;
+    private final Supplier<Integer> currentDraftId;
+    private final Supplier<DraftDetailDTO> readDraft;
+    private final WritingAgentRuntime.ChatActions actions;
+    private final Integer target;
+    private WritingResources resources;
+    private DraftDetailDTO draft;
+    private DraftReadObservation read;
+    private DraftToolCall pending;
+    private DraftProposal proposal;
+    private String rejection;
+
+    WritingWorkspace(HarnessRun run, Supplier<Integer> currentDraftId, Supplier<DraftDetailDTO> readDraft,
+                     WritingAgentRuntime.ChatActions actions) {
+        this.run = run;
+        this.currentDraftId = currentDraftId;
+        this.readDraft = readDraft;
+        this.actions = actions;
+        this.target = currentDraftId.get();
+        this.resources = actions == null ? null : actions.resources();
+    }
+
+    @Override
+    public void prepare(WorkspaceContext context) {
+        context.communication(context.input(WritingStream.class));
+        boolean linked = target != null && target > 0;
+        context.data((view, role, task) -> {
+            var facts = new ArrayList<Block>();
+            if (read == null) {
+                facts.add(Block.data("draft-state", linked ? "当前会话已关联文章。" : "当前会话尚未关联工作区稿件。", 0, true));
+            }
+            if (resources != null && resources.hasPlan()) {
+                facts.add(Block.data("plan-state", "当前会话已有写作计划，可在工具调用中沿用。", 0, true));
+            }
+            return facts;
+        });
+        if (linked) {
+            context.tool(new Tool(READ, invocation -> true, (Tool.StreamingHandler) (invocation, progress) -> {
+                progress.accept("running");
+                draft = run.invoke(this::loadDraft);
+                read = DraftReadObservation.from(draft);
+                if (resources != null) {
+                    resources = draft == null
+                            ? new WritingResources(resources.hasPlan(), WritingResources.DraftState.UNAVAILABLE, false)
+                            : WritingResources.forDraft(draft, resources.hasPlan());
+                }
+                progress.accept(draft == null ? "failed" : "completed");
+                return observation(read);
+            }));
+            context.contribute(view -> {
+                if (read != null || !target.equals(currentDraftId.get())) {
+                    view.disable(READ.name());
+                } else {
+                    view.target(READ.name(), target.toString());
+                    view.instruction("read-current-draft", READ_INSTRUCTIONS);
+                }
+            });
+        }
+        if (actions != null && actions.propose() != null) {
+            for (var tool : WritingTool.values()) {
+                context.tool(new Tool(tool.spec(), invocation -> pending != null && tool.id().equals(pending.name()),
+                        invocation -> run.invoke(this::requestApproval)));
+            }
+            context.contribute(view -> {
+                boolean bound = Objects.equals(target, currentDraftId.get());
+                for (var tool : WritingTool.values()) {
+                    if (!bound || !tool.isAvailable(resources)) {
+                        view.disable(tool.id());
+                    } else {
+                        view.target(tool.id(), Objects.toString(target, "unbound"));
+                    }
+                }
+            });
+        }
+        context.authorizingRequests(request -> Objects.equals(target, currentDraftId.get())
+                && request.observations().stream().allMatch(item -> item.status() == Observation.Status.SUCCESS
+                        || (!linked && item.call().equals(READ_ONCE) && item.status() == Observation.Status.DENIED)));
+    }
+
+    private DraftDetailDTO loadDraft() {
+        if (!target.equals(currentDraftId.get())) throw new IllegalStateException("会话关联稿件已变化，请重新读取");
+        var loaded = readDraft.get();
+        if (!target.equals(currentDraftId.get()) || (loaded != null && !target.equals(loaded.getDraftId()))) {
+            throw new IllegalStateException("会话关联稿件已变化，请重新读取");
+        }
+        return loaded;
+    }
+
+    void apply(ModelRequest request, ModelTaskContext.ModelTaskContextBuilder context) {
+        var facts = request.messages().stream()
+                .filter(block -> "plan-state".equals(block.source())
+                        || ("draft-state".equals(block.source()) && request.observations().isEmpty()))
+                .map(Block::text).toList();
+        context.workspaceFacts(facts)
+                .workspaceTools(request.tools().stream().filter(spec -> !READ.equals(spec)).toList())
+                .runtimeInstructions(HarnessRun.instructions(request));
+        if (!request.observations().isEmpty()) {
+            context.draftReadObservation(checkedRead(request.observations().get(0)));
+        }
+    }
+
+    Decision decide(ModelRequest request, AgentAssistantMessage message) {
+        if (READ_CURRENT_DRAFT.equals(message.getMessageType())) return new Decision.Use(READ_ONCE);
+        if (INTERACTIVE_FORM.equals(message.getMessageType())) {
+            String question = Objects.toString(message.getContent(), "").strip();
+            return new Decision.Ask(question.isEmpty() ? "请补充写作要求" : question);
+        }
+        var call = switch (Objects.toString(message.getMessageType(), "")) {
+            case TOOL_CALL -> message.getToolCall();
+            case PROJECT_CANDIDATE -> new DraftToolCall(DraftTools.PROJECT_REVISION,
+                    actions == null ? null : actions.instruction());
+            default -> null;
+        };
+        if (call == null) return new Decision.Finish(Objects.toString(message.getContent(), ""));
+        if (READ.name().equals(call.name()) || request.tools().stream().noneMatch(t -> t.name().equals(call.name()))) {
+            rejection = "当前会话的资源状态不支持此工具";
+            return new Decision.Finish(rejection);
+        }
+        // 只绑定本次的一个结构化提案。长计划、证据列表等不复制到下一轮工具历史。
+        pending = call;
+        return new Decision.Use(new Tool.Call("approval", call.name(), Map.of()));
+    }
+
+    private String requestApproval() {
+        try {
+            proposal = Objects.requireNonNull(actions.propose().apply(pending));
+            return "awaiting_approval";
+        } catch (IllegalArgumentException invalid) {
+            rejection = Objects.requireNonNullElse(invalid.getMessage(), "工具请求缺少必要参数");
+            return "rejected";
+        }
+    }
+
+    // 工具已产生业务结果，直接结束或等待用户。审批 ID 和回执只交给工作台。
+    Decision afterProposal() {
+        if (proposal != null) return new Decision.Ask("请确认" + proposal.title());
+        if (rejection != null) return new Decision.Finish(rejection);
+        throw new IllegalStateException("未取得工具审批结果");
+    }
+
+    DraftDetailDTO draft() { return draft; }
+    DraftProposal proposal() { return proposal; }
+    String rejection() { return rejection; }
+
+    // 网关使用结构化 DTO，只允许转发 Harness 本轮实际选入的同版、同范围正文。
+    private DraftReadObservation checkedRead(Observation selected) {
+        // 未关联稿件时没有注册读取工具，模型擅自请求读取只会收到不可用回执。
+        if (selected.status() == Observation.Status.DENIED) return DraftReadObservation.from(null);
+        var expected = observation(read);
+        if (!read.equals(DraftReadObservation.from(draft))
+                || !expected.evidence().equals(selected.evidence()) || !expected.text().equals(selected.text())) {
+            throw new IllegalStateException("稿件摘录或版本已变化，请重新读取");
+        }
+        return read;
+    }
+
+    private static Observation.Output observation(DraftReadObservation read) {
+        String text = Objects.toString(read.excerpt(), "");
+        if (text.isEmpty() || read.draftId() == null || read.versionNo() == null) return new Observation.Output(text);
+        var evidence = new TextEvidence("draft/" + read.draftId(), read.versionNo().toString(), "text",
+                read.startOffset(), read.endOffset(), 0);
+        return new Observation.Output(text, List.of(evidence));
+    }
+}

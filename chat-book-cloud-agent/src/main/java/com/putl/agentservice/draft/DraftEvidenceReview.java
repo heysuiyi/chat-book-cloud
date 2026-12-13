@@ -12,6 +12,7 @@ import com.putl.agentservice.model.vo.DraftReviewReport.EvidenceReference;
 import com.putl.agentservice.model.vo.DraftReviewReport.Finding;
 import com.putl.agentservice.model.vo.DraftReviewReport.ReviewFocus;
 import com.putl.agentservice.model.vo.DraftReviewReport.SupportStatus;
+import com.putl.agentservice.runtime.WritingTask;
 import com.putl.articleservice.api.dto.DraftDetailDTO;
 import fun.amireux.chat.book.framework.common.utils.JsonUtil;
 import org.springframework.stereotype.Component;
@@ -62,13 +63,11 @@ public class DraftEvidenceReview {
         if (focus != null && !fingerprint.equals(expectedFingerprint)) {
             throw new IllegalArgumentException("审稿资料已变化，请重新审稿后再修复");
         }
-        var invocation = engine.execute(task, ModelTaskContext.builder().currentTitle(draft.getTitle()).currentSummary(draft.getSummary())
+        var input = ModelTaskContext.builder().currentTitle(draft.getTitle()).currentSummary(draft.getSummary())
                 .currentContent(content).reviewEvidence(ordered).reviewFocus(focus)
-                .chapterDependencyReview(chapterDependencyReview).build(), null, control);
-        var assessment = invocation == null ? null : invocation.getData();
-        if (assessment == null || assessment.findings() == null) {
-            throw new IllegalStateException("模型未返回完整的审稿结果");
-        }
+                .chapterDependencyReview(chapterDependencyReview).build();
+        var assessment = new WritingTask("稿件证据复核", control).run(() -> engine.execute(task, input, null, control),
+                data -> data == null || data.findings() == null ? "模型未返回完整的审稿结果" : null).getData();
         List<Finding> findings = assessment.findings().stream()
                 .map(item -> locate(content, item, sources, focus))
                 .sorted(Comparator.comparingInt(Finding::startOffset))

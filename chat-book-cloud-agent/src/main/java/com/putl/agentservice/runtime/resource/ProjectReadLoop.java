@@ -9,11 +9,15 @@ import com.putl.agentservice.model.vo.ProjectReadTurn.Selection;
 import com.putl.agentservice.runtime.HarnessRun;
 import com.putl.agentservice.runtime.resource.ProjectResourceReader.ProjectFile;
 import com.putl.agentservice.runtime.resource.ProjectResourceReader.ReadResult;
+import com.putl.agentservice.runtime.resource.ProjectResourceReader.Snapshot;
+import online.putl.harness.ContextAssembler.Block;
 import online.putl.harness.Harness;
 import online.putl.harness.HarnessRuntime;
+import online.putl.harness.ReadHistory;
 import online.putl.harness.Role;
 import online.putl.harness.client.Decision;
 import online.putl.harness.client.ModelRequest;
+import online.putl.harness.core.CompletionChecks;
 import online.putl.harness.runtime.observation.Observation;
 import online.putl.harness.runtime.observation.TextEvidence;
 import online.putl.harness.runtime.tool.Tool;
@@ -48,29 +52,33 @@ public class ProjectReadLoop {
             throw new IllegalArgumentException("请说明需要查找的资料");
         }
         var snapshot = reader.open(request.projectId(), request.files());
-        List<String> paths = snapshot.paths();
         var run = new HarnessRun();
         var selections = new ArrayList<Selection>(MAX_DECISIONS);
         var reads = new ArrayList<ReadResult>(MAX_DECISIONS);
-        Tool.Reader read = invocation -> run.invoke(() -> {
-            var selection = selections.get(Integer.parseInt(invocation.call().id()));
-            var item = snapshot.read(selection.path(), selection.expectedVersion(),
-                    selection.startOffset(), selection.endOffset(), MAX_EXCERPT_LENGTH);
-            reads.add(item);
-            return observation(item);
-        });
         var harness = Harness.builder().maxTurns(MAX_DECISIONS)
-                .runtime((task, tools) -> List.of(new HarnessRuntime.Stage(READER, task, ProjectReadLoop::accepted)))
+                .runtime((task, tools) -> List.of(new HarnessRuntime.Stage(READER, task,
+                        (input, finish) -> accepted(input, finish, reads))))
                 .workspace(context -> {
+                    var source = context.input(Snapshot.class);
+                    context.data((view, role, task) -> List.of(Block.data("question", request.instruction(), 0, true)));
+                    Tool.Reader read = invocation -> run.invoke(() -> {
+                        var selection = selections.get(Integer.parseInt(invocation.call().id()));
+                        var item = source.read(selection.path(), selection.expectedVersion(),
+                                selection.startOffset(), selection.endOffset(), MAX_EXCERPT_LENGTH);
+                        reads.add(item);
+                        return observation(item);
+                    });
                     context.tool(new Tool(READ, invocation -> true, read));
-                    // 结构化回执带有规则引用等额外字段，仅在完整读取历史入选时送往模型。
-                    context.authorizingRequests(input -> input.observations().size() == reads.size()
-                            && input.observations().stream().allMatch(item -> item.status() == Observation.Status.SUCCESS));
+                    // 带有规则引用的业务回执仅在同一角色仍能看到同版、同范围的读取结果时发送。
+                    context.authorizingRequests(input -> visible(input, context.reads(READER), reads));
                 })
-                .model(input -> run.invoke(() -> decide(new ProjectReadTurn(request.instruction(), paths,
-                        List.copyOf(reads), MAX_DECISIONS - input.turn() + 1), selections)))
-                .build();
-        var result = run.execute(harness, "项目取证");
+                .model(input -> run.invoke(() -> {
+                    String question = input.messages().stream().filter(block -> "question".equals(block.source()))
+                            .findFirst().orElseThrow().text();
+                    return decide(new ProjectReadTurn(question, snapshot.paths(), List.copyOf(reads),
+                            MAX_DECISIONS - input.turn() + 1), selections);
+                })).build();
+        var result = run.execute(harness, "项目取证", snapshot);
         Status status = switch (result.status()) {
             case COMPLETED -> Status.COMPLETE;
             case REJECTED -> Status.INSUFFICIENT;
@@ -106,9 +114,30 @@ public class ProjectReadLoop {
         return new Observation.Output(excerpt.text(), List.of(evidence));
     }
 
-    private static boolean accepted(ModelRequest request, Decision.Finish finish) {
-        return Action.FINISH.name().equals(finish.answer()) && request.observations().stream()
-                .anyMatch(item -> !item.evidence().isEmpty() && StringUtils.hasText(item.text()));
+    private static boolean visible(ModelRequest input, ReadHistory history, List<ReadResult> reads) {
+        if (input.observations().size() != reads.size()) return false;
+        for (int i = 0; i < reads.size(); i++) {
+            var selected = input.observations().get(i);
+            var expected = observation(reads.get(i));
+            if (selected.status() != Observation.Status.SUCCESS || !selected.text().equals(expected.text())
+                    || !selected.evidence().equals(expected.evidence())) return false;
+            for (var span : selected.evidence()) {
+                if (!history.covers(span.resource(), span.version(), span.representation(), span.start(), span.end())) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private static boolean accepted(ModelRequest input, Decision.Finish finish, List<ReadResult> reads) {
+        if (!Action.FINISH.name().equals(finish.answer())) return false;
+        return reads.stream().anyMatch(item -> {
+            var part = item.excerpt();
+            return part != null && StringUtils.hasText(part.text())
+                    && CompletionChecks.shows(READ.name(), item.path(), item.version(), "text",
+                            part.startOffset(), part.endOffset()).test(input, finish);
+        });
     }
 
     public record Request(String projectId, List<ProjectFile> files, String instruction) {

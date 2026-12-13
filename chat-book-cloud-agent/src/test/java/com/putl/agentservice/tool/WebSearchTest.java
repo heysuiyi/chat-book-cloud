@@ -41,7 +41,7 @@ class WebSearchTest {
         try {
             String base = "http://127.0.0.1:" + server.getAddress().getPort();
             var authorization = org.mockito.Mockito.mock(ToolAuthorizationService.class);
-            var controller = new WebSearchController(new ToolExecutor(new ToolRegistry(), authorization, null, null, null, null,
+            var controller = new WebSearchController(new ToolExecutor(authorization, null, null, null, null,
                     new WebSearch(base + "/search", 2000)));
             var mvc = MockMvcBuilders.standaloneSetup(controller).build();
             UserContext.setUser(

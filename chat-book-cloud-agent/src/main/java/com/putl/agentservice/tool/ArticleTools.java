@@ -1,7 +1,5 @@
 package com.putl.agentservice.tool;
 
-import com.putl.agentservice.tool.ToolRegistry.DraftState;
-import com.putl.agentservice.tool.ToolRegistry.Resources;
 import com.putl.agentservice.tool.WorkspaceToolActions.Result;
 import com.putl.articleservice.api.ArticleClient;
 import com.putl.articleservice.api.dto.DraftDetailDTO;
@@ -9,11 +7,7 @@ import com.putl.articleservice.api.dto.WorkspaceArticleCommand;
 import com.putl.articleservice.api.dto.WorkspaceArticleCommand.Action;
 import org.springframework.stereotype.Component;
 
-import java.util.List;
 import java.util.Map;
-
-import static com.putl.agentservice.tool.ToolRegistry.Resource.ARTICLE;
-import static com.putl.agentservice.tool.ToolRegistry.register;
 
 /** 管理当前稿件所关联文章的状态。 */
 @Component
@@ -28,16 +22,6 @@ public class ArticleTools {
 
     public ArticleTools(ArticleClient articles) {
         this.articles = articles;
-    }
-
-    static List<ToolRegistry.Registration> registrations() {
-        return List.of(
-                register(ARTICLE, PUBLISH_DRAFT, "提交发布", "把当前草稿或已下架文章的保存版本提交发布审核。请先在编辑器补齐发布信息。",
-                        Resources::canManageUnpublishedArticle),
-                register(ARTICLE, UNPUBLISH_ARTICLE, "下架文章", "停止公开展示当前已发布的文章。",
-                        resources -> resources.hasArticle() && resources.draftState() == DraftState.PUBLISHED),
-                register(ARTICLE, DELETE_DRAFT, "删除草稿", "经作者两次确认后，删除当前未发布草稿。",
-                        resources -> resources.hasArticle() && resources.draftState() == DraftState.DRAFT));
     }
 
     Result execute(String tool, DraftDetailDTO draft, String approvalId) {

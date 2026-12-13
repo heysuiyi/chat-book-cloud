@@ -4,7 +4,7 @@ import com.putl.agentservice.notebook.WritingPlanService;
 import com.putl.agentservice.tool.ToolExecutor;
 import com.putl.agentservice.tool.ToolApprovalService;
 import com.putl.agentservice.tool.ToolAuthorizationService;
-import com.putl.agentservice.tool.ToolRegistry;
+import com.putl.agentservice.tool.WritingResources;
 import com.putl.agentservice.tool.WorkspaceToolActions;
 import com.putl.agentservice.tool.PlanTools;
 import com.putl.agentservice.tool.EditorTools;
@@ -156,8 +156,12 @@ class DefaultAgentChatServiceTest {
                 .sceneType(AgentSceneType.DISCUSS)
                 .build());
         lenient().when(tools.preflight(any(), any(AgentSessionDO.class), any(), any(LongConsumer.class)))
-                .thenReturn(new WorkspaceToolActions.DraftPreflight(
-                        new ToolRegistry.Resources(false, ToolRegistry.DraftState.UNAVAILABLE, false), null, false));
+                .thenAnswer(call -> {
+                    var session = call.getArgument(1, AgentSessionDO.class);
+                    var state = session.getTargetDraftId() == null
+                            ? WritingResources.DraftState.UNBOUND : WritingResources.DraftState.UNAVAILABLE;
+                    return new WorkspaceToolActions.DraftPreflight(new WritingResources(false, state, false), null, false);
+                });
         lenient().when(agentSceneRouter.chatState(any(), any(NotebookSummary.class), anyBoolean())).thenReturn(SceneDecision.builder()
                 .currentScene(AgentSceneType.DISCUSS)
                 .nextScene(AgentSceneType.DRAFT)
@@ -198,16 +202,15 @@ class DefaultAgentChatServiceTest {
                 .thenReturn(AgentSessionDO.builder().id(101).userId(7).targetDraftId(24).build());
         when(articleClient.getDraftDetail(24)).thenReturn(CommonResult.success(DraftDetailDTO.builder()
                 .draftId(24).userId(7).currentVersionNo(4).status("DRAFT").title("已写稿").build()));
-        var registry = new ToolRegistry();
         var documents = org.mockito.Mockito.mock(PlanDocumentService.class);
         when(documents.current(101, "u-1")).thenReturn(new PlanDocumentService.Document(0, ""));
         var approvals = org.mockito.Mockito.mock(ToolApprovalService.class);
         when(approvals.read("u-1", 101, "finished")).thenReturn(new ToolApprovalService.Approval(
                 DraftTools.START_ARTICLE_DRAFT, 101, 0, null, ToolApprovalService.Status.APPROVED));
-        var workspace = new WorkspaceToolActions(registry, writingPlans, articleClient, new PlanTools(documents, registry),
+        var workspace = new WorkspaceToolActions(writingPlans, articleClient, new PlanTools(documents),
                 org.mockito.Mockito.mock(DraftTools.class), org.mockito.Mockito.mock(EditorTools.class),
                 org.mockito.Mockito.mock(ArticleTools.class));
-        var actualTools = new ToolExecutor(registry, org.mockito.Mockito.mock(ToolAuthorizationService.class),
+        var actualTools = new ToolExecutor(org.mockito.Mockito.mock(ToolAuthorizationService.class),
                 approvals, writingPlans, workspace, org.mockito.Mockito.mock(ToolActivityUpdates.class), org.mockito.Mockito.mock(WebSearch.class));
         when(tools.resultForModel(eq("u-1"), eq(101), eq("finished"), any(LongConsumer.class))).thenAnswer(call ->
                 actualTools.resultForModel("u-1", 101, "finished", call.getArgument(3)));
@@ -220,7 +223,7 @@ class DefaultAgentChatServiceTest {
                     assertEquals(AgentMessageTypeConstants.TOOL_RESULT, result.getMessageType());
                     assertTrue(result.getContent().contains("已写稿"));
                     assertTrue(result.getContent().contains("\"version\":4"));
-                    assertEquals(ToolRegistry.DraftState.DRAFT, context.getToolResources().draftState());
+                    assertTrue(context.getWorkspaceTools().stream().anyMatch(tool -> DraftTools.REVISE_DRAFT.equals(tool.name())));
                     assertNull(context.getDraftReadObservation());
                     return new AiInvocationResult<>(AgentAssistantMessage.builder()
                             .messageType(AgentMessageTypeConstants.TEXT).content("初稿已经保存，可以继续修改。").build(),
@@ -272,6 +275,10 @@ class DefaultAgentChatServiceTest {
 
     @Test
     void deepSeekEditorCallStreamsAsAnApprovalWithoutLeakingMarkup() {
+        when(writingPlans.requireOwnedSession(101, "u-1"))
+                .thenReturn(AgentSessionDO.builder().id(101).userId(7).targetDraftId(24).build());
+        when(tools.preflight(eq("u-1"), any(), any(), any())).thenReturn(new WorkspaceToolActions.DraftPreflight(
+                new WritingResources(false, WritingResources.DraftState.DRAFT, true), null, false));
         String reply = """
                 <｜｜DSML｜｜ calls>
                 <｜｜DSML｜｜ invoke name="open_draft_editor">
@@ -306,11 +313,11 @@ class DefaultAgentChatServiceTest {
         when(tools.preflight(eq("u-1"), any(AgentSessionDO.class), any(), any(LongConsumer.class))).thenAnswer(call -> {
             call.getArgument(3, LongConsumer.class).accept(2_000_000);
             return new WorkspaceToolActions.DraftPreflight(
-                    new ToolRegistry.Resources(false, ToolRegistry.DraftState.UNAVAILABLE, false), null, false);
+                    new WritingResources(false, WritingResources.DraftState.UNAVAILABLE, false), null, false);
         });
         when(modelTaskGateway.chat(any(ModelTaskContext.class), any(), any(StreamingControl.class))).thenAnswer(call -> {
             ModelTaskContext context = call.getArgument(0);
-            assertTrue(context.isLinkedDraft());
+            assertTrue(context.getWorkspaceFacts().contains("当前会话已关联文章。"));
             assertNull(context.getDraftReadObservation());
             assertEquals("先这样吧。", context.getMessages().get(context.getMessages().size() - 1).getContent());
             return new AiInvocationResult<>(AgentAssistantMessage.builder()
@@ -399,11 +406,10 @@ class DefaultAgentChatServiceTest {
                 .draftId(24).userId(7).currentVersionNo(4).status("DRAFT").content("原稿结论。").build());
         when(articleClient.getDraftDetail(24))
                 .thenReturn(preflightAvailable ? draft : CommonResult.error(503, "稿件预检暂不可用"), draft);
-        var registry = new ToolRegistry();
         var documents = org.mockito.Mockito.mock(PlanDocumentService.class);
         when(documents.current(101, "u-1")).thenReturn(new PlanDocumentService.Document(0, ""));
-        var workspace = new WorkspaceToolActions(registry, writingPlans, articleClient,
-                new PlanTools(documents, registry), org.mockito.Mockito.mock(DraftTools.class),
+        var workspace = new WorkspaceToolActions(writingPlans, articleClient,
+                new PlanTools(documents), org.mockito.Mockito.mock(DraftTools.class),
                 org.mockito.Mockito.mock(EditorTools.class), org.mockito.Mockito.mock(ArticleTools.class));
         when(tools.preflight(eq("u-1"), any(AgentSessionDO.class), any(), any(LongConsumer.class)))
                 .thenAnswer(call -> workspace.preflight("u-1", call.getArgument(1), call.getArgument(2), call.getArgument(3)));
@@ -412,7 +418,7 @@ class DefaultAgentChatServiceTest {
             java.util.function.Consumer<String> chunks = call.getArgument(1);
             if (context.getDraftReadObservation() == null) {
                 verify(articleClient).getDraftDetail(24);
-                assertTrue(context.isLinkedDraft());
+                assertTrue(context.getWorkspaceFacts().contains("当前会话已关联文章。"));
                 assertNull(context.getCurrentContent());
                 chunks.accept("<agent_final>{\"messageType\":\"read_current_draft\"}</agent_final>");
                 return requestDraftRead();
@@ -525,10 +531,8 @@ class DefaultAgentChatServiceTest {
         AgentChatRequest request = new AgentChatRequest();
         request.setSessionId(101);
         request.setContent("用项目资料修订结论。");
-        when(tools.propose(any(), org.mockito.ArgumentMatchers.isNull(), eq(101), any(LongConsumer.class)))
-                .thenThrow(new IllegalArgumentException("当前稿件无法读取或没有访问权限"));
-
         var response = service.chat(request);
+        verify(tools, never()).propose(any(), any(), any(), any());
 
         assertEquals(AgentMessageTypeConstants.TEXT, response.getMessage().getMessageType());
         verify(notebookSummaryStore, never()).saveNotebook(anyInt(), any());
@@ -565,8 +569,8 @@ class DefaultAgentChatServiceTest {
         }
         when(tools.preflight(eq("u-1"), any(AgentSessionDO.class), any(), any(LongConsumer.class))).thenAnswer(call -> {
             call.getArgument(3, LongConsumer.class).accept(2_000_000);
-            return new WorkspaceToolActions.DraftPreflight(
-                    new ToolRegistry.Resources(false, ToolRegistry.DraftState.UNAVAILABLE, false), null, false);
+            var state = requestedRead ? WritingResources.DraftState.UNAVAILABLE : WritingResources.DraftState.DRAFT;
+            return new WorkspaceToolActions.DraftPreflight(new WritingResources(false, state, false), null, false);
         });
         when(modelTaskGateway.chat(any(ModelTaskContext.class), any(), any(StreamingControl.class))).thenAnswer(call -> {
             ModelTaskContext context = call.getArgument(0);
@@ -615,10 +619,8 @@ class DefaultAgentChatServiceTest {
         AgentChatRequest request = new AgentChatRequest();
         request.setSessionId(101);
         request.setContent("按资料修订");
-        when(tools.propose(any(), org.mockito.ArgumentMatchers.isNull(), eq(101), any(LongConsumer.class)))
-                .thenThrow(new IllegalArgumentException("当前会话尚未关联草稿"));
-
         var response = service.chat(request);
+        verify(tools, never()).propose(any(), any(), any(), any());
 
         assertEquals(AgentMessageTypeConstants.TEXT, response.getMessage().getMessageType());
     }

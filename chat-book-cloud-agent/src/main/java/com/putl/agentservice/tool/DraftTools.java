@@ -18,8 +18,6 @@ import com.putl.agentservice.model.vo.DraftReviewReport;
 import com.putl.agentservice.model.vo.WritingNotebook;
 import com.putl.agentservice.model.vo.WritingPlan;
 import com.putl.agentservice.runtime.resource.ProjectResourceReader.ProjectFile;
-import com.putl.agentservice.tool.ToolRegistry.DraftState;
-import com.putl.agentservice.tool.ToolRegistry.Resources;
 import com.putl.agentservice.tool.WorkspaceToolActions.Arguments;
 import com.putl.agentservice.tool.WorkspaceToolActions.ArticleTarget;
 import com.putl.agentservice.tool.WorkspaceToolActions.Result;
@@ -31,9 +29,6 @@ import org.springframework.util.StringUtils;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
-
-import static com.putl.agentservice.tool.ToolRegistry.Resource.DRAFT;
-import static com.putl.agentservice.tool.ToolRegistry.register;
 
 /** 当前草稿的读取、改稿和审查工具。 */
 @Component
@@ -59,35 +54,6 @@ public class DraftTools {
         this.projects = projects;
         this.approvals = approvals;
         this.planTools = planTools;
-    }
-
-    static List<ToolRegistry.Registration> registrations() {
-        return List.of(
-                register(DRAFT, START_ARTICLE_DRAFT, "生成文章草稿",
-                        "根据当前会话的计划文档生成首稿。没有计划时，markdown 可提供完整的写作目标和素材。",
-                        Resources::canCreateDraft),
-                register(DRAFT, READ_DRAFT, "查看当前草稿", "读取当前会话关联稿件的正文及保存版本。", Resources::canReadDraft),
-                register(DRAFT, REVIEW_DRAFT, "审稿", "审查当前稿件的事实依据。可提供 evidence 摘录"
-                        + "（sourceId、version、locator、excerpt）。archiveForBook 用于归档书稿审查。", Resources::canEditDraft),
-                register(DRAFT, REVISE_DRAFT, "修改草稿", "按 instruction 修改整篇当前稿件并保留历史版本。editMode 可选 POLISH 或 REWRITE。",
-                        Resources::canEditDraft),
-                register(DRAFT, PRECISE_EDIT_DRAFT, "精确修改", "仅当用户明确要求修改草稿中指定的句段时使用。选区或引用只提供上下文，"
-                        + "解读、总结、评价或征求建议时直接回答。修改只替换一处可唯一定位的原文。先读取当前草稿，"
-                        + "在 originalText 填入逐字匹配的原文，在 replacement 填入该处修改后的完整文本。其余正文保持原样。",
-                        Resources::canEditDraft),
-                register(DRAFT, PROJECT_REVISION, "使用项目资料改稿", "按 instruction 和作者本次选定的项目资料更新当前稿件。",
-                        Resources::canEditDraft),
-                register(DRAFT, ANNOTATE_FACTS, "提议事实标注", "按 facts 定位稿件中的数值陈述。每项包含 factId、scope、unit、description。",
-                        Resources::canEditDraft),
-                register(DRAFT, REPAIR_FINDING, "定点修复并复验", "按 reviewResultId、从零起算的 findingIndex 和 replacement 修复单处陈述。",
-                        Resources::canEditDraft));
-    }
-
-    public static String previewPreciseEdit(DraftToolCall call, String selectedText) {
-        if (call == null || !PRECISE_EDIT_DRAFT.equals(call.name())) {
-            throw new IllegalArgumentException("这次没有收到精确修改工具的返回");
-        }
-        return new PreciseDraftEdit(call.originalText(), call.replacement()).replaceSelection(selectedText);
     }
 
     Arguments bind(String userId, Integer sessionId, DraftToolCall call, DraftDetailDTO draft, WritingNotebook notebook) {

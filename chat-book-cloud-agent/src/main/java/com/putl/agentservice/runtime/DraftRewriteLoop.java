@@ -2,6 +2,7 @@ package com.putl.agentservice.runtime;
 
 import com.putl.agentservice.client.engine.ModelTaskContext;
 import com.putl.agentservice.client.engine.ModelTaskExecutor;
+import com.putl.agentservice.client.engine.stream.StreamingControl;
 import com.putl.agentservice.client.task.DraftRewriteReviewTask;
 import com.putl.agentservice.client.task.DraftRewriteCandidateTask;
 import com.putl.agentservice.model.vo.ArticleDraftResult;
@@ -43,17 +44,19 @@ public class DraftRewriteLoop {
     public ArticleDraftResult rewrite(ArticleDraftResult original, int baseVersionNo, String instruction) {
         var turn = new DraftRewriteTurn(instruction, baseVersionNo, original, null, null);
         for (int attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-            var response = engine.execute(rewrite, context(turn));
-            var candidate = response == null ? null : response.getData();
-            String issue = invalidCandidate(candidate);
-            if (issue != null) {
-                // 无效正文不能进入评审，也不能作为下一轮的修改基准。
-                turn = new DraftRewriteTurn(instruction, baseVersionNo, original, null, new Review(false, List.of(issue)));
-                continue;
-            }
-            var feedback = reviewCandidate(new DraftRewriteTurn(instruction, baseVersionNo, original, candidate, null));
-            if (feedback.accepted()) return candidate;
-            turn = new DraftRewriteTurn(instruction, baseVersionNo, original, candidate, feedback);
+            var input = context(turn);
+            var result = DraftReviewStages.attempt(StreamingControl.noop(), () -> {
+                var response = engine.execute(rewrite, input);
+                return response == null ? null : response.getData();
+            }, candidate -> {
+                String issue = invalidCandidate(candidate);
+                return issue == null ? new Review(true, List.of()) : new Review(false, List.of(issue));
+            }, candidate -> reviewCandidate(new DraftRewriteTurn(instruction, baseVersionNo, original, candidate, null)),
+                    Review::accepted);
+            if (result.accepted()) return result.candidate();
+            // 格式无效的正文既不送审，也不进入下一轮改写。
+            turn = new DraftRewriteTurn(instruction, baseVersionNo, original,
+                    result.reviewed() ? result.candidate() : null, result.feedback());
         }
         throw new IllegalStateException("改写在允许的次数内未通过校验，请调整指令后重试");
     }

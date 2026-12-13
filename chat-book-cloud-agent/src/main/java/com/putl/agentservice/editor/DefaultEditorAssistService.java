@@ -4,7 +4,6 @@ import com.putl.agentservice.client.engine.ModelTaskContext;
 import com.putl.agentservice.client.engine.ModelTaskExecutor;
 import com.putl.agentservice.client.task.EditorAssistTask;
 import com.putl.agentservice.model.dto.EditorAssistRequest;
-import com.putl.agentservice.model.vo.AiInvocationResult;
 import com.putl.agentservice.model.vo.EditorAssistResponse;
 import com.putl.agentservice.notebook.NotebookSummaryStore;
 import com.putl.agentservice.notebook.PlanDocumentService;
@@ -61,8 +60,10 @@ public class DefaultEditorAssistService implements EditorAssistService {
                 .messages(conversations.recent(sessionId))
                 .notebookSummary(notebooks.getNotebook(sessionId))
                 .writingPlan(PlanDocumentService.forWriting(documents.current(sessionId, userId).markdown()));
-        AiInvocationResult<EditorAssistResponse> invocation = executionEngine.execute(
-                articleEditorAssistTask, context.build());
+        boolean editSelection = !chatOnly && REPLACE_SELECTION.equals(target);
+        var turn = new EditorAssistRun().execute(context, editSelection, safeRequest.getSelectedText(),
+                input -> executionEngine.execute(articleEditorAssistTask, input));
+        var invocation = turn.invocation();
         if (invocation == null || invocation.getData() == null) {
             return EditorAssistResponse.builder()
                     .sessionId(sessionId)
@@ -73,17 +74,10 @@ public class DefaultEditorAssistService implements EditorAssistService {
         var raw = invocation.getData();
         String result = chatOnly ? "" : defaultText(raw.getResult()).trim();
         String reply = defaultText(raw.getReply()).trim();
-        String tool = null;
-        if (!chatOnly && REPLACE_SELECTION.equals(target)) {
-            result = "";
-            if (raw.getToolCall() != null) {
-                try {
-                    result = DraftTools.previewPreciseEdit(raw.getToolCall(), safeRequest.getSelectedText());
-                    tool = DraftTools.PRECISE_EDIT_DRAFT;
-                } catch (IllegalArgumentException invalidCall) {
-                    reply = invalidCall.getMessage() + "，请重新生成。";
-                }
-            }
+        String tool = turn.replacement() == null ? null : DraftTools.PRECISE_EDIT_DRAFT;
+        if (editSelection) {
+            result = defaultText(turn.replacement());
+            if (turn.issue() != null) reply = turn.issue() + "，请重新生成。";
         }
         if (!StringUtils.hasText(reply)) {
             reply = StringUtils.hasText(result) ? "已生成候选修改，可以在编辑器中查看。"

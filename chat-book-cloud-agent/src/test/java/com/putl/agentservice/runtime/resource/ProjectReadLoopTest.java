@@ -92,6 +92,20 @@ class ProjectReadLoopTest {
     }
 
     @Test
+    void requiresNonblankEvidenceAndKeepsReadHistoryLocalToTheRequest() {
+        var request = new ProjectReadLoop.Request("demo", List.of(new ProjectFile("draft.md", "  内容")), "查阅");
+        var finish = result(new Decision(Action.FINISH, null));
+        when(engine.execute(eq(task), any(ModelTaskContext.class))).thenReturn(
+                result(new Decision(Action.READ, new Selection("draft.md", null, 0, 2))),
+                result(new Decision(Action.READ, new Selection("draft.md", null, 2, 4))), finish,
+                result(new Decision(Action.READ, new Selection("draft.md", null, 0, 2))), finish);
+
+        assertEquals(ProjectReadLoop.Status.COMPLETE, loop.collect(request).status());
+        assertEquals(ProjectReadLoop.Status.INSUFFICIENT, loop.collect(request).status());
+        verify(engine, times(5)).execute(eq(task), any(ModelTaskContext.class));
+    }
+
+    @Test
     void repeatedActionStopsWithoutAddingAnotherRead() {
         when(engine.execute(eq(task), any(ModelTaskContext.class))).thenReturn(read("absent.md", null));
 

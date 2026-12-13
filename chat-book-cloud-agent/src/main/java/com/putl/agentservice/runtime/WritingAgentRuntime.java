@@ -14,18 +14,20 @@ import com.putl.agentservice.mapper.entity.AgentSessionDO;
 import com.putl.agentservice.model.vo.AgentAssistantMessage;
 import com.putl.agentservice.model.vo.AiInvocationResult;
 import com.putl.agentservice.model.vo.ArticleDraftResult;
+import com.putl.agentservice.model.vo.ArticleSummaryResponse;
 import com.putl.agentservice.model.vo.NotebookSummary;
 import com.putl.agentservice.model.vo.SceneDecision;
 import com.putl.agentservice.chat.ChatSceneRouter;
 import com.putl.articleservice.api.dto.DraftDetailDTO;
-import online.putl.harness.client.Decision;
+import com.putl.agentservice.tool.ToolExecutor.DraftProposal;
+import com.putl.agentservice.tool.WritingResources;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
-import java.util.Objects;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import java.util.function.Function;
 
 /**
  * 写作记事本的运行边界。
@@ -56,6 +58,7 @@ public class WritingAgentRuntime {
      * @param readDraft 从当前会话读取已校验归属的稿件
      * @param modelSelection 用户本轮所选厂商、模型和思考档位
      * @param output 每次模型调用独立接收可见正文，读稿进度单独通知
+     * @param actions 工作台资源和本次用户指令绑定的审批入口
      * @param control 当前任务的取消信号
      * @return 本轮路由和完整模型回复，增量仅用于预览
      * @throws RuntimeException 模型请求、解析失败或任务取消
@@ -67,7 +70,7 @@ public class WritingAgentRuntime {
                          Supplier<DraftDetailDTO> readDraft,
                          AgentModelSelection modelSelection,
                          ChatOutput output,
-                         com.putl.agentservice.tool.ToolRegistry.Resources toolResources,
+                         ChatActions actions,
                          StreamingControl control) {
         boolean linkedDraft = session.getTargetDraftId() != null && session.getTargetDraftId() > 0;
         SceneDecision scene = sceneRouter.chatState(session, notebook, linkedDraft);
@@ -76,11 +79,13 @@ public class WritingAgentRuntime {
                 .notebookSummary(notebook)
                 .writingPlan(writingNotebook.plan())
                 .modelSelection(modelSelection)
-                .routeAffinity(new AtomicReference<>())
-                .linkedDraft(linkedDraft)
-                .toolResources(toolResources);
-        return new StreamingChatLoop(modelTasks, control, output).run(scene, context, session::getTargetDraftId, readDraft);
+                .routeAffinity(new AtomicReference<>());
+        return new StreamingChatLoop(modelTasks, control, output, context,
+                session::getTargetDraftId, readDraft, actions).run(scene);
     }
+
+    public record ChatActions(WritingResources resources, String instruction,
+                              Function<AgentAssistantMessage.DraftToolCall, DraftProposal> propose) {}
 
     @FunctionalInterface
     public interface ChatOutput {
@@ -106,37 +111,28 @@ public class WritingAgentRuntime {
 
     public AiInvocationResult<ArticleDraftResult> generateDraft(WritingPlan plan, AgentModelSelection modelSelection,
                                                                 Consumer<String> chunkConsumer, StreamingControl control) {
-        var context = ModelTaskContext.builder()
-                .writingPlan(plan)
-                .modelSelection(modelSelection)
-                .runtimeInstructions("当前为写作状态，本轮任务为首稿生成。参考本次计划或写作素材完成文章，保留其目标、"
-                        + "目标读者、结构和风格。待确认问题不得写成确定的事实。使用任务指定的 JSON 格式。")
-                .build();
-        if (chunkConsumer == null) return modelTasks.generateDraft(context, null, control);
+        return new WritingTask("首稿生成", control).run(
+                "当前为写作状态，本轮任务为首稿生成。参考本次计划或写作素材完成文章，保留其目标、"
+                        + "目标读者、结构和风格。待确认问题不得写成确定的事实。使用任务指定的 JSON 格式。",
+                chunkConsumer, (instructions, emit) -> modelTasks.generateDraft(ModelTaskContext.builder()
+                        .writingPlan(plan).modelSelection(modelSelection).runtimeInstructions(instructions).build(),
+                        emit, control),
+                draft -> draft == null ? "AI 未返回可用的草稿内容" : null);
+    }
 
-        var result = new AtomicReference<AiInvocationResult<ArticleDraftResult>>();
-        var stream = new WritingStream(control, delta -> chunkConsumer.accept(delta.text()));
-        stream.run("首稿生成", 1, (workspace, run) -> {}, (request, emit) -> {
-            var reply = modelTasks.generateDraft(context, emit, control);
-            if (reply == null || reply.getData() == null) throw new IllegalStateException("AI 未返回可用的草稿内容");
-            result.set(reply);
-            return new Decision.Finish(Objects.toString(reply.getData().getContent(), ""));
-        });
-        return result.get();
+    /** 显式提取摘要的接口允许空结果，渠道错误和取消仍向调用方传播。 */
+    public ArticleSummaryResponse extractSummary(String title, String content) {
+        return new WritingTask("文章摘要").optional(() -> modelTasks.extractSummary(title, content))
+                .map(AiInvocationResult::getData)
+                .orElseGet(() -> ArticleSummaryResponse.builder().summary("").build());
     }
 
     /** 在保存前预览同一批项目证据支撑的候选，校验及生命周期由业务适配器处理。 */
     public ArticleDraftResult generateProjectCandidate(WritingPlan plan, List<Evidence> evidence) {
-        var response = modelTasks.generateDraft(ModelTaskContext.builder()
-                .writingPlan(plan)
-                .reviewEvidence(evidence)
-                .build(), null, StreamingControl.noop());
-        ArticleDraftResult candidate = response == null ? null : response.getData();
-        String invalid = DraftRewriteLoop.invalidCandidate(candidate);
-        if (invalid != null) {
-            throw new IllegalStateException(invalid);
-        }
-        return candidate;
+        var input = ModelTaskContext.builder().writingPlan(plan).reviewEvidence(evidence).build();
+        return new WritingTask("项目候选生成").run(
+                () -> modelTasks.generateDraft(input, null, StreamingControl.noop()),
+                DraftRewriteLoop::invalidCandidate).getData();
     }
 
     /**
@@ -154,19 +150,12 @@ public class WritingAgentRuntime {
             ArticleDraftResult original = new ArticleDraftResult(base.getTitle(), base.getSummary(), base.getContent());
             return rewriteLoop.rewrite(original, base.getCurrentVersionNo(), instruction);
         }
-        AiInvocationResult<ArticleDraftResult> response = modelTasks.optimizeDraft(ModelTaskContext.builder()
-                .currentTitle(base.getTitle())
-                .currentSummary(base.getSummary())
-                .currentContent(base.getContent())
-                .instruction(instruction)
-                .runtimeInstructions("当前为写作状态，本轮任务为单次润色。只调整用户指定的措辞和范围，保留其他内容。")
-                .build());
-        ArticleDraftResult candidate = response == null ? null : response.getData();
-        String invalid = DraftRewriteLoop.invalidCandidate(candidate);
-        if (invalid != null) {
-            throw new IllegalStateException(invalid);
-        }
-        return candidate;
+        return new WritingTask("单次润色").run(
+                "当前为写作状态，本轮任务为单次润色。只调整用户指定的措辞和范围，保留其他内容。", null,
+                (instructions, chunks) -> modelTasks.optimizeDraft(ModelTaskContext.builder()
+                        .currentTitle(base.getTitle()).currentSummary(base.getSummary()).currentContent(base.getContent())
+                        .instruction(instruction).runtimeInstructions(instructions).build()),
+                DraftRewriteLoop::invalidCandidate).getData();
     }
 
     /**
@@ -189,15 +178,12 @@ public class WritingAgentRuntime {
                 ? "本轮任务是记录写作讨论。outline 仅记录用户提出或明确认可的结构；"
                     + "尚未讨论结构时保持为空。summary 记录已达成的共识和下一项待讨论的内容。"
                 : "本轮任务是跟踪草稿编辑。更新 editingTargets 和 summary，记录最新修改要求与完成进度。";
-        var context = ModelTaskContext.builder()
-                .messages(messages)
-                .notebookSummary(summary)
-                .writingPlan(notebook.plan())
-                .modelSelection(modelSelection)
-                .runtimeInstructions(instructions)
-                .build();
-        return (control == StreamingControl.noop() ? modelTasks.summarizeNotebook(context)
-                : modelTasks.summarizeNotebook(context, control)).getData();
+        return new WritingTask("记事本摘要", control).run(instructions, null, (rules, chunks) -> {
+            var context = ModelTaskContext.builder().messages(messages).notebookSummary(summary)
+                    .writingPlan(notebook.plan()).modelSelection(modelSelection).runtimeInstructions(rules).build();
+            return control == StreamingControl.noop() ? modelTasks.summarizeNotebook(context)
+                    : modelTasks.summarizeNotebook(context, control);
+        }, data -> data == null ? "模型未返回记事本摘要" : null).getData();
     }
 
 
@@ -237,6 +223,6 @@ public class WritingAgentRuntime {
 
     /** 读取过但稿件不可用时，draftRead 为 true，draft 为空。 */
     public record ChatTurn(SceneDecision scene, AiInvocationResult<AgentAssistantMessage> reply,
-                           boolean draftRead, DraftDetailDTO draft, String previewMode) {
+                           boolean draftRead, DraftDetailDTO draft, String previewMode, DraftProposal proposal) {
     }
 }

@@ -1,7 +1,6 @@
 package com.putl.agentservice.draft;
 
 import com.putl.agentservice.notebook.WritingPlanService;
-import com.putl.agentservice.client.ModelTaskGateway;
 import com.putl.agentservice.client.engine.stream.StreamingControl;
 import com.putl.agentservice.enums.NotebookMode;
 import com.putl.agentservice.mapper.entity.AgentSessionDO;
@@ -12,7 +11,6 @@ import com.putl.agentservice.model.dto.PreciseDraftEdit;
 import com.putl.agentservice.model.dto.ProposeDraftFactsRequest;
 import com.putl.agentservice.model.dto.RepairDraftRequest;
 import com.putl.agentservice.model.dto.ReviewDraftRequest;
-import com.putl.agentservice.model.vo.AiInvocationResult;
 import com.putl.agentservice.model.vo.ArticleDraftResult;
 import com.putl.agentservice.model.vo.ArticleSummaryResponse;
 import com.putl.agentservice.model.vo.DraftFactProposalReport;
@@ -50,17 +48,15 @@ import java.util.UUID;
 public class DefaultDraftRevisionService implements DraftRevisionService {
 
     private final WritingAgentRuntime runtime;
-    private final ModelTaskGateway modelTaskGateway;
     private final WritingPlanService writingPlans;
     private final ArticleClient articleClient;
     private final DraftEvidenceReview evidenceReview;
     private final DraftFactProposals factProposals;
 
-    public DefaultDraftRevisionService(WritingAgentRuntime runtime, ModelTaskGateway modelTaskGateway,
-                                        WritingPlanService writingPlans, ArticleClient articleClient,
+    public DefaultDraftRevisionService(WritingAgentRuntime runtime, WritingPlanService writingPlans,
+                                        ArticleClient articleClient,
                                         DraftEvidenceReview evidenceReview, DraftFactProposals factProposals) {
         this.runtime = runtime;
-        this.modelTaskGateway = modelTaskGateway;
         this.writingPlans = writingPlans;
         this.articleClient = articleClient;
         this.evidenceReview = evidenceReview;
@@ -333,13 +329,7 @@ public class DefaultDraftRevisionService implements DraftRevisionService {
 
     @Override
     public ArticleSummaryResponse extractSummary(ExtractSummaryRequest request) {
-        AiInvocationResult<ArticleSummaryResponse> summarized = modelTaskGateway.extractSummary(
-                request == null ? null : request.getTitle(),
-                request == null ? null : request.getContent());
-        if (summarized == null || summarized.getData() == null) {
-            return ArticleSummaryResponse.builder().summary("").build();
-        }
-        return summarized.getData();
+        return runtime.extractSummary(request == null ? null : request.getTitle(), request == null ? null : request.getContent());
     }
 
     @Override

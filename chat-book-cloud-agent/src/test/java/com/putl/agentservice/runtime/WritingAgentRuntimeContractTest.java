@@ -16,6 +16,9 @@ import com.putl.agentservice.model.vo.DraftReadObservation;
 import com.putl.agentservice.model.vo.NotebookSummary;
 import com.putl.agentservice.model.vo.WritingNotebook;
 import com.putl.agentservice.model.vo.WritingPlan;
+import com.putl.agentservice.tool.DraftTools;
+import com.putl.agentservice.tool.ToolExecutor.DraftProposal;
+import com.putl.agentservice.tool.WritingResources;
 import com.putl.articleservice.api.dto.DraftDetailDTO;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -31,6 +34,7 @@ import java.util.function.Supplier;
 
 import static com.putl.agentservice.constants.AgentMessageTypeConstants.READ_CURRENT_DRAFT;
 import static com.putl.agentservice.constants.AgentMessageTypeConstants.TEXT;
+import static com.putl.agentservice.constants.AgentMessageTypeConstants.TOOL_CALL;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.same;
@@ -295,6 +299,105 @@ class WritingAgentRuntimeContractTest {
 
         assertEquals(1, previews.size());
         verify(gateway).chat(any(), any(), any());
+    }
+
+    @Test
+    void grantsEditingAfterReadAndStopsAtApprovalWithoutAnotherModelRequest() {
+        draft.setStatus("DRAFT");
+        draft.setArticleId(23);
+        draft.setCurrentVersionNo(3);
+        draft.setContent("稿".repeat(12_001));
+        var edit = new AgentAssistantMessage.DraftToolCall(DraftTools.REVISE_DRAFT, "调整开头");
+        var approval = new DraftProposal("approval-id", edit.name(), "修改草稿", 1, null);
+        var proposed = new AtomicInteger();
+        var actions = new WritingAgentRuntime.ChatActions(
+                new WritingResources(true, WritingResources.DraftState.UNAVAILABLE, false), edit.instruction(), call -> {
+                    assertSame(edit, call);
+                    proposed.incrementAndGet();
+                    return approval;
+                });
+        when(gateway.chat(any(), any(), any())).thenAnswer(invocation -> {
+            ModelTaskContext input = invocation.getArgument(0);
+            boolean canEdit = input.getWorkspaceTools().stream().anyMatch(spec -> edit.name().equals(spec.name()));
+            assertTrue(input.getWorkspaceFacts().stream().anyMatch(item -> item.contains("写作计划")));
+            if (input.getDraftReadObservation() == null) {
+                assertFalse(canEdit);
+                return readRequest();
+            }
+            assertTrue(canEdit);
+            assertEquals(12_000, input.getDraftReadObservation().endOffset());
+            return toolReply(edit);
+        });
+
+        var turn = runtime.chat(AgentSessionDO.builder().targetDraftId(42).build(), List.of(), new NotebookSummary(),
+                new WritingNotebook(NotebookMode.WRITING, 1, null), () -> draft, null,
+                () -> ignored -> {}, actions, StreamingControl.noop());
+
+        assertSame(approval, turn.proposal());
+        assertEquals(1, proposed.get());
+        assertEquals(5, turn.reply().getTokenOutput());
+        verify(gateway, times(2)).chat(any(), any(), any());
+    }
+
+    @Test
+    void doesNotDispatchAnApprovalIfTheBindingChangesDuringTheModelCall() {
+        var session = AgentSessionDO.builder().targetDraftId(42).build();
+        var actions = new WritingAgentRuntime.ChatActions(
+                new WritingResources(false, WritingResources.DraftState.DRAFT, true), "修改", call -> fail("不应审批"));
+        when(gateway.chat(any(), any(), any())).thenAnswer(invocation -> {
+            session.setTargetDraftId(43);
+            return toolReply(new AgentAssistantMessage.DraftToolCall(DraftTools.REVISE_DRAFT, "调整开头"));
+        });
+        assertThrows(IllegalStateException.class, () -> runtime.chat(session, List.of(), new NotebookSummary(),
+                new WritingNotebook(NotebookMode.WRITING, 1, null), () -> draft, null,
+                () -> ignored -> {}, actions, StreamingControl.noop()));
+        verify(gateway).chat(any(), any(), any());
+    }
+
+    @Test
+    void reportsBusinessRejectionWithoutAnotherModelCallOrApproval() {
+        var actions = new WritingAgentRuntime.ChatActions(
+                new WritingResources(false, WritingResources.DraftState.DRAFT, true), "修改", call -> {
+                    throw new IllegalArgumentException("草稿版本已变化");
+                });
+        when(gateway.chat(any(), any(), any())).thenReturn(
+                toolReply(new AgentAssistantMessage.DraftToolCall(DraftTools.REVISE_DRAFT, "修改")));
+        var turn = runtime.chat(AgentSessionDO.builder().targetDraftId(42).build(), List.of(), new NotebookSummary(),
+                new WritingNotebook(NotebookMode.WRITING, 1, null), () -> draft, null,
+                () -> ignored -> {}, actions, StreamingControl.noop());
+        assertNull(turn.proposal());
+        assertFalse(turn.draftRead());
+        assertEquals(TEXT, turn.reply().getData().getMessageType());
+        assertEquals("草稿版本已变化", turn.reply().getData().getContent());
+        verify(gateway).chat(any(), any(), any());
+    }
+
+    @Test
+    void checksCancellationBeforeAndAfterSynchronousGeneration() {
+        var control = mock(StreamingControl.class);
+        when(control.isCancelled()).thenReturn(true);
+        assertThrows(StreamingCancelledException.class, () -> runtime.generateDraft(null, null, control));
+        verifyNoInteractions(gateway);
+        when(control.isCancelled()).thenReturn(false);
+        when(gateway.generateDraft(any(), isNull(), same(control))).thenAnswer(invocation -> {
+            when(control.isCancelled()).thenReturn(true);
+            return new AiInvocationResult<>(new ArticleDraftResult("标题", null, "全文"), 1, 2, 3, "model");
+        });
+        assertThrows(StreamingCancelledException.class, () -> runtime.generateDraft(null, null, control));
+        verify(gateway).generateDraft(any(), isNull(), same(control));
+    }
+
+    @Test
+    void optionalSummaryFallsBackOnEmptyResultsAndPreservesRoutingFailures() {
+        var failure = new ModelDispatchException(ModelDispatchException.Code.MODEL_QUEUE_TIMEOUT);
+        when(gateway.extractSummary("标题", "正文")).thenReturn(null).thenThrow(failure);
+        assertEquals("", runtime.extractSummary("标题", "正文").getSummary());
+        assertSame(failure, assertThrows(ModelDispatchException.class, () -> runtime.extractSummary("标题", "正文")));
+    }
+
+    private AiInvocationResult<AgentAssistantMessage> toolReply(AgentAssistantMessage.DraftToolCall edit) {
+        var reply = AgentAssistantMessage.builder().messageType(TOOL_CALL).toolCall(edit).build();
+        return new AiInvocationResult<>(reply, 1, 1, 1, "model");
     }
 
     private WritingAgentRuntime.ChatTurn chat(Supplier<DraftDetailDTO> read, StreamingControl control) {

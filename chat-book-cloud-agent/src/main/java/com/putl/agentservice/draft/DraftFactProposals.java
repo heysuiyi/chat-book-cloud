@@ -9,6 +9,7 @@ import com.putl.agentservice.model.vo.DraftFactProposalReport.ModelUsage;
 import com.putl.agentservice.model.vo.DraftFactProposalReport.Proposal;
 import com.putl.agentservice.model.vo.DraftFactProposalReport.Reason;
 import com.putl.agentservice.model.vo.DraftFactProposalReport.Rejection;
+import com.putl.agentservice.runtime.WritingTask;
 import com.putl.articleservice.api.dto.DraftDetailDTO;
 import com.putl.articleservice.api.validation.NumericFactAnchor;
 import org.springframework.stereotype.Component;
@@ -38,12 +39,11 @@ public class DraftFactProposals {
         if (!StringUtils.hasText(markdown)) {
             throw new IllegalArgumentException("草稿正文为空，无法提取事实标注");
         }
-        var invocation = engine.execute(task, ModelTaskContext.builder().currentTitle(draft.getTitle())
-                .currentSummary(draft.getSummary()).currentContent(markdown).factCatalogue(List.copyOf(catalogue)).build());
-        var assessment = invocation == null ? null : invocation.getData();
-        if (assessment == null || assessment.candidates() == null) {
-            throw new IllegalStateException("模型未返回完整的事实标注提议");
-        }
+        var input = ModelTaskContext.builder().currentTitle(draft.getTitle()).currentSummary(draft.getSummary())
+                .currentContent(markdown).factCatalogue(List.copyOf(catalogue)).build();
+        var invocation = new WritingTask("事实标注提议").run(() -> engine.execute(task, input),
+                data -> data == null || data.candidates() == null ? "模型未返回完整的事实标注提议" : null);
+        var assessment = invocation.getData();
 
         Set<Proposal> proposals = new LinkedHashSet<>();
         List<Rejection> rejected = new ArrayList<>();

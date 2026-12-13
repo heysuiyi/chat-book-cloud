@@ -43,10 +43,9 @@ class WorkspaceToolActionsTest {
     private final ArticleClient articles = mock(ArticleClient.class);
     private final DraftRevisionService drafts = mock(DraftRevisionService.class);
     private final PlanDocumentService documents = mock(PlanDocumentService.class);
-    private final ToolRegistry registry = new ToolRegistry();
-    private final PlanTools planTools = new PlanTools(documents, registry);
+    private final PlanTools planTools = new PlanTools(documents);
     private final ArticleTools articleTools = new ArticleTools(articles);
-    private final WorkspaceToolActions actions = new WorkspaceToolActions(registry, plans, articles, planTools,
+    private final WorkspaceToolActions actions = new WorkspaceToolActions(plans, articles, planTools,
             new DraftTools(drafts, mock(ProjectCandidateConfirmation.class), mock(ToolApprovalService.class), planTools),
             new EditorTools(), articleTools);
 
@@ -57,7 +56,7 @@ class WorkspaceToolActionsTest {
         var unbound = AgentSessionDO.builder().id(12).userId(8).build();
         var elapsed = new ArrayList<Long>();
 
-        assertEquals(ToolRegistry.DraftState.UNBOUND, actions.preflight("8", unbound, null, elapsed::add).resources().draftState());
+        assertEquals(WritingResources.DraftState.UNBOUND, actions.preflight("8", unbound, null, elapsed::add).resources().draftState());
         assertEquals(0, elapsed.size());
 
         var deleted = draft(6);
@@ -70,17 +69,17 @@ class WorkspaceToolActionsTest {
         var bound = AgentSessionDO.builder().id(12).userId(8).targetDraftId(24).build();
 
         var first = actions.preflight("8", bound, null, elapsed::add);
-        assertEquals(ToolRegistry.DraftState.DRAFT, first.resources().draftState());
+        assertEquals(WritingResources.DraftState.DRAFT, first.resources().draftState());
         assertEquals(4, first.draft().getCurrentVersionNo());
         assertEquals(5, actions.preflight("8", bound, null, elapsed::add).draft().getCurrentVersionNo());
         var removed = actions.preflight("8", bound, null, elapsed::add);
-        assertEquals(ToolRegistry.DraftState.DELETED, removed.resources().draftState());
+        assertEquals(WritingResources.DraftState.DELETED, removed.resources().draftState());
         assertNull(removed.draft());
         var rejected = actions.preflight("8", bound, null, elapsed::add);
-        assertEquals(ToolRegistry.DraftState.UNAVAILABLE, rejected.resources().draftState());
+        assertEquals(WritingResources.DraftState.UNAVAILABLE, rejected.resources().draftState());
         assertNull(rejected.draft());
         var failed = actions.preflight("8", bound, null, elapsed::add);
-        assertEquals(ToolRegistry.DraftState.UNAVAILABLE, failed.resources().draftState());
+        assertEquals(WritingResources.DraftState.UNAVAILABLE, failed.resources().draftState());
         assertNull(failed.draft());
         assertEquals(5, elapsed.size());
     }

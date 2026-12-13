@@ -214,11 +214,10 @@ class ToolApprovalRedisTest {
     void publicationRetryResumesOnlyTheApprovedDraftVersion() {
         var plans = mock(WritingPlanService.class);
         var articles = mock(ArticleClient.class);
-        var registry = new ToolRegistry();
         var articleTools = new ArticleTools(articles);
-        var workspace = new WorkspaceToolActions(registry, plans, articles, mock(PlanTools.class),
+        var workspace = new WorkspaceToolActions(plans, articles, mock(PlanTools.class),
                 mock(DraftTools.class), new EditorTools(), articleTools);
-        var tools = new ToolExecutor(registry, mock(ToolAuthorizationService.class), second, plans, workspace,
+        var tools = new ToolExecutor(mock(ToolAuthorizationService.class), second, plans, workspace,
                 mock(ToolActivityUpdates.class), org.mockito.Mockito.mock(WebSearch.class));
         var session = AgentSessionDO.builder().id(SESSION).userId(8).targetDraftId(24).build();
         when(plans.requireOwnedSession(SESSION, USER)).thenReturn(session);
@@ -247,13 +246,12 @@ class ToolApprovalRedisTest {
     void deletionRequiresBothConfirmationsAndAnotherInstanceCanRecoverItsReceipt() {
         var plans = mock(WritingPlanService.class);
         var articles = mock(ArticleClient.class);
-        var registry = new ToolRegistry();
         var articleTools = new ArticleTools(articles);
-        var workspace = new WorkspaceToolActions(registry, plans, articles, mock(PlanTools.class),
+        var workspace = new WorkspaceToolActions(plans, articles, mock(PlanTools.class),
                 mock(DraftTools.class), new EditorTools(), articleTools);
         var authorization = mock(ToolAuthorizationService.class);
-        var firstInstance = new ToolExecutor(registry, authorization, first, plans, workspace, mock(ToolActivityUpdates.class), org.mockito.Mockito.mock(WebSearch.class));
-        var secondInstance = new ToolExecutor(registry, authorization, second, plans, workspace, mock(ToolActivityUpdates.class), org.mockito.Mockito.mock(WebSearch.class));
+        var firstInstance = new ToolExecutor(authorization, first, plans, workspace, mock(ToolActivityUpdates.class), org.mockito.Mockito.mock(WebSearch.class));
+        var secondInstance = new ToolExecutor(authorization, second, plans, workspace, mock(ToolActivityUpdates.class), org.mockito.Mockito.mock(WebSearch.class));
         var session = AgentSessionDO.builder().id(SESSION).userId(8).targetDraftId(24).build();
         when(plans.requireOwnedSession(SESSION, USER)).thenReturn(session);
         var base = DraftDetailDTO.builder().draftId(24).articleId(42).userId(8).currentVersionNo(4).build();
@@ -294,13 +292,12 @@ class ToolApprovalRedisTest {
         var plans = mock(WritingPlanService.class);
         var articles = mock(ArticleClient.class);
         var drafts = mock(DraftRevisionService.class);
-        var registry = new ToolRegistry();
-        var planTools = new PlanTools(mock(PlanDocumentService.class), registry);
+        var planTools = new PlanTools(mock(PlanDocumentService.class));
         var articleTools = new ArticleTools(articles);
-        var workspace = new WorkspaceToolActions(registry, plans, articles, planTools,
+        var workspace = new WorkspaceToolActions(plans, articles, planTools,
                 new DraftTools(drafts, mock(ProjectCandidateConfirmation.class), second, planTools),
                 new EditorTools(), articleTools);
-        var retryingInstance = new ToolExecutor(registry, mock(ToolAuthorizationService.class), second, plans, workspace, mock(ToolActivityUpdates.class), org.mockito.Mockito.mock(WebSearch.class));
+        var retryingInstance = new ToolExecutor(mock(ToolAuthorizationService.class), second, plans, workspace, mock(ToolActivityUpdates.class), org.mockito.Mockito.mock(WebSearch.class));
         when(plans.requireOwnedSession(SESSION, USER)).thenReturn(
                 AgentSessionDO.builder().id(SESSION).userId(8).targetDraftId(24).build());
         var base = DraftDetailDTO.builder().draftId(24).articleId(42).userId(8).currentVersionNo(4).build();
@@ -366,13 +363,12 @@ class ToolApprovalRedisTest {
         var documents = mock(PlanDocumentService.class);
         var articles = mock(ArticleClient.class);
         var drafts = mock(DraftRevisionService.class);
-        var registry = new ToolRegistry();
-        var planTools = new PlanTools(documents, registry);
+        var planTools = new PlanTools(documents);
         var articleTools = new ArticleTools(articles);
-        var workspace = new WorkspaceToolActions(registry, plans, articles, planTools,
+        var workspace = new WorkspaceToolActions(plans, articles, planTools,
                 new DraftTools(drafts, mock(ProjectCandidateConfirmation.class), second, planTools),
                 new EditorTools(), articleTools);
-        var tools = new ToolExecutor(registry, mock(ToolAuthorizationService.class), second, plans, workspace, mock(ToolActivityUpdates.class), org.mockito.Mockito.mock(WebSearch.class));
+        var tools = new ToolExecutor(mock(ToolAuthorizationService.class), second, plans, workspace, mock(ToolActivityUpdates.class), org.mockito.Mockito.mock(WebSearch.class));
         when(plans.requireOwnedSession(SESSION, USER)).thenReturn(
                 AgentSessionDO.builder().id(SESSION).userId(8).targetDraftId(24).build());
         boolean readsPlan = PlanTools.READ_WRITING_PLAN.equals(tool);
@@ -470,7 +466,7 @@ class ToolApprovalRedisTest {
                 approval -> { throw new AssertionError("Worker exited before the review receipt was written"); }));
 
         var workspace = mock(WorkspaceToolActions.class);
-        var tools = new ToolExecutor(new ToolRegistry(), mock(ToolAuthorizationService.class), second,
+        var tools = new ToolExecutor(mock(ToolAuthorizationService.class), second,
                 mock(WritingPlanService.class), workspace, mock(ToolActivityUpdates.class), org.mockito.Mockito.mock(WebSearch.class));
         assertEquals(archiveForBook, tools.status(USER, SESSION, approvalId).canCheckReceipt());
         if (archiveForBook) {
@@ -527,15 +523,14 @@ class ToolApprovalRedisTest {
             context.refresh();
             var documents = context.getBean(PlanDocumentService.class);
 
-            var registry = new ToolRegistry();
             var articles = mock(ArticleClient.class);
             var drafts = mock(DraftRevisionService.class);
-            var planTools = new PlanTools(documents, registry);
+            var planTools = new PlanTools(documents);
             var articleTools = new ArticleTools(articles);
-            var workspace = spy(new WorkspaceToolActions(registry, plans, articles, planTools,
+            var workspace = spy(new WorkspaceToolActions(plans, articles, planTools,
                     new DraftTools(drafts, mock(ProjectCandidateConfirmation.class), second, planTools),
                     new EditorTools(), articleTools));
-            var retryingInstance = new ToolExecutor(registry, mock(ToolAuthorizationService.class), second, plans, workspace, mock(ToolActivityUpdates.class), org.mockito.Mockito.mock(WebSearch.class));
+            var retryingInstance = new ToolExecutor(mock(ToolAuthorizationService.class), second, plans, workspace, mock(ToolActivityUpdates.class), org.mockito.Mockito.mock(WebSearch.class));
 
             String initial = "# 原计划";
             String createApprovalId = UUID.randomUUID().toString();
@@ -578,7 +573,7 @@ class ToolApprovalRedisTest {
                         () -> documents.save(sessionId, USER, 2, markdown, UUID.randomUUID().toString()));
                 receipt = (JsonNode) retryingInstance.decide(USER, sessionId, approvalId, true, false, List.of());
             } else {
-                var originalInstance = new ToolExecutor(registry, mock(ToolAuthorizationService.class), first,
+                var originalInstance = new ToolExecutor(mock(ToolAuthorizationService.class), first,
                         plans, workspace, mock(ToolActivityUpdates.class), org.mockito.Mockito.mock(WebSearch.class));
                 var workers = Executors.newFixedThreadPool(2);
                 var bothRecovering = new CountDownLatch(2);
@@ -644,7 +639,7 @@ class ToolApprovalRedisTest {
         var entered = new CountDownLatch(1);
         var cancelled = new CountDownLatch(1);
         var worker = Executors.newSingleThreadExecutor();
-        var tools = new ToolExecutor(new ToolRegistry(), mock(ToolAuthorizationService.class), second,
+        var tools = new ToolExecutor(mock(ToolAuthorizationService.class), second,
                 mock(WritingPlanService.class), mock(WorkspaceToolActions.class), mock(ToolActivityUpdates.class), org.mockito.Mockito.mock(WebSearch.class));
         try {
             var execution = worker.submit(() -> first.executeOnce(USER, SESSION, approvalId, (approval, control) -> {

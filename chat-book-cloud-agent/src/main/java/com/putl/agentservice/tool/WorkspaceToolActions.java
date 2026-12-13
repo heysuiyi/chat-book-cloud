@@ -14,9 +14,8 @@ import com.putl.agentservice.model.vo.WritingPlan;
 import com.putl.agentservice.notebook.PlanDocumentService;
 import com.putl.agentservice.notebook.WritingPlanService;
 import com.putl.agentservice.runtime.resource.ProjectResourceReader.ProjectFile;
-import com.putl.agentservice.tool.ToolRegistry.DraftState;
-import com.putl.agentservice.tool.ToolRegistry.Resource;
-import com.putl.agentservice.tool.ToolRegistry.Resources;
+import com.putl.agentservice.tool.WritingResources.DraftState;
+import com.putl.agentservice.tool.WritingTool.Resource;
 import com.putl.articleservice.api.ArticleClient;
 import com.putl.articleservice.api.dto.DraftDetailDTO;
 import com.putl.articleservice.api.dto.WorkspaceArticleCommand;
@@ -35,7 +34,6 @@ import java.util.function.LongConsumer;
 @Component
 public class WorkspaceToolActions {
 
-    private final ToolRegistry registry;
     private final WritingPlanService plans;
     private final ArticleClient articles;
     private final PlanTools planTools;
@@ -43,9 +41,8 @@ public class WorkspaceToolActions {
     private final EditorTools editorTools;
     private final ArticleTools articleTools;
 
-    public WorkspaceToolActions(ToolRegistry registry, WritingPlanService plans, ArticleClient articles,
+    public WorkspaceToolActions(WritingPlanService plans, ArticleClient articles,
                                 PlanTools planTools, DraftTools draftTools, EditorTools editorTools, ArticleTools articleTools) {
-        this.registry = registry;
         this.plans = plans;
         this.articles = articles;
         this.planTools = planTools;
@@ -55,13 +52,14 @@ public class WorkspaceToolActions {
     }
 
     public Arguments bind(String userId, Integer sessionId, DraftToolCall call, LongConsumer elapsedNanos) {
-        var resource = registry.resourceOf(call.name());
+        var operation = WritingTool.require(call.name());
+        var resource = operation.resource();
         if (resource == Resource.PLAN_DOCUMENT) {
             return planTools.bind(userId, sessionId, call);
         }
         var session = plans.requireOwnedSession(sessionId, userId);
         var draft = requireDraft(session, elapsedNanos);
-        registry.requireAvailable(call.name(), Resources.forDraft(draft, false));
+        operation.requireAvailable(WritingResources.forDraft(draft, false));
         var notebook = plans.snapshot(session);
         if (resource == Resource.DRAFT) {
             return draftTools.bind(userId, sessionId, call, draft, notebook);
@@ -76,7 +74,8 @@ public class WorkspaceToolActions {
 
     Result execute(String tool, String userId, Integer sessionId, Arguments args, List<ProjectFile> files,
                    String approvalId, StreamingControl control) {
-        var resource = registry.resourceOf(tool);
+        var operation = WritingTool.require(tool);
+        var resource = operation.resource();
         if (resource == Resource.PLAN_DOCUMENT) {
             return planTools.execute(tool, userId, sessionId, args, approvalId);
         }
@@ -86,12 +85,12 @@ public class WorkspaceToolActions {
         }
 
         var draft = requireBoundDraft(tool, userId, sessionId, args);
-        var resources = Resources.forDraft(draft, false);
+        var resources = WritingResources.forDraft(draft, false);
         if (ArticleTools.supportsStatusReceipt(tool)
-                && (!registry.isAvailable(tool, resources) || !Objects.equals(draft.getCurrentVersionNo(), args.draftVersion()))) {
+                && (!operation.isAvailable(resources) || !Objects.equals(draft.getCurrentVersionNo(), args.draftVersion()))) {
             return articleTools.recoverStatus(tool, draft, args.draftVersion(), approvalId);
         }
-        registry.requireAvailable(tool, resources);
+        operation.requireAvailable(resources);
         if (!Objects.equals(draft.getCurrentVersionNo(), args.draftVersion())) {
             if (DraftTools.PRECISE_EDIT_DRAFT.equals(tool)) {
                 return recoverPreciseEdit(draft, args.draftVersion(), approvalId);
@@ -125,7 +124,7 @@ public class WorkspaceToolActions {
         if (ArticleTools.supportsStatusReceipt(tool)) {
             return articleTools.recoverStatus(tool, draft, args.draftVersion(), approvalId);
         }
-        registry.requireAvailable(tool, Resources.forDraft(draft, false));
+        WritingTool.requireAvailable(tool, WritingResources.forDraft(draft, false));
         if (DraftTools.REVIEW_DRAFT.equals(tool)) {
             return new Result(draftTools.recoverArchivedReview(draft, args.draftVersion(), approvalId), null);
         }
@@ -176,25 +175,25 @@ public class WorkspaceToolActions {
                                     LongConsumer elapsedNanos) {
         boolean hasPlan = planTools.hasPlan(session.getId(), userId);
         if (session.getTargetDraftId() == null) {
-            return new DraftPreflight(new Resources(hasPlan, DraftState.UNBOUND, false), null, false);
+            return new DraftPreflight(new WritingResources(hasPlan, DraftState.UNBOUND, false), null, false);
         }
         // 只复用本轮工具回执中与当前会话绑定一致的可读稿件。
         if (matchesBoundDraft(session, toolResultDraft)
                 && DraftState.fromArticleStatus(toolResultDraft.getStatus()).isReadable()) {
-            return new DraftPreflight(Resources.forDraft(toolResultDraft, hasPlan), toolResultDraft, true);
+            return new DraftPreflight(WritingResources.forDraft(toolResultDraft, hasPlan), toolResultDraft, true);
         }
         try {
             var draft = requireDraft(session, elapsedNanos);
-            var resources = Resources.forDraft(draft, hasPlan);
+            var resources = WritingResources.forDraft(draft, hasPlan);
             return new DraftPreflight(resources, resources.canReadDraft() ? draft : null, false);
         } catch (IllegalArgumentException unavailable) {
             // 无法读取已绑定的稿件时继续保留绑定，防止重复创建首稿。
-            return new DraftPreflight(new Resources(hasPlan, DraftState.UNAVAILABLE, false), null, false);
+            return new DraftPreflight(new WritingResources(hasPlan, DraftState.UNAVAILABLE, false), null, false);
         }
     }
 
     /** 已授权的预检数据仅交给本轮聊天；审批仍须独立读取。 */
-    public record DraftPreflight(Resources resources, DraftDetailDTO draft, boolean reusedToolResultDraft) {
+    public record DraftPreflight(WritingResources resources, DraftDetailDTO draft, boolean reusedToolResultDraft) {
     }
 
     public DraftDetailDTO requireDraft(Integer sessionId, String userId, LongConsumer elapsedNanos) {

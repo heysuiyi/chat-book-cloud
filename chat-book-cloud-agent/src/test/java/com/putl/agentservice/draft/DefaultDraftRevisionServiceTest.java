@@ -101,7 +101,7 @@ class DefaultDraftRevisionServiceTest {
     private final DraftFactProposalTask factTask = new DraftFactProposalTask(new AgentModelProperties(),
             new ModelRequestFactory(), new PromptTemplateService(new PromptTemplateLoader()),
             new AgentMessageAssembler(), new ModelResponseParser());
-    private final DefaultDraftRevisionService service = new DefaultDraftRevisionService(runtime, tasks, plans, articles,
+    private final DefaultDraftRevisionService service = new DefaultDraftRevisionService(runtime, plans, articles,
             new DraftEvidenceReview(reviewExecutor, reviewTask), new DraftFactProposals(reviewExecutor, factTask));
     private final ArticleDraftResult candidate = new ArticleDraftResult("新标题", "", "新正文");
 

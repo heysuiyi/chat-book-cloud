@@ -24,18 +24,16 @@ import java.util.Map;
 public class ToolExecutor {
 
     private final WebSearch webSearch;
-    private final ToolRegistry registry;
     private final ToolAuthorizationService authorization;
     private final ToolApprovalService approvals;
     private final WritingPlanService plans;
     private final WorkspaceToolActions workspace;
     private final ToolActivityUpdates activity;
 
-    public ToolExecutor(ToolRegistry registry, ToolAuthorizationService authorization,
+    public ToolExecutor(ToolAuthorizationService authorization,
                         ToolApprovalService approvals, WritingPlanService plans, WorkspaceToolActions workspace,
                         ToolActivityUpdates activity, WebSearch webSearch) {
         this.webSearch = webSearch;
-        this.registry = registry;
         this.authorization = authorization;
         this.approvals = approvals;
         this.plans = plans;
@@ -50,8 +48,8 @@ public class ToolExecutor {
     }
 
     public DraftProposal propose(DraftToolCall call, String userId, Integer sessionId, LongConsumer elapsedNanos) {
-        var tool = registry.require(call.name());
-        if (DraftTools.START_ARTICLE_DRAFT.equals(tool.name())) {
+        var tool = WritingTool.require(call.name());
+        if (tool == WritingTool.START_ARTICLE_DRAFT) {
             // 使用同一份文档快照冻结素材和来源版本。版本 0 表示直接使用对话里的素材。
             var document = workspace.currentPlan(sessionId, userId);
             String markdown = document.version() > 0 ? document.markdown() : call.markdown();
@@ -59,9 +57,9 @@ public class ToolExecutor {
             return proposeDraft(tool, userId, sessionId, document.version(), plan);
         }
         var args = workspace.bind(userId, sessionId, call, elapsedNanos);
-        String id = approvals.request(userId, tool.name(), sessionId, args.planVersion(),
+        String id = approvals.request(userId, tool.id(), sessionId, args.planVersion(),
                 JsonUtil.getObjectMapper().valueToTree(args));
-        return new DraftProposal(id, tool.name(), tool.title(), sessionId, args.plan(),
+        return new DraftProposal(id, tool.id(), tool.title(), sessionId, args.plan(),
                 args.draftVersion(), args.instruction(), args.candidateVersionNo(), args.planVersion(), args.editMode(),
                 args.facts(), args.repair(), args.review(), args.markdown(), args.article(), args.preciseEdit());
     }
@@ -71,11 +69,11 @@ public class ToolExecutor {
         return workspace.preflight(userId, session, toolResultDraft, elapsedNanos);
     }
 
-    private DraftProposal proposeDraft(ToolRegistry.Definition tool, String userId, Integer sessionId, int planVersion, WritingPlan plan) {
+    private DraftProposal proposeDraft(WritingTool tool, String userId, Integer sessionId, int planVersion, WritingPlan plan) {
         authorization.requireDraftProposal(userId, sessionId, plan);
-        String id = approvals.request(userId, tool.name(), sessionId, planVersion,
+        String id = approvals.request(userId, tool.id(), sessionId, planVersion,
                 JsonUtil.getObjectMapper().valueToTree(plan));
-        return new DraftProposal(id, tool.name(), tool.title(), sessionId, plan,
+        return new DraftProposal(id, tool.id(), tool.title(), sessionId, plan,
                 null, null, null, planVersion, null, null, null, null, null, null, null);
     }
 
@@ -168,7 +166,7 @@ public class ToolExecutor {
         DraftDetailDTO draft = null;
         if (DraftTools.START_ARTICLE_DRAFT.equals(record.tool()) && record.status() == ToolApprovalService.Status.APPROVED) {
             draft = workspace.requireDraft(sessionId, userId, elapsedNanos);
-            if (!ToolRegistry.DraftState.fromArticleStatus(draft.getStatus()).isReadable()) {
+            if (!WritingResources.DraftState.fromArticleStatus(draft.getStatus()).isReadable()) {
                 throw new IllegalArgumentException("当前稿件不可读取");
             }
             result = JsonUtil.toJsonString(Map.of("title", Objects.toString(draft.getTitle(), ""),
@@ -181,7 +179,7 @@ public class ToolExecutor {
         }
         int limit = 16000;
         // 修改工具需要完整计划，截断正文可能导致未修改的章节在整篇保存时丢失。
-        if (result.length() > limit && !registry.returnsPlanDocument(record.tool())) {
+        if (result.length() > limit && !PlanTools.READ_WRITING_PLAN.equals(record.tool()) && !PlanTools.writesPlan(record.tool())) {
             result = result.substring(0, limit) + "\n…结果已截断";
         }
         String reference = DraftTools.REVIEW_DRAFT.equals(record.tool()) ? " reviewResultId=" + id : "";
@@ -207,12 +205,10 @@ public class ToolExecutor {
         return JsonUtil.getObjectMapper().convertValue(approval.arguments(), WritingPlan.class);
     }
 
-    private ToolRegistry.Definition requireDraftTool(String tool) {
-        var definition = registry.require(tool);
-        if (!DraftTools.START_ARTICLE_DRAFT.equals(definition.name())) {
+    private void requireDraftTool(String tool) {
+        if (WritingTool.require(tool) != WritingTool.START_ARTICLE_DRAFT) {
             throw new IllegalArgumentException("工具授权与当前操作不一致");
         }
-        return definition;
     }
 
     public record DraftProposal(String approvalId, String tool, String title, Integer sessionId, WritingPlan plan,

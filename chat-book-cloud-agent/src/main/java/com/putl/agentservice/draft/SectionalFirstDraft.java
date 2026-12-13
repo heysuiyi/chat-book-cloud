@@ -1,6 +1,7 @@
 package com.putl.agentservice.draft;
 
 import com.putl.agentservice.model.dto.AgentModelSelection;
+import com.putl.agentservice.runtime.WritingTask;
 
 import com.putl.agentservice.client.engine.ModelTaskContext;
 import com.putl.agentservice.client.engine.ModelTaskExecutor;
@@ -16,6 +17,7 @@ import com.putl.agentservice.model.vo.FirstDraftSection;
 import com.putl.agentservice.model.vo.FirstDraftSection.Issue;
 import com.putl.agentservice.model.vo.FirstDraftSection.Repair;
 import com.putl.agentservice.model.vo.WritingPlan;
+import com.putl.agentservice.runtime.DraftReviewStages;
 import fun.amireux.chat.book.framework.common.utils.JsonUtil;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
@@ -26,6 +28,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 @Component
@@ -80,7 +83,7 @@ public class SectionalFirstDraft {
                 if (saved != null) legacy.put(version, saved);
             }
             var promotion = draft != null ? null : legacy.values().stream().distinct()
-                    .filter(candidate -> review(candidate, section, sources, control, usage).isEmpty())
+                    .filter(candidate -> assess(() -> candidate, section, sources, control, usage).accepted())
                     .findFirst().orElse(null);
             if (onSection != null) onSection.accept(new SectionProgress(section, draft != null || promotion != null));
             if (draft == null) {
@@ -106,13 +109,9 @@ public class SectionalFirstDraft {
         }
 
         String markdown = content.toString();
-        control.throwIfCancelled();
-        var summary = engine.execute(summaryTask, ModelTaskContext.builder().currentTitle(title)
-                .currentContent(markdown).build(), null, control);
-        control.throwIfCancelled();
-        if (summary == null || summary.getData() == null || !StringUtils.hasText(summary.getData().getSummary())) {
-            throw new IllegalStateException("按节首稿未返回可用的文章摘要");
-        }
+        var input = ModelTaskContext.builder().currentTitle(title).currentContent(markdown).build();
+        var summary = new WritingTask("按节首稿摘要", control).run(() -> engine.execute(summaryTask, input, null, control),
+                data -> data == null || !StringUtils.hasText(data.getSummary()) ? "按节首稿未返回可用的文章摘要" : null);
         String abstractText = summary.getData().getSummary().strip();
         usage.add(summary);
         if (chunks != null) chunks.accept("\",\"summary\":" + JsonUtil.toJsonString(abstractText) + "}");
@@ -130,24 +129,25 @@ public class SectionalFirstDraft {
         Repair repair = null;
         var affinity = new java.util.concurrent.atomic.AtomicReference<com.putl.agentservice.client.engine.dispatch.ModelTarget>();
         for (int attempt = 0; ; attempt++) {
-            control.throwIfCancelled();
-            var result = engine.execute(draftTask, ModelTaskContext.builder().writingPlan(plan)
-                    .firstDraftSection(section).firstDraftSectionRepair(repair).modelSelection(selection)
-                    .routeAffinity(affinity).build(), null, control);
-            control.throwIfCancelled();
-            if (result != null) usage.add(result);
-            var draft = result == null ? null : result.getData();
-            var issues = review(draft, section, sources, control, usage);
-            if (issues.isEmpty()) return draft;
-            if (attempt == 1) throw new QualityFailure(section, issues);
-            repair = new Repair(draft, issues);
+            var input = ModelTaskContext.builder().writingPlan(plan).firstDraftSection(section)
+                    .firstDraftSectionRepair(repair).modelSelection(selection).routeAffinity(affinity).build();
+            var result = assess(() -> {
+                var response = engine.execute(draftTask, input, null, control);
+                if (response != null) usage.add(response);
+                return response == null ? null : response.getData();
+            }, section, sources, control, usage);
+            if (result.accepted()) return result.candidate();
+            if (attempt == 1) throw new QualityFailure(section, result.feedback());
+            repair = new Repair(result.candidate(), result.feedback());
         }
     }
 
-    private List<Issue> review(ArticleDraftResult draft, FirstDraftSection section, Map<String, Evidence> sources,
-                               StreamingControl control, List<AiInvocationResult<?>> usage) {
-        var issues = SectionDraftQuality.check(draft);
-        return issues.isEmpty() ? contentReview.check(draft, section, sources, control, usage) : issues;
+    // 旧检查点由宿主发布候选，复用相同的预检和评审，不重复请求作者模型。
+    private DraftReviewStages.Outcome<List<Issue>> assess(Supplier<ArticleDraftResult> candidate, FirstDraftSection section,
+                                                         Map<String, Evidence> sources, StreamingControl control,
+                                                         List<AiInvocationResult<?>> usage) {
+        return DraftReviewStages.attempt(control, candidate, SectionDraftQuality::check,
+                draft -> contentReview.check(draft, section, sources, control, usage), List::isEmpty);
     }
 
     record SectionProgress(FirstDraftSection section, boolean reused) {

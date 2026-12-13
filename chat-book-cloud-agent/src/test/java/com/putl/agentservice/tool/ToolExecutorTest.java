@@ -31,7 +31,7 @@ class ToolExecutorTest {
     private final ToolApprovalService approvals = mock(ToolApprovalService.class);
     private final WritingPlanService plans = mock(WritingPlanService.class);
     private final WorkspaceToolActions workspace = mock(WorkspaceToolActions.class);
-    private final ToolExecutor tools = new ToolExecutor(new ToolRegistry(), authorization, approvals, plans, workspace,
+    private final ToolExecutor tools = new ToolExecutor(authorization, approvals, plans, workspace,
             mock(com.putl.agentservice.chat.ToolActivityUpdates.class), org.mockito.Mockito.mock(WebSearch.class));
 
     @Test

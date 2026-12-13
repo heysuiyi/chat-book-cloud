@@ -19,7 +19,7 @@ class CommentReadingTaskTest {
                 new ModelResponseParser());
         String publicData = "{\"question\":\"如何核对？\",\"evidence\":[{\"paragraph\":2,\"quote\":\"按清单核对\"}]}";
         var request = task.createRequest(ModelTaskContext.builder()
-                .currentContent(publicData).linkedDraft(true).instruction("写稿指令").build());
+                .currentContent(publicData).workspaceFacts(List.of("已关联文章")).instruction("写稿指令").build());
 
         assertThat(request.getMessages()).singleElement().satisfies(message -> {
             assertThat(message.getRole()).isEqualTo(ModelRequest.Role.USER);
