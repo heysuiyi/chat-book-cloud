@@ -9,8 +9,12 @@ import org.springframework.stereotype.Component;
 public class ModelRequestFactory {
     private final AgentModelProperties properties;
 
+    public Integer chatOutputTokens() {
+        return properties.activeMaxTokens().getChat();
+    }
+
     public ModelRequest.Builder chat(double temperature, String prompt) {
-        return request(properties.activeModel().getChat(), properties.activeMaxTokens().getChat(), temperature, prompt);
+        return request(properties.activeModel().getChat(), chatOutputTokens(), temperature, prompt);
     }
 
     public ModelRequest.Builder generate(double temperature, String prompt) {

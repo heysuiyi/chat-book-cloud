@@ -18,6 +18,7 @@ import online.putl.harness.runtime.observation.Observation;
 import online.putl.harness.runtime.observation.TextEvidence;
 import online.putl.harness.runtime.tool.Tool;
 import online.putl.harness.runtime.workspace.TextSnapshot;
+import org.springframework.util.StringUtils;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -27,6 +28,7 @@ import java.util.Objects;
 import static com.putl.agentservice.constants.AgentMessageTypeConstants.INTERACTIVE_FORM;
 import static com.putl.agentservice.constants.AgentMessageTypeConstants.PROJECT_CANDIDATE;
 import static com.putl.agentservice.constants.AgentMessageTypeConstants.READ_CURRENT_DRAFT;
+import static com.putl.agentservice.constants.AgentMessageTypeConstants.TEXT;
 import static com.putl.agentservice.constants.AgentMessageTypeConstants.TOOL_CALL;
 
 /** 每条聊天消息打开一个工作区。模型可以读取当前稿件或申请审批，不能直接写入。 */
@@ -45,9 +47,7 @@ final class WritingWorkspace implements Workspace {
     private WritingResources resources;
     private DraftDetailDTO draft;
     private DraftReadObservation read;
-    private DraftToolCall pending;
     private DraftProposal proposal;
-    private String rejection;
 
     WritingWorkspace(HarnessRun run, ChatAgent.Actions actions) {
         this.run = run;
@@ -87,7 +87,7 @@ final class WritingWorkspace implements Workspace {
     private void registerRead(WorkspaceContext context) {
         context.tool(new Tool(READ, invocation -> bound(), (Tool.StreamingHandler) (invocation, progress) -> {
             progress.accept("running");
-            draft = run.invoke(this::loadDraft);
+            draft = loadDraft();
             read = excerpt(draft);
             if (resources != null) resources = resources.afterRead(draft);
             progress.accept(draft == null ? "failed" : "completed");
@@ -106,8 +106,9 @@ final class WritingWorkspace implements Workspace {
     private void registerApprovals(WorkspaceContext context) {
         for (var operation : WritingTool.values()) {
             var spec = new Tool.Spec(operation.id(), operation.description(), Map.of());
-            context.tool(new Tool(spec, invocation -> pending != null && operation.matches(pending.name()),
-                    invocation -> run.invoke(this::requestApproval)));
+            context.tool(Tool.bound(spec, DraftToolCall.class, call -> operation.matches(call.name()),
+                    (invocation, call) -> bound() && operation.isAvailable(resources),
+                    (invocation, call, progress) -> requestApproval(call)));
         }
         context.contribute(view -> {
             boolean active = bound();
@@ -149,37 +150,37 @@ final class WritingWorkspace implements Workspace {
                     actions.instruction());
             default -> null;
         };
-        if (call == null) return new Decision.Finish(Objects.toString(message.getContent(), ""));
+        if (call == null) return new Decision.Finish("").withValue(message);
         if (READ.name().equals(call.name()) || request.tools().stream().noneMatch(t -> t.name().equals(call.name()))) {
-            rejection = "当前会话的资源状态不支持此工具";
-            return new Decision.Finish(rejection);
+            return rejection("当前会话的资源状态不支持此工具");
         }
-        // 只绑定本次的一个结构化提案。长计划、证据列表等不复制到下一轮工具历史。
-        pending = call;
-        return new Decision.Use(new Tool.Call("approval", call.name(), Map.of()));
+        return new Decision.Use(new Tool.Call("approval", call.name(), Map.of())).withInput(call);
     }
 
-    private String requestApproval() {
+    private Tool.Result requestApproval(DraftToolCall call) {
         try {
-            proposal = Objects.requireNonNull(actions.propose().apply(pending));
-            return "awaiting_approval";
+            proposal = actions.propose().apply(call);
         } catch (IllegalArgumentException invalid) {
-            rejection = Objects.requireNonNullElse(invalid.getMessage(), "工具请求缺少必要参数");
-            return "rejected";
+            return Tool.Result.complete(rejection(Objects.requireNonNullElse(invalid.getMessage(), "工具请求缺少必要参数")));
         }
+        if (proposal == null || !call.name().equals(proposal.tool()) || !StringUtils.hasText(proposal.approvalId())) {
+            throw new IllegalStateException("未取得匹配的工具审批结果");
+        }
+        return Tool.Result.pause(proposal.approvalId());
     }
 
-    // 工具已产生业务结果，直接结束或等待用户。审批 ID 和回执只交给工作台。
-    Decision afterProposal() {
-        if (proposal != null) return new Decision.Ask("请确认" + proposal.title());
-        if (rejection != null) return new Decision.Finish(rejection);
-        throw new IllegalStateException("未取得工具审批结果");
+    private static Decision.Finish rejection(String reason) {
+        return new Decision.Finish("").withValue(AgentAssistantMessage.builder().messageType(TEXT).content(reason).build());
     }
 
-    boolean awaitingReceipt() { return pending != null; }
+    DraftProposal proposal(String reference) {
+        if (proposal == null || !proposal.approvalId().equals(reference) || !bound()) {
+            throw new IllegalStateException("审批与当前会话不匹配，请重新读取");
+        }
+        return proposal;
+    }
+
     DraftDetailDTO draft() { return draft; }
-    DraftProposal proposal() { return proposal; }
-    String rejection() { return rejection; }
 
     // 网关使用结构化 DTO，只允许转发 Harness 本轮实际选入的同版、同范围正文。
     private DraftReadObservation checkedRead(Observation selected) {

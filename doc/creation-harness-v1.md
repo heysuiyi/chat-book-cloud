@@ -18,7 +18,7 @@
 
 ## 当前对话与创作流程
 
-`ChatConversation` 校验会话，`ChatTranscript` 保存消息。[写作工作区](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/harness/WritingWorkspace.java) 将状态、读稿能力和业务工具注册到 suiyi-harness。每轮只向模型提供当前可见的工具。普通回答结束本轮，追问和待审批操作可通过 `Decision.Ask` 等待作者。模型发出结构化 `tool_call` 时，Harness 检查授权并派发工具，`ToolExecutor` 绑定服务端读取的对象、版本和参数，返回 `tool_approval`。工作台沿用现有结构化回复协议。 [聊天入口](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/api/ChatDelivery.java) · [接入与验证](suiyi-harness.md)
+`ChatConversation` 校验会话，`ChatTranscript` 保存消息。[写作工作区](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/harness/WritingWorkspace.java) 将状态、读稿能力和业务工具注册到 suiyi-harness。每轮只向模型提供当前可见的工具。普通回答结束本轮，追问通过 `Decision.Ask` 等待作者。模型发出结构化 `tool_call` 时，Harness 检查授权并派发工具，`ToolExecutor` 绑定服务端读取的对象、版本和参数，工具通过 `Tool.Result.pause` 交回审批引用。宿主核对提案后，沿用 `tool_approval` 结构化回复协议。 [聊天入口](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/api/ChatDelivery.java) · [接入与验证](suiyi-harness.md)
 
 工作台在输入框上方内联展示 `ToolApprovalPanel`。客户端通过 `GET /api/agent/tools/available` 检查当前审批，并通过 `POST /api/agent/tools/decision` 提交同一会话与 `approvalId` 的决定。Redis 审批记录有效期为 30 分钟。审批绑定当前作者和会话，执行前重新校验资源状态与基准版本。普通工具使用原子状态转换取得执行权，并在记录有效期内复用已完成结果。 工具动作返回后，回执成功写入才向调用方返回完成结果。回执写入失败或审批已过期时，返回「回执暂未确认」。已保存的回执可重放。仍在执行态时，只有支持恢复的工具能通过原审批核对或续做。审批过期后不能再次执行。成功执行后，客户端用 `toolResultApprovalId` 发起后续对话，服务端从已存回执重建工具结果并按系统数据记入历史。 [审批服务](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/tool/ToolApprovalService.java) · [工作台审批面板](../chat-book-ui-blog/src/views/creator/components/agent/ToolApprovalPanel.vue)
 

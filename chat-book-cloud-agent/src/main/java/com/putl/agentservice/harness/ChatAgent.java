@@ -2,6 +2,7 @@ package com.putl.agentservice.harness;
 
 import com.putl.agentservice.client.engine.ModelTaskExecutor;
 import com.putl.agentservice.client.engine.dispatch.ModelTarget;
+import com.putl.agentservice.client.engine.request.RequestBudget;
 import com.putl.agentservice.client.engine.response.ChatPreviewDecoder;
 import com.putl.agentservice.client.engine.stream.StreamingControl;
 import com.putl.agentservice.client.task.DiscussionChatTask;
@@ -19,6 +20,7 @@ import online.putl.harness.Harness;
 import online.putl.harness.client.Decision;
 import online.putl.harness.client.ModelRequest;
 import online.putl.harness.client.StreamingModelClient;
+import online.putl.harness.core.RunResult;
 import online.putl.harness.core.StreamDelta;
 import org.springframework.stereotype.Component;
 
@@ -58,57 +60,66 @@ public final class ChatAgent {
         private final Request request;
         private final Output output;
         private final StreamingControl control;
-        private final HarnessRun run;
         private final WritingWorkspace workspace;
         private final AtomicReference<ModelTarget> route = new AtomicReference<>();
-        private AiInvocationResult<AgentAssistantMessage> reply;
         private Consumer<String> preview;
-        private String previewMode;
 
         Exchange(Request request, Actions actions, Output output, StreamingControl control) {
             this.request = request;
             this.output = output;
             this.control = control;
-            this.run = new HarnessRun(control, this::deliver);
-            this.workspace = new WritingWorkspace(run, actions);
+            this.workspace = new WritingWorkspace(new HarnessRun(control, this::deliver), actions);
         }
 
         Turn run() {
-            // 两次模型决策，外加一次本地审批回执。回执不得再次发送给模型。
-            var agent = Harness.builder().workspace(workspace).model(this).maxTurns(3).contextBudget(16_384).build();
-            var result = run.execute(agent, "写作对话");
-            switch (result.status()) {
-                case DUPLICATE_CALL -> text("这次无法继续读取稿件。你可以贴出希望讨论的段落。");
-                case NEEDS_INPUT -> {
-                    if (workspace.proposal() == null && !INTERACTIVE_FORM.equals(reply.getData().getMessageType())) {
-                        throw new IllegalStateException("未取得工具审批结果");
-                    }
-                }
-                case COMPLETED -> {
-                    if (workspace.rejection() != null) text(workspace.rejection());
-                }
+            control.throwIfCancelled();
+            var builder = Harness.builder().workspace(workspace).model(this)
+                    .maxTurns(2).contextBudget(16_384).stopOnToolFailure();
+            engine.budget(request.selection(), discussion.taskCode(), discussion.outputTokens())
+                    .ifPresent(budget -> builder.requestBudget(budget.window(), budget.reservedOutput(), this::estimate));
+            var result = HarnessRun.execute(builder.build(), "写作对话");
+            var total = result.metadata(Call.class).stream().reduce(Call::combine)
+                    .orElseThrow(() -> new IllegalStateException("未取得模型调用记录：" + result.status()));
+            var reply = switch (result.status()) {
+                case COMPLETED -> result.value(AgentAssistantMessage.class).orElseThrow();
+                case NEEDS_INPUT -> waiting(result, total);
+                case DUPLICATE_CALL -> AgentAssistantMessage.builder().messageType(TEXT)
+                        .content("这次无法继续读取稿件。你可以贴出希望讨论的段落。").build();
                 default -> throw new IllegalStateException("写作任务未正常完成：" + result.status());
-            }
+            };
+            var proposal = result.pauseReference().map(workspace::proposal).orElse(null);
             boolean read = result.observations().stream().anyMatch(o -> READ_CURRENT_DRAFT.equals(o.call().name()));
-            return new Turn(reply, read, workspace.draft(), previewMode, workspace.proposal());
+            return new Turn(total.reply(reply), read, workspace.draft(), total.previewMode(), proposal);
+        }
+
+        private AgentAssistantMessage waiting(RunResult result, Call last) {
+            if (last.waiting() == null || (result.pauseReference().isEmpty()
+                    && !INTERACTIVE_FORM.equals(last.waiting().getMessageType()))) {
+                throw new IllegalStateException("未取得工具审批结果");
+            }
+            return last.waiting();
+        }
+
+        private DiscussionChatTask.Input input(ModelRequest turn) {
+            return new DiscussionChatTask.Input(request.messages(), request.notebook(), request.selection(),
+                    route, workspace.view(turn));
+        }
+
+        private long estimate(ModelRequest turn) {
+            return RequestBudget.estimate(discussion.prepare(input(turn)));
         }
 
         @Override
         public Decision stream(ModelRequest turn, Consumer<String> emit) {
-            return run.invoke(() -> {
-                if (workspace.awaitingReceipt()) return workspace.afterProposal();
-                var input = new DiscussionChatTask.Input(request.messages(), request.notebook(), request.selection(),
-                        route, workspace.view(turn));
-                preview = output.startPreview();
-                var decoder = new ChatPreviewDecoder(emit);
-                var response = engine.execute(discussion, input, decoder, control);
-                if (response == null || response.getData() == null) {
-                    throw new IllegalStateException("模型未返回完整的聊天回复");
-                }
-                previewMode = decoder.mode();
-                reply = combine(reply, response);
-                return workspace.decide(turn, reply.getData());
-            });
+            var input = input(turn);
+            preview = output.startPreview();
+            var decoder = new ChatPreviewDecoder(emit);
+            var response = engine.execute(discussion, input, decoder, control);
+            if (response == null || response.getData() == null) {
+                throw new IllegalStateException("模型未返回完整的聊天回复");
+            }
+            var decision = workspace.decide(turn, response.getData());
+            return decision.withMetadata(Call.from(response, decoder.mode(), decision));
         }
 
         private void deliver(StreamDelta delta) {
@@ -117,20 +128,33 @@ public final class ChatAgent {
                 case TOOL -> output.draftProgress(delta.text(), workspace.draft() == null ? null : workspace.draft().getTitle());
             }
         }
+    }
 
-        private void text(String text) {
-            reply.setData(AgentAssistantMessage.builder().messageType(TEXT).content(text).build());
+    /** 用量随真实模型调用累计。待确认时只保留展示内容，工具私有参数不进入元数据。 */
+    private record Call(Integer input, Integer output, Integer latency, String model, AiInvocationResult.ContextUsage window,
+                        AiInvocationResult.CacheUsage cache, String previewMode, AgentAssistantMessage waiting) {
+        static Call from(AiInvocationResult<AgentAssistantMessage> reply, String mode, Decision decision) {
+            var message = reply.getData();
+            AgentAssistantMessage waiting = null;
+            if (decision instanceof Decision.Ask || decision instanceof Decision.Use use && use.data().value() != null) {
+                waiting = AgentAssistantMessage.builder().messageType(message.getMessageType()).content(message.getContent())
+                        .payload(message.getPayload()).updateNotebook(message.isUpdateNotebook()).build();
+            }
+            return new Call(reply.getTokenInput(), reply.getTokenOutput(), reply.getLatencyMs(), reply.getModel(),
+                    reply.getContextUsage(), reply.getCacheUsage(), mode, waiting);
         }
-    }
 
-    private static <T> AiInvocationResult<T> combine(AiInvocationResult<T> first, AiInvocationResult<T> last) {
-        if (first == null) return last;
-        return new AiInvocationResult<>(last.getData(), sum(first.getTokenInput(), last.getTokenInput()),
-                sum(first.getTokenOutput(), last.getTokenOutput()), sum(first.getLatencyMs(), last.getLatencyMs()),
-                last.getModel(), last.getContextUsage(), last.getCacheUsage());
-    }
+        Call combine(Call last) {
+            return new Call(sum(input, last.input), sum(output, last.output), sum(latency, last.latency),
+                    last.model, last.window, last.cache, last.previewMode, last.waiting);
+        }
 
-    private static Integer sum(Integer first, Integer second) {
-        return first == null || second == null ? null : first + second;
+        private static Integer sum(Integer first, Integer second) {
+            return first == null || second == null ? null : first + second;
+        }
+
+        AiInvocationResult<AgentAssistantMessage> reply(AgentAssistantMessage message) {
+            return new AiInvocationResult<>(message, input, output, latency, model, window, cache);
+        }
     }
 }

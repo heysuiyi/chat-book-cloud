@@ -6,6 +6,7 @@ import com.putl.agentservice.client.engine.dispatch.ModelDispatchException;
 import com.putl.agentservice.client.engine.dispatch.ModelTarget;
 import com.putl.agentservice.client.engine.provider.ModelProviderRegistry;
 import com.putl.agentservice.client.engine.request.ModelRequest;
+import com.putl.agentservice.client.engine.request.RequestBudget;
 import com.putl.agentservice.client.engine.stream.StreamingCancelledException;
 import com.putl.agentservice.client.engine.stream.StreamingControl;
 import com.putl.agentservice.configuration.channel.ManagedModelDirectory;
@@ -17,7 +18,10 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
+import java.util.Comparator;
 import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
 /**
@@ -33,6 +37,14 @@ public class ModelTaskExecutor {
     private final ModelCallScheduler scheduler;
     private final ModelUsageMetrics usage;
 
+    /** 自动选择时先用可用输入空间最大的渠道预检，排队后仍需核对实际路由。 */
+    public Optional<RequestBudget> budget(AgentModelSelection selection, String taskCode, Integer requested) {
+        return directory.candidates(selection, taskCode).stream()
+                .filter(model -> model.contextWindowTokens() != null)
+                .map(model -> RequestBudget.forModel(model, requested))
+                .max(Comparator.comparingInt(RequestBudget::available));
+    }
+
     public <I, T> AiInvocationResult<T> execute(ModelTask<I, T> task, I input) {
         return execute(task, input, null, StreamingControl.noop());
     }
@@ -45,7 +57,7 @@ public class ModelTaskExecutor {
         StreamingControl control = streamingControl == null ? StreamingControl.noop() : streamingControl;
         control.throwIfCancelled();
         var options = input instanceof ModelTask.Options custom ? custom : ModelTask.Options.DEFAULT;
-        ModelRequest prepared = prepare(task.createRequest(input), options.instructions());
+        ModelRequest prepared = task.prepare(input);
         AgentModelSelection selection = options.selection();
         boolean automatic = selection != null && selection.automatic();
         var affinity = options.affinity();
@@ -57,44 +69,42 @@ public class ModelTaskExecutor {
         return parse(task, control, invoke(candidates, automatic && pinned == null, control));
     }
 
-    private ModelRequest prepare(ModelRequest request, String instructions) {
-        if (!StringUtils.hasText(instructions)) return request;
-        String prompt = request.getSystemPrompt();
-        return request.withSystemPrompt(StringUtils.hasText(prompt) ? prompt + "\n\n" + instructions : instructions);
-    }
-
     private <T> T invoke(List<ModelCallScheduler.Candidate<T>> candidates, boolean automatic, StreamingControl control) {
         if (candidates.isEmpty()) throw new ModelDispatchException(ModelDispatchException.Code.MODEL_ROUTE_UNAVAILABLE);
         String owner = control.dispatchOwner();
         if (owner == null) owner = UserContext.getUserId();
         long deadline = scheduler.queueDeadline();
         List<ModelCallScheduler.Candidate<T>> remaining = candidates;
-        while (!remaining.isEmpty()) {
+        while (true) {
             try {
                 return scheduler.execute(remaining, automatic, owner, control, deadline);
-            } catch (RouteChanged ex) {
+            } catch (SkipRoute ex) {
                 if (!automatic) throw ex.failure;
                 remaining = remaining.stream().filter(candidate -> !candidate.providerId().equals(ex.providerId)).toList();
+                if (remaining.isEmpty()) throw ex.failure;
             }
         }
-        throw new ModelDispatchException(ModelDispatchException.Code.MODEL_ROUTE_UNAVAILABLE);
     }
 
     private AiInvocationResult<String> invokeManaged(ModelTarget target, AgentModelSelection selection, ModelRequest request,
                                                        Consumer<String> chunks, StreamingControl control,
-                                                       java.util.concurrent.atomic.AtomicReference<ModelTarget> affinity) {
+                                                       AtomicReference<ModelTarget> affinity) {
         ManagedModelDirectory.ResolvedModel route;
         try {
             route = directory.resolveTarget(target);
         } catch (ModelDispatchException ex) {
             if (ex.code() != ModelDispatchException.Code.MODEL_ROUTE_UNAVAILABLE) throw ex;
-            throw new RouteChanged(target.providerId(), ex);
+            throw new SkipRoute(target.providerId(), ex);
         }
-        var provider = providerRegistry.resolve(route.adapterCode());
         var routed = selection == null || selection.automatic()
-                ? request.withModel(route.upstreamModelId(), request.getEffort(), request.getThinkingMode(), request.getMaxOutputTokens())
+                ? request.withModel(route.upstreamModelId(), request.getEffort(), request.getThinkingMode(), outputLimit(request, route.metadata()))
                 : applySelectedModel(request, selection, route.metadata(), route.upstreamModelId());
         control.throwIfCancelled();
+        if (route.metadata().contextWindowTokens() != null
+                && !RequestBudget.forModel(route.metadata(), routed.getMaxOutputTokens()).fits(routed)) {
+            throw new SkipRoute(target.providerId(), new ModelDispatchException(ModelDispatchException.Code.MODEL_CONTEXT_LIMIT));
+        }
+        var provider = providerRegistry.resolve(route.adapterCode());
         if (affinity != null) affinity.compareAndSet(null, target);
         AiInvocationResult<String> result;
         try {
@@ -115,11 +125,11 @@ public class ModelTaskExecutor {
         return result;
     }
 
-    private static final class RouteChanged extends RuntimeException {
+    private static final class SkipRoute extends RuntimeException {
         private final String providerId;
         private final ModelDispatchException failure;
 
-        private RouteChanged(String providerId, ModelDispatchException failure) {
+        private SkipRoute(String providerId, ModelDispatchException failure) {
             super(failure);
             this.providerId = providerId;
             this.failure = failure;
@@ -150,8 +160,12 @@ public class ModelTaskExecutor {
         if (effort != null && !model.efforts().contains(effort)) {
             throw new IllegalArgumentException("该模型不支持所选思考强度");
         }
+        return request.withModel(upstreamId, effort, model.thinkingMode(), outputLimit(request, model));
+    }
+
+    private Integer outputLimit(ModelRequest request, ModelCatalogService.Model model) {
         Integer limit = request.getMaxOutputTokens();
-        if (model.maxOutputTokens() != null && limit != null) limit = Math.min(limit, model.maxOutputTokens());
-        return request.withModel(upstreamId, effort, model.thinkingMode(), limit);
+        if (model.maxOutputTokens() == null || limit == null) return limit;
+        return Math.min(limit, model.maxOutputTokens());
     }
 }

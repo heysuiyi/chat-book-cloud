@@ -84,16 +84,26 @@ public class ManagedModelDirectory {
 
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public List<ModelTarget> targets(AgentModelSelection selection, String taskCode) {
+        return routes(selection, taskCode).stream().map(ManagedModelDirectory::target).toList();
+    }
+
+    /** 预算预检只使用已发布的公共模型信息，不读取渠道凭证。 */
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public List<ModelCatalogService.Model> candidates(AgentModelSelection selection, String taskCode) {
+        return routes(selection, taskCode).stream().map(ModelDirectory.Route::publicModel).toList();
+    }
+
+    private List<ModelDirectory.Route> routes(AgentModelSelection selection, String taskCode) {
         var directory = published();
         if (selection == null || !selection.automatic()) {
-            return List.of(target(select(directory, selection, taskCode)));
+            return List.of(select(directory, selection, taskCode));
         }
         Instant now = Instant.now();
         return directory.providers().stream()
                 .sorted(Comparator.comparing(provider -> !provider.id().equals(directory.state().defaultProviderId())))
                 .flatMap(provider -> directory.defaultModel(provider.id(), taskDefault(taskCode))
                         .flatMap(model -> directory.route(model, now)).stream())
-                .map(ManagedModelDirectory::target).toList();
+                .toList();
     }
 
     @Transactional(propagation = Propagation.NOT_SUPPORTED)

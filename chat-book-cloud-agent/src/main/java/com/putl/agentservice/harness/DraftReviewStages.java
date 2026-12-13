@@ -9,7 +9,6 @@ import online.putl.harness.Role;
 import online.putl.harness.client.Decision;
 import online.putl.harness.client.ModelRequest;
 import online.putl.harness.core.CompletionChecks;
-import online.putl.harness.core.RunResult;
 
 import java.util.List;
 import java.util.Map;
@@ -53,14 +52,14 @@ public final class DraftReviewStages<F> {
                                 ? field.contribute(view, role, task) : List.of());
                     }
                 })
-                .model(request -> run.invoke(() -> AUTHOR.id().equals(request.context().roleId())
+                .model(request -> AUTHOR.id().equals(request.context().roleId())
                         ? state.publish(generate.get(), validate, accepted)
-                        : state.review(request, review)))
+                        : state.review(request, review))
                 .build();
-        var result = run.execute(harness, "生成候选");
+        var result = HarnessRun.execute(harness, "生成候选");
         return switch (result.status()) {
-            case COMPLETED, REJECTED -> new Outcome<>(state.candidate, state.feedback, state.reviewed,
-                    result.status() == RunResult.Status.COMPLETED);
+            case COMPLETED -> new Outcome<>(result.value(ArticleDraftResult.class).orElseThrow(), state.feedback, true, true);
+            case REJECTED -> new Outcome<>(state.candidate, state.feedback, state.reviewed, false);
             default -> throw new IllegalStateException("候选评审未正常完成：" + result.status());
         };
     }
@@ -84,7 +83,7 @@ public final class DraftReviewStages<F> {
         if (!copy.equals(candidate) || !published.equals(fields())) {
             throw new IllegalStateException("评审期间候选内容发生了变化");
         }
-        return new Decision.Finish("");
+        return new Decision.Finish("").withValue(candidate);
     }
 
     private Map<String, String> fields() {

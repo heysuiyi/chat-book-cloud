@@ -12,6 +12,12 @@ public interface ModelTask<I, O> {
 
     ModelRequest createRequest(I input);
 
+    /** 预算预检和渠道派发使用同一套任务模板与运行时指令。 */
+    default ModelRequest prepare(I input) {
+        var request = createRequest(input);
+        return input instanceof Options options ? request.withInstructions(options.instructions()) : request;
+    }
+
     O parseResponse(String rawText);
 
     default boolean supportsStreaming() {

@@ -3,24 +3,34 @@ package com.putl.agentservice.harness;
 import com.putl.agentservice.client.engine.ModelTaskExecutor;
 import com.putl.agentservice.client.engine.dispatch.ModelDispatchException;
 import com.putl.agentservice.client.engine.dispatch.ModelTarget;
+import com.putl.agentservice.client.engine.request.AgentMessageAssembler;
+import com.putl.agentservice.client.engine.request.ModelRequestFactory;
+import com.putl.agentservice.client.engine.request.RequestBudget;
+import com.putl.agentservice.client.engine.response.ModelResponseParser;
 import com.putl.agentservice.client.engine.stream.StreamingCancelledException;
 import com.putl.agentservice.client.engine.stream.StreamingControl;
 import com.putl.agentservice.client.task.DiscussionChatTask;
+import com.putl.agentservice.config.AgentModelProperties;
 import com.putl.agentservice.mapper.entity.AgentSessionDO;
+import com.putl.agentservice.model.dto.ReviewDraftRequest.Evidence;
 import com.putl.agentservice.model.vo.AgentAssistantMessage;
 import com.putl.agentservice.model.vo.AiInvocationResult;
 import com.putl.agentservice.model.vo.DraftReadObservation;
 import com.putl.agentservice.model.vo.NotebookSummary;
+import com.putl.agentservice.prompt.PromptTemplateLoader;
 import com.putl.agentservice.workspace.DraftProposal;
 import com.putl.agentservice.workspace.WritingResources;
 import com.putl.agentservice.workspace.WritingTool;
 import com.putl.articleservice.api.dto.DraftDetailDTO;
+import online.putl.harness.Harness;
+import online.putl.harness.core.RunResult;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
@@ -265,6 +275,61 @@ class ChatAgentContractTest {
     }
 
     @Test
+    void checksTheRenderedPromptAgainAfterReadingBeforeOpeningAnotherStream() {
+        var task = new DiscussionChatTask(new ModelRequestFactory(new AgentModelProperties()),
+                new ModelResponseParser(), new PromptTemplateLoader(), new AgentMessageAssembler());
+        var chat = new ChatAgent(engine, task);
+        when(engine.budget(null, task.taskCode(), task.outputTokens())).thenReturn(Optional.of(new RequestBudget(6000, 800)));
+        when(engine.execute(eq(task), any(DiscussionChatTask.Input.class), any(), any())).thenReturn(readRequest());
+        draft.setContent("保密正文".repeat(2000));
+        draft.setCurrentVersionNo(1);
+        var actions = new ChatAgent.Actions(() -> 42, () -> draft, null, null, null);
+        var streams = new AtomicInteger();
+        ChatAgent.Output output = () -> {
+            streams.incrementAndGet();
+            return ignored -> {};
+        };
+
+        var failure = assertThrows(ModelDispatchException.class,
+                () -> chat.respond(question, actions, output, StreamingControl.noop()));
+
+        assertEquals(ModelDispatchException.Code.MODEL_CONTEXT_LIMIT, failure.code());
+        assertFalse(failure.getMessage().contains("保密正文"));
+        assertEquals(1, streams.get());
+        verify(engine).execute(eq(task), any(DiscussionChatTask.Input.class), any(), any());
+    }
+
+    @Test
+    void readAndApprovalFinishInTwoTurnsWithoutExposingTheLongPrivateInput() {
+        draft.setStatus("DRAFT");
+        draft.setCurrentVersionNo(3);
+        var evidence = new ArrayList<>(List.of(new Evidence("source", "v1", "p1", "私有证据".repeat(16_000))));
+        var review = new AgentAssistantMessage.DraftToolCall(WritingTool.REVIEW_DRAFT.id(), "核对原稿", null, null,
+                null, null, null, null, evidence, false, null, null, null);
+        evidence.clear();
+        var approval = new DraftProposal("private-approval", review.name(), "审稿", 1, null);
+        var actions = new ChatAgent.Actions(() -> 42, () -> draft,
+                new WritingResources(false, WritingResources.DraftState.UNAVAILABLE, false), review.instruction(), call -> {
+                    assertSame(review, call);
+                    assertEquals(64_000, call.evidence().get(0).excerpt().length());
+                    return approval;
+                });
+        var workspace = new WritingWorkspace(new HarnessRun(StreamingControl.noop(), ignored -> {}), actions);
+        var harness = Harness.builder().workspace(workspace).maxTurns(2).contextBudget(16_384).stopOnToolFailure()
+                .model(turn -> workspace.decide(turn, turn.turn() == 1 ? readRequest().getData() : toolReply(review).getData()))
+                .build();
+
+        var result = harness.run("读稿并申请审稿");
+
+        assertEquals(RunResult.Status.NEEDS_INPUT, result.status());
+        assertEquals(2, result.trace().size());
+        assertSame(approval, workspace.proposal(result.pauseReference().orElseThrow()));
+        assertTrue(result.observations().get(1).call().arguments().isEmpty());
+        assertFalse(result.toString().contains("私有证据"));
+        assertFalse(result.toString().contains(approval.approvalId()));
+    }
+
+    @Test
     void cancellationDuringReadPreventsStartingAnotherPreviewOrModelCall() {
         var control = mock(StreamingControl.class, CALLS_REAL_METHODS);
         when(engine.execute(eq(discussion), any(DiscussionChatTask.Input.class), any(), same(control))).thenReturn(readRequest());
@@ -324,6 +389,25 @@ class ChatAgentContractTest {
             return toolReply(new AgentAssistantMessage.DraftToolCall(WritingTool.REVISE_DRAFT.id(), "调整开头"));
         });
         assertThrows(IllegalStateException.class, () -> agent.respond(question, actions, () -> ignored -> {}, StreamingControl.noop()));
+        verify(engine).execute(eq(discussion), any(DiscussionChatTask.Input.class), any(), any());
+    }
+
+    @Test
+    void cancellationAfterCreatingTheApprovalNeverRepeatsTheOperation() {
+        var control = mock(StreamingControl.class, CALLS_REAL_METHODS);
+        var proposed = new AtomicInteger();
+        var edit = new AgentAssistantMessage.DraftToolCall(WritingTool.REVISE_DRAFT.id(), "修改");
+        var actions = new ChatAgent.Actions(() -> 42, () -> draft,
+                new WritingResources(false, WritingResources.DraftState.DRAFT, true), edit.instruction(), call -> {
+                    proposed.incrementAndGet();
+                    when(control.isCancelled()).thenReturn(true);
+                    return new DraftProposal("pending", call.name(), "修改草稿", 1, null);
+                });
+        when(engine.execute(eq(discussion), any(DiscussionChatTask.Input.class), any(), same(control))).thenReturn(toolReply(edit));
+
+        assertThrows(StreamingCancelledException.class, () -> agent.respond(question, actions, () -> ignored -> {}, control));
+
+        assertEquals(1, proposed.get());
         verify(engine).execute(eq(discussion), any(DiscussionChatTask.Input.class), any(), any());
     }
 

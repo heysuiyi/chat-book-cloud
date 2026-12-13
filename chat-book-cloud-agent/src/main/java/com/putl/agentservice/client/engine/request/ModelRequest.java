@@ -36,8 +36,10 @@ public class ModelRequest {
         this.messages = Collections.unmodifiableList(new ArrayList<>(builder.messages));
     }
 
-    /** 返回保留原请求参数和消息、采用新系统提示词的请求副本。 */
-    public ModelRequest withSystemPrompt(String prompt) {
+    public ModelRequest withInstructions(String instructions) {
+        if (instructions == null || instructions.isBlank()) return this;
+        String prompt = systemPrompt == null || systemPrompt.isBlank()
+                ? instructions : systemPrompt + "\n\n" + instructions;
         return copy().systemPrompt(prompt).build();
     }
 

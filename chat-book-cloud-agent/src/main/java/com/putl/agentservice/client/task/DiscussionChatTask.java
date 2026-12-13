@@ -40,6 +40,10 @@ public class DiscussionChatTask implements ModelTask<DiscussionChatTask.Input, A
 
     public record View(String instructions, List<String> facts, List<ToolDescription> tools, DraftReadObservation draft) {}
 
+    public Integer outputTokens() {
+        return requests.chatOutputTokens();
+    }
+
     @Override
     public String taskCode() {
         return "article_discuss";

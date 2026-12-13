@@ -44,7 +44,7 @@ flowchart LR
 | --- | --- |
 | `ChatController`、`agentStudio` | 提交消息、展示流式预览。资料提议和当前会话、草稿及采用版本匹配时，在输入框旁提供入口。切换会话后忽略过期回执。 |
 | `ChatDelivery`、`ChatConversation` | 处理同步消息和流式事件，核对归属，协调轮次、历史、记事本和审批。 |
-| `ChatAgent`、`WritingWorkspace` | 通过 Harness 为当前会话选取工具，检查读取结果和目标版本，处理审批回执。 |
+| `ChatAgent`、`WritingWorkspace` | 通过 Harness 为当前会话选取工具，检查读取结果和目标版本，工具暂停时核对审批引用。 |
 | `DiscussionChatTask` | 使用对话历史、记事本、已授权工具和当前可见的摘录构造模型请求。 |
 | `ChatSceneRouter` | 从已有状态派生场景和准备度，供工作台及既有写作流程使用。每轮使用同一个对话模型任务。 |
 | `ProjectArticleCandidate`、`ProjectCandidateConfirmation` | 按冻结的资料快照取证，生成并审阅候选。确认请求绑定会话与暂存结果，通过版本约束后交给 Article 保存。 |

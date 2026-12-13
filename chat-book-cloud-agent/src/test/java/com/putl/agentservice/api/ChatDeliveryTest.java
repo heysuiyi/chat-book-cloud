@@ -16,6 +16,8 @@ import com.putl.agentservice.session.AgentSessionService;
 import fun.amireux.chat.book.framework.common.utils.JsonUtil;
 import fun.amireux.chat.book.framework.websocket.server.MessagePublisher;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -66,14 +68,14 @@ class ChatDeliveryTest {
         assertFalse(completed.toString().contains("internal"));
     }
 
-    @Test
-    void returnsDispatchFailureWithoutACompletionEventOnBothTransports() throws Exception {
-        when(conversation.respond(any(), any(), any(), any())).thenThrow(
-                new ModelDispatchException(ModelDispatchException.Code.MODEL_QUEUE_TIMEOUT));
+    @ParameterizedTest
+    @EnumSource(value = ModelDispatchException.Code.class, names = {"MODEL_QUEUE_TIMEOUT", "MODEL_CONTEXT_LIMIT"})
+    void returnsDispatchFailureWithoutACompletionEventOnBothTransports(ModelDispatchException.Code code) throws Exception {
+        when(conversation.respond(any(), any(), any(), any())).thenThrow(new ModelDispatchException(code));
 
         var events = compareTransports("message.started", "message.failed");
 
-        assertEquals("MODEL_QUEUE_TIMEOUT", events.get(1).path("code").asText());
+        assertEquals(code.name(), events.get(1).path("code").asText());
     }
 
     private List<JsonNode> compareTransports(String... types) throws Exception {

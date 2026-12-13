@@ -34,6 +34,11 @@ public class AgentAssistantMessage {
                                 List<Fact> facts, String reviewResultId, Integer findingIndex, String replacement,
                                 List<Evidence> evidence, Boolean archiveForBook, String markdown, Integer basePlanVersion,
                                 String originalText) {
+        public DraftToolCall {
+            facts = facts == null ? null : List.copyOf(facts);
+            evidence = evidence == null ? null : List.copyOf(evidence);
+        }
+
         public DraftToolCall(String name, String instruction) {
             this(name, instruction, null, null, null, null, null, null, null, null, null, null, null);
         }

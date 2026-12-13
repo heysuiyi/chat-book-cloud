@@ -13,6 +13,7 @@ import com.putl.agentservice.client.engine.stream.StreamingControl;
 import com.putl.agentservice.config.AgentModelProperties;
 import com.putl.agentservice.config.ModelDispatchProperties;
 import com.putl.agentservice.configuration.channel.ManagedModelDirectory;
+import com.putl.agentservice.model.dto.AgentModelSelection;
 import com.putl.agentservice.model.vo.AiInvocationResult;
 import com.putl.agentservice.operations.ModelUsageMetrics;
 import org.junit.jupiter.api.AfterEach;
@@ -21,6 +22,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -36,7 +38,10 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class ModelTaskExecutorTest {
-    private record Input(String instructions) implements ModelTask.Options {}
+    private record Input(String instructions, AgentModelSelection selection, AtomicReference<ModelTarget> affinity)
+            implements ModelTask.Options {
+        Input(String instructions) { this(instructions, null, null); }
+    }
 
     private final ModelProvider anthropic = mock(ModelProvider.class);
     private final ModelProvider openai = mock(ModelProvider.class);
@@ -143,6 +148,52 @@ class ModelTaskExecutorTest {
         when(directory.resolveTarget(target)).thenThrow(new ModelDispatchException(ModelDispatchException.Code.MODEL_ROUTE_UNAVAILABLE));
         assertThrows(ModelDispatchException.class, () -> engine.execute(task, context));
         org.mockito.Mockito.verify(openai).execute(any(), eq(settings));
+        verifyNoInteractions(anthropic);
+    }
+
+    @Test
+    void rejectsAnOversizedRequestBeforeCallingOrBillingTheSelectedProvider() {
+        var target = configureRoute("openai", "small");
+        var metadata = new ModelCatalogService.Model("small", "small", List.of(), null, 250, 1000);
+        when(directory.resolveTarget(target)).thenReturn(new ManagedModelDirectory.ResolvedModel(
+                "openai", "small", metadata, settings, 12L));
+        var task = numberTask(ModelRequest.builder().maxOutputTokens(250).addUserMessage("稿".repeat(750)).build());
+
+        var failure = assertThrows(ModelDispatchException.class, () -> engine.execute(task, new Input(null)));
+
+        assertEquals(ModelDispatchException.Code.MODEL_CONTEXT_LIMIT, failure.code());
+        verifyNoInteractions(anthropic, openai, usage);
+    }
+
+    @Test
+    void automaticRoutingSkipsSmallWindowsBeforePinningAndRechecksThePinnedRouteOnContinuation() {
+        var auto = new AgentModelSelection(null, null, null, AgentModelSelection.Mode.AUTO);
+        var small = new ModelCatalogService.Model("small", "small", List.of(), null, 100, 1000);
+        var large = new ModelCatalogService.Model("large", "large", List.of(), null, 200, 3000);
+        var first = new ModelTarget("anthropic", "small");
+        var second = new ModelTarget("openai", "large");
+        when(directory.candidates(auto, "number-test")).thenReturn(List.of(small, large));
+        when(directory.targets(auto, "number-test")).thenReturn(List.of(first, second));
+        when(directory.resolveTarget(first)).thenReturn(new ManagedModelDirectory.ResolvedModel(
+                "anthropic", "small", small, settings, 1L));
+        when(directory.resolveTarget(second)).thenReturn(new ManagedModelDirectory.ResolvedModel(
+                "openai", "large", large, settings, 2L));
+        when(openai.execute(any(), eq(settings))).thenAnswer(call -> {
+            assertEquals(200, call.getArgument(0, ModelRequest.class).getMaxOutputTokens());
+            return new AiInvocationResult<>("42", 1, 1, 1, "large");
+        });
+        var context = new Input(null, auto, new AtomicReference<>());
+        var request = ModelRequest.builder().maxOutputTokens(3000).addUserMessage("文".repeat(1500)).build();
+
+        assertEquals(2800, engine.budget(auto, "number-test", 3000).orElseThrow().available());
+        assertEquals(42, engine.execute(numberTask(request), context).getData());
+        assertEquals(second, context.affinity().get());
+        var longer = numberTask(request.withInstructions("要求".repeat(1500)));
+        var failure = assertThrows(ModelDispatchException.class, () -> engine.execute(longer, context));
+
+        assertEquals(ModelDispatchException.Code.MODEL_CONTEXT_LIMIT, failure.code());
+        verify(directory).targets(auto, "number-test");
+        verify(openai).execute(any(), eq(settings));
         verifyNoInteractions(anthropic);
     }
 

@@ -26,6 +26,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -52,21 +53,20 @@ public class ProjectReadLoop {
     /** 选区、读取历史和出处只在本次项目快照内有效。 */
     private final class Investigation implements Workspace {
         private final String question;
-        private final HarnessRun run = new HarnessRun();
         private final List<ReadResult> reads = new ArrayList<>(MAX_DECISIONS);
-        private final List<Selection> selections = new ArrayList<>(MAX_DECISIONS);
+        private final Map<Selection, String> callIds = new HashMap<>();
 
         Investigation(String question) {
             this.question = question;
         }
 
         Result collect(Snapshot snapshot) {
-            var harness = Harness.builder().maxTurns(MAX_DECISIONS).workspace(this)
+            var harness = Harness.builder().maxTurns(MAX_DECISIONS).stopOnToolFailure().workspace(this)
                     .runtime((task, tools) -> List.of(new HarnessRuntime.Stage(READER, task,
                             (input, finish) -> accepted(input, finish, reads))))
-                    .model(input -> run.invoke(() -> decide(input, snapshot.paths())))
+                    .model(input -> decide(input, snapshot.paths()))
                     .build();
-            var result = run.execute(harness, "项目取证", snapshot);
+            var result = HarnessRun.execute(harness, "项目取证", snapshot);
             Status status = switch (result.status()) {
                 case COMPLETED -> Status.COMPLETE;
                 case REJECTED -> Status.INSUFFICIENT;
@@ -81,13 +81,13 @@ public class ProjectReadLoop {
         public void prepare(WorkspaceContext context) {
             var snapshot = context.input(Snapshot.class);
             context.data((view, role, task) -> List.of(Block.data("question", question, 0, true)));
-            Tool.Reader read = invocation -> run.invoke(() -> read(snapshot, invocation.call().id()));
-            context.tool(new Tool(READ, invocation -> true, read));
+            context.tool(Tool.bound(READ, Selection.class, selection -> StringUtils.hasText(selection.path()),
+                    (invocation, selection) -> true,
+                    (invocation, selection, progress) -> Tool.Result.next(read(snapshot, selection))));
             context.authorizingRequests(input -> visible(input, context.reads(READER), reads));
         }
 
-        private Observation.Output read(Snapshot snapshot, String id) {
-            var selection = selections.get(Integer.parseInt(id));
+        private Observation.Output read(Snapshot snapshot, Selection selection) {
             var item = snapshot.read(selection.path(), selection.expectedVersion(),
                     selection.startOffset(), selection.endOffset(), MAX_EXCERPT_LENGTH);
             reads.add(item);
@@ -107,10 +107,9 @@ public class ProjectReadLoop {
 
         private Decision select(Selection selection) {
             if (selection == null || !StringUtils.hasText(selection.path())) throw new IllegalStateException("模型未指定读取路径");
-            // 完整选区决定调用标识。长路径不受 Harness 的 256 字符标识上限影响。
-            if (!selections.contains(selection)) selections.add(selection);
-            String id = Integer.toString(selections.indexOf(selection));
-            return new Decision.Use(new Tool.Call(id, READ.name(), Map.of()));
+            // 相同选区即使隔轮重读也必须命中同一个调用 ID。路径和范围仅交给本次处理器。
+            String id = callIds.computeIfAbsent(selection, key -> "read-" + callIds.size());
+            return new Decision.Use(new Tool.Call(id, READ.name(), Map.of())).withInput(selection);
         }
     }
 
