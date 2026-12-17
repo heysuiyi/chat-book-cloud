@@ -44,34 +44,23 @@ public class FileUrlSerializer extends JsonSerializer<String> implements Environ
             return;
         }
 
-        if (value.startsWith("http://") || value.startsWith("https://")) {
-            gen.writeString(value);
-            return;
-        }
-
-        // 使用静态配置
         String baseUrl = STATIC_PUBLIC_URL;
         if (baseUrl == null || baseUrl.isEmpty()) {
             baseUrl = STATIC_ENDPOINT;
         }
+        gen.writeString(publicUrl(value, baseUrl, STATIC_BUCKET));
+    }
 
-        if (baseUrl == null || baseUrl.isEmpty()) {
-            gen.writeString(value);
-            return;
+    static String publicUrl(String value, String baseUrl, String bucket) {
+        if (value.startsWith("http://") || value.startsWith("https://")
+                || baseUrl == null || baseUrl.isEmpty()) {
+            return value;
         }
-
-        if (!baseUrl.endsWith("/")) {
-            baseUrl += "/";
+        String prefix = baseUrl.endsWith("/") ? baseUrl : baseUrl + "/";
+        if (bucket != null && !bucket.isEmpty()) {
+            prefix += bucket.endsWith("/") ? bucket : bucket + "/";
         }
-
-        if (STATIC_BUCKET != null && !STATIC_BUCKET.isEmpty()) {
-            if (!STATIC_BUCKET.endsWith("/")) {
-                baseUrl += STATIC_BUCKET + "/";
-            } else {
-                baseUrl += STATIC_BUCKET;
-            }
-        }
-
-        gen.writeString(baseUrl + value);
+        // Feign 返回的图片地址在组装列表或缓存响应时可能再次序列化。
+        return value.startsWith(prefix) ? value : prefix + value;
     }
 }
