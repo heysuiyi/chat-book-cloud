@@ -71,7 +71,9 @@ const service = axios.create({
  */
 service.interceptors.request.use(
     (config) => {
-        NProgress.start();
+        // 请求结束时可能已切换页面，按发起时的设置收起进度条。
+        config._showProgress = router.currentRoute.value.meta.showProgress !== false;
+        if (config._showProgress) NProgress.start();
 
         if (shouldTrackRequest(config)) {
             removePending(config);
@@ -177,7 +179,7 @@ async function tryRefreshAndRetry(originalRequest) {
  */
 service.interceptors.response.use(
     async (response) => {
-        NProgress.done();
+        if (response.config._showProgress) NProgress.done();
         removePending(response.config);
 
         const res = response.data;
@@ -204,7 +206,7 @@ service.interceptors.response.use(
         return Promise.reject(new Error(res.msg || 'Error'));
     },
     async (error) => {
-        NProgress.done();
+        if (error.config?._showProgress !== false) NProgress.done();
 
         if (axios.isCancel(error)) {
             console.log('[Request Cancelled]:', error.message);

@@ -78,13 +78,19 @@ a, button, .clickable {
 }
 
 /* NProgress Customization */
+/* 进入 AI 对话时，上一页的进度条可能还在淡出。 */
+#app:has(> .agent-layout) ~ #nprogress {
+    display: none;
+}
+
 #nprogress .bar {
     background: var(--color-primary) !important;
-    height: 3px !important;
+    height: 1px !important;
+    opacity: 0.45;
 }
 
 #nprogress .peg {
-    box-shadow: 0 0 10px var(--color-primary), 0 0 5px var(--color-primary) !important;
+    box-shadow: none !important;
 }
 
 #nprogress .spinner-icon {

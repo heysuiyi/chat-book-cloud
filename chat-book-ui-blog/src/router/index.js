@@ -190,7 +190,7 @@ const routes = [
                 path: 'creative/agent/:sessionId?',
                 name: 'AgentStudio',
                 component: () => import('@/views/creator/AgentStudio.vue'),
-                meta: { requiresAuth: true, section: 'agent', showFooter: false }
+                meta: { requiresAuth: true, section: 'agent', showFooter: false, showProgress: false }
             },
             // ----- Less Layout Routes -----
             {
