@@ -6,6 +6,7 @@ import com.putl.agentservice.model.vo.AgentAssistantMessage.DraftToolCall;
 import com.putl.agentservice.model.vo.InteractiveFormPayload;
 import com.putl.agentservice.model.vo.InteractiveOption;
 import com.putl.agentservice.model.vo.InteractiveQuestion;
+import com.putl.agentservice.tool.WebSearch;
 import com.putl.agentservice.workspace.WritingTool;
 import fun.amireux.chat.book.framework.common.utils.JsonUtil;
 import lombok.extern.slf4j.Slf4j;
@@ -76,6 +77,11 @@ public class ModelResponseParser {
         String fallback = StringUtils.hasText(previewText) ? previewText : rawText;
         if (allowConversationActions && parsed.getToolCall() != null
                 && AgentMessageTypeConstants.TOOL_CALL.equalsIgnoreCase(defaultText(parsed.getMessageType()).trim())) {
+            // 自动联网只接受完整的内部控制回执，避免把普通回答中的示例当成检索请求。
+            if (WebSearch.TOOL_NAME.equals(parsed.getToolCall().name()) && !isControlEnvelope(rawText)) {
+                return AgentAssistantMessage.builder().messageType(AgentMessageTypeConstants.TEXT)
+                        .content(StringUtils.hasText(previewText) ? previewText : "未能完成检索，请重试。").build();
+            }
             return AgentAssistantMessage.builder().messageType(AgentMessageTypeConstants.TOOL_CALL)
                     .content(resolveTextContent(parsed.getContent(), previewText)).toolCall(parsed.getToolCall()).build();
         }

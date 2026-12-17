@@ -44,6 +44,7 @@ import com.putl.agentservice.tool.PlanTools;
 import com.putl.agentservice.tool.ToolActivityUpdates;
 import com.putl.agentservice.tool.ToolApprovalService;
 import com.putl.agentservice.tool.ToolExecutor;
+import com.putl.agentservice.tool.WebSearch;
 import com.putl.agentservice.tool.WorkspaceToolActions;
 import com.putl.agentservice.workspace.DraftProposal;
 import com.putl.agentservice.workspace.WritingResources;
@@ -135,7 +136,7 @@ class ChatConversationTest {
         var transcript = new ChatTranscript(agentMessageMapper, agentConversationWindowService);
         var notebooks = new ChatNotebook(notebookSummaryStore, agentSceneRouter, engine, summarize);
         var conversation = new ChatConversation(conversationTurns, writingPlans, transcript, notebooks,
-                new ChatAgent(engine, discussion), tools, articleClient);
+                new ChatAgent(engine, discussion, org.mockito.Mockito.mock(WebSearch.class)), tools, articleClient);
         var streams = new ActiveStreams(directExecutor, org.mockito.Mockito.mock(DistributedRunCancellation.class));
         service = new ChatDelivery(conversation, agentChatProperties, streams, messagePublisher);
         lenient().when(conversationTurns.begin(org.mockito.ArgumentMatchers.nullable(String.class), any(AgentChatRequest.class)))

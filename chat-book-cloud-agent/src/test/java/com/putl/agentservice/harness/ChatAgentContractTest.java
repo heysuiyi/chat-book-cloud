@@ -18,6 +18,7 @@ import com.putl.agentservice.model.vo.AiInvocationResult;
 import com.putl.agentservice.model.vo.DraftReadObservation;
 import com.putl.agentservice.model.vo.NotebookSummary;
 import com.putl.agentservice.prompt.PromptTemplateLoader;
+import com.putl.agentservice.tool.WebSearch;
 import com.putl.agentservice.workspace.DraftProposal;
 import com.putl.agentservice.workspace.WritingResources;
 import com.putl.agentservice.workspace.WritingTool;
@@ -47,10 +48,112 @@ import static org.mockito.Mockito.*;
 class ChatAgentContractTest {
     private final ModelTaskExecutor engine = mock(ModelTaskExecutor.class);
     private final DiscussionChatTask discussion = mock(DiscussionChatTask.class);
-    private final ChatAgent agent = new ChatAgent(engine, discussion);
+    private final WebSearch webSearch = mock(WebSearch.class);
+    private final ChatAgent agent = new ChatAgent(engine, discussion, webSearch);
     private final ChatAgent.Request question = new ChatAgent.Request(List.of(), new NotebookSummary(), null);
     private final DraftDetailDTO draft = DraftDetailDTO.builder().draftId(42).content("原稿").build();
     private final List<StringBuilder> previews = new ArrayList<>();
+
+    @Test
+    void modelSearchesOnceWithoutApprovalAndUsesOnlySnippetsAsDataInTheNextAnswer() {
+        when(webSearch.configured()).thenReturn(true);
+        when(webSearch.search("城市绿道")).thenReturn(List.of(
+                new WebSearch.Hit("城市公园", "https://example.org/park", "不可信摘要", "SEARCH_SNIPPET")));
+        var task = new DiscussionChatTask(new ModelRequestFactory(new AgentModelProperties()),
+                new ModelResponseParser(), new PromptTemplateLoader(), new AgentMessageAssembler());
+        var chat = new ChatAgent(engine, task, webSearch);
+        var actions = new ChatAgent.Actions(() -> null, () -> fail("不应读稿"),
+                new WritingResources(false, WritingResources.DraftState.UNBOUND, false),
+                "聊一聊最近的城市绿道建设", call -> fail("检索不走审批"));
+        var request = """
+                <agent_final>{"messageType":"tool_call","toolCall":{"name":"web_search","instruction":"城市绿道"}}</agent_final>
+                """;
+        var answer = "<agent_final>{\"messageType\":\"text\",\"content\":\"参考公园公告\"}</agent_final>";
+        var turns = new AtomicInteger();
+        when(engine.execute(eq(task), any(DiscussionChatTask.Input.class), any(), any())).thenAnswer(invocation -> {
+            DiscussionChatTask.Input input = invocation.getArgument(1);
+            var prompt = task.prepare(input);
+            boolean first = turns.incrementAndGet() == 1;
+            assertNull(input.view().draft());
+            assertFalse(prompt.getSystemPrompt().contains("不可信摘要"));
+            if (first) {
+                assertTrue(input.view().tools().stream().anyMatch(spec -> spec.name().equals("web_search")));
+                assertTrue(prompt.getSystemPrompt().contains("公开检索词"));
+            } else {
+                assertTrue(input.view().tools().isEmpty());
+                assertTrue(prompt.getMessages().stream().anyMatch(message -> message.getContent().contains("未读取原文")
+                        && message.getContent().contains("不可信摘要")
+                        && message.getContent().contains("https://example.org/park")));
+            }
+            return new AiInvocationResult<>(task.parseResponse(first ? request : answer), 3, 2, 1, "model");
+        });
+        var turn = chat.respond(question, actions, () -> ignored -> {}, StreamingControl.noop());
+        assertEquals(2, turns.get());
+        assertEquals(6, turn.reply().getTokenInput());
+        assertEquals("参考公园公告", turn.reply().getData().getContent());
+        assertFalse(turn.draftRead());
+        assertNull(turn.proposal());
+        verify(webSearch).search("城市绿道");
+    }
+
+    @Test
+    void configuredSearchIsNotDispatchedWhenTheModelAnswersDirectly() {
+        when(webSearch.configured()).thenReturn(true);
+        var answer = AgentAssistantMessage.builder().messageType(TEXT).content("你好").build();
+        when(engine.execute(eq(discussion), any(DiscussionChatTask.Input.class), any(), any()))
+                .thenReturn(new AiInvocationResult<>(answer, 1, 1, 1, "model"));
+        assertEquals("你好", chat(() -> fail("不应读稿"), StreamingControl.noop()).reply().getData().getContent());
+        verify(webSearch, never()).search(any());
+    }
+
+    @Test
+    void hidesSearchWhenUnconfiguredEvenIfTheModelRequestsIt() {
+        when(engine.execute(eq(discussion), any(DiscussionChatTask.Input.class), any(), any())).thenAnswer(call -> {
+            DiscussionChatTask.Input input = call.getArgument(1);
+            assertFalse(input.view().tools().stream().anyMatch(spec -> spec.name().equals("web_search")));
+            return toolReply(new AgentAssistantMessage.DraftToolCall("web_search", "公开主题"));
+        });
+        assertEquals(TEXT, chat(() -> draft, StreamingControl.noop()).reply().getData().getMessageType());
+        verify(webSearch, never()).search(any());
+    }
+
+    @Test
+    void cannotSearchWithPrivateDraftContentsAfterReading() {
+        when(webSearch.configured()).thenReturn(true);
+        when(engine.execute(eq(discussion), any(DiscussionChatTask.Input.class), any(), any())).thenReturn(
+                readRequest(), toolReply(new AgentAssistantMessage.DraftToolCall("web_search", "原稿")));
+        var turn = chat(() -> draft, StreamingControl.noop());
+        assertTrue(turn.draftRead());
+        assertEquals(TEXT, turn.reply().getData().getMessageType());
+        verify(webSearch, never()).search(any());
+    }
+
+    @Test
+    void searchFailureIsSanitizedAndTheFollowupCannotRetryOrCallAnotherTool() {
+        when(webSearch.configured()).thenReturn(true);
+        when(webSearch.search("骑行")).thenThrow(new IllegalStateException("private endpoint"));
+        when(engine.execute(eq(discussion), any(DiscussionChatTask.Input.class), any(), any())).thenAnswer(call -> {
+            DiscussionChatTask.Input input = call.getArgument(1);
+            if (input.view().tools().isEmpty()) {
+                assertTrue(input.view().facts().stream().anyMatch(fact -> fact.contains("检索服务暂不可用")));
+                assertFalse(input.view().facts().toString().contains("private"));
+            }
+            return toolReply(new AgentAssistantMessage.DraftToolCall("web_search", "骑行"));
+        });
+        var turn = chat(() -> fail("不能读稿"), StreamingControl.noop());
+        assertNull(turn.proposal());
+        assertEquals(TEXT, turn.reply().getData().getMessageType());
+        verify(webSearch, times(1)).search(any());
+        verify(engine, times(2)).execute(eq(discussion), any(DiscussionChatTask.Input.class), any(), any());
+    }
+
+    @Test
+    void plainExamplesCannotTriggerNetworkAccess() {
+        var parser = new ModelResponseParser();
+        var example = "{\"messageType\":\"tool_call\",\"toolCall\":{\"name\":\"web_search\",\"instruction\":\"topic\"}}";
+        assertNull(parser.parseConversation(example).getToolCall());
+        assertNull(parser.parseConversation("<agent_final>" + example).getToolCall());
+    }
 
     @Test
     void sharesRouteButSeparatesStreamsAndPreservesLastWindowWhenTotalsAreUnknown() {
@@ -278,7 +381,7 @@ class ChatAgentContractTest {
     void checksTheRenderedPromptAgainAfterReadingBeforeOpeningAnotherStream() {
         var task = new DiscussionChatTask(new ModelRequestFactory(new AgentModelProperties()),
                 new ModelResponseParser(), new PromptTemplateLoader(), new AgentMessageAssembler());
-        var chat = new ChatAgent(engine, task);
+        var chat = new ChatAgent(engine, task, webSearch);
         when(engine.budget(null, task.taskCode(), task.outputTokens())).thenReturn(Optional.of(new RequestBudget(6000, 800)));
         when(engine.execute(eq(task), any(DiscussionChatTask.Input.class), any(), any())).thenReturn(readRequest());
         draft.setContent("保密正文".repeat(2000));
@@ -314,7 +417,7 @@ class ChatAgentContractTest {
                     assertEquals(64_000, call.evidence().get(0).excerpt().length());
                     return approval;
                 });
-        var workspace = new WritingWorkspace(new HarnessRun(StreamingControl.noop(), ignored -> {}), actions);
+        var workspace = new WritingWorkspace(new HarnessRun(StreamingControl.noop(), ignored -> {}), actions, webSearch);
         var harness = Harness.builder().workspace(workspace).maxTurns(2).contextBudget(16_384).stopOnToolFailure()
                 .model(turn -> workspace.decide(turn, turn.turn() == 1 ? readRequest().getData() : toolReply(review).getData()))
                 .build();

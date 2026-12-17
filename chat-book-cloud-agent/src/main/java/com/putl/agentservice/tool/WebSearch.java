@@ -15,6 +15,7 @@ import java.util.List;
 
 @Service
 public class WebSearch {
+    public static final String TOOL_NAME = "web_search";
     private final String endpoint;
     private final RestTemplate http;
 
@@ -30,10 +31,18 @@ public class WebSearch {
 
     public record Hit(String title, String url, String snippet, String sourceType) {}
 
+    public boolean configured() {
+        return isWebLink(endpoint);
+    }
+
+    public static boolean validQuery(String query) {
+        return query != null && !query.isBlank() && query.length() <= 200
+                && query.codePoints().noneMatch(Character::isISOControl);
+    }
+
     public List<Hit> search(String query) {
-        if (endpoint.isEmpty()) throw new IllegalStateException("未配置网页搜索");
-        if (query == null || query.isBlank() || query.length() > 200)
-            throw new IllegalArgumentException("请输入 1–200 字的公开检索词");
+        if (!configured()) throw new IllegalStateException("未配置网页搜索");
+        if (!validQuery(query)) throw new IllegalArgumentException("请输入 1–200 字的公开检索词");
         URI uri = UriComponentsBuilder.fromUriString(endpoint).queryParam("format", "json")
                 .queryParam("q", "{query}").encode().buildAndExpand(query.strip()).toUri();
         try {
@@ -44,7 +53,7 @@ public class WebSearch {
             for (var item : body.path("results")) {
                 String url = item.path("url").asText("");
                 String title = item.path("title").asText("").strip();
-                if (title.isEmpty() || !isWebLink(url)) continue;
+                if (title.isEmpty() || url.length() > 2048 || !isWebLink(url)) continue;
                 hits.add(new Hit(limit(title, 200), url, limit(item.path("content").asText(""), 700), "SEARCH_SNIPPET"));
                 if (hits.size() == 5) break;
             }
@@ -67,6 +76,7 @@ public class WebSearch {
     }
 
     private static String limit(String value, int length) {
-        return value.substring(0, Math.min(value.length(), length));
+        if (value.length() <= length) return value;
+        return value.substring(0, Character.isHighSurrogate(value.charAt(length - 1)) ? length - 1 : length);
     }
 }

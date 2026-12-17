@@ -15,7 +15,7 @@
 import { nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue';
 
 const props = defineProps({ placement: { type: String, default: 'bottom-start' } });
-const emit = defineEmits(['command']);
+const emit = defineEmits(['command', 'open']);
 const root = ref(null);
 const trigger = ref(null);
 const menu = ref(null);
@@ -87,6 +87,7 @@ function move(event) {
 
 async function openMenu(focusItem) {
     if (open.value && !focusItem) return;
+    if (!open.value) emit('open');
     open.value = true;
     await nextTick();
     updatePosition();

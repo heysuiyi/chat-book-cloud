@@ -23,7 +23,7 @@
         </div>
 
         <section class="history-section" aria-labelledby="agent-session-list-title">
-            <h3 id="agent-session-list-title" class="session-list-title">会话列表</h3>
+            <h3 id="agent-session-list-title" class="session-list-title">最近对话</h3>
             <ul v-if="visibleSessions.length" class="session-list">
                 <li
                     v-for="item in visibleSessions"
@@ -37,7 +37,6 @@
                         :aria-current="item.id === store.sessionId ? 'true' : undefined"
                         @click="handleSelectSession(item.id)"
                     >
-                        <UiIcon class="session-icon" aria-hidden="true"><ChatDotRound /></UiIcon>
                         <span class="session-name" :title="item.title">{{ item.title }}</span>
                         <span v-if="item.id !== store.sessionId && store.isSessionRunning(item.id)"
                             class="ui-spinner session-spinner" role="img" aria-label="任务进行中"></span>
@@ -85,7 +84,7 @@ import { UiIcon } from '@/components/ui/primitives.js';
 import { computed, inject, onBeforeUnmount, ref, watch } from 'vue';
 import { useAgentStudioStore } from '@/store/agentStudio.js';
 import { confirmAction } from '@/utils/feedback.js';
-import { MessageCircleMore as ChatDotRound, PenLine, Search, Trash } from '@/components/ui/icons.js';
+import { PenLine, Search, Trash } from '@/components/ui/icons.js';
 
 const store = useAgentStudioStore();
 const mobilePanel = inject('workspaceMobilePanel');
@@ -164,20 +163,21 @@ onBeforeUnmount(() => {
     min-height: 36px;
     padding-inline: 8px;
     border-radius: 8px;
-    font-size: 13px;
-    font-weight: 600;
+    font-size: 14px;
+    font-weight: 500;
 }
 
 .new-session-btn .ui-icon {
-    color: var(--color-primary-active);
     font-size: 15px;
 }
 
 .search-input :deep(.ui-input__wrapper) {
-    --control-bg: var(--workspace-hover);
-    border-radius: 8px;
+    --control-bg: transparent;
+    --control-border: transparent;
+    border-radius: 9px;
     padding-inline: 8px;
 }
+.search-input :deep(.ui-input__wrapper:is(:hover, :focus-within)) { --control-bg: var(--bg-color-white); }
 
 .history-section {
     display: flex;
@@ -207,7 +207,7 @@ onBeforeUnmount(() => {
     align-items: center;
     min-width: 0;
     padding-inline-end: 3px;
-    border-radius: 8px;
+    border-radius: 10px;
 }
 
 .session-row:is(:hover, :focus-within) {
@@ -231,16 +231,16 @@ onBeforeUnmount(() => {
 
 .session-item {
     flex: 1;
+    color: var(--text-color-regular);
+    font: inherit;
     gap: 8px;
     min-width: 0;
-    min-height: 36px;
+    min-height: 33px;
     padding: 0 8px;
     text-align: start;
 }
 
-.session-row.is-active .session-item {
-    color: var(--color-primary-active);
-}
+.session-row.is-active .session-item { color: var(--text-color-primary); }
 
 .session-item:focus-visible,
 .delete-session-btn:focus-visible {
@@ -248,20 +248,15 @@ onBeforeUnmount(() => {
     outline-offset: -2px;
 }
 
-.session-icon {
-    flex: none;
-    font-size: 15px;
-}
-
 .session-name {
     overflow: hidden;
-    font-size: 13px;
+    font-size: 14px;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 
 .session-row.is-active .session-name {
-    font-weight: 650;
+    font-weight: 500;
 }
 
 .session-spinner {
@@ -343,9 +338,10 @@ onBeforeUnmount(() => {
 }
 
 .load-more-btn {
-    margin-top: 12px;
+    margin-top: 6px;
     align-self: center;
-    color: var(--text-color-regular);
+    color: var(--text-color-secondary);
+    font-size: 13px;
 }
 
 .load-more-btn:hover {

@@ -1,6 +1,8 @@
 <template>
     <details v-if="items.length" class="message-activity">
-        <summary class="activity-summary">{{ heading }}</summary>
+        <summary class="activity-summary">
+            {{ heading }}<ChevronRight :size="14" aria-hidden="true" />
+        </summary>
         <ol class="activity-items">
             <li v-for="item in items" :key="item.id" class="activity-item">
                 <div v-if="(item.kind === 'reasoning' || item.kind === 'thinking') && item.detail" class="reasoning">
@@ -28,6 +30,7 @@
 
 <script setup>
 import { computed } from 'vue';
+import ChevronRight from '@lucide/vue/dist/esm/icons/chevron-right.mjs';
 
 const props = defineProps({
     activity: { type: Object, required: true },
@@ -63,7 +66,7 @@ const heading = computed(() => {
     if (props.streaming) return '本轮过程';
     if (Number.isFinite(props.activity.durationMs)) {
         const duration = props.activity.durationMs < 1000 ? '不到 1 秒' : `${Math.round(props.activity.durationMs / 1000)} 秒`;
-        return `本轮过程 · 用时${duration}`;
+        return `用时 ${duration}`;
     }
     return '本轮过程';
 });
@@ -71,20 +74,27 @@ const heading = computed(() => {
 
 <style scoped>
 .message-activity {
-    margin: 0 0 0.65rem;
+    margin: 0 0 0.9rem;
     color: var(--text-color-secondary);
     font-size: 0.875rem;
     line-height: 1.55;
 }
 
-summary { cursor: pointer; }
-summary:hover { color: var(--text-color-primary); }
-
 .activity-summary {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    min-height: 26px;
     width: fit-content;
     max-width: 100%;
     overflow-wrap: anywhere;
+    cursor: pointer;
+    list-style: none;
 }
+.activity-summary::-webkit-details-marker { display: none; }
+.activity-summary:hover { color: var(--text-color-primary); }
+.activity-summary svg { flex: none; }
+.message-activity[open] .activity-summary svg { transform: rotate(90deg); }
 
 .activity-items {
     display: grid;

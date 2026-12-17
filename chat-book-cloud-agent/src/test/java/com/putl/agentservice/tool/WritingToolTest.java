@@ -98,7 +98,7 @@ class WritingToolTest {
         var request = new ChatAgent.Request(List.of(), new NotebookSummary(), null);
         var actions = new ChatAgent.Actions(() -> linked ? 7 : null, () -> null, resources, "测试",
                 call -> { throw new AssertionError(); });
-        new ChatAgent(engine, task).respond(request, actions, () -> ignored -> {}, StreamingControl.noop());
+        new ChatAgent(engine, task, mock(WebSearch.class)).respond(request, actions, () -> ignored -> {}, StreamingControl.noop());
         var context = ArgumentCaptor.forClass(DiscussionChatTask.Input.class);
         verify(engine).execute(eq(task), context.capture(), any(), any());
         return context.getValue().view().tools().stream().map(ToolDescription::name).toList();

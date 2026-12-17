@@ -12,6 +12,7 @@ import com.putl.agentservice.model.vo.AgentAssistantMessage;
 import com.putl.agentservice.model.vo.AgentAssistantMessage.DraftToolCall;
 import com.putl.agentservice.model.vo.AiInvocationResult;
 import com.putl.agentservice.model.vo.NotebookSummary;
+import com.putl.agentservice.tool.WebSearch;
 import com.putl.agentservice.workspace.DraftProposal;
 import com.putl.agentservice.workspace.WritingResources;
 import com.putl.articleservice.api.dto.DraftDetailDTO;
@@ -37,6 +38,7 @@ import static com.putl.agentservice.constants.AgentMessageTypeConstants.*;
 public final class ChatAgent {
     private final ModelTaskExecutor engine;
     private final DiscussionChatTask discussion;
+    private final WebSearch webSearch;
 
     public record Request(List<AgentMessageDO> messages, NotebookSummary notebook, AgentModelSelection selection) {}
 
@@ -55,7 +57,7 @@ public final class ChatAgent {
         return new Exchange(request, actions, output, control).run();
     }
 
-    /** 每条消息独享渠道选择、预览流及工具状态，读稿后的续答沿用首次选定的渠道。 */
+    /** 每条消息独享渠道选择、预览流及工具状态，读稿或检索后的续答沿用首次选定的渠道。 */
     private final class Exchange implements StreamingModelClient {
         private final Request request;
         private final Output output;
@@ -68,7 +70,7 @@ public final class ChatAgent {
             this.request = request;
             this.output = output;
             this.control = control;
-            this.workspace = new WritingWorkspace(new HarnessRun(control, this::deliver), actions);
+            this.workspace = new WritingWorkspace(new HarnessRun(control, this::deliver), actions, webSearch);
         }
 
         Turn run() {

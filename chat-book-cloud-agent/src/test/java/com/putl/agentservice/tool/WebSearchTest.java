@@ -18,7 +18,18 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class WebSearchTest {
     @Test void requiresConfiguration() {
+        assertFalse(new WebSearch("", 500).configured());
+        assertFalse(new WebSearch("file:///example", 500).configured());
+        assertTrue(new WebSearch("https://example.org/search", 500).configured());
         assertThrows(IllegalStateException.class, () -> new WebSearch("", 500).search("topic"));
+    }
+
+    @Test void acceptsOnlyASingleBoundedQuery() {
+        assertTrue(WebSearch.validQuery("城市绿道 公园"));
+        assertFalse(WebSearch.validQuery(null));
+        assertFalse(WebSearch.validQuery(" "));
+        assertFalse(WebSearch.validQuery("标题\n一段正文"));
+        assertFalse(WebSearch.validQuery("字".repeat(201)));
     }
 
     @Test void returnsSearchEvidenceAndHandlesProviderFailures() throws Exception {

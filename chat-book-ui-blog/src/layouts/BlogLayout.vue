@@ -1,5 +1,5 @@
 <template>
-    <div class="app-layout">
+    <div class="app-layout" :class="{ 'agent-layout': route.name === 'AgentStudio' }">
         <a class="workspace-skip" href="#workspace-main" @click.prevent="mainContent?.focus()">跳到主要内容</a>
         <WorkspaceNavigation ref="navigation" />
         <div class="workspace-content">
@@ -46,7 +46,15 @@ provide('workspaceAccountProfile', computed(() => navigation.value?.profile));
     background: var(--workspace-panel-surface);
 }
 
+.agent-layout {
+    --workspace-panel-surface: color-mix(in srgb, var(--text-color-primary) 2%, var(--bg-color-white));
+    --workspace-rail-surface: var(--workspace-panel-surface);
+    --workspace-selection: color-mix(in srgb, var(--text-color-primary) 7%, var(--workspace-panel-surface));
+    --workspace-hover: color-mix(in srgb, var(--text-color-primary) 4%, var(--workspace-panel-surface));
+}
+
 @media (min-width: 821px) {
+    .agent-layout .workspace-content { border-inline-start: 1px solid var(--border-color-light); }
     .workspace-content {
         border-top-left-radius: 8px;
         border-bottom-left-radius: 8px;

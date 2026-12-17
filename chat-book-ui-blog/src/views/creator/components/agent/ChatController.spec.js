@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { reactive } from 'vue';
 
 import ChatController from './ChatController.vue';
+import WritingMemoryPanel from './WritingMemoryPanel.vue';
+import { notify } from '@/utils/feedback.js';
 import { isAgentToolAvailable } from '@/views/creator/_domain/agent.js';
 import { resolveCompletedStreamingMessage } from '@/views/creator/_domain/agent-message.js';
 
@@ -95,6 +97,7 @@ describe('ChatController', () => {
         mockStore.writingNotebook = null;
         mockStore.draft = null;
         mockStore.sessionId = null;
+        mockStore.editableTail = null;
         mockStore.sceneFooterHint = '继续讨论';
         mockStore.creatingSession = false;
         mockStore.interruptingChat = false;
@@ -524,9 +527,61 @@ describe('ChatController', () => {
         expect(wrapper.get('.chat-body .rich-text-viewer').text()).toBe('请补充信息');
     });
 
+    it('keeps the writing controls inside the composer with no manual web search or automatic submission', async () => {
+        mockStore.sessionId = 12;
+        mockStore.messageDraft = '帮我润色';
+        const wrapper = mount(ChatController, { attachTo: document.body });
+        const composer = wrapper.get('.message-composer');
+        expect(wrapper.find('.chat-footer details').exists()).toBe(false);
+        expect(composer.find('.memory-trigger').exists()).toBe(true);
+        await composer.get('.writing-starters-trigger').trigger('click');
+        expect(document.querySelector('.writing-starters-menu').textContent).not.toContain('网页搜索');
+        wrapper.getComponent(WritingMemoryPanel).vm.$emit('apply', '本次文章写作偏好：简洁叙述');
+        await flushPromises();
+        expect(composer.get('textarea').element.value).toBe('帮我润色\n本次文章写作偏好：简洁叙述');
+        expect(document.activeElement).toBe(composer.get('textarea').element);
+        expect(mockStore.submitMessageDraft).not.toHaveBeenCalled();
+    });
+
+    it('keeps edit and branch controls with their messages and shows a compact duration', async () => {
+        mockStore.visibleMessages = [
+            { id: 1, serverId: 11, role: 'user', content: 'hi', messageType: 'text' },
+            { id: 2, serverId: 22, role: 'assistant', content: '你好', messageType: 'text',
+                activity: { durationMs: 4035, items: [{ id: 1, title: '准备', status: 'completed' }] } }
+        ];
+        mockStore.editableTail = { messageId: 11, canRestore: true };
+        mockStore.branchFromAnswer = vi.fn();
+        const wrapper = mount(ChatController);
+        expect(wrapper.get('.activity-summary').text()).toBe('用时 4 秒');
+        const reply = wrapper.get('.msg-assistant .reply-actions');
+        expect(reply.find('[aria-label="复制回复"]').exists()).toBe(true);
+        await reply.get('[aria-label="新建分支"]').trigger('click');
+        expect(mockStore.branchFromAnswer).toHaveBeenCalledWith(mockStore.visibleMessages[1]);
+        const actions = wrapper.get('.msg-user .reply-actions');
+        expect(actions.find('[aria-label="恢复上一版"]').exists()).toBe(true);
+        await actions.get('[aria-label="编辑"]').trigger('click');
+        expect(wrapper.get('.msg-user textarea').element.value).toBe('hi');
+        expect(wrapper.find('.user-actions').exists()).toBe(false);
+    });
+
+    it('preserves the draft if the preference would exceed the message limit', () => {
+        mockStore.sessionId = 12;
+        mockStore.messageDraft = '文'.repeat(1200);
+        const error = vi.spyOn(notify, 'error').mockImplementation(() => {});
+        try {
+            const wrapper = mount(ChatController);
+            wrapper.getComponent(WritingMemoryPanel).vm.$emit('apply', '本次文章写作偏好：简洁叙述');
+            expect(mockStore.messageDraft).toBe('文'.repeat(1200));
+            expect(error).toHaveBeenCalledWith(expect.stringContaining('1200'));
+        } finally {
+            error.mockRestore();
+        }
+    });
+
     it('opens the writing menu from the keyboard and preserves draft text when applying a starter', async () => {
         mockStore.hasMessages = false;
         const wrapper = mount(ChatController, { attachTo: document.body });
+        expect(wrapper.find('.memory-trigger').exists()).toBe(false);
         const input = wrapper.get('textarea');
         const trigger = wrapper.get('.writing-starters-trigger');
         await trigger.trigger('keydown', { key: 'ArrowDown' });

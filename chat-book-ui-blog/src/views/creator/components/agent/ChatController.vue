@@ -62,12 +62,16 @@
                             </form>
                             <RichTextViewer v-else :html="renderHtml(msg.content)" variant="chat" />
                         </div>
-                        <button v-if="msg.serverId && store.editableTail?.messageId === msg.serverId
-                            && editingMessageId !== msg.serverId" type="button" class="reply-branch"
-                            @click="startEdit(msg)">编辑</button>
-                        <button v-if="msg.serverId && store.editableTail?.messageId === msg.serverId
-                            && store.editableTail.canRestore && editingMessageId !== msg.serverId"
-                            type="button" class="reply-branch" @click="store.restoreEditedTail()">恢复上一版</button>
+                        <div v-if="msg.serverId && store.editableTail?.messageId === msg.serverId
+                            && editingMessageId !== msg.serverId" class="reply-actions user-actions">
+                            <button type="button" aria-label="编辑" title="编辑" @click="startEdit(msg)">
+                                <UiIcon><Pencil /></UiIcon>
+                            </button>
+                            <button v-if="store.editableTail.canRestore" type="button" aria-label="恢复上一版"
+                                title="恢复上一版" @click="store.restoreEditedTail()">
+                                <UiIcon><RotateCcw /></UiIcon>
+                            </button>
+                        </div>
                         <div v-if="msg.role === 'assistant' && msg.messageType === 'text' && !msg.streaming && msg.content"
                             class="reply-actions">
                             <button type="button" class="reply-copy"
@@ -76,7 +80,9 @@
                                 <UiIcon aria-hidden="true"><component :is="copiedMessageId === msg.id ? Check : Copy" /></UiIcon>
                             </button>
                             <button v-if="msg.serverId" type="button" class="reply-branch" aria-label="新建分支"
-                                :disabled="!!store.branchingMessageId" @click="store.branchFromAnswer(msg)">新建分支</button>
+                                title="新建分支" :disabled="!!store.branchingMessageId" @click="store.branchFromAnswer(msg)">
+                                <UiIcon><GitBranch /></UiIcon>
+                            </button>
                         </div>
                     </article>
                 </div>
@@ -94,10 +100,6 @@
                     <ToolApprovalPanel v-if="toolProposal"
                         :key="`${toolProposal.sessionId}:${toolProposal.approvalId}`"
                         ref="toolApprovalPanel" :proposal="toolProposal" />
-                    <WritingMemoryPanel v-if="store.sessionId" :key="'memory-' + store.sessionId" :session-id="store.sessionId"
-                        @apply="text => store.messageDraft += '\n' + text" />
-                    <WebSearchPanel v-if="store.sessionId" :key="'search-' + store.sessionId" :session-id="store.sessionId"
-                        @cite="hit => store.messageDraft += '\n搜索出处（未读原文）：' + hit.title + ' ' + hit.url" />
                     <MessageComposer
                         :key="store.sessionId"
                         ref="messageComposer"
@@ -112,14 +114,7 @@
                         @send="handleSend"
                     >
                         <template #leading>
-                            <p v-if="store.chatPreviewSettled" class="composer-status" role="status">正在同步回复</p>
-                            <p v-else-if="store.chatting" class="composer-status" role="status">
-                                {{ store.chatStreamingStatusText || '回复中' }}
-                            </p>
-                            <p v-else-if="store.generatingDraft" class="composer-status" role="status">
-                                {{ store.draftStreamingStatusText || '正在生成文章草稿' }}
-                            </p>
-                            <UiDropdown v-if="showWelcome" placement="top-start" @command="applyWritingStarter">
+                            <UiDropdown class="writing-starters" placement="top-start" @command="applyWritingStarter">
                                 <UiButton
                                     class="writing-starters-trigger"
                                     text
@@ -147,6 +142,11 @@
                                     </div>
                                 </template>
                             </UiDropdown>
+                            <WritingMemoryPanel v-if="store.sessionId" :session-id="store.sessionId"
+                                :disabled="inputDisabled" @apply="applyWritingPreference" />
+                            <p v-if="composerStatus" class="composer-status" role="status" :title="composerStatus">
+                                {{ composerStatus }}
+                            </p>
                         </template>
                         <template #trailing>
                             <div class="composer-model-controls">
@@ -175,8 +175,7 @@
 </template>
 
 <script setup>
-import WebSearchPanel from "./WebSearchPanel.vue";
-import WritingMemoryPanel from "./WritingMemoryPanel.vue";
+import WritingMemoryPanel from './WritingMemoryPanel.vue';
 import UiButton from '@/components/ui/UiButton.vue';
 import UiDropdown from '@/components/ui/UiDropdown.vue';
 import UiInput from '@/components/ui/UiInput.vue';
@@ -196,9 +195,11 @@ import AgentMessageActivity from '@/views/creator/components/agent/AgentMessageA
 import StreamingMessageRenderer from '@/views/creator/components/agent/StreamingMessageRenderer.vue';
 import Check from '@lucide/vue/dist/esm/icons/check.mjs';
 import Copy from '@lucide/vue/dist/esm/icons/copy.mjs';
+import GitBranch from '@lucide/vue/dist/esm/icons/git-branch.mjs';
+import RotateCcw from '@lucide/vue/dist/esm/icons/rotate-ccw.mjs';
 import { notify } from '@/utils/feedback.js';
 import { AGENT_MESSAGE_TYPE } from '@/views/creator/_domain/agent-interaction.js';
-import { ArrowDown, Compass, List, Plus, Square, WandSparkles } from '@/components/ui/icons.js';
+import { ArrowDown, Compass, List, Pencil, Plus, Square, WandSparkles } from '@/components/ui/icons.js';
 
 const store = useAgentStudioStore();
 const route = useRoute();
@@ -281,6 +282,13 @@ const inputPlaceholder = computed(() => {
     return showWelcome.value ? '写下你想探讨的主题或问题…' : '继续你的讨论…';
 });
 
+const composerStatus = computed(() => {
+    if (store.chatPreviewSettled) return '正在同步回复';
+    if (store.chatting) return store.chatStreamingStatusText || '回复中';
+    if (store.generatingDraft) return store.draftStreamingStatusText || '正在生成文章草稿';
+    return '';
+});
+
 const handleSend = () => {
     shouldAutoFollow.value = true;
     scheduleAutoScroll();
@@ -308,6 +316,18 @@ const applyWritingStarter = (instruction) => {
     store.messageDraft = message;
     const start = selectTopic ? message.indexOf(starterTopic) : message.length;
     messageComposer.value?.focusSelection(start, selectTopic ? start + starterTopic.length : start);
+};
+
+const applyWritingPreference = (text) => {
+    if (inputDisabled.value) return;
+    const draft = store.messageDraft;
+    const message = draft ? `${draft}\n${text}` : text;
+    if (message.length > messageMaxLength) {
+        notify.error(`加入偏好后会超过 ${messageMaxLength} 字，请先精简消息。`);
+        return;
+    }
+    store.messageDraft = message;
+    messageComposer.value?.focusSelection(message.length, message.length);
 };
 
 const handleInterrupt = async () => {
@@ -389,15 +409,16 @@ onBeforeUnmount(cancelScheduledAutoScroll);
 
 <style scoped>
 .chat-controller {
-    --chat-column-width: 720px;
+    --chat-column-width: 736px;
     --chat-ui-font-size: 0.875rem;
-    --message-composer-font-size: var(--chat-ui-font-size);
-    --message-composer-radius: 16px;
-    --message-composer-surface: color-mix(in srgb, var(--bg-color-white) 94%, var(--color-primary));
-    --chat-gutter: clamp(16px, 4vw, 48px);
-    --chat-accent-surface: color-mix(in srgb, var(--color-primary) 8%, var(--bg-color-white));
-    --chat-accent-border: color-mix(in srgb, var(--color-primary) 18%, var(--border-color-base));
-    --chat-accent-text: color-mix(in srgb, var(--color-primary) 75%, var(--text-color-primary));
+    --chat-gutter: clamp(16px, 4vw, 44px);
+    --chat-accent: color-mix(in srgb, #37ab50 80%, var(--text-color-primary));
+    --chat-accent-surface: color-mix(in srgb, #37ab50 16%, var(--bg-color-white));
+    --chat-accent-border: color-mix(in srgb, var(--chat-accent) 55%, var(--border-color-base));
+    --chat-accent-text: color-mix(in srgb, var(--chat-accent) 66%, var(--text-color-primary));
+    --message-composer-font-size: 0.9375rem;
+    --message-composer-radius: 22px;
+    --message-composer-border: color-mix(in srgb, var(--text-color-primary) 9%, var(--bg-color-white));
     flex: 1;
     min-width: 0;
     min-height: 0;
@@ -420,7 +441,7 @@ onBeforeUnmount(cancelScheduledAutoScroll);
     gap: 12px;
     min-height: var(--workspace-toolbar-min-height);
     padding-block: var(--workspace-toolbar-padding-block);
-    padding-inline: clamp(16px, 3vw, 32px);
+    padding-inline: clamp(16px, 2vw, 22px);
 }
 
 .chat-title {
@@ -444,9 +465,6 @@ onBeforeUnmount(cancelScheduledAutoScroll);
 
 .chat-main.is-empty {
     overflow-y: auto;
-    background:
-        radial-gradient(ellipse min(55vw, 600px) 340px at 42% 38%, rgba(var(--color-primary-rgb), 0.09), transparent),
-        radial-gradient(ellipse min(40vw, 440px) 270px at 63% 53%, rgb(23 145 149 / 8%), transparent);
 }
 
 .chat-body {
@@ -529,24 +547,17 @@ onBeforeUnmount(cancelScheduledAutoScroll);
 }
 
 .chat-msg {
-    position: relative;
     display: flex;
+    flex-direction: column;
     align-items: flex-start;
-    gap: 12px;
+    gap: 6px;
     min-width: 0;
 }
 
-.chat-msg + .chat-msg { margin-top: 20px; }
+.chat-msg + .chat-msg { margin-top: 26px; }
 .chat-context + .chat-msg { margin-top: 20px; }
-
-.msg-user {
-    justify-content: flex-end;
-}
-
-.msg-system {
-    justify-content: center;
-}
-
+.msg-user { align-items: flex-end; }
+.msg-system { align-items: center; }
 .msg-bubble {
     min-width: 0;
     max-width: 100%;
@@ -556,11 +567,9 @@ onBeforeUnmount(cancelScheduledAutoScroll);
     overflow-x: auto;
 }
 
-.msg-assistant .msg-bubble {
-    flex: 1;
-    padding: 0;
-}
+.msg-assistant .msg-bubble { width: 100%; }
 
+.chat-msg :deep(.rich-text-viewer__body) { color: var(--text-color-primary); }
 /* 助手长文采用紧凑行距和更清晰的段间距，生成中与完成后共用这套排版。 */
 .msg-assistant :deep(.content-theme[data-content-variant="chat"]) {
     --content-body-font: system-ui, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
@@ -578,12 +587,19 @@ onBeforeUnmount(cancelScheduledAutoScroll);
 }
 
 .msg-user .msg-bubble {
-    max-width: 86%;
-    padding: 6px 13px;
-    border-radius: 11px 11px 4px 11px;
+    max-width: 85%;
+    padding: 9px 16px;
+    border-radius: 22px;
     background: var(--chat-accent-surface);
 }
 
+.msg-user .msg-bubble:has(.message-edit-form) {
+    width: min(100%, 34rem);
+    max-width: 100%;
+    padding: 12px;
+    border-radius: 16px;
+    background: var(--bg-color-base);
+}
 .chat-msg :deep(.rich-text-viewer__body > :first-child) {
     margin-top: 0;
 }
@@ -633,25 +649,42 @@ onBeforeUnmount(cancelScheduledAutoScroll);
 }
 
 .is-empty .chat-footer {
-    --message-composer-border: var(--chat-accent-border);
     margin-bottom: auto;
     padding-top: 24px;
     padding-bottom: clamp(36px, 9dvh, 100px);
 }
 
-.writing-starters-trigger {
-    --control-bg: transparent;
-    --control-hover-bg: transparent;
-    --control-hover-border: transparent;
-    width: 30px;
-    min-height: 30px;
-    padding: 0;
-    color: var(--chat-accent-text);
-}
+.composer-column { position: relative; container-type: inline-size; }
 
-.writing-starters-trigger .ui-icon {
-    font-size: 14px;
+.composer-column .message-composer {
+    padding: 11px 12px 9px;
+    box-shadow: 0 2px 5px rgb(0 0 0 / 3%), 0 5px 32px rgb(0 0 0 / 5%);
 }
+.composer-column .message-composer:has(textarea:focus) {
+    border-color: var(--chat-accent-border);
+}
+.composer-column :deep(.composer-end) { min-width: 0; gap: 10px; }
+.composer-column :deep(.send-btn:not(:disabled)) {
+    --control-bg: var(--chat-accent);
+    --control-border: transparent;
+    --control-hover-bg: var(--chat-accent-text);
+    --control-hover-border: transparent;
+}
+.composer-column :deep(.model-trigger) { max-width: min(100%, 18rem); color: var(--text-color-regular); }
+
+.writing-starters { flex: none; }
+.writing-starters-trigger {
+    --control-hover-bg: var(--bg-color-base);
+    --control-hover-border: transparent;
+    --control-hover-color: var(--text-color-primary);
+    width: 34px;
+    min-height: 34px;
+    margin-inline-start: -5px;
+    padding: 0;
+    border-radius: 50%;
+    font-size: 19px;
+}
+.writing-starters-trigger[aria-expanded="true"] { background: var(--bg-color-base); }
 
 .interrupt-btn {
     --control-bg: var(--chat-accent-surface);
@@ -704,8 +737,6 @@ onBeforeUnmount(cancelScheduledAutoScroll);
     font-size: 15px;
 }
 
-.composer-column { position: relative; }
-
 .composer-model-controls {
     display: flex;
     align-items: center;
@@ -713,45 +744,39 @@ onBeforeUnmount(cancelScheduledAutoScroll);
     gap: 4px;
 }
 
-.jump-to-latest, .reply-copy, .reply-branch {
+.reply-actions { display: flex; align-items: center; gap: 2px; margin-inline-start: -6px; }
+.user-actions { margin-inline: 0 -4px; }
+.reply-actions button, .jump-to-latest {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    justify-content: center;
+    padding: 0;
     border: 1px solid transparent;
     color: var(--text-color-secondary);
     background: transparent;
     font: inherit;
-    font-size: 12px;
     cursor: pointer;
 }
-
-.reply-copy {
-    position: absolute;
-    inset-inline-start: 0;
-    top: 100%;
-    width: 28px;
-    height: 24px;
-    justify-content: center;
-    padding: 0;
-    border-radius: 7px;
+.reply-actions button { width: 30px; height: 30px; border-radius: 8px; font-size: 15px; }
+.reply-actions button:hover:not(:disabled) { color: var(--text-color-primary); background: var(--bg-color-base); }
+.reply-actions button:focus-visible, .jump-to-latest:focus-visible {
+    outline: 2px solid var(--chat-accent-text);
+    outline-offset: -2px;
 }
+.reply-actions button:disabled { opacity: .45; cursor: not-allowed; }
 
 @media (hover: hover) and (pointer: fine) {
-    .reply-copy { opacity: 0; }
-    .msg-assistant:hover .reply-copy,
-    .msg-assistant:focus-within .reply-copy { opacity: 1; }
+    .user-actions { opacity: 0; }
+    .msg-user:hover .user-actions, .msg-user:focus-within .user-actions { opacity: 1; }
 }
-
-.message-edit-form { width: min(65vw, 34rem); }
+.msg-user:has(.user-actions) + .chat-msg { margin-top: 8px; }
 .message-edit-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
-.reply-actions { display: flex; align-items: center; gap: 8px; }
-.reply-actions .reply-copy { position: static; }
-.reply-branch, .source-link { font: inherit; font-size: 0.8rem; color: var(--text-color-secondary); }
-.reply-branch { padding: 4px 8px; }
-.reply-branch:hover, .source-link:hover { color: var(--text-color-primary); }
-.reply-copy:hover { background: var(--bg-color-base); color: var(--text-color-primary); }
+.source-link { font-size: 0.8rem; color: var(--text-color-secondary); }
+.source-link:hover { color: var(--text-color-primary); }
 
 .jump-to-latest {
+    gap: 6px;
+    font-size: 12px;
     position: absolute;
     z-index: 2;
     bottom: calc(100% + 8px);
@@ -778,19 +803,33 @@ onBeforeUnmount(cancelScheduledAutoScroll);
 
 .composer-status {
     margin: 0;
-    padding-inline: 4px;
-    color: var(--chat-accent-text);
+    min-width: 0;
+    overflow: hidden;
+    color: var(--text-color-secondary);
     font-size: 12px;
     white-space: nowrap;
+    text-overflow: ellipsis;
 }
 
-@media (pointer: coarse) {
-    .writing-starters-trigger {
-        min-height: 36px;
+@container (max-width: 560px) {
+    .composer-column :deep(.composer-actions) {
+        display: grid;
+        grid-template-columns: auto auto minmax(0, 1fr);
+        gap: 4px;
     }
+    .composer-column :deep(.composer-end) { grid-column: 3; max-width: 100%; gap: 4px; }
+    .composer-status { grid-area: 1 / 1 / 2 / -1; padding-inline: 4px; }
 }
-
+@container (max-width: 400px) {
+    .composer-column :deep(.model-trigger) { padding-inline: 4px; gap: 4px; font-size: 13px; }
+}
+@media (pointer: coarse) {
+    .writing-starters-trigger, .reply-actions button { width: 36px; min-height: 36px; }
+    .composer-column { --message-composer-font-size: 16px; }
+}
 @media (max-width: 480px) {
+    .chat-controller { --chat-gutter: 10px; }
+
     .msg-assistant :deep(.content-theme[data-content-variant="chat"]) {
         --content-block-gap: 0.875rem;
     }
@@ -799,10 +838,7 @@ onBeforeUnmount(cancelScheduledAutoScroll);
         padding-top: 16px;
     }
 
-    .chat-msg {
-        gap: 8px;
-    }
-
+    .msg-user .msg-bubble { max-width: 92%; }
     .chat-footer {
         padding-bottom: max(8px, env(safe-area-inset-bottom));
     }

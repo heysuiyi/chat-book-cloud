@@ -51,6 +51,9 @@ websocket:
   path: /agent/ws
 
 agent:
+  web-search:
+    endpoint: ${AGENT_WEB_SEARCH_ENDPOINT:}
+    timeout-ms: ${AGENT_WEB_SEARCH_TIMEOUT_MS:4000}
   model-dispatch:
     workers: ${AGENT_MODEL_WORKERS:16}
     provider-concurrency: ${AGENT_MODEL_PROVIDER_CONCURRENCY:4}
