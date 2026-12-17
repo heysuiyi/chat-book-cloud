@@ -29,7 +29,6 @@ function createNavigationRouter() {
         routes: [
             { name: 'Home', path: '/', component, meta: { section: 'articles' } },
             { name: 'CategoryArticles', path: '/c/:slug', component },
-            { name: 'Write', path: '/text', component },
             { name: 'Drafts', path: '/creative/drafts', component },
             { name: 'Message', path: '/message', component },
             { name: 'Chat', path: '/chat', component, meta: { section: 'chat' } },
@@ -66,6 +65,26 @@ it('updates the chat dot from unread counts inside and outside the chat section'
     await wrapper.vm.refreshChatUnread();
     expect(chat.find('.rail-unread-dot').exists()).toBe(false);
     expect(chat.attributes('aria-describedby')).toBeUndefined();
+});
+
+it.each([false, true])('opens a new AI conversation from the home action (compact %s)', async compact => {
+    vi.stubGlobal('matchMedia', () => ({ matches: compact, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+    const router = createNavigationRouter();
+    await router.push({ name: 'Home' });
+    const wrapper = mount(WorkspaceNavigation, { attachTo: document.body, global: { plugins: [router] } });
+    if (compact) await wrapper.get('[aria-label="展开更多菜单"]').trigger('click');
+
+    const create = wrapper.get('.section-home-create');
+    expect(create.text()).toBe('AI 共创');
+    await create.trigger('click');
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe('/creative/agent');
+    const sessions = wrapper.get('#workspace-agent-sessions');
+    if (compact) {
+        expect(sessions.isVisible()).toBe(false);
+        await wrapper.get('[aria-label="展开更多菜单"]').trigger('click');
+    }
+    expect(sessions.isVisible()).toBe(true);
 });
 
 it.each([false, true])('opens the profile only through the bottom account menu (compact %s)', async compact => {

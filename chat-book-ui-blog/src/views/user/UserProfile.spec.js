@@ -87,6 +87,13 @@ it('keeps the published total independent from the preview and shares only the p
     await vi.waitFor(() => expect(router.currentRoute.value).toMatchObject({ name: 'UserSearch', query: { q: '林间' } }));
 });
 
+it('links the profile creation action to a new AI conversation', async () => {
+    const profile = await openProfile();
+    const create = profile.get('a[aria-label="AI 共创"]');
+    expect(create.text()).toBe('AI 共创');
+    expect(create.attributes('href')).toBe('/creative/agent');
+});
+
 async function openAuthor(userId) {
     await router.push('/people/' + userId);
     const page = mount(RouterView, { global: { plugins: [router] } });

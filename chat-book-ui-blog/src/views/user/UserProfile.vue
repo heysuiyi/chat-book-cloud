@@ -18,8 +18,8 @@
 
             <UiTabs v-model="activeTab" :tabs="tabs" class="profile-tabs">
                 <template #actions>
-                    <RouterLink class="profile-write" :to="{ name: 'Write' }" aria-label="写文章" title="写文章">
-                        <PenLine aria-hidden="true" /><span>写文章</span>
+                    <RouterLink class="profile-write" :to="{ name: 'AgentStudio' }" aria-label="AI 共创" title="AI 共创">
+                        <Sparkles aria-hidden="true" /><span>AI 共创</span>
                     </RouterLink>
                 </template>
                 <template #overview>
@@ -108,7 +108,7 @@ import UiOverlay from '@/components/ui/UiOverlay.vue';
 import UiPagination from '@/components/ui/UiPagination.vue';
 import UiRequestState from '@/components/ui/UiRequestState.vue';
 import UiTabs from '@/components/ui/UiTabs.vue';
-import { ArrowRight, FileText, PenLine } from '@/components/ui/icons.js';
+import { ArrowRight, FileText, Sparkles } from '@/components/ui/icons.js';
 import ArticleListCard from '@/views/article/components/ArticleListCard.vue';
 import Content from '@/views/article/Content.vue';
 import Creative from '@/views/creator/Creative.vue';

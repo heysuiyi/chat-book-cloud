@@ -77,9 +77,9 @@
                 </div>
                 <div id="workspace-menu-utilities"></div>
                 <RouterLink v-if="section === 'articles'" class="section-link section-home-create"
-                    :to="{ name: 'Write' }" @click="closeMobilePanel">
-                    <UiIcon aria-hidden="true"><EditPen /></UiIcon>
-                    写文章
+                    :to="{ name: 'AgentStudio' }" @click="closeMobilePanel">
+                    <UiIcon aria-hidden="true"><Sparkles /></UiIcon>
+                    AI 共创
                 </RouterLink>
                 <ul v-if="menuLinks" class="section-links">
                     <li v-for="item in menuLinks" :key="item.route">
@@ -129,7 +129,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router';
 import {
     Bell, Box, MessageCircleMore as ChatDotRound, BookOpen as Collection, Compass, Files as DocumentCopy,
-    PanelLeftOpen as Expand, PanelLeftClose as Fold, Folder, House, Menu, Monitor, PenLine as EditPen,
+    PanelLeftOpen as Expand, PanelLeftClose as Fold, Folder, House, Menu, Monitor,
     Search, Sparkles, User, UserRoundPlus
 } from '@/components/ui/icons.js';
 import { articleBoards, boardLocation } from '@/views/article/_domain/boards.js';
@@ -178,7 +178,7 @@ const hasUnreadChat = ref(false);
 let unreadRequest = 0;
 watch([() => route.path, section], ([, current], [, previous]) => {
     const enteringSection = current !== previous;
-    mobileOpen.value = compact.value && enteringSection && (route.name === 'Chat' || current === 'agent');
+    mobileOpen.value = compact.value && enteringSection && route.name === 'Chat';
     if (!compact.value && enteringSection && (current === 'chat' || current === 'agent')) desktopOpen.value = true;
 }, { immediate: true });
 
