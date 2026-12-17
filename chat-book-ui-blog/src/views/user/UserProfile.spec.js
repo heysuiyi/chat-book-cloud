@@ -12,7 +12,7 @@ vi.mock('@/utils/feedback.js', () => ({ confirmAction: vi.fn(), notify: { succes
 const post = { id: 44, title: '我的作品', status: 2, createTime: '2026-02-01', viewCount: 14 };
 const dashboard = {
     totals: { articleCount: 78, viewCount: 355, commentCount: 21, collectCount: 6, praiseCount: 4 },
-    dailyArticles: Array.from({ length: 30 }, (_, i) => ({
+    dailyArticles: Array.from({ length: 365 }, (_, i) => ({
         date: new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10),
         articleCount: i < 5 ? 1 : 0
     })),
@@ -76,6 +76,21 @@ it('keeps the published total independent from the preview and shares only the p
     await profile.get('input[type="search"]').setValue('  林间  ');
     await profile.get('form[role="search"]').trigger('submit');
     await vi.waitFor(() => expect(router.currentRoute.value).toMatchObject({ name: 'UserSearch', query: { q: '林间' } }));
+});
+
+it('keeps the first and last partial weeks and supports keyboard exploration', async () => {
+    const profile = await openProfile();
+    const cells = () => profile.findAll('.calendar-cells button');
+    expect(cells()).toHaveLength(365);
+    expect(cells().at(-1).attributes('tabindex')).toBe('0');
+    await cells().at(-1).trigger('keydown', { key: 'ArrowLeft' });
+    expect(document.activeElement).toBe(cells().at(-8).element);
+    await clickText(profile, 'button', '每周');
+    expect(cells()).toHaveLength(53);
+    expect(cells()[0].attributes('aria-label')).toBe('2026-01-01 至 2026-01-04，创作 4 篇');
+    expect(cells()[1].attributes('aria-label')).toContain('创作 1 篇');
+    expect(cells().at(-1).attributes('aria-label')).toContain('2026-12-31');
+    expect(profile.text()).toContain('累计创作 5 篇');
 });
 
 it('guards article management and switches between statistics and articles on the profile', async () => {

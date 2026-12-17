@@ -80,12 +80,29 @@ class CreatorDashboardServiceTest {
         var dashboard = service.getDashboard(12).orElseThrow();
 
         assertThat(dashboard.totals()).isEqualTo(new Totals(502, 12, 502, 1004, 1506));
-        assertThat(dashboard.dailyArticles()).hasSize(30)
-                .first().isEqualTo(new DailyArticles(today.minusDays(29), 1));
-        assertThat(dashboard.dailyArticles().get(1).articleCount()).isZero();
-        assertThat(dashboard.dailyArticles().get(29)).isEqualTo(new DailyArticles(today, 1));
+        assertThat(dashboard.dailyArticles()).hasSize(365)
+                .contains(new DailyArticles(today.minusDays(45), 500), new DailyArticles(today.minusDays(29), 1))
+                .last().isEqualTo(new DailyArticles(today, 1));
         assertThat(dashboard.topArticles()).extracting(RankedArticle::articleId)
                 .containsExactly(502, 501, 500, 499, 498);
+    }
+
+    @Test
+    void annualActivityIncludesTodayAndThePrevious364DaysWithoutChangingLifetimeTotals() {
+        LocalDate today = LocalDate.now(ZoneId.of("Asia/Shanghai"));
+        when(articleMapper.selectPage(any(), any())).thenReturn(new Page<ArticleDO>().setRecords(List.of(
+                article(1, today.minusDays(365)), article(2, today.minusDays(364)),
+                article(3, today), article(4, today))));
+        when(interactionClient.getUserFootListByArticleIds(anyList())).thenReturn(CommonResult.success(
+                IntStream.rangeClosed(1, 4).mapToObj(id -> UserFootListVO.builder().articleId(id)
+                        .viewCount(0L).commentCount(0L).praiseCount(0L).collectCount(0L).build()).toList()));
+
+        var dashboard = service.getDashboard(12).orElseThrow();
+
+        assertThat(dashboard.totals().articleCount()).isEqualTo(4);
+        assertThat(dashboard.dailyArticles()).hasSize(365).first().isEqualTo(new DailyArticles(today.minusDays(364), 1));
+        assertThat(dashboard.dailyArticles()).last().isEqualTo(new DailyArticles(today, 2));
+        assertThat(dashboard.dailyArticles().stream().mapToLong(DailyArticles::articleCount).sum()).isEqualTo(3);
     }
 
     @Test
@@ -95,7 +112,7 @@ class CreatorDashboardServiceTest {
         var dashboard = service.getDashboard(12).orElseThrow();
 
         assertThat(dashboard.totals()).isEqualTo(new Totals(0, 0, 0, 0, 0));
-        assertThat(dashboard.dailyArticles()).hasSize(30).allMatch(point -> point.articleCount() == 0);
+        assertThat(dashboard.dailyArticles()).hasSize(365).allMatch(point -> point.articleCount() == 0);
         assertThat(dashboard.topArticles()).isEmpty();
         verifyNoInteractions(interactionClient);
     }

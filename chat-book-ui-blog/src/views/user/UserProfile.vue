@@ -45,6 +45,8 @@
                             <RouterLink class="profile-write" :to="{ name: 'Write' }">写第一篇文章 <ArrowRight aria-hidden="true" /></RouterLink>
                         </div>
                     </section>
+                    <ProfileActivity v-if="activeTab === 'overview' && !dashboardLoading && !dashboardFailed"
+                        :days="dashboard.dailyArticles" />
                 </template>
                 <template #articles>
                     <Content v-if="visitedTabs.has('articles')" @published-change="refreshPublished" />
@@ -102,6 +104,7 @@ import { useSiteTheme } from '@/composables/useSiteTheme.js';
 import { articlePageSize, useHomeLogic } from '@/views/home/_hooks/useHomeLogic.js';
 import { useProfileLogic } from './Profile/_hooks/useProfileLogic.js';
 import UserHistory from './UserHistory.vue';
+import ProfileActivity from './components/ProfileActivity.vue';
 import ProfileFollowDialog from './components/ProfileFollowDialog.vue';
 import ProfileMetrics from './components/ProfileMetrics.vue';
 import ProfileToolbar from './components/ProfileToolbar.vue';

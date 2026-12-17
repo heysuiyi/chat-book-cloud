@@ -31,8 +31,8 @@ import java.util.PriorityQueue;
 public class CreatorDashboardService {
 
     private static final int BATCH_SIZE = 500;
-    private static final int TREND_DAYS = 30;
     private static final int TOP_LIMIT = 5;
+    private static final int ACTIVITY_DAYS = 365;
     private static final ZoneId STATISTICS_ZONE = ZoneId.of("Asia/Shanghai");
     private static final Comparator<RankedArticle> RANK_ORDER = Comparator
             .comparingLong(RankedArticle::viewCount).reversed()
@@ -42,8 +42,8 @@ public class CreatorDashboardService {
     private final InteractionClient interactionClient;
 
     public Optional<CreatorDashboardVO> getDashboard(int userId) {
-        LocalDate firstDay = LocalDate.now(STATISTICS_ZONE).minusDays(TREND_DAYS - 1);
-        long[] countsByDay = new long[TREND_DAYS];
+        LocalDate firstDay = LocalDate.now(STATISTICS_ZONE).minusDays(ACTIVITY_DAYS - 1);
+        long[] countsByDay = new long[ACTIVITY_DAYS];
         // The heap retains only the five best results across all batches.
         PriorityQueue<RankedArticle> topArticles = new PriorityQueue<>(TOP_LIMIT + 1, RANK_ORDER.reversed());
         long articleCount = 0;
@@ -90,7 +90,7 @@ public class CreatorDashboardService {
                 collects += stats.getCollectCount();
 
                 long day = ChronoUnit.DAYS.between(firstDay, article.getCreateTime().toLocalDate());
-                if (day >= 0 && day < TREND_DAYS) {
+                if (day >= 0 && day < ACTIVITY_DAYS) {
                     countsByDay[(int) day]++;
                 }
                 if (articleViews > 0) {
@@ -103,8 +103,8 @@ public class CreatorDashboardService {
             lastId = articles.get(articles.size() - 1).getId();
         } while (articles.size() == BATCH_SIZE);
 
-        List<DailyArticles> dailyArticles = new ArrayList<>(TREND_DAYS);
-        for (int day = 0; day < TREND_DAYS; day++) {
+        List<DailyArticles> dailyArticles = new ArrayList<>(ACTIVITY_DAYS);
+        for (int day = 0; day < ACTIVITY_DAYS; day++) {
             dailyArticles.add(new DailyArticles(firstDay.plusDays(day), countsByDay[day]));
         }
         return Optional.of(new CreatorDashboardVO(

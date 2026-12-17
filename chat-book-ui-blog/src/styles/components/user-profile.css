@@ -209,6 +209,7 @@
     .profile-works .article-row .row-stats { grid-area: 2 / 2; }
     .profile-works { margin-top: 18px; }
     .profile-works header { margin-bottom: 2px; }
+    .profile-activity { margin-top: 20px; }
 }
 @media (max-width: 530px) {
     .profile-tabs .ui-tabs__list { flex: 1; justify-content: space-between; gap: 8px; overflow-x: auto; scrollbar-width: none; }
