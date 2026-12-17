@@ -116,11 +116,12 @@ public class ArticlePageController {
         return CommonResult.success(articlePageService.getUserArticlePage(request.getPageNo(), request.getPageSize(), userId));
     }
 
-    @Operation(summary = "获取作者已发布的文章")
+    @Operation(summary = "按发布状态获取当前作者管理的文章")
     @PostMapping("/managedArticlePage")
-    public CommonResult<PageResult<ArticleListVO>> getManagedArticlePage(@Valid @RequestBody PageRequestDTO request) {
+    public CommonResult<PageResult<ArticleListVO>> getManagedArticlePage(@Valid @RequestBody PageRequestDTO request,
+                                                                         @RequestParam(required = false) Integer status) {
         Integer userId = Integer.valueOf(UserContext.getUserId());
-        return CommonResult.success(articlePageService.getManagedArticlePage(request.getPageNo(), request.getPageSize(), userId));
+        return CommonResult.success(articlePageService.getManagedArticlePage(request.getPageNo(), request.getPageSize(), userId, status));
     }
 
     @Operation(summary = "获取作者已发布的文章")

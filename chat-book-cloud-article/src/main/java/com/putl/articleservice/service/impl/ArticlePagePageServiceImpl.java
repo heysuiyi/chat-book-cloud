@@ -574,11 +574,20 @@ public class ArticlePagePageServiceImpl extends BaseAbstractArticle implements A
     }
 
     @Override
-    public PageResult<ArticleListVO> getManagedArticlePage(Integer pageNo, Integer pageSize, Integer userId) {
-        var page = toBean(pageNo, pageSize, Wrappers.<ArticleDO>lambdaQuery()
-                .eq(ArticleDO::getUserId, userId)
-                .in(ArticleDO::getStatus, ArticleStatus.PUBLISHED, ArticleStatus.UNPUBLISHED, ArticleStatus.PENDING_REVIEW)
-                .orderByDesc(ArticleDO::getUpdateTime, ArticleDO::getId));
+    public PageResult<ArticleListVO> getManagedArticlePage(Integer pageNo, Integer pageSize, Integer userId, Integer status) {
+        var allowed = List.of(ArticleStatus.PUBLISHED, ArticleStatus.UNPUBLISHED, ArticleStatus.PENDING_REVIEW);
+        var query = Wrappers.<ArticleDO>lambdaQuery().eq(ArticleDO::getUserId, userId);
+        if (status == null) {
+            query.in(ArticleDO::getStatus, allowed);
+        } else {
+            ArticleStatus filter = resolveArticleStatus(status);
+            if (filter == null || !allowed.contains(filter)) {
+                throw new BusinessException(400, "无效的文章管理状态");
+            }
+            query.eq(ArticleDO::getStatus, filter)
+                    .isNull(filter == ArticleStatus.PUBLISHED, ArticleDO::getModerationId);
+        }
+        var page = toBean(pageNo, pageSize, query.orderByDesc(ArticleDO::getUpdateTime, ArticleDO::getId));
         moderation.addReasons(page.getList());
         return page;
     }

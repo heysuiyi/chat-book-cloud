@@ -44,6 +44,7 @@ import java.util.Map;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
@@ -109,6 +110,30 @@ class ArticlePagePageServiceImplTest {
 
         assertThat(service.selectIds(List.of(13, 17))).isEmpty();
         verify(articleMapper).selectList(any(Wrapper.class));
+    }
+
+    @Test
+    void managedPublishedFilterAppliesToTheCurrentAuthorBeforePagination() {
+        TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), "test"), ArticleDO.class);
+        ReflectionTestUtils.setField(service, "moderation", mock(ArticleModerationService.class));
+        when(articleMapper.selectCustomizePage(any(), any())).thenAnswer(call -> {
+            LambdaQueryWrapper<?> query = call.getArgument(1);
+            assertThat(query.getSqlSegment()).contains("user_id =", "status =", "moderation_id IS NULL", "ORDER BY update_time DESC");
+            assertThat(query.getParamNameValuePairs().values()).containsExactlyInAnyOrder(42, ArticleStatus.PUBLISHED);
+            return PageResult.empty();
+        });
+
+        service.getManagedArticlePage(2, 10, 42, 2);
+        verify(articleMapper).selectCustomizePage(any(), any());
+    }
+
+    @Test
+    void managedStatusCannotIncludeDraftsOrDeletedArticles() {
+        for (int status : List.of(-1, 0, 99)) {
+            assertThatThrownBy(() -> service.getManagedArticlePage(1, 10, 42, status))
+                    .hasMessageContaining("无效的文章管理状态");
+        }
+        verifyNoInteractions(articleMapper);
     }
 
     @Test

@@ -94,8 +94,8 @@ export function republishArticle(id) {
     return request.post('/article/republish', null, { params: { id } });
 }
 
-export function getManagedArticlePage(pageNo, pageSize) {
-    return request.post('/article/managedArticlePage', { pageNo, pageSize });
+export function getManagedArticlePage(pageNo, pageSize, status) {
+    return request.post('/article/managedArticlePage', { pageNo, pageSize }, { params: { status } });
 }
 
 /**
