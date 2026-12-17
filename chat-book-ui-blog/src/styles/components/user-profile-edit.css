@@ -1,48 +1,44 @@
-.c-user-profile-edit {
-    min-height: 100%;
-    position: relative;
+.profile-edit fieldset {
+    border: 0;
+    min-width: 0;
+}
+
+.profile-edit__avatar {
     display: flex;
-    align-items: flex-start;
-    justify-content: center;
-    overflow: visible;
-    padding: 20px 20px calc(env(safe-area-inset-bottom, 0px) + 112px);
-    box-sizing: border-box;
-    background-color: var(--bg-color-base);
+    align-items: center;
+    gap: 16px;
+    margin: 0 0 22px;
 }
 
-.c-user-profile-edit__header {
-    --page-header-margin: 0 0 40px;
-    --page-header-gap: 24px;
+.profile-edit__avatar .ui-avatar {
+    background: var(--bg-color-base);
+    color: var(--text-color-primary);
+    font-size: 24px;
 }
 
-.c-user-profile-edit__section {
-    margin-bottom: 40px;
+.profile-edit__avatar .ui-upload {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    width: auto;
+    padding-block: 4px;
+    font-size: 14px;
+    font-weight: 600;
 }
 
-.c-user-profile-edit__form-grid {
-    display: grid;
-    gap: 24px;
-    margin-bottom: 40px;
+.profile-edit__avatar .ui-upload:hover { color: var(--color-primary-active); }
+.profile-edit__avatar svg { width: 16px; height: 16px; }
+.profile-edit__avatar p { color: var(--text-color-secondary); font-size: 12px; }
+.profile-edit label { font-size: 14px; font-weight: 550; }
+.profile-edit :is(.ui-input__wrapper, .ui-textarea__inner) { border-radius: 10px; }
+.profile-edit [role="alert"] { color: var(--color-danger); font-size: 13px; }
+
+.profile-edit__actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 10px;
+    padding-top: 8px;
 }
 
-.c-user-profile-edit__actions {
-    --form-actions-margin: 40px 0 0;
-}
-
-.c-user-profile-edit__action {
-    margin: 0;
-}
-
-@media (max-width: 768px) {
-    .c-user-profile-edit {
-        padding: 20px 16px calc(env(safe-area-inset-bottom, 0px) + 104px);
-    }
-
-    .c-user-profile-edit__actions {
-        flex-direction: column;
-    }
-
-    .c-user-profile-edit__action {
-        width: 100%;
-    }
-}
+.profile-edit__actions .ui-button { min-height: 36px; padding-inline: 18px; }

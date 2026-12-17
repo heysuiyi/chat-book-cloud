@@ -107,24 +107,6 @@ const routes = [
                 meta: accountMeta
             },
             {
-                path: 'profile/edit',
-                name: 'ProfileEdit',
-                component: () => import('@/views/user/UserProfileEdit.vue'),
-                meta: { requiresAuth: true, section: 'account' }
-            },
-            {
-                path: 'profile/topics',
-                name: 'ReaderTopics',
-                component: () => import('@/views/user/ReaderTopicSettings.vue'),
-                meta: { requiresAuth: true, section: 'account' }
-            },
-            {
-                path: 'profile/recommendation-feedback',
-                name: 'ReaderRecommendationFeedback',
-                component: () => import('@/views/user/ReaderRecommendationFeedback.vue'),
-                meta: { requiresAuth: true, section: 'account' }
-            },
-            {
                 path: 'chat',
                 name: 'Chat',
                 component: () => import('@/views/chat/Chat.vue'),

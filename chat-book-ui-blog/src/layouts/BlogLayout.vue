@@ -28,6 +28,9 @@ provide('workspaceMobilePanel', {
 });
 provide('refreshChatUnread', () => navigation.value?.refreshChatUnread());
 provide('workspaceAccountProfile', computed(() => navigation.value?.profile));
+provide('updateWorkspaceAccountProfile', profile => {
+    if (navigation.value) navigation.value.profile = profile;
+});
 </script>
 
 <style scoped>

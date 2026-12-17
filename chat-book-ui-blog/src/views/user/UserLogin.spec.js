@@ -38,11 +38,11 @@ async function visit(path) {
     return mount(RouterView, { global: { plugins: [router] } });
 }
 
-it('打开主题关注会要求登录，并保留登录后的返回地址', async () => {
-    await router.push('/profile/topics');
+it('打开个人页会要求登录，并保留登录后的返回地址', async () => {
+    await router.push('/profile');
     expect(router.currentRoute.value.name).toBe('Login');
-    expect(router.currentRoute.value.query.next).toBe('/profile/topics');
-    expect(resolveLoginReturn(router, router.currentRoute.value.query.next)).toBe('/profile/topics');
+    expect(router.currentRoute.value.query.next).toBe('/profile');
+    expect(resolveLoginReturn(router, router.currentRoute.value.query.next)).toBe('/profile');
 });
 
 it.each([

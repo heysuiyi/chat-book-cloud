@@ -1,6 +1,6 @@
 <template>
     <div class="c-user-page c-user-profile">
-        <ProfileToolbar :user-id="userId" />
+        <ProfileToolbar :user-id="userId" @edit="dialog = 'edit'" />
 
         <div class="c-user-page__container c-user-profile__container">
             <header class="profile-identity">
@@ -74,8 +74,8 @@
             </template>
 
             <nav class="profile-preferences" aria-label="阅读偏好">
-                <RouterLink :to="{ name: 'ReaderTopics' }">主题关注</RouterLink>
-                <RouterLink :to="{ name: 'ReaderRecommendationFeedback' }">推荐反馈</RouterLink>
+                <button type="button" aria-haspopup="dialog" @click="dialog = 'topics'">主题关注</button>
+                <button type="button" aria-haspopup="dialog" @click="dialog = 'feedback'">推荐反馈</button>
                 <label>主题
                     <select :value="siteTheme" @change="setSiteTheme($event.target.value)">
                         <option v-for="option in themeOptions" :key="option.id" :value="option.id">{{ option.name }}</option>
@@ -84,15 +84,27 @@
             </nav>
         </div>
 
+        <UiOverlay v-if="dialog" :model-value="true" class="profile-settings" :title="dialogTitles[dialog]"
+            :width="dialog === 'edit' ? '460px' : '560px'" :dismissible="!editor?.busy" @update:model-value="dialog = null">
+            <template v-if="dialog === 'edit'">
+                <UiRequestState v-if="profileFailed" state="error" message="个人资料加载失败" @retry="fetchUserData" />
+                <UiRequestState v-else-if="!userId" state="loading" message="正在加载资料…" />
+                <UserProfileEdit v-else ref="editor" :user="user" @cancel="dialog = null" @saved="applyProfile" />
+            </template>
+            <ReaderTopicSettings v-else-if="dialog === 'topics'" />
+            <ReaderRecommendationFeedback v-else-if="dialog === 'feedback'" />
+        </UiOverlay>
+
         <ProfileFollowDialog v-model="followDialogOpen" v-model:active="activeFollowList"
             :fans-count="statistics.fansCount" :follow-count="statistics.followCount" @changed="fetchFollowCounts" />
     </div>
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref, watch } from 'vue';
+import { computed, inject, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import UiAvatar from '@/components/ui/UiAvatar.vue';
+import UiOverlay from '@/components/ui/UiOverlay.vue';
 import UiPagination from '@/components/ui/UiPagination.vue';
 import UiRequestState from '@/components/ui/UiRequestState.vue';
 import UiTabs from '@/components/ui/UiTabs.vue';
@@ -104,6 +116,9 @@ import { useSiteTheme } from '@/composables/useSiteTheme.js';
 import { articlePageSize, useHomeLogic } from '@/views/home/_hooks/useHomeLogic.js';
 import { useProfileLogic } from './Profile/_hooks/useProfileLogic.js';
 import UserHistory from './UserHistory.vue';
+import UserProfileEdit from './UserProfileEdit.vue';
+import ReaderTopicSettings from './ReaderTopicSettings.vue';
+import ReaderRecommendationFeedback from './ReaderRecommendationFeedback.vue';
 import ProfileActivity from './components/ProfileActivity.vue';
 import ProfileFollowDialog from './components/ProfileFollowDialog.vue';
 import ProfileMetrics from './components/ProfileMetrics.vue';
@@ -118,6 +133,17 @@ const userId = computed(() => user.value.userId);
 const { siteTheme, themeOptions, setSiteTheme } = useSiteTheme();
 const route = useRoute();
 const router = useRouter();
+const updateAccountProfile = inject('updateWorkspaceAccountProfile', null);
+const editor = ref(null);
+const dialogTitles = { edit: '编辑资料', topics: '主题关注', feedback: '推荐反馈' };
+const dialog = ref(null);
+
+function applyProfile(changes) {
+    user.value = { ...user.value, ...changes };
+    updateAccountProfile?.(user.value);
+    dialog.value = null;
+}
+
 const tabs = [
     { name: 'overview', label: '主页' },
     { name: 'articles', label: '我的文章' },

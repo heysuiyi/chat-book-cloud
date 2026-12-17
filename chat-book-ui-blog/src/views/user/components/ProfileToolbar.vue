@@ -5,9 +5,9 @@
             <input v-model="keyword" type="search" maxlength="64" placeholder="搜索用户" aria-label="用户名或用户 ID" />
         </form>
         <div class="profile-tools__actions">
-            <RouterLink :to="{ name: 'ProfileEdit' }" aria-label="编辑资料" title="编辑资料">
+            <button type="button" aria-label="编辑资料" title="编辑资料" aria-haspopup="dialog" @click="$emit('edit')">
                 <Pencil aria-hidden="true" /><span>编辑</span>
-            </RouterLink>
+            </button>
             <template v-if="publicProfile">
                 <RouterLink :to="publicProfile" target="_blank" rel="noopener noreferrer"
                     aria-label="查看公开主页" title="在新标签页查看公开主页">
@@ -37,6 +37,7 @@ import UiButton from '@/components/ui/UiButton.vue';
 import { Globe, Pencil, Search, Share } from '@/components/ui/icons.js';
 
 const props = defineProps({ userId: [Number, String] });
+defineEmits(['edit']);
 const router = useRouter();
 const keyword = ref('');
 const sharing = ref(false);

@@ -20,7 +20,6 @@ const ROUTE_TITLES = {
     Message: '消息中心',
     History: '浏览历史',
     Profile: '个人主页',
-    ProfileEdit: '编辑资料',
     Chat: '聊天',
     UserSearch: '查找用户',
     ChatPublicProfile: '用户资料',

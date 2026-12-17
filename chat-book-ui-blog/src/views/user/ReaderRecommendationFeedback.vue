@@ -1,7 +1,6 @@
 <template>
-    <div class="workspace-page reader-feedback">
-        <RouterLink :to="{ name: 'Profile' }" class="reader-feedback__back">返回个人主页</RouterLink>
-        <h1 ref="heading" class="activity-title" tabindex="-1">不感兴趣</h1>
+    <div class="reader-feedback">
+        <p ref="heading" class="reader-feedback__intro" tabindex="-1">撤销「不感兴趣」后，文章可以再次出现在首页推荐中。</p>
         <div class="reader-feedback__result" :class="{ 'has-result': undoSucceeded }">
             <p role="status">{{ undoSucceeded ? '已撤销「不感兴趣」。' : '' }}</p>
             <RouterLink v-if="undoSucceeded" :to="{ name: 'Home' }">查看首页推荐</RouterLink>
@@ -12,16 +11,16 @@
         <ul v-else class="activity-list reader-feedback__list" aria-label="不感兴趣的文章">
             <li v-for="record in records" :key="record.articleId" class="reader-feedback__row">
                 <div class="reader-feedback__details">
-                    <h2>
+                    <h3>
                         <RouterLink v-if="record.available" :to="{ name: 'Article', params: { id: record.articleId } }">
                             {{ record.title }}
                         </RouterLink>
                         <span v-else>文章已不可用</span>
-                    </h2>
+                    </h3>
                     <p>标记于 <time :datetime="record.markedAt">{{ record.markedAt.replace('T', ' ').slice(0, 16) }}</time></p>
                     <p v-if="failedArticleId === record.articleId" role="alert">撤销失败，请重试</p>
                 </div>
-                <UiButton class="reader-feedback__action" size="small" :disabled="undoingArticleId !== null"
+                <UiButton class="reader-feedback__action" round :disabled="undoingArticleId !== null"
                     :loading="undoingArticleId === record.articleId"
                     :aria-label="`撤销不感兴趣：${record.available ? record.title : '文章已不可用'}`"
                     @click="undoFeedback(record.articleId, $event)">
@@ -66,6 +65,7 @@ async function loadPage(pageNo) {
             result = await getArticleNotInterestedPage(page.value, pageSize);
             lastPage = Math.max(1, Math.ceil(result.total / pageSize));
         }
+        if (!Array.isArray(result.list)) throw new Error('推荐反馈列表响应格式无效');
         records.value = result.list;
         total.value = result.total;
     } catch {
@@ -101,9 +101,10 @@ onMounted(() => loadPage(page.value));
 </script>
 
 <style scoped>
-.reader-feedback__back {
-    display: inline-block;
-    margin-bottom: 12px;
+.reader-feedback__intro {
+    margin-bottom: 8px;
+    color: var(--text-color-secondary);
+    font-size: 13px;
 }
 
 .reader-feedback__result {
@@ -111,6 +112,7 @@ onMounted(() => loadPage(page.value));
     flex-wrap: wrap;
     align-items: baseline;
     gap: 6px 12px;
+    font-size: 13px;
 }
 
 .reader-feedback__result.has-result {
@@ -131,7 +133,10 @@ onMounted(() => loadPage(page.value));
     align-items: center;
     gap: 16px;
     padding: 14px 0;
-    border-bottom: 1px solid var(--border-color-base);
+}
+
+.reader-feedback__row + .reader-feedback__row {
+    border-top: 1px solid var(--border-color-light);
 }
 
 .reader-feedback__details {
@@ -139,9 +144,9 @@ onMounted(() => loadPage(page.value));
     overflow-wrap: anywhere;
 }
 
-.reader-feedback__details h2 {
+.reader-feedback__details h3 {
     margin: 0;
-    font-size: 16px;
+    font-size: 15px;
 }
 
 .reader-feedback__details p {
@@ -150,9 +155,13 @@ onMounted(() => loadPage(page.value));
     color: var(--text-color-secondary);
 }
 
-.reader-feedback__back,
-.reader-feedback__result a,
 .reader-feedback__details a {
+    color: inherit;
+    text-decoration: none;
+}
+
+.reader-feedback__result a,
+.reader-feedback__details a:hover {
     color: var(--color-primary-active);
 }
 

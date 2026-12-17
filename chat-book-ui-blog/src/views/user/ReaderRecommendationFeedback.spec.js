@@ -4,7 +4,6 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import router from '@/router/index.js';
 import request from '@/utils/http.js';
 import ReaderRecommendationFeedback from './ReaderRecommendationFeedback.vue';
-import UserProfile from './UserProfile.vue';
 
 vi.mock('@/utils/http.js', () => ({ default: { get: vi.fn(), delete: vi.fn() } }));
 
@@ -25,28 +24,6 @@ afterEach(() => {
     localStorage.clear();
 });
 
-it('requires login for a direct visit and returns to the requested feedback page', async () => {
-    const path = '/profile/recommendation-feedback';
-    await router.push(path);
-    expect(router.currentRoute.value).toMatchObject({ name: 'Login', query: { next: path } });
-    localStorage.setItem('token', 'signed-in');
-    await router.push(path);
-    expect(router.currentRoute.value.name).toBe('ReaderRecommendationFeedback');
-});
-
-it('opens feedback management from the personal profile', async () => {
-    localStorage.setItem('token', 'signed-in');
-    request.get.mockResolvedValue({});
-    await router.push({ name: 'Profile' });
-    const profile = mount(UserProfile, { global: { plugins: [router] } });
-    await flushPromises();
-    const entry = profile.get('a[href="/profile/recommendation-feedback"]');
-    expect(entry.text()).toBe('推荐反馈');
-    await entry.trigger('click');
-    await flushPromises();
-    expect(router.currentRoute.value.name).toBe('ReaderRecommendationFeedback');
-});
-
 it('paginates and only links to available articles', async () => {
     request.get.mockResolvedValueOnce({ list: [available], total: 21 })
         .mockResolvedValueOnce({ list: [unavailable], total: 21 });
@@ -54,7 +31,7 @@ it('paginates and only links to available articles', async () => {
     await flushPromises();
     expect(request.get).toHaveBeenNthCalledWith(1, listPath, { params: { pageNo: 1, pageSize: 20 } });
     expect(wrapper.findAllComponents(RouterLinkStub).map(link => link.props('to'))).toEqual([
-        { name: 'Profile' }, { name: 'Article', params: { id: 71 } }
+        { name: 'Article', params: { id: 71 } }
     ]);
     expect(wrapper.get('time').attributes('datetime')).toBe(markedAt);
 
@@ -132,7 +109,7 @@ it('preserves keyboard focus and links to the home recommendations after undo', 
     request.get.mockResolvedValueOnce({ list: [available], total: 1 })
         .mockResolvedValueOnce({ list: [], total: 0 });
     request.delete.mockResolvedValue();
-    await router.push({ name: 'ReaderRecommendationFeedback' });
+    await router.push({ name: 'Profile' });
     const wrapper = mount(ReaderRecommendationFeedback, { attachTo: document.body, global: { plugins: [router] } });
     await flushPromises();
     const undo = wrapper.get('li button');
@@ -140,6 +117,6 @@ it('preserves keyboard focus and links to the home recommendations after undo', 
     await undo.trigger('click');
     await flushPromises();
 
-    expect(document.activeElement).toBe(wrapper.get('h1').element);
+    expect(document.activeElement).toBe(wrapper.get('.reader-feedback__intro').element);
     expect(wrapper.get('.reader-feedback__result a').attributes('href')).toBe('/');
 });
