@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 import { DOMWrapper, enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
+import { RouterView } from 'vue-router';
 import router from '@/router/index.js';
-import request from '@/utils/http.js';
+import request, { checkLogin } from '@/utils/http.js';
 import { confirmAction } from '@/utils/feedback.js';
 import UserProfile from './UserProfile.vue';
 
-vi.mock('@/utils/http.js', () => ({ default: { get: vi.fn(), post: vi.fn(), delete: vi.fn() } }));
+vi.mock('@/utils/http.js', () => ({ checkLogin: vi.fn(), default: { get: vi.fn(), post: vi.fn(), delete: vi.fn() } }));
 vi.mock('@/utils/feedback.js', () => ({ confirmAction: vi.fn(), notify: { success: vi.fn(), error: vi.fn() } }));
 
 const post = { id: 44, title: '我的作品', status: 2, createTime: '2026-02-01', viewCount: 14 };
@@ -41,6 +42,11 @@ beforeEach(() => {
         if (path === '/article/reader-topics/catalog') return [{ id: 3, name: '设计', followed: false }];
         if (path === '/article/recommendation-feedback/not-interested') return { list: [], total: 0 };
         if (path === '/article/creator/dashboard') return dashboard;
+        if (path.startsWith('/user/profile/')) return {
+            userId: Number(path.split('/').at(-1)), username: '作者', fansCount: 5, followCount: 3
+        };
+        if (path === '/article/authorArticlePage') return { list: [post], total: 78 };
+        if (path === '/article/creator/activity') return { ...dashboard.totals, dailyArticles: dashboard.dailyArticles };
         if (path === '/interaction/foot/history-page') return { items: [], hasMore: false };
     });
     request.post.mockResolvedValue({ list: [post], total: 78 });
@@ -79,6 +85,68 @@ it('keeps the published total independent from the preview and shares only the p
     await profile.get('input[type="search"]').setValue('  林间  ');
     await profile.get('form[role="search"]').trigger('submit');
     await vi.waitFor(() => expect(router.currentRoute.value).toMatchObject({ name: 'UserSearch', query: { q: '林间' } }));
+});
+
+async function openAuthor(userId) {
+    await router.push('/people/' + userId);
+    const page = mount(RouterView, { global: { plugins: [router] } });
+    await flushPromises();
+    return page;
+}
+
+it('opens shared profiles outside the workspace without signing in or loading private data', async () => {
+    localStorage.clear();
+    const page = await openAuthor(20);
+    expect(page.get('main h1').text()).toBe('作者');
+    expect(page.get('[aria-label="已发布的文章"] a').attributes('href')).toBe('/article/44');
+    expect(page.find('.workspace-navigation').exists()).toBe(false);
+    expect(page.find('a[href="/profile"]').exists()).toBe(false);
+    expect(page.get('[aria-label="作者数据"]').text()).toContain('关注3粉丝5已发布78获赞4阅读355');
+    expect(page.find('.profile-metrics button').exists()).toBe(false);
+    expect(page.findAll('.calendar-cells button')).toHaveLength(365);
+    expect(request.get.mock.calls).toEqual([
+        ['/user/profile/20'], ['/article/authorArticlePage', { params: { userId: 20, pageNo: 1, pageSize: 10 } }],
+        ['/article/creator/activity', { params: { userId: 20 } }]
+    ]);
+    await clickText(page, 'button', '关注作者');
+    expect(checkLogin).toHaveBeenCalledOnce();
+    expect(request.post).not.toHaveBeenCalled();
+});
+
+it('keeps public articles readable when activity is unavailable, then retries only the statistics', async () => {
+    localStorage.clear();
+    const baseGet = request.get.getMockImplementation();
+    request.get.mockImplementation(async (path, options) => {
+        if (path === '/article/creator/activity') throw new Error('offline');
+        return baseGet(path, options);
+    });
+    const page = await openAuthor(20);
+    expect(page.get('[role="alert"]').text()).toBe('创作数据暂不可用');
+    expect(page.find('.profile-metrics').exists()).toBe(false);
+    expect(page.get('[aria-label="已发布的文章"]').text()).toContain(post.title);
+    request.get.mockClear().mockImplementation(baseGet);
+    await clickText(page, 'button', '重试');
+    expect(request.get).toHaveBeenCalledExactlyOnceWith('/article/creator/activity', { params: { userId: 20 } });
+    expect(page.findAll('.calendar-cells button')).toHaveLength(365);
+});
+
+it('only offers follow on other authors and updates the fan count', async () => {
+    checkLogin.mockReturnValue(true);
+    const baseGet = request.get.getMockImplementation();
+    let relation = -1;
+    request.get.mockImplementation(async (path, options) => path === '/user/relation/10' ? relation : baseGet(path, options));
+    const page = await openAuthor(20);
+    expect(page.find('.public-profile__follow').exists()).toBe(false);
+    await router.push('/people/10');
+    await flushPromises();
+    relation = 0;
+    await clickText(page, 'button', '关注作者');
+    expect(request.post).toHaveBeenCalledWith('/user/follow/10');
+    expect(page.get('.profile-metrics').text()).toContain('粉丝6');
+    relation = -1;
+    await clickText(page, 'button', '已关注 · 取消关注');
+    expect(request.delete).toHaveBeenCalledWith('/user/follow/10');
+    expect(page.get('.profile-metrics').text()).toContain('粉丝5');
 });
 
 it('edits a copy of the profile and updates the page and account menu only after saving', async () => {

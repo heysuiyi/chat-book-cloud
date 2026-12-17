@@ -1,7 +1,10 @@
 package com.putl.userservice.controller;
 
+import com.fasterxml.jackson.annotation.JsonUnwrapped;
+import com.putl.userservice.controller.vo.FollowCounts;
 import com.putl.userservice.controller.vo.PublicUserProfile;
 import com.putl.userservice.mapper.UserMapper;
+import com.putl.userservice.service.UserFollowService;
 import fun.amireux.chat.book.framework.common.pojo.CommonResult;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -18,11 +21,16 @@ import java.util.List;
 public class PublicUserController {
     private static final int PAGE_SIZE = 20;
     private final UserMapper userMapper;
+    private final UserFollowService followService;
 
     @GetMapping("/profile/{id}")
-    public CommonResult<PublicUserProfile> getProfile(@PathVariable Integer id) {
+    public CommonResult<AuthorProfile> getProfile(@PathVariable Integer id) {
         PublicUserProfile profile = userMapper.findPublicProfile(id);
-        return profile == null ? CommonResult.error(404, "用户不存在") : CommonResult.success(profile);
+        if (profile == null) return CommonResult.error(404, "用户不存在");
+        return CommonResult.success(new AuthorProfile(profile, followService.getFollowCounts(id)));
+    }
+
+    public record AuthorProfile(@JsonUnwrapped PublicUserProfile user, @JsonUnwrapped FollowCounts counts) {
     }
 
     @GetMapping("/search")

@@ -95,12 +95,6 @@ const routes = [
                 meta: { requiresAuth: true, section: 'articles' }
             },
             {
-                path: 'people/:userId',
-                name: 'PublicProfile',
-                component: () => import('@/views/user/PublicProfile.vue'),
-                meta: { section: 'articles' }
-            },
-            {
                 path: 'profile',
                 name: 'Profile',
                 component: () => import('@/views/user/UserProfile.vue'),
@@ -184,7 +178,11 @@ const routes = [
             }
         ]
     },
-    // Login remains standalone full page
+    {
+        path: '/people/:userId',
+        name: 'PublicProfile',
+        component: () => import('@/views/user/PublicProfile.vue')
+    },
     {
         path: '/login',
         name: 'Login',

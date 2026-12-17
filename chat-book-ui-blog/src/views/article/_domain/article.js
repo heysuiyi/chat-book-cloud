@@ -205,6 +205,10 @@ export function getCreatorDashboard() {
     return request.get('/article/creator/dashboard');
 }
 
+export function getAuthorActivity(userId) {
+    return request.get('/article/creator/activity', { params: { userId } });
+}
+
 export function getArticleModerationNotices() {
     return request.get('/article/moderation-notices');
 }

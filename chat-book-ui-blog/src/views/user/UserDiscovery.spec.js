@@ -32,6 +32,7 @@ vi.mock('@/views/chat/Chat/_hooks/useChatLogic.js', () => ({
     }
 }));
 vi.mock('@/views/article/_domain/article.js', () => ({
+    getAuthorActivity: vi.fn().mockResolvedValue({ dailyArticles: [{ date: '2026-12-01', articleCount: 0 }] }),
     getAuthorArticlePage: vi.fn().mockResolvedValue({ list: [], total: 0 }),
     getArticleModerationNotices: vi.fn().mockResolvedValue([])
 }));
@@ -121,6 +122,7 @@ it('查找无文章的用户，并通过关注通知访问主页回关', async (
     const router = createRouter({
         history: createMemoryHistory(),
         routes: [
+            { path: '/', name: 'Home', component: { template: '<div />' } },
             { path: '/chat', name: 'Chat', component: { template: '<div />' } },
             { path: '/chat/people', name: 'UserSearch', component: UserSearch },
             { path: '/chat/people/:userId', name: 'ChatPublicProfile', component: PublicProfile },
