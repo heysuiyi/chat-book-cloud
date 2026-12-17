@@ -131,7 +131,7 @@ it('loads a revision in the existing editor and submits it without using normal 
         expect(submitModerationRevision).toHaveBeenCalledExactlyOnceWith(10, 8, {
             title: '修订标题', summary: '原摘要', content: '**原正文**', contentFormat: 'MARKDOWN', reason: '补充来源'
         });
-        expect(mockRouter.push).toHaveBeenCalledWith({ name: 'Content' });
+        expect(mockRouter.push).toHaveBeenCalledWith({ name: 'Profile', query: { tab: 'articles' } });
         expect(mockSocketSend).not.toHaveBeenCalled();
         expect(saveDraftArticle).not.toHaveBeenCalled();
         expect(publishArticle).not.toHaveBeenCalled();

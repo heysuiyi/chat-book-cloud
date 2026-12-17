@@ -1,10 +1,10 @@
 <template>
-    <div class="workspace-page">
-        <h1 class="activity-title">我的草稿</h1>
+    <div :class="{ 'workspace-page': !embedded }">
+        <h1 v-if="!embedded" class="activity-title">我的草稿</h1>
         <UiRequestState v-if="loading" state="loading" message="正在加载草稿…" />
         <UiRequestState v-else-if="failed" state="error" message="草稿加载失败" @retry="fetchDrafts" />
         <ul v-else-if="drafts.length" class="activity-list" aria-label="草稿列表">
-            <ArticleListCard v-for="draft in drafts" :key="draft.id" :post="draft" detailed
+            <ArticleListCard v-for="draft in drafts" :key="draft.id" :post="draft" detailed hide-view-count
                 :to="{ name: 'Edit', params: { id: draft.id } }"
                 :timestamp="draft.updateTime ?? ''" date-label="最后保存于 ">
                 <template #actions>
@@ -28,6 +28,8 @@ import UiPagination from '@/components/ui/UiPagination.vue';
 import UiRequestState from '@/components/ui/UiRequestState.vue';
 import ArticleListCard from '@/views/article/components/ArticleListCard.vue';
 import { useDraftLogic } from './_hooks/useDraftLogic.js';
+
+defineProps({ embedded: Boolean });
 
 const {
     drafts, totalDrafts, pageSize, currentPage, loading, failed, fetchDrafts,

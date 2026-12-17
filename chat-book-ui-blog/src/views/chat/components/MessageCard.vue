@@ -22,7 +22,7 @@
         <time v-if="message.createTime" :datetime="message.createTime.replace(' ', 'T')">
             {{ message.createTime.slice(0, 16).replace('T', ' ') }}
         </time>
-        <RouterLink :to="{ name: 'Content' }">查看内容管理</RouterLink>
+        <RouterLink :to="{ name: 'Profile', query: { tab: 'articles' } }">查看我的文章</RouterLink>
     </li>
     <ArticleListCard v-else :post="post">
         <template #meta>

@@ -39,13 +39,14 @@
                         <span class="rail-utility-label">全站搜索</span>
                     </button>
                     <UiDropdown v-if="signedIn" class="rail-account" :placement="compact ? 'top-start' : 'right-end'" @command="accountAction">
-                        <button class="rail-utility" type="button" aria-label="账户菜单" title="账户菜单">
+                        <button class="rail-utility" type="button" aria-label="账户菜单" title="账户菜单"
+                            :class="{ 'is-selected': section === 'account' }">
                             <AccountAvatar :size="28" :profile="profile" />
                             <span class="rail-utility-label">账户</span>
                         </button>
                         <template #dropdown>
                             <div class="ui-dropdown-menu">
-                                <UiDropdownItem command="Profile">个人信息</UiDropdownItem>
+                                <UiDropdownItem command="Profile" :aria-current="route.name === 'Profile' ? 'page' : undefined">我的主页</UiDropdownItem>
                                 <UiDropdownItem command="logout">退出登录</UiDropdownItem>
                             </div>
                         </template>
@@ -126,7 +127,11 @@ import UiOverlay from '@/components/ui/UiOverlay.vue';
 import { UiIcon } from '@/components/ui/primitives.js';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { Bell, Box, MessageCircleMore as ChatDotRound, BookOpen as Collection, Compass, ChartNoAxesCombined as DataAnalysis, FileText as Document, Files as DocumentCopy, PenLine as EditPen, PanelLeftOpen as Expand, PanelLeftClose as Fold, Folder, House, WandSparkles as MagicStick, Menu, Monitor, Search, User, UserRoundPlus } from '@/components/ui/icons.js';
+import {
+    Bell, Box, MessageCircleMore as ChatDotRound, BookOpen as Collection, Compass, Files as DocumentCopy,
+    PanelLeftOpen as Expand, PanelLeftClose as Fold, Folder, House, Menu, Monitor, PenLine as EditPen,
+    Search, Sparkles, User, UserRoundPlus
+} from '@/components/ui/icons.js';
 import { articleBoards, boardLocation } from '@/views/article/_domain/boards.js';
 import { getUnreadCount } from '@/views/chat/_domain/chat.js';
 import { getUserBySelf } from '@/views/user/_domain/user.js';
@@ -137,8 +142,7 @@ import SocketService, { formatWsUrl } from '@/utils/websocket.js';
 const sections = [
     { id: 'articles', label: '首页', route: 'Home', icon: House, panel: '首页导航' },
     { id: 'chat', label: '聊天', route: 'Chat', icon: ChatDotRound, panel: '会话列表' },
-    { id: 'create', label: '创作中心', route: 'CreativeHome', icon: EditPen, panel: '创作中心' },
-    { id: 'agent', label: 'AI 创作', route: 'AgentStudio', icon: MagicStick, panel: '创作会话' }
+    { id: 'agent', label: 'AI 创作', route: 'AgentStudio', icon: Sparkles, panel: '创作会话' }
 ];
 
 const logoUrl = import.meta.env.BASE_URL + 'favicon.svg';
@@ -148,18 +152,12 @@ const homeLinks = [
     { route: 'Drafts', label: '我的草稿', icon: DocumentCopy },
     { route: 'Message', label: '我的消息', icon: Bell }
 ];
-const creationLinks = [
-    { route: 'CreativeHome', label: '数据统计', icon: DataAnalysis },
-    { route: 'Content', label: '内容管理', icon: Document },
-    { route: 'BookCheck', label: '书稿检查', icon: Collection }
-];
-const sectionLinks = { articles: homeLinks, create: creationLinks };
 
 const route = useRoute();
 const router = useRouter();
 const section = computed(() => route.meta.section);
 const inUserDiscovery = computed(() => route.name === 'UserSearch' || route.name === 'ChatPublicProfile');
-const menuLinks = computed(() => sectionLinks[section.value]);
+const menuLinks = computed(() => section.value === 'articles' ? homeLinks : null);
 const panelTitle = computed(() => sections.find((item) => item.id === section.value)?.panel);
 const compactQuery = window.matchMedia('(max-width: 820px)');
 const compact = ref(compactQuery.matches);
@@ -351,7 +349,7 @@ async function accountAction(command) {
     background: var(--color-primary);
     box-shadow: 0 0 0 1px var(--workspace-rail-surface);
 }
-.rail-link.is-selected { background: var(--workspace-selection); color: var(--color-primary-active); }
+.rail-link.is-selected, .rail-account .rail-utility.is-selected { background: var(--workspace-selection); color: var(--color-primary-active); }
 .rail-utility { height: 36px; }
 .rail-bottom { margin-top: auto; }
 .rail-account :deep(.ui-dropdown__trigger) { flex: 1; }
@@ -478,8 +476,8 @@ async function accountAction(command) {
 
     .rail-brand { display: none; }
     .rail-links {
-        flex: 4 1 0;
-        grid-template-columns: repeat(4, minmax(0, 1fr));
+        flex: 3 1 0;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
         gap: 0;
         min-width: 0;
     }

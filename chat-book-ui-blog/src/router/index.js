@@ -2,7 +2,7 @@ import { createWebHistory, createRouter } from 'vue-router';
 import { loginLocation } from './login-return.js';
 
 const articleBrowserMeta = { articleBrowser: true, section: 'articles' };
-const creativeMeta = { requiresAuth: true, section: 'create' };
+const accountMeta = { requiresAuth: true, section: 'account' };
 const editorMeta = { requiresAuth: true, section: 'articles', showFooter: false };
 
 const routes = [
@@ -104,7 +104,7 @@ const routes = [
                 path: 'profile',
                 name: 'Profile',
                 component: () => import('@/views/user/UserProfile.vue'),
-                meta: { requiresAuth: true, section: 'account' }
+                meta: accountMeta
             },
             {
                 path: 'profile/edit',
@@ -151,34 +151,22 @@ const routes = [
             },
             // ----- Creative Layout Routes -----
             {
-                path: 'creative',
-                name: 'CreativeHome',
-                component: () => import('@/views/creator/Creative.vue'),
-                meta: creativeMeta
-            },
-            {
-                path: 'creative/content',
-                name: 'Content',
-                component: () => import('@/views/article/Content.vue'),
-                meta: creativeMeta
-            },
-            {
                 path: 'creative/books/check',
                 name: 'BookCheck',
                 component: () => import('@/views/creator/BookCheck.vue'),
-                meta: creativeMeta
+                meta: accountMeta
             },
             {
                 path: 'creative/books/editions/:editionId?',
                 name: 'BookEdition',
                 component: () => import('@/views/creator/BookEdition.vue'),
-                meta: creativeMeta
+                meta: accountMeta
             },
             {
                 path: 'creative/drafts',
                 name: 'Drafts',
                 component: () => import('@/views/creator/DraftBox.vue'),
-                meta: { ...creativeMeta, section: 'articles' }
+                meta: { requiresAuth: true, section: 'articles' }
             },
             {
                 path: 'creative/models',

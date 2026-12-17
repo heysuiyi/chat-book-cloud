@@ -252,7 +252,7 @@ export function useEditorLogic({ revisionMode = false } = {}) {
         }
         hasUnsavedChanges.value = false;
         notify.success('修订稿已提交审核');
-        await router.push({ name: 'Content' });
+        await router.push({ name: 'Profile', query: { tab: 'articles' } });
     };
 
     const applyCommandResult = (result, message) => {

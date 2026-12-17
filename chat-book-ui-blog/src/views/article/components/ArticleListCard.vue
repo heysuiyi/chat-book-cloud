@@ -33,8 +33,8 @@
                 </slot>
             </div>
         </div>
-        <div v-if="post.viewCount != null || post.commentCount != null || $slots['stats-actions']" class="row-stats">
-            <span v-if="post.viewCount != null" :aria-label="post.viewCount + ' 次阅读'">
+        <div v-if="showViewCount || post.commentCount != null || $slots['stats-actions']" class="row-stats">
+            <span v-if="showViewCount" :aria-label="post.viewCount + ' 次阅读'">
                 <UiIcon><Eye /></UiIcon>{{ post.viewCount }}
             </span>
             <span v-if="post.commentCount != null" :aria-label="post.commentCount + ' 条评论'">
@@ -69,6 +69,7 @@ const props = defineProps({
     titleLinkOnly: Boolean,
     heading: { type: String, default: 'h2' },
     detailed: Boolean,
+    hideViewCount: Boolean,
     timestamp: String,
     dateLabel: String,
 });
@@ -89,6 +90,7 @@ const destination = computed(() => props.to ?? (props.post.id != null
         } : undefined
     }
     : null));
+const showViewCount = computed(() => !props.hideViewCount && props.post.viewCount != null);
 const postBoard = computed(() => boardForCategory(props.post.category));
 const cover = computed(() => typeof props.post.cover === 'string' ? props.post.cover.trim() : '');
 const coverSource = computed(() => {

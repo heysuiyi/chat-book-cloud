@@ -3,72 +3,96 @@ import { getFollowCounts, getUserBySelf } from '@/views/user/_domain/user.js';
 import { getCreatorDashboard, getUserArticlePage } from '@/views/article/_domain/article.js';
 
 export function useProfileLogic() {
-  const user = ref({});
-  const posts = ref([]);
-  const loading = ref(true);
-  const articleCount = ref(null);
-  const articleTotals = ref({});
-  const followCounts = ref({});
-  let followCountsRequest = 0;
-  const statistics = computed(() => ({
-    articleCount: articleCount.value ?? articleTotals.value.articleCount,
-    praiseCount: articleTotals.value.praiseCount,
-    viewCount: articleTotals.value.viewCount,
-    fansCount: followCounts.value.fansCount,
-    followCount: followCounts.value.followCount
-  }));
+    const user = ref({});
+    const profileFailed = ref(false);
+    const posts = ref([]);
+    const loading = ref(true);
+    const postsFailed = ref(false);
+    const articleCount = ref(null);
+    const dashboard = ref(null);
+    const dashboardLoading = ref(true);
+    const dashboardFailed = ref(false);
+    const followCounts = ref({});
+    let postsRequest = 0;
+    let dashboardRequest = 0;
+    let followCountsRequest = 0;
 
-  const fetchUserData = async () => {
-    try {
-      const res = await getUserBySelf();
-      if (res) {
-        user.value = res;
-      }
-    } catch (error) {
-      console.error('获取用户信息失败', error);
+    const statistics = computed(() => ({
+        articleCount: dashboard.value?.totals.articleCount ?? articleCount.value,
+        praiseCount: dashboard.value?.totals.praiseCount,
+        viewCount: dashboard.value?.totals.viewCount,
+        fansCount: followCounts.value.fansCount,
+        followCount: followCounts.value.followCount
+    }));
+
+    async function fetchUserData() {
+        profileFailed.value = false;
+        try {
+            const profile = await getUserBySelf();
+            if (!profile) throw new Error('Missing user profile');
+            user.value = profile;
+        } catch {
+            profileFailed.value = true;
+        }
     }
-  };
 
-  const fetchUserPosts = async () => {
-    loading.value = true;
-    try {
-      const res = await getUserArticlePage(1, 10);
-      if (res && res.list) {
-        posts.value = res.list;
-        articleCount.value = res.total ?? null;
-      }
-    } catch (error) {
-      console.error('获取文章失败', error);
-    } finally {
-      loading.value = false;
+    async function fetchUserPosts() {
+        const request = ++postsRequest;
+        loading.value = true;
+        postsFailed.value = false;
+        try {
+            const page = await getUserArticlePage(1, 3);
+            if (request !== postsRequest) return;
+            if (!Array.isArray(page?.list)) throw new Error('Invalid article page');
+            posts.value = page.list;
+            articleCount.value = page.total ?? null;
+        } catch {
+            if (request === postsRequest) {
+                posts.value = [];
+                articleCount.value = null;
+                postsFailed.value = true;
+            }
+        } finally {
+            if (request === postsRequest) loading.value = false;
+        }
     }
-  };
 
-  const fetchArticleTotals = async () => {
-    try {
-      const dashboard = await getCreatorDashboard();
-      articleTotals.value = dashboard?.totals ?? {};
-    } catch (error) {
-      console.error('获取文章统计失败', error);
+    async function fetchDashboard() {
+        const request = ++dashboardRequest;
+        dashboardLoading.value = true;
+        dashboardFailed.value = false;
+        try {
+            const result = await getCreatorDashboard();
+            if (request !== dashboardRequest) return;
+            dashboard.value = result?.totals ? result : null;
+            dashboardFailed.value = !dashboard.value || !Array.isArray(result.dailyArticles)
+                || result.dailyArticles.length < 30 || !Array.isArray(result.topArticles);
+        } catch {
+            if (request === dashboardRequest) {
+                dashboard.value = null;
+                dashboardFailed.value = true;
+            }
+        } finally {
+            if (request === dashboardRequest) dashboardLoading.value = false;
+        }
     }
-  };
 
-  const fetchFollowCounts = async () => {
-    const request = ++followCountsRequest;
-    try {
-      const counts = await getFollowCounts();
-      if (request === followCountsRequest) followCounts.value = counts ?? {};
-    } catch (error) {
-      console.error('获取关注统计失败', error);
+    async function fetchFollowCounts() {
+        const request = ++followCountsRequest;
+        try {
+            const counts = await getFollowCounts();
+            if (request === followCountsRequest) followCounts.value = counts ?? {};
+        } catch {
+            if (request === followCountsRequest) followCounts.value = {};
+        }
     }
-  };
 
-  return {
-    user,
-    posts,
-    loading,
-    statistics,
-    fetchFollowCounts,
-    loadProfile: () => Promise.all([fetchUserData(), fetchUserPosts(), fetchArticleTotals(), fetchFollowCounts()])
-  };
+    const refreshPublished = () => Promise.all([fetchUserPosts(), fetchDashboard()]);
+    const loadProfile = () => Promise.all([fetchUserData(), refreshPublished(), fetchFollowCounts()]);
+
+    return {
+        user, profileFailed, fetchUserData, statistics, fetchFollowCounts, loadProfile,
+        posts, loading, postsFailed, fetchUserPosts, refreshPublished,
+        dashboard, dashboardLoading, dashboardFailed, fetchDashboard
+    };
 }

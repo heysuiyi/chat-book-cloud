@@ -47,7 +47,7 @@ it('shows the governance reason in notifications and in the moderation tab', asy
     expect(activePanel(wrapper).text()).toContain('含未披露的推广内容');
     await wrapper.findAll('[role="tab"]').find(tab => tab.text() === '内容治理').trigger('click');
     expect(activePanel(wrapper).text()).toContain('测试文章');
-    expect(activePanel(wrapper).text()).toContain('查看内容管理');
+    expect(activePanel(wrapper).text()).toContain('查看我的文章');
 });
 
 it('shows all notifications newest first and filters every category without reloading', async () => {

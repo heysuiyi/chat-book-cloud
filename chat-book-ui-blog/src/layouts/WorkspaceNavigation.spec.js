@@ -27,11 +27,14 @@ function createNavigationRouter() {
     return createRouter({
         history: createMemoryHistory(),
         routes: [
-            { name: 'Home', path: '/', component },
+            { name: 'Home', path: '/', component, meta: { section: 'articles' } },
+            { name: 'CategoryArticles', path: '/c/:slug', component },
+            { name: 'Write', path: '/text', component },
+            { name: 'Drafts', path: '/creative/drafts', component },
+            { name: 'Message', path: '/message', component },
             { name: 'Chat', path: '/chat', component, meta: { section: 'chat' } },
             { name: 'UserSearch', path: '/chat/people', component },
-            { name: 'CreativeHome', path: '/creative', component },
-            { name: 'AgentStudio', path: '/agent', component },
+            { name: 'AgentStudio', path: '/creative/agent/:sessionId?', component, meta: { section: 'agent' } },
             { name: 'Profile', path: '/profile', component, meta: { section: 'account' } }
         ]
     });
@@ -63,6 +66,25 @@ it('updates the chat dot from unread counts inside and outside the chat section'
     await wrapper.vm.refreshChatUnread();
     expect(chat.find('.rail-unread-dot').exists()).toBe(false);
     expect(chat.attributes('aria-describedby')).toBeUndefined();
+});
+
+it.each([false, true])('opens the profile only through the bottom account menu (compact %s)', async compact => {
+    vi.stubGlobal('matchMedia', () => ({ matches: compact, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+    const router = createNavigationRouter();
+    await router.push({ name: 'Home' });
+    const wrapper = mount(WorkspaceNavigation, { attachTo: document.body, global: { plugins: [router] } });
+    await flushPromises();
+    expect(wrapper.findAll('.rail-links a').map(link => link.attributes('aria-label')))
+        .toEqual(['首页', '聊天', 'AI 创作']);
+    if (compact) await wrapper.get('[aria-label="展开更多菜单"]').trigger('click');
+    await wrapper.get('.rail-bottom [aria-label="账户菜单"]').trigger('click');
+    const items = [...document.querySelectorAll('.ui-dropdown-item')];
+    expect(items.map(item => item.textContent)).toEqual(['我的主页', '退出登录']);
+    items[0].click();
+    await flushPromises();
+    expect(router.currentRoute.value.name).toBe('Profile');
+    expect(wrapper.get('[aria-label="账户菜单"]').classes()).toContain('is-selected');
+    expect(wrapper.get('#workspace-section-nav').isVisible()).toBe(false);
 });
 
 it('moves search and account controls into the mobile menu when the viewport narrows', async () => {

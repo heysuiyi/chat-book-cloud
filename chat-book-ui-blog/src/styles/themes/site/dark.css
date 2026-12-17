@@ -61,7 +61,6 @@
     --surface-border: var(--border-color-light);
     --empty-panel-border: 1px solid var(--border-color-light);
     --empty-panel-bg: var(--bg-color-glass);
-    --creator-nav-item-hover-bg: var(--bg-color-hover);
     --creator-panel-placeholder-bg: var(--bg-color-white);
     --creator-panel-placeholder-shadow: var(--box-shadow-base);
     --article-shell-bg: var(--bg-color-glass);
