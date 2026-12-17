@@ -79,7 +79,7 @@ import UiButton from '@/components/ui/UiButton.vue';
 import RichTextViewer from '@/components/common/rich-text/RichTextViewer.vue';
 import { buildRichTextHtml } from '@/components/common/rich-text/content-pipeline.js';
 import { useAgentStudioStore } from '@/store/agentStudio.js';
-import { isAgentToolAvailable } from '@/views/creator/_domain/agent.js';
+import { getWritingPlanMarkdown, isAgentToolAvailable } from '@/views/creator/_domain/agent.js';
 
 const props = defineProps({ proposal: { type: Object, required: true } });
 const store = useAgentStudioStore();
@@ -93,15 +93,7 @@ const confirmDeletion = ref(false);
 const files = ref([]);
 let unmounted = false;
 const isDraftGeneration = computed(() => props.proposal.tool === 'start_article_draft');
-const planDocument = computed(() => {
-    if (!isDraftGeneration.value) return '';
-    const plan = props.proposal.plan;
-    const document = plan?.materials?.length === 1 ? plan.materials[0]?.trim() : '';
-    // 文档型计划把完整 Markdown 放在唯一的素材条目里。
-    return document && document.split(/\r?\n/, 1)[0].replace(/^#+\s*/, '').trim() === plan.goal
-        ? document
-        : '';
-});
+const planDocument = computed(() => isDraftGeneration.value ? getWritingPlanMarkdown(props.proposal.plan) : '');
 const planHtml = computed(() => buildRichTextHtml(planDocument.value, 'markdown'));
 const requiresFiles = computed(() => props.proposal.tool === 'revise_with_project_files');
 const additionalDetails = computed(() => [

@@ -1,54 +1,173 @@
 <template>
-    <div class="workspace-layout u-animate-fade-in">
+    <div class="workspace-layout" :class="{ 'is-split': panel.visible, 'is-full': full }"
+        @keydown.esc="exitFullView">
         <Teleport to="#workspace-agent-sessions" defer>
             <SessionSidebar />
         </Teleport>
-        <div class="workspace-content">
-            <ChatController />
-            <aside v-if="planDocument" class="plan-document" aria-label="写作计划">
-                <header class="plan-document-header">
-                    <h2>写作计划</h2>
-                    <span v-if="planDocument.version">v{{ planDocument.version }}</span>
-                    <UiButton text size="small" aria-label="关闭计划" @click="store.openPlanDocument = null">关闭</UiButton>
-                </header>
-                <RichTextViewer :html="planHtml" variant="article" />
-            </aside>
-        </div>
+        <ChatController class="studio-chat" @append="appendReply">
+            <template #actions>
+                <button v-if="!panel.visible" ref="opener" class="workspace-toggle" type="button"
+                    aria-label="展开写作工作区" title="展开写作工作区" aria-controls="writing-workspace"
+                    aria-expanded="false" :disabled="store.loadingSession" @click="expand">
+                    <PanelRight aria-hidden="true" />
+                </button>
+            </template>
+        </ChatController>
+
+        <aside v-show="panel.visible" id="writing-workspace" aria-label="写作工作区" class="writing-workspace">
+            <header class="workspace-bar">
+                <div id="workspace-format-tools" v-show="showCanvas"></div>
+                <button v-if="planDocument" type="button" :aria-label="planLabel" :title="planLabel" @click="togglePlan">
+                    <component :is="panel.tab === 'plan' ? ArrowLeft : FileText" aria-hidden="true" />
+                    <span v-if="panel.tab === 'plan'">{{ planLabel }}</span>
+                </button>
+                <button type="button" :aria-label="fullLabel" :title="fullLabel" :aria-pressed="full"
+                    @click="full = !full">
+                    <component :is="full ? Minimize : Maximize" aria-hidden="true" />
+                </button>
+                <button ref="hideButton" type="button" aria-label="隐藏写作工作区" title="隐藏写作工作区"
+                    aria-expanded="true" aria-controls="writing-workspace" @click="hide">
+                    <PanelRight aria-hidden="true" />
+                </button>
+            </header>
+
+            <div v-if="planDocument && panel.tab === 'plan'" class="document-view">
+                <h2>写作计划 <small v-if="planDocument.version">v{{ planDocument.version }}</small></h2>
+                <RichTextViewer :html="planHtml" variant="article" :theme="articleTheme" />
+            </div>
+            <template v-if="panel.tab === 'article'">
+                <div v-if="store.generatingDraft" class="document-view">
+                    <div class="generating">
+                        <span role="status">{{ store.draftStreamingStatusText || '正在生成文章草稿…' }}</span>
+                        <button type="button" :disabled="store.interruptingDraft" @click="store.interruptDraft">停止生成</button>
+                    </div>
+                    <h2 v-if="preview?.title">{{ preview.title }}</h2>
+                    <p v-if="preview?.summary">{{ preview.summary }}</p>
+                    <RichTextViewer v-if="preview?.content" :html="previewHtml" variant="article" :theme="articleTheme" />
+                    <UiSkeleton v-else :rows="6" animated />
+                </div>
+                <div v-else-if="!panel.article" class="document-view">
+                    <p role="status">{{ store.draftStreamingStatusText || '没有生成正文' }}</p>
+                    <button type="button" @click="store.openWritingWorkspace">开始写作</button>
+                </div>
+                <div v-else-if="panel.pending" class="workspace-notice">
+                    <span>有新稿件可打开，当前编辑已保留。</span>
+                    <button type="button" @click="switchArticle">打开新稿件</button>
+                    <button type="button" @click="panel.pending = null">保留当前稿件</button>
+                </div>
+            </template>
+            <DraftCanvas v-if="panel.article" v-show="showCanvas"
+                :key="panel.article.key" ref="canvas" :article="panel.article" />
+        </aside>
     </div>
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, onMounted, watch } from 'vue';
-import { useRoute } from 'vue-router';
+import { computed, defineAsyncComponent, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute } from 'vue-router';
+import Maximize from '@lucide/vue/dist/esm/icons/maximize.mjs';
+import Minimize from '@lucide/vue/dist/esm/icons/minimize.mjs';
+import PanelRight from '@lucide/vue/dist/esm/icons/panel-right.mjs';
+import { ArrowLeft, FileText } from '@/components/ui/icons.js';
+import { UiSkeleton } from '@/components/ui/primitives.js';
 import { useAgentModelsStore } from '@/store/agentModels.js';
 import { useAgentStudioStore } from '@/store/agentStudio.js';
-import SessionSidebar from '@/views/creator/components/agent/SessionSidebar.vue';
-import ChatController from '@/views/creator/components/agent/ChatController.vue';
+import { useSiteTheme } from '@/composables/useSiteTheme.js';
+import { getWritingPlanMarkdown } from './_domain/agent.js';
+import SessionSidebar from './components/agent/SessionSidebar.vue';
+import ChatController from './components/agent/ChatController.vue';
 import RichTextViewer from '@/components/common/rich-text/RichTextViewer.vue';
 import { buildRichTextHtml } from '@/components/common/rich-text/content-pipeline.js';
-import UiButton from '@/components/ui/UiButton.vue';
 
+const DraftCanvas = defineAsyncComponent(() => import('./components/agent/DraftCanvas.vue'));
 const route = useRoute();
 const store = useAgentStudioStore();
-const planDocument = computed(() => store.openPlanDocument?.sessionId === store.sessionId ? store.openPlanDocument : null);
-const planHtml = computed(() => buildRichTextHtml(planDocument.value?.markdown || '', 'markdown'));
 const modelPreferences = useAgentModelsStore();
+const { articleTheme } = useSiteTheme();
+const panel = computed(() => store.workspace);
+const showCanvas = computed(() => panel.value.tab === 'article' && !store.generatingDraft);
+const full = inject('fullWorkspace', ref(false));
+const fullLabel = computed(() => full.value ? '退出完整视图' : '进入完整视图');
+const canvas = ref(null);
+const opener = ref(null);
+const hideButton = ref(null);
+const planDocument = computed(() => {
+    const { plan, planVersion } = store.writingNotebook ?? {};
+    const opened = store.openPlanDocument;
+    if (opened && !(planVersion > opened.version)) return opened;
+    const markdown = getWritingPlanMarkdown(plan);
+    return markdown ? { markdown, version: planVersion } : opened;
+});
+const planLabel = computed(() => panel.value.tab === 'plan' ? '返回文章' : '查看写作计划');
+const planHtml = computed(() => buildRichTextHtml(planDocument.value?.markdown || '', 'markdown'));
+const preview = computed(() => store.streamingDraftPreview);
+const previewHtml = computed(() => buildRichTextHtml(preview.value?.content || '', 'markdown'));
 
-watch(
-    () => Number(route.params.sessionId) || null,
-    async (sessionId, previousSessionId) => {
-        if (!sessionId) {
-            store.resetStudioState();
-            return;
-        }
-        // 创建会话时只更新地址；首次挂载时读取会话，包括从编辑器返回的情况。
-        if (previousSessionId !== undefined && store.sessionId === sessionId) {
-            return;
-        }
-        await store.hydrateSession(sessionId);
-    },
-    { immediate: true }
-);
+function togglePlan() {
+    if (panel.value.tab === 'plan') store.openWritingWorkspace();
+    else panel.value.tab = 'plan';
+}
+
+async function expand() {
+    if (panel.value.tab === 'plan' && planDocument.value) panel.value.visible = true;
+    else store.openWritingWorkspace();
+    await nextTick();
+    hideButton.value?.focus({ preventScroll: true });
+}
+
+async function hide() {
+    full.value = false;
+    panel.value.visible = false;
+    await nextTick();
+    opener.value?.focus({ preventScroll: true });
+}
+
+function exitFullView(event) {
+    if (full.value && !event.defaultPrevented && !event.target.closest('dialog')) full.value = false;
+}
+
+function appendReply(content) {
+    if (store.generatingDraft) return;
+    store.openWritingWorkspace();
+    panel.value.article.append = content;
+}
+
+watch(() => panel.value.visible, visible => {
+    if (!visible) full.value = false;
+});
+
+async function switchArticle() {
+    const current = panel.value;
+    if (!await canvas.value?.confirmNavigation() || current !== panel.value) return;
+    current.article = current.pending;
+    current.pending = null;
+}
+
+const positiveId = value => {
+    const id = Number(value);
+    return Number.isSafeInteger(id) && id > 0 ? id : null;
+};
+
+// Creating the first conversation assigns an ID without replacing the open document.
+onBeforeRouteLeave(() => canvas.value?.confirmNavigation());
+onBeforeRouteUpdate((to, from) => {
+    if (!from.params.sessionId && store.sessionId && positiveId(to.params.sessionId) === store.sessionId) return;
+    if (to.params.sessionId !== from.params.sessionId || to.query.articleId !== from.query.articleId
+        || to.query.moderationId !== from.query.moderationId) return canvas.value?.confirmNavigation();
+});
+
+watch([() => route.params.sessionId, () => route.query.articleId, () => route.query.moderationId],
+    ([session, article, moderation], [previousSession, previousArticle]) => {
+        const id = positiveId(session);
+        if (previousSession !== session && id && id === store.sessionId) return;
+        full.value = false;
+        if (!id) store.resetStudioState();
+        else if (id !== store.sessionId) store.hydrateSession(id);
+        const articleId = positiveId(article);
+        if (articleId) store.openWorkspaceArticle(articleId, positiveId(moderation));
+        else if (article === 'new') store.openWorkspaceArticle(null);
+        else if (previousArticle && session === previousSession) panel.value.visible = false;
+    }, { immediate: true });
 
 onMounted(() => {
     modelPreferences.ensureProviders().then(() => {
@@ -60,41 +179,93 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+    full.value = false;
     store.disconnectWebSocket();
 });
 </script>
 
 <style scoped>
-.workspace-layout {
+div.workspace-layout {
+    container: studio / inline-size;
+    display: flex;
+    flex-direction: row;
     width: 100%;
+    min-width: 0;
     height: var(--workspace-viewport-height, 100dvh);
     max-height: var(--workspace-viewport-height, 100dvh);
+    overflow: hidden;
+    color: var(--text-color-primary);
+    background: var(--bg-color-white);
+}
+
+.studio-chat { flex: 1; min-width: 0; }
+.studio-chat, .writing-workspace { --workspace-edge: 12px; }
+.studio-chat :deep(.chat-toolbar) { padding-inline-end: var(--workspace-edge); }
+.is-split .studio-chat { --chat-gutter: clamp(12px, 2cqi, 26px); }
+.is-split .studio-chat :deep(.welcome-title) { font-size: clamp(23px, 2.4cqi, 34px); }
+.writing-workspace {
+    flex: 0 0 58%;
     display: flex;
     flex-direction: column;
-    overflow: hidden;
-    background: var(--bg-color-white);
-}
-
-.workspace-content {
-    display: flex;
-    flex: 1;
-    min-height: 0;
-}
-
-.workspace-content > :first-child { flex: 1; min-width: 0; }
-.plan-document {
-    width: clamp(18rem, 34%, 34rem);
-    flex: none;
-    overflow: auto;
-    padding: 0 1rem 1rem;
+    min-width: 0;
     border-inline-start: 1px solid var(--border-color-base);
-    background: var(--bg-color-white);
 }
-.plan-document-header { display: flex; align-items: center; gap: 0.6rem; padding-block: 0.7rem; }
-.plan-document-header h2 { margin: 0; font-size: 1rem; }
-.plan-document-header > :last-child { margin-inline-start: auto; }
-@media (max-width: 760px) {
-    .workspace-content { flex-direction: column; }
-    .plan-document { width: 100%; max-height: 42%; border-inline-start: 0; border-block-start: 1px solid var(--border-color-base); }
+.is-full .studio-chat { display: none; }
+.is-full .writing-workspace { flex-basis: 100%; border: 0; }
+.workspace-bar, .workspace-notice, .generating {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+.workspace-bar {
+    min-height: var(--workspace-toolbar-min-height, 48px);
+    padding: 6px var(--workspace-edge);
+    border-block-end: 1px solid var(--border-color-light);
+}
+#workspace-format-tools { flex: 1; min-width: 0; }
+.workspace-bar > button[aria-pressed] { margin-inline-start: auto; }
+.workspace-toggle, .workspace-bar button, .workspace-notice button, .document-view button {
+    display: inline-flex;
+    flex: none;
+    justify-content: center;
+    align-items: center;
+    gap: 6px;
+    padding: 0 9px;
+    min-height: 34px;
+    border: 0;
+    border-radius: 8px;
+    color: var(--text-color-regular);
+    background: transparent;
+    font-size: 13px;
+    cursor: pointer;
+}
+.workspace-toggle { margin-inline-start: auto; }
+.workspace-toggle svg, .workspace-bar svg { width: 17px; height: 17px; }
+.workspace-toggle:hover, .workspace-bar button:hover {
+    color: var(--text-color-primary);
+    background: var(--workspace-selection, var(--bg-color-base));
+}
+.workspace-notice, .generating {
+    padding: 8px 16px;
+    font-size: 13px;
+    flex-wrap: wrap;
+    background: var(--bg-color-base);
+}
+.workspace-notice span, .generating span { margin-inline-end: auto; }
+.workspace-notice button, .document-view button { color: var(--color-primary); }
+.document-view {
+    width: min(100%, 850px);
+    margin-inline: auto;
+    padding: 16px clamp(16px, 3cqi, 48px) 48px;
+    overflow: auto;
+    overflow-wrap: anywhere;
+    overscroll-behavior: contain;
+}
+.document-view h2 { font-size: 22px; margin: 12px 0 24px; }
+.document-view small { font-size: 13px; color: var(--text-color-secondary); }
+@container studio (max-width: 830px) {
+    .is-split .studio-chat { display: none; }
+    .writing-workspace { flex-basis: 100%; border: 0; }
+    .studio-chat, .writing-workspace { --workspace-edge: 7px; }
 }
 </style>

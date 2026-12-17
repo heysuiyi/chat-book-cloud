@@ -26,8 +26,6 @@ const ROUTE_TITLES = {
     ChatPublicProfile: '用户资料',
     Drafts: '草稿箱',
     AgentStudio: 'AI 创作',
-    Write: '写文章',
-    Edit: '编辑文章',
     Login: '登录'
 }
 

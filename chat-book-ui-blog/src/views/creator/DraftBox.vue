@@ -5,7 +5,7 @@
         <UiRequestState v-else-if="failed" state="error" message="草稿加载失败" @retry="fetchDrafts" />
         <ul v-else-if="drafts.length" class="activity-list" aria-label="草稿列表">
             <ArticleListCard v-for="draft in drafts" :key="draft.id" :post="draft" detailed hide-view-count
-                :to="{ name: 'Edit', params: { id: draft.id } }"
+                :to="{ name: 'AgentStudio', query: { articleId: draft.id } }"
                 :timestamp="draft.updateTime ?? ''" date-label="最后保存于 ">
                 <template #actions>
                     <UiButton link type="primary" @click="handleEdit(draft)">编辑</UiButton>

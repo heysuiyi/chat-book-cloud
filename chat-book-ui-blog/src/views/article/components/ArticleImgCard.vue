@@ -70,6 +70,6 @@ const openArticle = async (id) => {
     await router.push({ name: 'Article', params: { id } })
 }
 const handleEdit = async (id) => {
-    await router.push({ name: 'Edit', params: { id } })
+    await router.push({ name: 'AgentStudio', query: { articleId: id } })
 }
 </script>

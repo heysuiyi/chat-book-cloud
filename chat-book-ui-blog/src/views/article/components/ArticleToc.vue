@@ -1,61 +1,63 @@
 <template>
-  <div class="article-toc">
-    <div class="toc-header">
-      <span class="toc-title">大纲</span>
-    </div>
-
-    <div class="toc-scroll-wrapper">
-      <div class="toc-content">
-        <div v-if="headings.length === 0" class="empty-toc">
-          暂无大纲
+    <nav class="article-toc" aria-label="大纲">
+        <div class="toc-header">
+            <span class="toc-title">大纲</span>
+            <slot />
         </div>
-        <ul class="toc-list">
-          <li v-for="(heading, index) in headings" :key="index" class="toc-item"
-            :class="[`level-${heading.level}`, { 'active': activeId === heading.id }]"
-            @click="scrollToHeading(heading.id)">
-            {{ heading.text }}
-          </li>
-        </ul>
-      </div>
-    </div>
-  </div>
+        <div class="toc-scroll-wrapper">
+            <div ref="tocContent" class="toc-content">
+                <div v-if="!headings.length" class="empty-toc">设置标题后，会在这里显示大纲。</div>
+                <ul v-else class="toc-list">
+                    <li v-for="heading in headings" :key="heading.pos">
+                        <button type="button" class="toc-item" :title="heading.text"
+                            :class="[`level-${heading.level}`, { active: activePosition === heading.pos }]"
+                            :aria-current="activePosition === heading.pos ? 'location' : undefined"
+                            @click="navigate(heading.pos)">
+                            {{ heading.text }}
+                        </button>
+                    </li>
+                </ul>
+            </div>
+        </div>
+    </nav>
 </template>
 
 <script setup>
-import { toRef, watch, nextTick } from 'vue';
+import { ref, toRef, watch } from 'vue';
 import { useArticleToc } from '../_hooks/useArticleToc.js';
 
-const props = defineProps({
-  editor: {
-    type: Object,
-    required: true
-  }
-});
+const props = defineProps({ editor: { type: Object, required: true } });
+const emit = defineEmits(['navigate']);
+const tocContent = ref(null);
+const { headings, activePosition, scrollToHeading } = useArticleToc(toRef(props, 'editor'));
 
-const editorRef = toRef(props, 'editor');
-const { headings, activeId, scrollToHeading } = useArticleToc(editorRef);
+function navigate(pos) {
+    if (scrollToHeading(pos)) emit('navigate');
+}
 
-// Auto-scroll the TOC sidebar to keep the highlighted item in view
-watch(activeId, async (newId) => {
-    if (!newId) return;
-    await nextTick();
-    const activeEl = document.querySelector(`.toc-item.active`);
-    if (activeEl) {
-        // Prevent scrollIntoView from bubbling up and hijacking the whole page
-        const scrollContainer = activeEl.closest('.toc-content') || activeEl.closest('.toc-scroll-wrapper');
-        if (scrollContainer) {
-            const containerRect = scrollContainer.getBoundingClientRect();
-            const elRect = activeEl.getBoundingClientRect();
-            
-            // Only scroll if the element is near the edges or outside the view
-            if (elRect.top < containerRect.top + 20 || elRect.bottom > containerRect.bottom - 20) {
-                const targetScrollTop = scrollContainer.scrollTop + (elRect.top - containerRect.top) - (containerRect.height / 2) + (elRect.height / 2);
-                scrollContainer.scrollTo({
-                    top: targetScrollTop,
-                    behavior: 'smooth'
-                });
-            }
-        }
+watch(activePosition, () => {
+    const container = tocContent.value;
+    const active = container?.querySelector('[aria-current="location"]');
+    if (!active) return;
+
+    const item = active.getBoundingClientRect();
+    const bounds = container.getBoundingClientRect();
+    if (item.top < bounds.top || item.bottom > bounds.bottom) {
+        container.scrollTop += item.top - bounds.top - (container.clientHeight - item.height) / 2;
     }
-});
+}, { flush: 'post' });
 </script>
+
+<style scoped>
+.toc-item {
+    display: block;
+    width: calc(100% - 16px);
+    border-block: none;
+    border-inline-end: none;
+    background: transparent;
+    text-align: start;
+    font-family: inherit;
+}
+.toc-item:focus-visible { outline: 2px solid var(--color-primary); outline-offset: -2px; }
+.article-toc .empty-toc { text-align: start; }
+</style>

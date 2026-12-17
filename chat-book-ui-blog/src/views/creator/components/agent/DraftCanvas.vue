@@ -1,335 +1,305 @@
 <template>
-    <div class="draft-canvas">
-        <!-- Status: Empty -->
-        <div class="canvas-state empty-state u-animate-fade-in" v-if="store.draftStatus === 'empty'">
-            <div class="empty-content">
-                <div class="empty-icon-wrapper">
-                    <UiIcon class="empty-icon"><EditPen /></UiIcon>
-                </div>
-                <h2 class="empty-title">嗨！今天想写点什么？</h2>
-                <p class="empty-subtitle">可以从右侧对话框输入想法，或者尝试下方快捷指令：</p>
-                <div class="empty-chips">
-                    <span 
-                        class="empty-chip" 
-                        v-for="chip in starterChips" 
-                        :key="chip"
-                        @click="handleChipClick(chip)"
-                    >
-                        {{ chip }}
-                    </span>
-                </div>
+    <section ref="root" class="draft-canvas" aria-label="文章画布" @keydown.ctrl.s.prevent="save" @keydown.meta.s.prevent="save">
+        <UiRequestState v-if="loading" state="loading" message="正在读取稿件…" />
+        <UiRequestState v-else-if="loadError && !article.seed?.content" state="error" :message="loadError"
+            @retry="revisionMode ? loadModerationRevision() : loadArticle()" />
+        <template v-else>
+            <Teleport v-if="editor && !locked" to="#workspace-format-tools" defer>
+                <TiptapToolbar :editor="editor" :spellcheck-enabled="spellcheckEnabled"
+                    @toggle-spellcheck="toggleSpellcheck" />
+            </Teleport>
+            <div v-if="loadError" role="alert" class="load-warning">
+                {{ loadError }}，当前仅预览生成内容。
+                <button type="button" @click="loadArticle()">重试</button>
             </div>
-        </div>
-
-        <!-- Status: Generating Preview -->
-        <div class="canvas-state completed-state custom-scrollbar u-animate-fade-in" v-else-if="store.generatingDraft && store.streamingDraftPreview">
-            <div class="a4-paper">
-                <div class="floating-toolbar floating-toolbar--progress">
-                    <div class="floating-toolbar-info">
-                        <span class="breath-dot"></span>
-                        <span>{{ store.draftStreamingStatusText || '正在构建文章框架...' }}</span>
+            <header class="canvas-titlebar">
+                <input v-model="title" type="text" class="title-input" aria-label="文章标题"
+                    placeholder="输入文章标题" maxlength="48" :readonly="locked" />
+                <template v-if="!published && !loadError">
+                    <button type="button" class="canvas-action" :aria-label="previewLabel" :title="previewLabel"
+                        :aria-pressed="previewing" @click="previewing = !previewing">
+                        <component :is="previewing ? PenLine : Eye" aria-hidden="true" />
+                    </button>
+                    <UiButton v-if="revisionMode" type="primary" aria-label="提交修订审核"
+                        :loading="isSaving" @click="openRevisionSubmission">提交修订审核</UiButton>
+                    <template v-else>
+                        <UiButton aria-label="保存草稿" title="保存草稿 (Ctrl+S)" :loading="isSaving && !publishing"
+                            :disabled="publishing" @click="save">保存</UiButton>
+                        <UiButton type="primary" aria-label="发布文章" :loading="publishing" :disabled="isSaving"
+                            @click="publishDialogVisible = true">发布</UiButton>
+                    </template>
+                </template>
+                <template v-else-if="!loadError">
+                    <span class="submitted" role="status">{{ statusText }}</span>
+                    <UiButton v-if="articleStatus === ARTICLE_STATUS.PUBLISHED && !revisionMode" :loading="isSaving"
+                        @click="unpublishForEditing">撤回并编辑</UiButton>
+                </template>
+                <button type="button" class="canvas-action outline-toggle" :aria-label="outlineLabel" :title="outlineLabel"
+                    :aria-expanded="showOutline" aria-controls="article-outline" @click="toggleOutline">
+                    <ListTree aria-hidden="true" />
+                </button>
+            </header>
+            <div class="canvas-body">
+                <div class="writing-surface">
+                    <div class="scroll-area custom-scrollbar">
+                        <div class="paper">
+                            <p v-if="locked && publishForm.abstractText" class="summary">{{ publishForm.abstractText }}</p>
+                            <label v-else-if="summaryOpen && !locked" class="summary">
+                                文章摘要
+                                <textarea v-model="publishForm.abstractText" rows="3" maxlength="255"
+                                    placeholder="简要介绍文章内容" :readonly="locked"></textarea>
+                            </label>
+                            <RichTextEditor :editor="editor" :editable="!locked" variant="article" :theme="articleTheme" />
+                        </div>
                     </div>
+                    <footer class="canvas-meta">
+                        <span v-if="!published && !loadError" role="status" :class="{ 'save-error': saveState === 'error' }">{{ statusText }}</span>
+                        <span v-if="currentVersionNo" title="文章版本">v{{ currentVersionNo }}</span>
+                        <span>{{ wordCount }} 字</span>
+                        <button v-if="!locked" type="button" :aria-expanded="summaryOpen" @click="summaryOpen = !summaryOpen">
+                            {{ summaryOpen ? '收起摘要' : '摘要' }}
+                        </button>
+                    </footer>
                 </div>
-
-                <div class="draft-content">
-                    <h1 class="draft-title">{{ store.streamingDraftPreview.title || '正在生成标题...' }}</h1>
-                    <div class="draft-summary" v-if="store.streamingDraftPreview.summary">
-                        {{ store.streamingDraftPreview.summary }}
-                    </div>
-                    <RichTextViewer
-                        v-if="store.streamingDraftPreview.content"
-                        class="draft-viewer"
-                        :html="renderHtml(store.streamingDraftPreview.content)"
-                        variant="article"
-                    />
-                </div>
+                <button v-if="showOutline && narrow" class="outline-shade" type="button" tabindex="-1"
+                    aria-label="关闭大纲" @click="toggleOutline"></button>
+                <aside v-if="editor" v-show="showOutline" id="article-outline" aria-label="文章大纲" class="outline"
+                    @keydown.esc.stop="toggleOutline">
+                    <ArticleToc :editor="editor" @navigate="closeCompactOutline" />
+                </aside>
             </div>
-        </div>
+        </template>
 
-        <!-- Status: Generating or Optimizing -->
-        <div class="canvas-state generating-state u-animate-fade-in" v-else-if="store.draftStatus === 'generating' || store.draftStatus === 'optimizing'">
-            <div class="skeleton-paper">
-                <div class="skeleton-header">
-                    <div class="breath-indicator">
-                        <span class="breath-dot"></span>
-                        <span class="breath-text">{{ store.draftStatus === 'generating' ? (store.draftStreamingStatusText || '正在构建文章框架...') : '正在进行局部优化重写...' }}</span>
-                    </div>
+        <PublishDialog v-if="!revisionMode && publishDialogVisible"
+            v-model="publishDialogVisible" :publish-form="publishForm" :category-options="CATEGORY_NAMES"
+            :author-tag-options="authorTagOptions" @change-author-tags="setAuthorTags"
+            @search-author-tags="handleAuthorTagSearch" @extract-summary="handleExtractSummary"
+            :summary-generating="summaryGenerating" :handle-cover-upload="handleCoverUpload"
+            :before-cover-upload="beforeCoverUpload" @confirm="confirmPublish" />
+        <UiOverlay v-if="revisionMode" v-model="revisionDialogVisible" title="提交修订审核"
+            width="min(32rem, calc(100vw - 2rem))" destroy-on-close :dismissible="!isSaving">
+            <form class="revision-submit-form" @submit.prevent="submitRevision">
+                <p>标题、摘要和正文将作为本次送审版本。审核期间文章继续下架。</p>
+                <label>修改说明
+                    <UiInput v-model="revisionReason" type="textarea" :rows="4" maxlength="500" required autofocus :disabled="isSaving" />
+                </label>
+                <p v-if="revisionSubmitError" role="alert">{{ revisionSubmitError }}</p>
+                <div>
+                    <UiButton native-type="submit" type="primary" :disabled="!revisionReason.trim()" :loading="isSaving">确认送审</UiButton>
+                    <UiButton :disabled="isSaving" @click="revisionDialogVisible = false">取消</UiButton>
                 </div>
-                <div class="skeleton-body">
-                    <UiSkeleton :rows="14" animated />
-                </div>
-            </div>
-        </div>
-
-        <!-- Status: Completed (Draft View) -->
-        <div class="canvas-state completed-state custom-scrollbar u-animate-fade-in" v-else-if="store.displayDraft">
-            <div class="a4-paper">
-                <!-- Meta Toolbar floating on top of paper if there is a pending candidate -->
-                <div class="floating-toolbar" v-if="store.candidateDraft">
-                    <div class="floating-toolbar-info">
-                        <UiIcon><RefreshRight /></UiIcon>
-                        <span>预览优化版本 V{{ store.candidateDraft.versionNo }}</span>
-                    </div>
-                    <div class="floating-toolbar-actions">
-                        <UiButton size="small" @click="store.rejectCandidateVersion">撤销</UiButton>
-                        <UiButton type="primary" size="small" @click="store.adoptCandidateVersion">确认应用</UiButton>
-                    </div>
-                </div>
-
-                <div class="draft-content">
-                    <h1 class="draft-title">{{ store.displayDraft.title || '未命名草稿' }}</h1>
-                    <div class="draft-summary" v-if="store.displayDraft.summary">
-                        {{ store.displayDraft.summary }}
-                    </div>
-                    <RichTextViewer
-                        class="draft-viewer"
-                        :html="renderHtml(store.displayDraft.content)"
-                        variant="article" 
-                    />
-                </div>
-            </div>
-        </div>
-    </div>
+            </form>
+        </UiOverlay>
+    </section>
 </template>
 
 <script setup>
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import UiButton from '@/components/ui/UiButton.vue';
-import { UiIcon, UiSkeleton } from '@/components/ui/primitives.js';
-import { useAgentStudioStore } from '@/store/agentStudio.js';
-import { buildRichTextHtml } from '@/components/common/rich-text/content-pipeline.js';
-import RichTextViewer from '@/components/common/rich-text/RichTextViewer.vue';
-import { PenLine as EditPen, RefreshCw as RefreshRight } from '@/components/ui/icons.js';
+import UiInput from '@/components/ui/UiInput.vue';
+import UiOverlay from '@/components/ui/UiOverlay.vue';
+import UiRequestState from '@/components/ui/UiRequestState.vue';
+import { Eye, PenLine } from '@/components/ui/icons.js';
+import ListTree from '@lucide/vue/dist/esm/icons/list-tree.mjs';
+import { CATEGORY_NAMES } from '@/constants';
+import ArticleToc from '@/views/article/components/ArticleToc.vue';
+import RichTextEditor from '@/components/common/rich-text/RichTextEditor.vue';
+import { buildRichTextEditorHtml } from '@/components/common/rich-text/content-pipeline.js';
+import { useSiteTheme } from '@/composables/useSiteTheme.js';
+import { notify } from '@/utils/feedback.js';
+import { useEditorLogic } from '../../_hooks/useEditorLogic.js';
+import { ARTICLE_STATUS } from '../../_utils/constants.js';
+import TiptapToolbar from '../TiptapToolbar.vue';
+import PublishDialog from '../PublishDialog.vue';
 
-const store = useAgentStudioStore();
+const { article } = defineProps({ article: { type: Object, required: true } });
+const revisionMode = Boolean(article.moderationId);
+const { articleTheme } = useSiteTheme();
+const {
+    title, wordCount, publishDialogVisible, publishForm, authorTagOptions, isSaving, publishing, published,
+    articleLoading, articleLoadError, loadArticle, summaryGenerating, saveState, statusText, editor, spellcheckEnabled,
+    revisionLoading, revisionLoadError, revisionSubmitError, loadModerationRevision, sendModerationRevision,
+    setAuthorTags, handleAuthorTagSearch, handleCoverUpload, beforeCoverUpload, handleExtractSummary,
+    toggleSpellcheck, submitSaveDraft, confirmPublish, confirmNavigation, articleStatus, currentVersionNo, unpublishForEditing
+} = useEditorLogic(article);
+defineExpose({ confirmNavigation });
 
-const starterChips = [
-    "帮我规划一篇小红书旅行攻略，关于京都的",
-    "撰写一篇 SpringBoot3 新特性的技术播报",
-    "写一份年度项目总结PPT的演讲稿大纲",
-    "用通俗易懂的语言解释什么是大模型"
-];
+const loading = computed(() => articleLoading.value || revisionLoading.value);
+const loadError = computed(() => articleLoadError.value || revisionLoadError.value);
+const previewing = ref(false);
+const previewLabel = computed(() => previewing.value ? '继续编辑' : '预览文章');
+const readOnly = computed(() => published.value || publishing.value || !!loadError.value || (revisionMode && isSaving.value));
+const locked = computed(() => readOnly.value || previewing.value);
+const summaryOpen = ref(revisionMode);
+const revisionReason = ref('');
+const revisionDialogVisible = ref(false);
+const root = ref(null);
+const narrow = ref(false);
+const outlinePreference = ref(null);
+const showOutline = computed(() => outlinePreference.value ?? !narrow.value);
+const outlineLabel = computed(() => showOutline.value ? '隐藏大纲' : '显示大纲');
+let observer;
 
-const handleChipClick = (msg) => {
-    // Only send if not currently communicating
-    if (store.chatting || store.loadingSession || store.generatingDraft) return;
-    store.sendMessage(msg);
-};
+onMounted(() => {
+    if (typeof ResizeObserver === 'undefined') return;
+    observer = new ResizeObserver(([entry]) => {
+        const width = entry.contentRect.width;
+        if (!width || narrow.value === (width < 560)) return;
+        narrow.value = width < 560;
+        outlinePreference.value = null;
+    });
+    observer.observe(root.value);
+});
+onBeforeUnmount(() => observer?.disconnect());
 
-const renderHtml = (content) => buildRichTextHtml(content || '', 'markdown');
+function toggleOutline() {
+    outlinePreference.value = !showOutline.value;
+}
+function closeCompactOutline() {
+    if (narrow.value) outlinePreference.value = false;
+}
+
+function save() {
+    if (!revisionMode && !readOnly.value && !loading.value) return submitSaveDraft(true);
+}
+function openRevisionSubmission() {
+    revisionSubmitError.value = '';
+    revisionDialogVisible.value = true;
+}
+async function submitRevision() {
+    if (await sendModerationRevision(revisionReason.value)) revisionDialogVisible.value = false;
+}
+
+// A reply may be selected before the lazy editor or the article has finished loading.
+watch([editor, loading, () => article.append], ([instance, pending, content]) => {
+    if (!instance || pending || !content) return;
+    article.append = null;
+    if (readOnly.value) {
+        notify.warning('当前稿件不可编辑，未追加内容');
+        return;
+    }
+    previewing.value = false;
+    instance.chain().insertContentAt(instance.state.doc.content.size, buildRichTextEditorHtml(content, 'markdown')).focus('end').run();
+}, { flush: 'post', immediate: true });
 </script>
 
 <style scoped>
-.draft-canvas {
-    flex: 1;
-    height: 100%;
-    background: var(--dark-surface, #F9FAFB);
-    position: relative;
-    overflow: hidden;
-}
-
-.canvas-state {
-    width: 100%;
-    height: 100%;
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    position: absolute;
-    top: 0;
-    left: 0;
-}
-
-.completed-state {
-    align-items: flex-start;
-    overflow-y: auto;
-    padding: 40px 0;
-}
-
-/* Empty State */
-.empty-content {
-    text-align: center;
-    max-width: 500px;
-}
-
-.empty-icon-wrapper {
-    width: 64px;
-    height: 64px;
-    border-radius: 20px;
-    background: rgba(209, 96, 61, 0.1);
-    color: var(--dark-warm-accent, #d1603d);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 32px;
-    margin: 0 auto 24px;
-}
-
-.empty-title {
-    font-size: 24px;
-    color: var(--dark-ink, #13273f);
-    margin: 0 0 12px;
-    letter-spacing: -0.02em;
-}
-
-.empty-subtitle {
-    font-size: 15px;
-    color: var(--dark-muted, rgba(19, 39, 63, 0.6));
-    margin: 0 0 32px;
-}
-
-.empty-chips {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: 12px;
-}
-
-.empty-chip {
-    padding: 10px 18px;
-    background: var(--dark-surface, #fff);
-    border: 1px solid rgba(22, 50, 79, 0.1);
-    border-radius: 999px;
-    font-size: 13px;
-    color: var(--dark-muted, rgba(19, 39, 63, 0.7));
-    cursor: pointer;
-    transition: all 0.2s ease;
-    box-shadow: 0 2px 6px rgba(21, 37, 64, 0.02);
-}
-
-.empty-chip:hover {
-    color: var(--dark-warm-accent, #d1603d);
-    border-color: var(--dark-border, rgba(209, 96, 61, 0.3));
-    background: rgba(209, 96, 61, 0.02);
-    transform: translateY(-2px);
-    box-shadow: 0 6px 16px rgba(209, 96, 61, 0.08);
-}
-
-/* Skeleton & A4 Paper */
-.skeleton-paper,
-.a4-paper {
-    width: 100%;
-    max-width: 800px;
-    min-height: 1000px;
-    background: var(--dark-surface, #fff);
-    border-radius: 12px;
-    box-shadow: 0 12px 32px rgba(21, 37, 64, 0.06), 0 2px 8px rgba(21, 37, 64, 0.04);
-    border: 1px solid rgba(22, 50, 79, 0.04);
-    margin: 0 auto;
-    position: relative;
-}
-
-.skeleton-paper {
-    padding: 60px 80px;
+.draft-canvas, .writing-surface {
     display: flex;
     flex-direction: column;
-    gap: 40px;
+    flex: 1;
+    min-height: 0;
+    min-width: 0;
 }
-
-.breath-indicator {
-    display: inline-flex;
-    align-items: center;
-    gap: 12px;
-    padding: 10px 20px;
-    background: rgba(22, 50, 79, 0.04);
-    border-radius: 999px;
-    margin-bottom: 20px;
-}
-
-.breath-dot {
-    width: 10px;
-    height: 10px;
-    background: #d1603d;
-    border-radius: 50%;
-    animation: breath 1.5s infinite ease-in-out;
-}
-
-@keyframes breath {
-    0%, 100% { opacity: 0.4; transform: scale(0.8); }
-    50% { opacity: 1; transform: scale(1.2); }
-}
-
-.breath-text {
-    font-size: 14px;
-    font-weight: 500;
-    color: var(--dark-ink, #13273f);
-    letter-spacing: 1px;
-}
-
-.a4-paper {
-    padding: 80px 100px;
-    min-height: auto;
-    height: auto;
-    margin-bottom: 80px;
-}
-
-.floating-toolbar {
-    position: absolute;
-    top: 20px;
-    left: 50%;
-    transform: translateX(-50%);
+.draft-canvas { container: canvas / inline-size; --writing-inset: clamp(12px, 2cqi, 18px); }
+.canvas-titlebar {
     display: flex;
     align-items: center;
-    gap: 24px;
-    padding: 8px 12px 8px 20px;
-    background: rgba(22, 50, 79, 0.9);
-    border-radius: 999px;
-    box-shadow: 0 8px 24px rgba(22, 50, 79, 0.2);
-    z-index: 100;
-    color: #fff;
+    gap: 6px;
+    padding: 5px var(--workspace-edge) 5px var(--writing-inset);
+    border-bottom: 1px solid var(--border-color-light);
 }
-
-.floating-toolbar--progress {
-    gap: 12px;
-    padding-right: 20px;
+.title-input {
+    flex: 1;
+    min-width: 0;
+    height: 32px;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    outline: 0;
+    background: transparent;
+    color: var(--text-color-primary);
+    font: inherit;
+    font-size: clamp(17px, 2.6cqi, 20px);
+    font-weight: 650;
+    text-overflow: ellipsis;
 }
-
-.floating-toolbar-info {
+.title-input:focus-visible { box-shadow: inset 0 -1px var(--color-primary); }
+.title-input::placeholder { color: var(--text-color-placeholder); }
+.canvas-titlebar .ui-button { flex: none; min-height: 32px; padding-inline: 14px; border-radius: 8px; }
+.load-warning { background: var(--bg-color-base); font-size: 13px; padding: 10px 16px; }
+.load-warning button { color: var(--color-primary); background: transparent; border: none; cursor: pointer; }
+.canvas-body {
+    position: relative;
     display: flex;
-    align-items: center;
-    gap: 8px;
-    font-size: 13px;
-    font-weight: 500;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
 }
-
-.floating-toolbar-actions {
+.scroll-area { min-height: 0; flex: 1; overflow: auto; overscroll-behavior: contain; }
+.paper {
     display: flex;
-    gap: 8px;
+    flex-direction: column;
+    min-height: 100%;
+    width: min(100%, 840px);
+    margin-inline: auto;
+    padding: 14px var(--writing-inset) 0;
 }
-
-.draft-title {
-    font-size: 32px;
-    font-weight: 700;
-    line-height: 1.3;
-    color: var(--dark-ink, #13273f);
-    margin: 0 0 24px;
-}
-
-.draft-summary {
-    padding: 16px 20px;
-    background: rgba(22, 50, 79, 0.03);
-    border-left: 4px solid rgba(22, 50, 79, 0.1);
-    border-radius: 0 8px 8px 0;
-    font-size: 15px;
-    color: var(--dark-muted, rgba(19, 39, 63, 0.7));
+.paper :deep(.ProseMirror) { min-height: 100%; flex: 1; }
+.paper :deep(.rich-text-viewer__body .ProseMirror > :first-child) { margin-top: 0; }
+.summary { display: grid; gap: 8px; margin-bottom: 22px; color: var(--text-color-secondary); font-size: 13px; }
+.summary textarea {
+    padding: 10px;
+    background: var(--bg-color-base);
+    border: 1px solid var(--border-color-light);
+    border-radius: 8px;
+    color: var(--text-color-regular);
+    font: inherit;
     line-height: 1.7;
-    margin-bottom: 40px;
+    resize: vertical;
 }
-
-.draft-viewer {
-    font-size: 16px;
-    line-height: 1.8;
-    color: var(--dark-ink, #334155);
+.outline {
+    flex: 0 0 clamp(146px, 25%, 236px);
+    min-width: 0;
+    border-inline-start: 1px solid var(--border-color-light);
+    background: var(--bg-color-white);
 }
-
-@media (max-width: 1100px) {
-    .a4-paper, .skeleton-paper {
-        margin: 0 20px 40px;
-        padding: 40px 40px;
-    }
+.outline :deep(.article-toc) { border-radius: 0; padding-top: 0; }
+.outline :deep(.toc-header) { min-height: 43px; padding: 0 12px 0 16px; margin-bottom: 8px; border-color: var(--border-color-light); }
+.outline :deep(.toc-title) { font-size: 13px; }
+.outline :deep(.empty-toc) { padding: 6px 0 0 16px; color: var(--text-color-secondary); font-size: 12px; line-height: 1.8; }
+.canvas-meta, .submitted { font-size: 12px; color: var(--text-color-secondary); }
+.canvas-meta {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 5px 14px;
+    border-top: 1px solid var(--border-color-light);
 }
-@media (max-width: 768px) {
-    .a4-paper, .skeleton-paper {
-        margin: 0 10px 20px;
-        padding: 30px 20px;
-    }
+.canvas-meta .save-error { color: var(--color-danger); }
+.canvas-meta button, .canvas-action {
+    display: inline-flex;
+    justify-content: center;
+    align-items: center;
+    min-width: 28px;
+    min-height: 28px;
+    border: 0;
+    padding: 0 4px;
+    color: var(--text-color-secondary);
+    background: transparent;
+    border-radius: 6px;
+    font: inherit;
+    cursor: pointer;
+}
+.canvas-meta button:first-of-type { margin-inline-start: auto; }
+.canvas-action { flex: none; width: 32px; height: 32px; }
+.canvas-action svg { width: 17px; height: 17px; }
+.canvas-meta button:hover, .canvas-action:hover, .canvas-action[aria-pressed="true"] {
+    background: var(--workspace-hover); color: var(--text-color-primary);
+}
+.outline-toggle { width: 35px; height: 35px; margin-inline-start: 6px; border-radius: 50%; }
+.outline-toggle[aria-expanded="true"] {
+    background: color-mix(in srgb, var(--color-primary) 9%, var(--bg-color-white));
+    color: var(--color-primary);
+}
+.revision-submit-form { display: grid; gap: 12px; }
+.revision-submit-form p { margin: 0; }
+.revision-submit-form > div { display: flex; flex-wrap: wrap; gap: 8px; }
+@container canvas (max-width: 559px) {
+    .canvas-titlebar .ui-button { padding-inline: 10px; }
+    .outline-toggle { margin-inline-start: 0; }
+    .outline-shade { position: absolute; inset: 0; border: 0; background: var(--backdrop-color); z-index: 1; }
+    .outline { position: absolute; inset: 0 0 0 auto; width: min(76%, 250px); box-shadow: var(--box-shadow-hover); z-index: 2; }
 }
 </style>

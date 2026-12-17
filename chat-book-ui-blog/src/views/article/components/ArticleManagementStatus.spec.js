@@ -68,5 +68,5 @@ it('links revision to the article editor with the article and moderation IDs', (
     const wrapper = mountStatus();
     const link = wrapper.getComponent(RouterLinkStub);
     expect(link.text()).toBe('修订后送审');
-    expect(link.props('to')).toEqual({ name: 'EditModerationRevision', params: { id: 10, moderationId: 8 } });
+    expect(link.props('to')).toEqual({ name: 'AgentStudio', query: { articleId: 10, moderationId: 8 } });
 });

@@ -1,30 +1,22 @@
 <template>
-  <div class="tiptap-toolbar" v-if="editor">
-    <!-- Group 0: TOC Toggle -->
-    <div class="toolbar-group">
-      <UiTooltip :content="tocVisible ? '隐藏大纲' : '显示大纲'" placement="bottom">
-        <button class="toolbar-btn" :class="{ 'is-active': tocVisible }" @click="$emit('toggle-toc')">
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path :d="icons.toc" /></svg>
-        </button>
-      </UiTooltip>
-    </div>
-
-    <div class="divider"></div>
-
+  <div v-if="editor" class="format-strip">
+  <button v-if="canScrollBack" class="scroll-action previous" type="button" title="前面的格式" aria-label="前面的格式"
+      @click="scrollFormats(-1)"><ChevronLeft aria-hidden="true" /></button>
+  <div ref="formats" class="tiptap-toolbar" role="group" aria-label="正文格式" @scroll="measureFormats">
     <!-- Group 1: History -->
     <div class="toolbar-group">
       <UiTooltip content="撤销 (Ctrl+Z)" placement="bottom">
-        <button class="toolbar-btn" @click="editor.chain().focus().undo().run()" :disabled="!editor.can().undo()">
+        <button type="button" class="toolbar-btn" @click="editor.chain().focus().undo().run()" :disabled="!editor.can().undo()">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path :d="icons.undo" /></svg>
         </button>
       </UiTooltip>
       <UiTooltip content="重做 (Ctrl+Shift+Z)" placement="bottom">
-        <button class="toolbar-btn" @click="editor.chain().focus().redo().run()" :disabled="!editor.can().redo()">
+        <button type="button" class="toolbar-btn" @click="editor.chain().focus().redo().run()" :disabled="!editor.can().redo()">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path :d="icons.redo" /></svg>
         </button>
       </UiTooltip>
       <UiTooltip content="清除格式" placement="bottom">
-        <button class="toolbar-btn" @click="editor.chain().focus().unsetAllMarks().clearNodes().run()">
+        <button type="button" class="toolbar-btn" @click="editor.chain().focus().unsetAllMarks().clearNodes().run()">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path :d="icons.clear" /></svg>
         </button>
       </UiTooltip>
@@ -35,13 +27,14 @@
     <!-- Group 2: Headings & Font -->
     <div class="toolbar-group">
       <UiDropdown @command="handleHeading">
-        <button class="toolbar-btn dropdown-btn" :class="{ 'is-active': editor.isActive('heading') }">
+        <button type="button" class="toolbar-btn dropdown-btn" :aria-label="'段落样式，当前为' + currentHeadingLabel"
+            :class="{ 'is-active': editor.isActive('heading') }">
           <span class="btn-text">{{ currentHeadingLabel }}</span>
           <UiIcon class="ui-icon--right"><ArrowDown /></UiIcon>
         </button>
         <template #dropdown>
           <div class="ui-dropdown-menu">
-            <UiDropdownItem command="p" :class="{ 'is-active': editor.isActive('paragraph') }">正文 (Paragraph)</UiDropdownItem>
+            <UiDropdownItem command="p" :class="{ 'is-active': editor.isActive('paragraph') }">段落</UiDropdownItem>
             <UiDropdownItem command="1" :class="{ 'is-active': editor.isActive('heading', { level: 1 }) }"><h1>标题 1</h1></UiDropdownItem>
             <UiDropdownItem command="2" :class="{ 'is-active': editor.isActive('heading', { level: 2 }) }"><h2>标题 2</h2></UiDropdownItem>
             <UiDropdownItem command="3" :class="{ 'is-active': editor.isActive('heading', { level: 3 }) }"><h3>标题 3</h3></UiDropdownItem>
@@ -58,22 +51,26 @@
     <!-- Group 3: Text Style -->
     <div class="toolbar-group">
       <UiTooltip content="加粗 (Ctrl+B)" placement="bottom">
-        <button class="toolbar-btn" :class="{ 'is-active': editor.isActive('bold') }" @click="editor.chain().focus().toggleBold().run()">
+        <button type="button" class="toolbar-btn" :class="{ 'is-active': editor.isActive('bold') }"
+            :aria-pressed="editor.isActive('bold')" @click="editor.chain().focus().toggleBold().run()">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path :d="icons.bold" /></svg>
         </button>
       </UiTooltip>
       <UiTooltip content="斜体 (Ctrl+I)" placement="bottom">
-        <button class="toolbar-btn" :class="{ 'is-active': editor.isActive('italic') }" @click="editor.chain().focus().toggleItalic().run()">
+        <button type="button" class="toolbar-btn" :class="{ 'is-active': editor.isActive('italic') }"
+            :aria-pressed="editor.isActive('italic')" @click="editor.chain().focus().toggleItalic().run()">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path :d="icons.italic" /></svg>
         </button>
       </UiTooltip>
       <UiTooltip content="下划线(Ctrl+U)" placement="bottom">
-        <button class="toolbar-btn" :class="{ 'is-active': editor.isActive('underline') }" @click="editor.chain().focus().toggleUnderline().run()">
+        <button type="button" class="toolbar-btn" :class="{ 'is-active': editor.isActive('underline') }"
+            :aria-pressed="editor.isActive('underline')" @click="editor.chain().focus().toggleUnderline().run()">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path :d="icons.underline" /></svg>
         </button>
       </UiTooltip>
       <UiTooltip content="删除线" placement="bottom">
-        <button class="toolbar-btn" :class="{ 'is-active': editor.isActive('strike') }" @click="editor.chain().focus().toggleStrike().run()">
+        <button type="button" class="toolbar-btn" :class="{ 'is-active': editor.isActive('strike') }"
+            :aria-pressed="editor.isActive('strike')" @click="editor.chain().focus().toggleStrike().run()">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path :d="icons.strike" /></svg>
         </button>
       </UiTooltip>
@@ -100,7 +97,7 @@
     <!-- Group 4: Alignment & Lists -->
     <div class="toolbar-group">
        <UiDropdown @command="handleAlign">
-        <button class="toolbar-btn dropdown-btn">
+        <button type="button" class="toolbar-btn dropdown-btn" aria-label="对齐方式" title="对齐方式">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path :d="currentAlignIcon" /></svg>
           <UiIcon class="ui-icon--right"><ArrowDown /></UiIcon>
         </button>
@@ -129,17 +126,20 @@
       </UiDropdown>
 
       <UiTooltip content="无序列表" placement="bottom">
-        <button class="toolbar-btn" :class="{ 'is-active': editor.isActive('bulletList') }" @click="editor.chain().focus().toggleBulletList().run()">
+        <button type="button" class="toolbar-btn" :class="{ 'is-active': editor.isActive('bulletList') }"
+            :aria-pressed="editor.isActive('bulletList')" @click="editor.chain().focus().toggleBulletList().run()">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path :d="icons.bulletList" /></svg>
         </button>
       </UiTooltip>
       <UiTooltip content="有序列表" placement="bottom">
-        <button class="toolbar-btn" :class="{ 'is-active': editor.isActive('orderedList') }" @click="editor.chain().focus().toggleOrderedList().run()">
+        <button type="button" class="toolbar-btn" :class="{ 'is-active': editor.isActive('orderedList') }"
+            :aria-pressed="editor.isActive('orderedList')" @click="editor.chain().focus().toggleOrderedList().run()">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path :d="icons.orderedList" /></svg>
         </button>
       </UiTooltip>
       <UiTooltip content="任务列表" placement="bottom">
-        <button class="toolbar-btn" :class="{ 'is-active': editor.isActive('taskList') }" @click="editor.chain().focus().toggleTaskList().run()">
+        <button type="button" class="toolbar-btn" :class="{ 'is-active': editor.isActive('taskList') }"
+            :aria-pressed="editor.isActive('taskList')" @click="editor.chain().focus().toggleTaskList().run()">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path :d="icons.taskList" /></svg>
         </button>
       </UiTooltip>
@@ -150,22 +150,24 @@
     <!-- Group 5: Insert -->
     <div class="toolbar-group">
       <UiTooltip content="引用" placement="bottom">
-        <button class="toolbar-btn" :class="{ 'is-active': editor.isActive('blockquote') }" @click="editor.chain().focus().toggleBlockquote().run()">
+        <button type="button" class="toolbar-btn" :class="{ 'is-active': editor.isActive('blockquote') }"
+            :aria-pressed="editor.isActive('blockquote')" @click="editor.chain().focus().toggleBlockquote().run()">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path :d="icons.blockquote" /></svg>
         </button>
       </UiTooltip>
       <UiTooltip content="代码块" placement="bottom">
-        <button class="toolbar-btn" :class="{ 'is-active': editor.isActive('codeBlock') }" @click="editor.chain().focus().toggleCodeBlock().run()">
+        <button type="button" class="toolbar-btn" :class="{ 'is-active': editor.isActive('codeBlock') }"
+            :aria-pressed="editor.isActive('codeBlock')" @click="editor.chain().focus().toggleCodeBlock().run()">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path :d="icons.codeBlock" /></svg>
         </button>
       </UiTooltip>
       <UiTooltip content="分割线" placement="bottom">
-        <button class="toolbar-btn" @click="editor.chain().focus().setHorizontalRule().run()">
+        <button type="button" class="toolbar-btn" @click="editor.chain().focus().setHorizontalRule().run()">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path :d="icons.horizontalRule" /></svg>
         </button>
       </UiTooltip>
       <UiTooltip content="插入图片" placement="bottom">
-        <button class="toolbar-btn" @click="triggerImageUpload">
+        <button type="button" class="toolbar-btn" @click="triggerImageUpload">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path :d="icons.image" /></svg>
         </button>
       </UiTooltip>
@@ -176,8 +178,7 @@
 
     <div class="toolbar-group">
       <UiTooltip :content="spellcheckTooltip" placement="bottom">
-        <button
-          class="toolbar-btn toolbar-toggle-btn"
+        <button type="button" class="toolbar-btn toolbar-toggle-btn" :aria-pressed="spellcheckEnabled"
           :class="{ 'is-active': spellcheckEnabled }"
           @click="$emit('toggle-spellcheck')">
           <span class="toolbar-token">ABC</span>
@@ -185,6 +186,9 @@
         </button>
       </UiTooltip>
     </div>
+  </div>
+  <button v-if="canScrollForward" class="scroll-action next" type="button" title="更多格式" aria-label="更多格式"
+      @click="scrollFormats(1)"><ChevronRight aria-hidden="true" /></button>
   </div>
 </template>
 
@@ -194,6 +198,8 @@ import UiDropdown from '@/components/ui/UiDropdown.vue';
 import UiDropdownItem from '@/components/ui/UiDropdownItem.vue';
 import { UiIcon, UiTooltip } from '@/components/ui/primitives.js';
 import { ref, computed, watch } from 'vue';
+import ChevronLeft from '@lucide/vue/dist/esm/icons/chevron-left.mjs';
+import ChevronRight from '@lucide/vue/dist/esm/icons/chevron-right.mjs';
 import { notify } from '@/utils/feedback.js';
 import { uploadFile } from '@/views/article/_domain/article.js';
 import { ArrowDown } from '@/components/ui/icons.js';
@@ -204,17 +210,33 @@ const props = defineProps({
     type: Object,
     required: true,
   },
-  tocVisible: {
-    type: Boolean,
-    default: true
-  },
   spellcheckEnabled: {
     type: Boolean,
     default: false
   }
 });
 
-defineEmits(['toggle-toc', 'toggle-spellcheck']);
+defineEmits(['toggle-spellcheck']);
+
+const formats = ref(null);
+const canScrollBack = ref(false);
+const canScrollForward = ref(false);
+function measureFormats() {
+  const strip = formats.value;
+  if (!strip) return;
+  canScrollBack.value = strip.scrollLeft > 1;
+  canScrollForward.value = strip.scrollWidth - strip.clientWidth - strip.scrollLeft > 1;
+}
+function scrollFormats(direction) {
+  const strip = formats.value;
+  strip.scrollBy({ left: direction * (strip.clientWidth - 86), behavior: 'smooth' });
+}
+watch(formats, (strip, _, onCleanup) => {
+  if (!strip || typeof ResizeObserver === 'undefined') return;
+  const observer = new ResizeObserver(measureFormats);
+  observer.observe(strip);
+  onCleanup(() => observer.disconnect());
+});
 
 const fileInput = ref(null);
 const textColor = ref('#000000');
@@ -235,7 +257,7 @@ const currentHeadingLabel = computed(() => {
   if (props.editor.isActive('heading', { level: 4 })) return 'H4';
   if (props.editor.isActive('heading', { level: 5 })) return 'H5';
   if (props.editor.isActive('heading', { level: 6 })) return 'H6';
-  return '正文';
+  return '段落';
 });
 
 const currentAlignIcon = computed(() => {
@@ -307,3 +329,34 @@ const handleImageUpload = async (event) => {
   }
 };
 </script>
+
+<style scoped>
+.format-strip { position: relative; }
+.format-strip .tiptap-toolbar {
+  flex-wrap: nowrap;
+  gap: 5px;
+  padding: 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  scroll-padding-inline: 38px;
+}
+.toolbar-group, .divider { flex: none; }
+.format-strip .toolbar-btn { color: var(--text-color-regular); }
+.format-strip .toolbar-btn.is-active { background: var(--workspace-selection); color: var(--color-primary); }
+.scroll-action {
+  position: absolute;
+  inset-block: 0;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  border: 0;
+  background: var(--bg-color-white);
+  color: var(--text-color-regular);
+  cursor: pointer;
+}
+.scroll-action svg { width: 16px; height: 16px; }
+.scroll-action:hover { color: var(--color-primary); }
+.previous { left: 0; box-shadow: 5px 0 8px var(--bg-color-white); }
+.next { right: 0; box-shadow: -5px 0 8px var(--bg-color-white); }
+</style>

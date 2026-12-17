@@ -1,6 +1,4 @@
 import request from '@/utils/http.js';
-import { buildRichTextEditorHtml } from '@/components/common/rich-text/content-pipeline.js';
-import { ARTICLE_TYPE_ENUM, CREATION_STATEMENT_ENUM } from '@/constants';
 
 export const AGENT_SCENE_TYPE = Object.freeze({
     DISCUSS: 'DISCUSS',
@@ -24,9 +22,6 @@ export const AGENT_DRAFT_READINESS = Object.freeze({
     PARTIAL: 'PARTIAL',
     READY: 'READY'
 });
-
-
-const EDITOR_IMPORT_KEY = 'chat-book-agent-editor-import';
 
 /** 读取可公开的厂商状态和部署默认模型。 */
 export function getAgentModelProviders() {
@@ -118,14 +113,10 @@ export function extractArticleSummary(params) {
     });
 }
 
-export function assistEditorContent(params) {
-    return request.post('/agent/editor/assist', params, {
-        timeout: 60000
-    });
-}
-
-export function getEditorConversation(articleId, sessionId) {
-    return request.get('/agent/editor/conversation', { params: { articleId, sessionId } });
+// 文档型计划会把完整 Markdown 放在唯一的素材条目里。
+export function getWritingPlanMarkdown(plan) {
+    const markdown = plan?.materials?.length === 1 ? plan.materials[0]?.trim() : '';
+    return markdown && markdown.split(/\r?\n/, 1)[0].replace(/^#+\s*/, '').trim() === plan.goal ? markdown : '';
 }
 
 export function normalizeAgentDraft(source = {}) {
@@ -136,57 +127,8 @@ export function normalizeAgentDraft(source = {}) {
         baseVersionNo: source.baseVersionNo ?? null,
         title: source.title ?? '',
         summary: source.summary ?? '',
-        content: source.content ?? ''
+        content: source.content ?? source.markdown ?? ''
     };
-}
-
-export function saveAgentDraftImport(draft) {
-    if (typeof window === 'undefined' || !draft) {
-        return false;
-    }
-
-    const normalized = normalizeAgentDraft(draft);
-    const payload = {
-        title: normalized.title,
-        content: buildRichTextEditorHtml(normalized.content, 'markdown'),
-        abstractText: normalized.summary,
-        category: null,
-        contentType: 0,
-        authorTags: [],
-        articleType: ARTICLE_TYPE_ENUM.ORIGINAL,
-        creationStatements: [CREATION_STATEMENT_ENUM.AI_ASSISTED],
-        cover: '',
-        savedAt: new Date().toISOString()
-    };
-
-    window.sessionStorage.setItem(EDITOR_IMPORT_KEY, JSON.stringify(payload));
-    return true;
-}
-
-export function loadAgentDraftImport() {
-    if (typeof window === 'undefined') {
-        return null;
-    }
-
-    const raw = window.sessionStorage.getItem(EDITOR_IMPORT_KEY);
-    if (!raw) {
-        return null;
-    }
-
-    try {
-        return JSON.parse(raw);
-    } catch (error) {
-        console.error('Failed to parse agent editor import payload:', error);
-        clearAgentDraftImport();
-        return null;
-    }
-}
-
-export function clearAgentDraftImport() {
-    if (typeof window === 'undefined') {
-        return;
-    }
-    window.sessionStorage.removeItem(EDITOR_IMPORT_KEY);
 }
 
 function decodeJsonStringFragment(value = '') {

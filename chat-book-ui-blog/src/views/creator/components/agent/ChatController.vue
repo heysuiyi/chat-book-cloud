@@ -1,12 +1,13 @@
 <template>
     <div class="chat-controller" :style="{ '--chat-scrollbar-inset': `${scrollbarInset}px` }">
-        <div v-if="store.sessionHeading" class="chat-toolbar">
-            <h1 class="chat-title" :title="store.sessionHeading">{{ store.sessionHeading }}</h1>
+        <div v-if="store.sessionHeading || $slots.actions" class="chat-toolbar">
+            <h1 v-if="store.sessionHeading" class="chat-title" :title="store.sessionHeading">{{ store.sessionHeading }}</h1>
             <RouterLink v-if="store.branchSource" class="source-link" :to="{
                 name: 'AgentStudio',
                 params: { sessionId: store.branchSource.sessionId },
                 query: { message: store.branchSource.messageId }
             }">返回原回答</RouterLink>
+            <slot name="actions" />
         </div>
 
         <div class="chat-main" :class="{ 'is-empty': showWelcome }">
@@ -82,6 +83,10 @@
                             <button v-if="msg.serverId" type="button" class="reply-branch" aria-label="新建分支"
                                 title="新建分支" :disabled="!!store.branchingMessageId" @click="store.branchFromAnswer(msg)">
                                 <UiIcon><GitBranch /></UiIcon>
+                            </button>
+                            <button v-if="msg.content" type="button" aria-label="追加到正文" title="追加到正文"
+                                :disabled="store.generatingDraft" @click="emit('append', msg.content)">
+                                <UiIcon aria-hidden="true"><PenLine /></UiIcon>
                             </button>
                         </div>
                     </article>
@@ -199,8 +204,9 @@ import GitBranch from '@lucide/vue/dist/esm/icons/git-branch.mjs';
 import RotateCcw from '@lucide/vue/dist/esm/icons/rotate-ccw.mjs';
 import { notify } from '@/utils/feedback.js';
 import { AGENT_MESSAGE_TYPE } from '@/views/creator/_domain/agent-interaction.js';
-import { ArrowDown, Compass, List, Pencil, Plus, Square, WandSparkles } from '@/components/ui/icons.js';
+import { ArrowDown, Compass, List, Pencil, PenLine, Plus, Square, WandSparkles } from '@/components/ui/icons.js';
 
+const emit = defineEmits(['append']);
 const store = useAgentStudioStore();
 const route = useRoute();
 let lastHandledNavigation = '';

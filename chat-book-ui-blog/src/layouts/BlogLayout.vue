@@ -1,11 +1,11 @@
 <template>
-    <div class="app-layout" :class="{ 'agent-layout': route.name === 'AgentStudio' }">
+    <div class="app-layout" :class="{ 'agent-layout': route.name === 'AgentStudio', 'full-workspace': fullWorkspace }">
         <a class="workspace-skip" href="#workspace-main" @click.prevent="mainContent?.focus()">跳到主要内容</a>
-        <WorkspaceNavigation ref="navigation" />
+        <WorkspaceNavigation v-show="!fullWorkspace" ref="navigation" />
         <div class="workspace-content">
             <main id="workspace-main" ref="mainContent" class="workspace-view" tabindex="-1">
                 <RouterView v-slot="{ Component }">
-                    <component :is="Component" :key="route.name === 'EditModerationRevision' ? route.path : undefined" class="route-view" />
+                    <component :is="Component" class="route-view" />
                 </RouterView>
             </main>
             <SiteFooter v-if="route.meta.showFooter !== false" class="layout-footer" />
@@ -22,6 +22,8 @@ import WorkspaceNavigation from './WorkspaceNavigation.vue';
 const route = useRoute();
 const navigation = ref(null);
 const mainContent = ref(null);
+const fullWorkspace = ref(false);
+provide('fullWorkspace', fullWorkspace);
 provide('workspaceMobilePanel', {
     open: () => navigation.value?.openMobilePanel(),
     close: () => navigation.value?.closeMobilePanel()
@@ -110,5 +112,9 @@ provide('updateWorkspaceAccountProfile', profile => {
 
 @media (max-width: 820px) and (display-mode: standalone), (max-width: 820px) and (display-mode: fullscreen) {
     .app-layout { --workspace-dock-bottom: calc(env(safe-area-inset-bottom) + 14px); }
+}
+.app-layout.full-workspace {
+    --workspace-bottom-inset: 0px;
+    padding-bottom: 0;
 }
 </style>

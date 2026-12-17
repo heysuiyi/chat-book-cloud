@@ -1,171 +1,98 @@
-import { ref, watch, onBeforeUnmount, nextTick } from 'vue';
-import { createHeadingId } from '@/components/common/rich-text/content-pipeline.js';
+import { nextTick, onMounted, ref, shallowRef, watch } from 'vue';
 
 export function useArticleToc(editorRef) {
-    const headings = ref([]);
-    const activeId = ref('');
-    
-    let observer = null;
-    let isClickScrolling = false;
-    let clickScrollTimer = null;
-    const visibleHeadings = new Set();
+    const headings = shallowRef([]);
+    const activePosition = ref(null);
+    let scrollArea;
+    let jumpOffset;
 
-    const setupObserver = () => {
-        if (observer) observer.disconnect();
-        
+    function scrollToHeading(pos) {
         const editor = editorRef.value;
-        if (!editor || headings.value.length === 0) return;
+        if (!editor || editor.isDestroyed) return false;
+        const element = editor.view.nodeDOM(pos);
+        if (!element) return false;
 
-        let root = null;
-        if (editor.view.dom) {
-            root = editor.view.dom.closest('.scroll-area') || editor.view.dom.closest('.custom-scrollbar');
+        activePosition.value = pos;
+        if (scrollArea) {
+            scrollArea.scrollTop += element.getBoundingClientRect().top - scrollArea.getBoundingClientRect().top - 12;
+            // Near the end of the article the browser may clamp the requested offset.
+            jumpOffset = scrollArea.scrollTop;
+        } else {
+            element.scrollIntoView?.({ block: 'start' });
+        }
+        return true;
+    }
+
+    function bindEditor(editor, _, onCleanup) {
+        headings.value = [];
+        activePosition.value = null;
+        if (!editor || editor.isDestroyed) return;
+
+        function followSelection() {
+            const cursor = editor.state.selection.from;
+            activePosition.value = (headings.value.findLast(item => item.pos <= cursor) ?? headings.value[0])?.pos ?? null;
         }
 
-        observer = new IntersectionObserver((entries) => {
-            // Update the set of visible headings
-            entries.forEach(entry => {
-                if (entry.isIntersecting) {
-                    visibleHeadings.add(entry.target.id);
-                } else {
-                    visibleHeadings.delete(entry.target.id);
+        function readHeadings() {
+            // Positions identify even duplicate headings without writing IDs into the document.
+            const items = [];
+            editor.state.doc.descendants((node, pos) => {
+                if (node.type.name === 'heading') {
+                    items.push({ pos, text: node.textContent.trim() || '未命名标题', level: node.attrs.level });
                 }
+                return !node.isTextblock;
             });
-
-            // Prevent observer from hijacking activeId during smooth click-scrolling
-            if (isClickScrolling) return;
-
-            let newActiveId = activeId.value;
-
-            if (visibleHeadings.size > 0) {
-                // If there are visible headings, the top-most one in DOM order is considered active
-                const visibleArray = headings.value.filter(h => visibleHeadings.has(h.id));
-                if (visibleArray.length > 0) {
-                    newActiveId = visibleArray[0].id;
-                }
-            } else {
-                // Manually find the closest heading bounding box strictly above the viewport
-                let foundId = '';
-                const threshold = window.innerHeight * 0.3; // Give a 30% tolerance margin from the top
-                
-                // Scan heading elements from bottom to top
-                for (let i = headings.value.length - 1; i >= 0; i--) {
-                    const h = headings.value[i];
-                    const el = editor.view.dom.querySelector(`[id="${h.id}"]`);
-                    if (el) {
-                        const rect = el.getBoundingClientRect();
-                        if (rect.top <= threshold) {
-                            foundId = h.id;
-                            break;
-                        }
-                    }
-                }
-
-                if (foundId) {
-                    newActiveId = foundId;
-                }
-            }
-
-            if (newActiveId !== activeId.value) {
-                activeId.value = newActiveId;
-            }
-        }, {
-            root,
-            rootMargin: '0px 0px 0px 0px', // Standard observe entire viewport
-            threshold: 0
-        });
-
-        // Delay observing slightly to ensure DOM nodes are successfully completely painted
-        setTimeout(() => {
-            visibleHeadings.clear();
-            headings.value.forEach(heading => {
-                const el = editor.view.dom.querySelector(`[id="${heading.id}"]`);
-                if (el) observer.observe(el);
-            });
-            
-            // Set initial active state if nothing is intersecting on load
-            if (!activeId.value && headings.value.length > 0) {
-                activeId.value = headings.value[0].id;
-            }
-        }, 150);
-    };
-
-    const updateHeadings = () => {
-        const editor = editorRef.value;
-        if (!editor) return;
-
-        const transaction = editor.state.tr;
-        let modified = false;
-        const newHeadings = [];
-        const headingOccurrences = new Map();
-
-        editor.state.doc.descendants((node, pos) => {
-            if (node.type.name === 'heading') {
-                const id = createHeadingId(node.textContent || '', headingOccurrences, `section-${newHeadings.length + 1}`);
-
-                if (node.attrs.id !== id) {
-                    transaction.setNodeMarkup(pos, undefined, { ...node.attrs, id });
-                    modified = true;
-                }
-
-                newHeadings.push({
-                    level: node.attrs.level,
-                    text: node.textContent,
-                    id: id,
-                    pos: pos
-                });
-            }
-        });
-
-        if (modified) {
-            editor.view.dispatch(transaction);
+            headings.value = items;
+            followSelection();
         }
 
-        headings.value = newHeadings;
+        function onTransaction({ transaction, appendedTransactions }) {
+            if (transaction.docChanged || appendedTransactions?.some(tr => tr.docChanged)) readHeadings();
+        }
 
-        // Re-setup observer after DOM changes
+        function followScroll() {
+            if (editor.isDestroyed || !headings.value.length || scrollArea.scrollTop === jumpOffset) return;
+            jumpOffset = undefined;
+            const top = scrollArea.getBoundingClientRect().top + 24;
+            let current = headings.value[0];
+            for (const item of headings.value) {
+                const element = editor.view.nodeDOM(item.pos);
+                if (element && element.getBoundingClientRect().top > top) break;
+                current = item;
+            }
+            activePosition.value = current.pos;
+        }
+
+        let detached = false;
+        function detach() {
+            if (detached) return;
+            detached = true;
+            editor.off('transaction', onTransaction);
+            editor.off('selectionUpdate', followSelection);
+            editor.off('destroy', detach);
+            scrollArea?.removeEventListener('scroll', followScroll);
+            scrollArea = null;
+            jumpOffset = undefined;
+            headings.value = [];
+            activePosition.value = null;
+        }
+
+        readHeadings();
+        editor.on('transaction', onTransaction);
+        editor.on('selectionUpdate', followSelection);
+        editor.on('destroy', detach);
+        onCleanup(detach);
+
+        // EditorContent moves the editor into its scroll area after mounting.
         nextTick(() => {
-            setupObserver();
+            if (detached || editor.isDestroyed) return;
+            scrollArea = editor.view.dom.closest('.scroll-area');
+            scrollArea?.addEventListener('scroll', followScroll, { passive: true });
+            if (scrollArea?.scrollTop) followScroll();
         });
-    };
+    }
 
-    const scrollToHeading = (id) => {
-        const editor = editorRef.value;
-        if (!editor) return;
+    onMounted(() => watch(editorRef, bindEditor, { immediate: true }));
 
-        const element = editor.view.dom.querySelector(`[id="${id}"]`);
-        if (element) {
-            isClickScrolling = true;
-            activeId.value = id; // Immediately highlight active TOC block
-            
-            element.scrollIntoView({ behavior: 'smooth', block: 'start' });
-            
-            // Clear previous timeout and hold the lock for duration of scroll animation
-            if (clickScrollTimer) clearTimeout(clickScrollTimer);
-            clickScrollTimer = setTimeout(() => {
-                isClickScrolling = false;
-            }, 800); // 800ms covers standard smooth scroll max duration
-        }
-    };
-
-    watch(editorRef, (newEditor) => {
-        if (newEditor) {
-            newEditor.on('update', updateHeadings);
-            updateHeadings();
-        }
-    }, { immediate: true });
-
-    onBeforeUnmount(() => {
-        if (observer) observer.disconnect();
-        if (clickScrollTimer) clearTimeout(clickScrollTimer);
-        const editor = editorRef.value;
-        if (editor) {
-            editor.off('update', updateHeadings);
-        }
-    });
-
-    return {
-        headings,
-        activeId,
-        scrollToHeading
-    };
+    return { headings, activePosition, scrollToHeading };
 }

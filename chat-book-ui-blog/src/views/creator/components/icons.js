@@ -20,5 +20,4 @@ export const icons = {
   h1: 'M19 5v14h-2V5h-2v14h-2v-6H8v6H6V5h2v6h7V5h4z', // Custom simplified H1
   h2: 'M19 5v14h-2V5h-2v14h-2v-6H8v6H6V5h2v6h7V5h4z', // Placeholder for now, can be improved
   h3: 'M19 5v14h-2V5h-2v14h-2v-6H8v6H6V5h2v6h7V5h4z', 
-  toc: 'M3 4h18v2H3V4zm0 7h18v2H3v-2zm0 7h18v2H3v-2z', // Simple list/menu icon for TOC
 };

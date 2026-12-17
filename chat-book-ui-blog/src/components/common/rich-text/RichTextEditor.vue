@@ -47,7 +47,7 @@ watch(
     [resolvedEditor, () => props.editable],
     ([editor, editable]) => {
         if (editor?.setEditable) {
-            editor.setEditable(editable);
+            editor.setEditable(editable, false);
         }
     },
     { immediate: true }

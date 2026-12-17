@@ -279,6 +279,61 @@ describe('Agent Studio conversation state', () => {
         expect(store.generatingDraft).toBe(false);
     });
 
+    it('keeps the workspace hidden on completion and offers the new article without discarding edits', async () => {
+        await store.hydrateSession(11);
+        store.openWritingWorkspace();
+        const manual = store.workspace.article;
+        manual.dirty = true;
+        send.mockReturnValue(true);
+        request.post.mockResolvedValueOnce({ sessionId: 11, approvalId: 'write' });
+        await store.decideWorkspaceTool({ sessionId: 11, approvalId: 'write', tool: 'start_article_draft' }, true);
+        const run = { sessionId: 11, requestId: send.mock.lastCall[1].requestId };
+        store.workspace.visible = false;
+        socketEvents.get('artifact.completed')({ ...run, finalArtifact: { articleId: 31, content: 'AI 草稿' } });
+        await flushPromises();
+
+        expect(store.workspace.visible).toBe(false);
+        store.openWritingWorkspace();
+        expect(store.workspace.article).toBe(manual);
+        expect(store.workspace.pending).toMatchObject({ articleId: 31, seed: { content: 'AI 草稿' } });
+        expect(router.push).not.toHaveBeenCalled();
+    });
+
+    it('retains the partial text for editing when a draft is stopped', async () => {
+        await store.hydrateSession(11);
+        send.mockReturnValue(true);
+        request.post.mockResolvedValueOnce({ sessionId: 11, approvalId: 'write' });
+        await store.decideWorkspaceTool({ sessionId: 11, approvalId: 'write', tool: 'start_article_draft' }, true);
+        const run = { sessionId: 11, requestId: send.mock.lastCall[1].requestId };
+        socketEvents.get('artifact.delta')({ ...run, chunk: '{"title":"新稿","content":"第一段' });
+        await store.interruptDraft();
+        socketEvents.get('artifact.stopped')(run);
+        expect(store.workspace.article).toMatchObject({ articleId: null, seed: { title: '新稿', content: '第一段' } });
+        expect(store.generatingDraft).toBe(false);
+        expect(store.draft).toBeNull();
+    });
+
+    it('opens an approved draft inline and refreshes only the target of a publication change', async () => {
+        await store.hydrateSession(11);
+        send.mockReturnValue(true);
+        request.post.mockResolvedValueOnce({ editorDraft: { articleId: 42 } });
+        await store.decideWorkspaceTool({ sessionId: 11, approvalId: 'open', tool: 'open_draft_editor' }, true);
+        const initial = store.workspace.article;
+        expect(initial.articleId).toBe(42);
+        expect(store.workspace.visible).toBe(true);
+        store.workspace.visible = false;
+        const publish = articleId => store.decideWorkspaceTool({
+            sessionId: 11, approvalId: 'publish', tool: 'publish_article_draft', article: { articleId }
+        }, true);
+        await publish(17);
+        expect(store.workspace.article).toBe(initial);
+        await publish(42);
+        expect(store.workspace.article).not.toBe(initial);
+        expect(store.workspace.article.articleId).toBe(42);
+        expect(store.workspace.visible).toBe(false);
+        expect(router.push).not.toHaveBeenCalled();
+    });
+
     it('ignores a late session response and a tool decision from the previous conversation', async () => {
         await store.hydrateSession(11);
         const proposal = { sessionId: 11, approvalId: 'open', tool: 'open_draft_editor' };
@@ -296,6 +351,7 @@ describe('Agent Studio conversation state', () => {
         await earlierLoad;
 
         expect(await approval).toBe(false);
+        expect(store.workspace.article).toBeNull();
         expect(await store.decideWorkspaceTool(proposal, true)).toBe(false);
         expect(request.post).toHaveBeenCalledTimes(1);
         expect(send).not.toHaveBeenCalled();
@@ -393,10 +449,12 @@ describe('Agent Studio conversation state', () => {
             ...continuation, finalMessage: { id: 102, role: 'ASSISTANT', content: 'A 的首稿已完成' }
         });
         expect(store.draft).toBeNull();
+        expect(store.workspace.visible).toBe(false);
         expect(store.chatting).toBe(true);
         await store.hydrateSession(11);
         expect(store.generatingDraft).toBe(false);
         expect(store.draft.draftId).toBe(91);
+        expect(store.workspace.article.seed.content).toBe('A 的正文');
         expect(store.visibleMessages.at(-1).content).toBe('A 的首稿已完成');
     });
 

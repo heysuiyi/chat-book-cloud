@@ -32,7 +32,7 @@
                             <template #dropdown>
                                 <div class="ui-dropdown-menu">
                                     <RouterLink v-if="!article.moderationId && article.status !== 1" class="ui-dropdown-item"
-                                        :to="{ name: 'Edit', params: { id: article.id } }">编辑</RouterLink>
+                                        :to="{ name: 'AgentStudio', query: { articleId: article.id } }">编辑</RouterLink>
                                     <UiDropdownItem v-if="article.status === 2" command="unpublish">撤回</UiDropdownItem>
                                     <UiDropdownItem v-if="article.status === 3 && !article.moderationId" command="republish">重新发布</UiDropdownItem>
                                     <UiDropdownItem command="delete" class="profile-articles__delete">删除</UiDropdownItem>

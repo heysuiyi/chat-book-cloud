@@ -3,7 +3,6 @@ import { loginLocation } from './login-return.js';
 
 const articleBrowserMeta = { articleBrowser: true, section: 'articles' };
 const accountMeta = { requiresAuth: true, section: 'account' };
-const editorMeta = { requiresAuth: true, section: 'articles', showFooter: false };
 
 const routes = [
     {
@@ -155,26 +154,6 @@ const routes = [
                 name: 'AgentStudio',
                 component: () => import('@/views/creator/AgentStudio.vue'),
                 meta: { requiresAuth: true, section: 'agent', showFooter: false, showProgress: false }
-            },
-            // ----- Less Layout Routes -----
-            {
-                path: 'text',
-                name: 'Write',
-                component: () => import('@/views/creator/Text.vue'),
-                meta: editorMeta
-            },
-            {
-                path: 'text/:id',
-                name: 'Edit',
-                component: () => import('@/views/creator/Text.vue'),
-                meta: editorMeta
-            },
-            {
-                path: 'text/:id/revision/:moderationId',
-                name: 'EditModerationRevision',
-                component: () => import('@/views/creator/Text.vue'),
-                props: { revisionMode: true },
-                meta: editorMeta
             }
         ]
     },

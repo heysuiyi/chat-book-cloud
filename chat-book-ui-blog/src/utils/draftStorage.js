@@ -51,9 +51,14 @@ export function saveDraft(userId, articleId, data) {
 
     // 校验非空
     const draft = {
-        articleId: data.articleId ?? null,
+        articleId: articleId ?? null,
+        currentVersionNo: data.currentVersionNo ?? null,
+        updatedAt: data.updatedAt ?? null,
         title: data.title ?? '',
         content: data.content ?? '',
+        contentFormat: data.contentFormat ?? 'HTML',
+        articleType: data.articleType,
+        creationStatements: data.creationStatements,
         category: data.category ?? null,
         contentType: data.contentType ?? 0,
         authorTags: data.authorTags ?? [],
@@ -67,7 +72,6 @@ export function saveDraft(userId, articleId, data) {
 
     try {
         const key = getDraftKey(userId, articleId);
-        const payload = JSON.stringify(draft);
         // 存入?TTL 的结?
         const stored = JSON.stringify({
             data: draft,

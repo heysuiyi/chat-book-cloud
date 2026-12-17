@@ -177,6 +177,7 @@ function createConversation(id = null) {
         interruptingChat: ref(false),
         interruptingDraft: ref(false),
         openPlanDocument: ref(null),
+        workspace: ref({ visible: false, tab: 'article', article: null, pending: null }),
         queuedPreviewTokens: [],
         previewPlaybackTimer: null,
         pendingCompletionPayload: null,
@@ -224,6 +225,37 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
     const notebook = activeField('notebook');
     const writingNotebook = activeField('writingNotebook');
     const openPlanDocument = activeField('openPlanDocument');
+    const workspace = activeField('workspace');
+
+    function showArticle(conversation, articleId, { seed = null, refresh = false, moderationId = null, reveal = true } = {}) {
+        const panel = conversation.workspace.value;
+        if (reveal) {
+            panel.visible = true;
+            panel.tab = 'article';
+        }
+        if (panel.article && !refresh && panel.article.articleId === articleId && panel.article.moderationId === moderationId) return;
+        const next = { key: Symbol('article'), articleId, moderationId, seed, dirty: false, saving: false };
+        // A tool or a background generation must never replace edits in progress.
+        if (panel.article?.dirty || panel.article?.saving) panel.pending = next;
+        else {
+            panel.article = next;
+            panel.pending = null;
+        }
+    }
+
+    function openWritingWorkspace() {
+        const panel = workspace.value;
+        panel.visible = true;
+        panel.tab = 'article';
+        if (!panel.article && !generatingDraft.value) {
+            showArticle(activeConversation.value, draft.value?.articleId ?? null, { seed: draft.value });
+        }
+    }
+
+    function openWorkspaceArticle(articleId, moderationId = null) {
+        showArticle(activeConversation.value, articleId, { moderationId, refresh: !articleId });
+    }
+
     const currentScene = activeField('currentScene');
     const nextScene = activeField('nextScene');
     const draftReadiness = activeField('draftReadiness');
@@ -353,19 +385,6 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         return '讨论中的主题、事实和结构会整理到写作计划。';
     });
     
-    // Core Status Enum computed for the Middle Canvas UI (DraftCanvas)
-    // Values: 'empty' | 'generating' | 'completed' | 'optimizing'
-    const draftStatus = computed(() => {
-        if (generatingDraft.value) return 'generating';
-        if (optimizingDraft.value) return 'optimizing';
-        if (hasCandidateDraft.value || hasDraft.value) return 'completed';
-        return 'empty';
-    });
-    
-    const displayDraft = computed(() => {
-        // Return candidate if exists to do "seamless overlay" display
-        return candidateDraft.value || draft.value || null;
-    });
     const streamingDraftPreview = computed(() => {
         if (!generatingDraft.value) {
             return null;
@@ -391,7 +410,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         if (chatting.value && chatPreviewSettled.value) return '正在同步结果';
         if (chatting.value) return `${currentSceneLabel.value}中`;
         if (chatRun.value.status === AGENT_RUN_STATUS.STOPPED) return '已停止回复';
-        if (generatingDraft.value) return '正在跳转编辑器';
+        if (generatingDraft.value) return '正在生成文章草稿';
         if (optimizingDraft.value) return '优化重写中';
         if (sessionId.value) return `${currentSceneLabel.value}已激活`;
         return '尚未开始讨论';
@@ -898,6 +917,10 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         onRunEvent(AGENT_RUNTIME_EVENT.ARTIFACT_COMPLETED, AGENT_RUN_KIND.DRAFT, (payload, conversation) => {
             conversation.interruptingDraft.value = false;
             conversation.draft.value = normalizeAgentDraft(payload.finalArtifact || {});
+            const generated = conversation.draft.value;
+            if (generated.articleId || generated.content) {
+                showArticle(conversation, generated.articleId, { seed: generated, refresh: true, reveal: false });
+            }
             if (conversation === activeConversation.value) resetDraftRevision();
             conversation.draftRun.value = completeArtifactRun(conversation.draftRun.value, {
                 sessionId: payload.sessionId ?? conversation.id,
@@ -953,6 +976,8 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         onRunEvent(AGENT_RUNTIME_EVENT.ARTIFACT_STOPPED, AGENT_RUN_KIND.DRAFT, (payload, conversation) => {
             conversation.interruptingDraft.value = false;
             conversation.draftApprovalId = null;
+            const partial = conversation.draftRun.value.artifactPreview;
+            if (partial?.content) showArticle(conversation, null, { seed: partial, refresh: true, reveal: false });
             conversation.draftRun.value = stopArtifactRun(conversation.draftRun.value, payload.statusText || '已停止生成');
             resetDraftStreamingState({ resetRuntime: false }, conversation);
         });
@@ -1517,6 +1542,8 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             if (!socket.send(AGENT_RUNTIME_COMMAND.ARTIFACT_GENERATE, { ...request, requestId, modelSelection })) {
                 throw new Error('生成通道未连接，请重试');
             }
+            conversation.workspace.value.tab = 'article';
+            conversation.workspace.value.visible = true;
             return true;
         } catch (error) {
             if (conversations.get(targetSessionId) === conversation && conversation.draftRun.value.runId === requestId) {
@@ -1546,11 +1573,28 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         if (['save_writing_plan', 'read_writing_plan', 'update_writing_plan'].includes(proposal.tool)
             && typeof result?.modelResult?.markdown === 'string') {
             openPlanDocument.value = { ...result.modelResult, sessionId: currentSessionId };
+            workspace.value.tab = 'plan';
+            workspace.value.visible = true;
+        }
+        const targetId = proposal.article?.articleId ?? draft.value?.articleId;
+        const panel = workspace.value;
+        if (result?.editorDraft?.articleId) {
+            openWorkspaceArticle(result.editorDraft.articleId);
+        } else if (['revise_draft', 'precise_edit_draft', 'revise_with_project_files', 'repair_draft_finding'].includes(proposal.tool)
+            && targetId) {
+            showArticle(activeConversation.value, targetId, { refresh: true });
+        } else if (targetId && panel.article?.articleId === targetId && !panel.article.moderationId
+            && ['publish_article_draft', 'unpublish_article'].includes(proposal.tool)) {
+            showArticle(activeConversation.value, targetId, { refresh: true, reveal: false });
+        } else if (targetId && proposal.tool === 'delete_article_draft') {
+            if (draft.value?.articleId === targetId) draft.value = null;
+            if (panel.pending?.articleId === targetId) panel.pending = null;
+            if (panel.article?.articleId === targetId && !panel.article.dirty && !panel.article.saving) {
+                panel.article = null;
+                if (panel.tab === 'article') panel.visible = false;
+            }
         }
         await sendMessage('', proposal.approvalId);
-        if (result?.editorDraft?.articleId && request === sessionRequest) {
-            await router.push({ name: 'Edit', params: { id: result.editorDraft.articleId }, query: { sessionId: currentSessionId } });
-        }
         return true;
     };
 
@@ -1827,20 +1871,6 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         notify.info('已撤销候选版本');
     };
 
-    const importDraftToEditor = async () => {
-        const finalDraft = candidateDraft.value || draft.value;
-        if (!finalDraft?.content) {
-            notify.warning('请先生成一个草稿版本');
-            return;
-        }
-
-        if (!finalDraft.articleId) {
-            notify.warning('草稿尚未关联文章');
-            return;
-        }
-        await router.push({ name: 'Edit', params: { id: finalDraft.articleId }, query: { sessionId: sessionId.value } });
-    };
-
     const submitInteractiveForm = async (message, answersMap = {}) => {
         if (!message?.payload?.formId) {
             notify.error('当前问题卡片数据无效');
@@ -1934,6 +1964,9 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         writingNotebook,
         applyWritingNotebook,
         openPlanDocument,
+        workspace,
+        openWritingWorkspace,
+        openWorkspaceArticle,
         currentScene,
         nextScene,
         draftReadiness,
@@ -1973,8 +2006,6 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         editableTail,
         editAndResend,
         restoreEditedTail,
-        draftStatus,
-        displayDraft,
         activeDraftVersion,
         pendingDraftVersion,
         sessionStatusLabel,
@@ -2013,7 +2044,6 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         repairDraftFinding,
         proposeCurrentDraftFacts,
         adoptCandidateVersion,
-        rejectCandidateVersion,
-        importDraftToEditor
+        rejectCandidateVersion
     };
 });

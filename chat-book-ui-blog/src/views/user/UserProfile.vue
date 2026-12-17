@@ -42,7 +42,7 @@
                         <div v-else class="profile-works__empty">
                             <span aria-hidden="true"><FileText /></span>
                             <p role="status">还没有发布作品</p>
-                            <RouterLink class="profile-write" :to="{ name: 'Write' }">写第一篇文章 <ArrowRight aria-hidden="true" /></RouterLink>
+                            <RouterLink class="profile-write" :to="{ name: 'AgentStudio', query: { articleId: 'new' } }">写第一篇文章 <ArrowRight aria-hidden="true" /></RouterLink>
                         </div>
                     </section>
                     <ProfileActivity v-if="activeTab === 'overview' && !dashboardLoading && !dashboardFailed"

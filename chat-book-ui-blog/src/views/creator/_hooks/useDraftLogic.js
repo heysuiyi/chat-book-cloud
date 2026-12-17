@@ -41,7 +41,7 @@ export function useDraftLogic() {
     };
 
     const handleEdit = (draft) => {
-        router.push(`/text/${draft.id}`);
+        router.push({ name: 'AgentStudio', query: { articleId: draft.id } });
     };
 
     const handleDelete = async (draft) => {

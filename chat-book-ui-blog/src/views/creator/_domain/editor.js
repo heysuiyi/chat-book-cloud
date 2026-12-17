@@ -1,47 +1,41 @@
-/**
- * 校验文件是否可以作为封面上传
- * @param {File} file 
- * @returns {boolean}
- */
+import { ARTICLE_TYPE_ENUM } from '@/constants';
+
 export function isValidCoverFile(file) {
-    if (file.type !== 'image/jpeg' && file.type !== 'image/png') {
-        return false;
-    }
-    if (file.size / 1024 / 1024 > 10) {
-        return false;
-    }
-    return true;
+    return ['image/jpeg', 'image/png'].includes(file.type) && file.size <= 10 * 1024 * 1024;
 }
 
-/**
- * 校验是否有实际内�? * @param {number|string} articleId 
- * @param {string} title 
- * @param {string} html 
- * @returns {boolean}
- */
-export function hasMeaningfulContent(articleId, title, html) {
-    return Boolean(articleId || title?.trim() || html?.replace(/<[^>]+>/g, '').trim());
+export function hasMeaningfulContent(articleId, title, html, summary) {
+    return Boolean(articleId || title?.trim() || summary?.trim()
+        || /<(img|audio|video)\b/i.test(html) || extractTextSummarySource(html));
 }
 
-/**
- * 构造保�?发布的请�?Payload
- * @param {object} rawData 
- * @returns {object}
- */
-export function buildArticlePayload(rawData) {
+export function readPublishForm(data) {
     return {
-        id: rawData.articleId,
-        ...(rawData.currentVersionNo != null ? { currentVersionNo: rawData.currentVersionNo } : {}),
-        title: rawData.title,
-        content: rawData.html,
-        category: rawData.publishForm.category,
-        contentType: rawData.publishForm.contentType,
-        authorTags: rawData.publishForm.authorTags,
-        abstractText: rawData.publishForm.abstractText,
-        articleType: rawData.publishForm.articleType,
-        creationStatements: rawData.publishForm.creationStatements,
-        cover: rawData.publishForm.cover,
-        updatedAt: rawData.lastSavedAt
+        category: data.category ?? null,
+        contentType: data.contentType ?? 0,
+        abstractText: data.abstractText ?? data.summary ?? '',
+        articleType: data.articleType || ARTICLE_TYPE_ENUM.ORIGINAL,
+        creationStatements: [...(data.creationStatements || [])],
+        cover: data.cover ?? '',
+        authorTags: [...(data.authorTags || [])]
+    };
+}
+
+// Preserve the original Markdown when only the title or publication settings changed.
+export function buildArticleBody(html, original) {
+    return original && html === original.editorHtml
+        ? { content: original.content, contentFormat: original.contentFormat }
+        : { content: html, contentFormat: 'HTML' };
+}
+
+export function buildArticlePayload({ articleId, currentVersionNo, title, html, original, publishForm, lastSavedAt }) {
+    return {
+        id: articleId,
+        ...(currentVersionNo != null ? { currentVersionNo } : {}),
+        title,
+        ...buildArticleBody(html, original),
+        ...readPublishForm(publishForm),
+        updatedAt: lastSavedAt
     };
 }
 

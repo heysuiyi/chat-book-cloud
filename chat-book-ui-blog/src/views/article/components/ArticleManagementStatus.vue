@@ -9,7 +9,7 @@
                 <UiButton v-if="!article.moderationReview && !submitted" size="small" type="primary" plain
                     @click="openAppeal">申诉原下架决定</UiButton>
                 <RouterLink class="activity-action"
-                    :to="{ name: 'EditModerationRevision', params: { id: article.id, moderationId: article.moderationId } }">
+                    :to="{ name: 'AgentStudio', query: { articleId: article.id, moderationId: article.moderationId } }">
                     修订后送审
                 </RouterLink>
             </div>
