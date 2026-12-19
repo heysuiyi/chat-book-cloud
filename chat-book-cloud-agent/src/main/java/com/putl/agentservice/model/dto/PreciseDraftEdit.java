@@ -20,14 +20,6 @@ public record PreciseDraftEdit(String originalText, String replacement) {
         return revised;
     }
 
-    public String replaceSelection(String selection) {
-        requireChange();
-        if (!originalText.equals(selection)) {
-            throw new IllegalArgumentException("精确修改的原文与编辑器选区不一致");
-        }
-        return replacement;
-    }
-
     private void requireChange() {
         if (!StringUtils.hasText(originalText) || replacement == null || originalText.equals(replacement)) {
             throw new IllegalArgumentException("请提供待修改的原文和改写后的内容");

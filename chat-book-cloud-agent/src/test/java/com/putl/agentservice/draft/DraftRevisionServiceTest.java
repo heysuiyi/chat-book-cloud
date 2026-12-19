@@ -599,6 +599,18 @@ class DraftRevisionServiceTest {
     }
 
     @Test
+    void rejectsPreciseEditsWhenTheDraftIsForAnotherArticle() {
+        var session = AgentSessionDO.builder().id(11).userId(7).targetDraftId(24).targetArticleId(42).build();
+        when(plans.requireOwnedSession(eq(11), isNull())).thenReturn(session);
+        when(plans.snapshot(session)).thenReturn(new WritingNotebook(NotebookMode.WRITING, 1, null));
+        when(articles.getDraftDetail(24)).thenReturn(CommonResult.success(DraftDetailDTO.builder()
+                .draftId(24).articleId(43).userId(7).currentVersionNo(4).content("原稿正文").build()));
+        assertThrows(IllegalArgumentException.class, () -> service.preciseEdit(11, 24, 4,
+                new PreciseDraftEdit("原稿", "修改"), "8970b8ab-95b8-47a1-88d8-f18fb2314ccd"));
+        verify(articles, never()).createDraftVersion(any());
+    }
+
+    @Test
     void rejectsUnlinkedForeignAndStaleDraftsBeforeCallingTheProposalModel() {
         var catalogue = List.of(new Fact("latency", "fixed", "ms", "固定负载实测"));
         assertThrows(IllegalArgumentException.class, () -> service.proposeFacts(new ProposeDraftFactsRequest(11, 25, 4, catalogue)));

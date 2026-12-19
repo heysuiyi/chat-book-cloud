@@ -79,6 +79,7 @@ Thumbs.db
 *.orig
 *.rej
 *.md
+!/doc/article-workspaces.md
 
 ### Local Spring overrides ###
 application-local.yml

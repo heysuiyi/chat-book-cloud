@@ -37,7 +37,7 @@
 
 ### 编辑器、审稿与作者操作
 
-工作台工具覆盖整篇改写、精确句段替换、审稿、事实标注、定点修复、项目资料改稿和打开编辑器。精确修改绑定唯一匹配的原文和作者批准的替换文本。会话中的改稿工具经审批后可保存并采用候选，Article 负责核对基准版本。编辑器内的 AI 助手另外提供针对正文或选区的对话和候选修改，作者决定是否应用。发布工具把当前保存版本提交审核，发布与下架由 Article 按文章状态处理。删除草稿需要二次确认。 [草稿工具](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/tool/DraftTools.java) · [编辑器助手](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/editor/EditorAssistService.java)
+创作对话和右侧画布共享[文章工作区](article-workspaces.md)。工作台工具覆盖整篇改写、精确句段替换、审稿、事实标注、定点修复和项目资料改稿。精确修改绑定唯一匹配的原文和作者批准的替换文本。会话中的[草稿工具](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/tool/DraftTools.java)经审批后可保存并采用候选，Article 负责核对基准版本、发布和下架状态。删除草稿需要二次确认。
 
 工作台选择归档审稿时，Article 在同一事务记录审批 ID 和实际采用的审稿归档 ID。只要同一报告仍登记在当前稿件版本上，就可用原审批恢复报告。后续归档替换报告时，旧审批无法恢复。已有数据库需在部署 Article 前重新执行审稿依据迁移，再更新 Agent。 [审稿依据迁移](../chat-book-cloud-article/src/main/resources/db/migrate-draft-review.sql)
 

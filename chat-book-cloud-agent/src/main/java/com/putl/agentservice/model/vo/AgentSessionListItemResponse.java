@@ -29,8 +29,8 @@ public class AgentSessionListItemResponse {
     @Schema(description = "会话状态")
     private AgentSessionStatus status;
 
-    @Schema(description = "关联草稿 ID")
-    private Integer targetDraftId;
+    @Schema(description = "所属文章工作区，独立聊天为空")
+    private Integer articleId;
 
     @Schema(description = "创建时间")
     private LocalDateTime createTime;

@@ -99,7 +99,7 @@ public class ProjectCandidateConfirmation {
         }
         var result = articles.getDraftDetail(draftId);
         var draft = result == null || !result.isSuccess() ? null : result.getData();
-        if (draft == null || !draftId.equals(draft.getDraftId()) || !Objects.equals(session.getUserId(), draft.getUserId())) {
+        if (!DraftDetailRead.boundTo(session, draft)) {
             throw new IllegalArgumentException("草稿不存在或无权限访问");
         }
         return draft;

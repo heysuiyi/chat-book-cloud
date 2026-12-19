@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="linear"><head><meta charset="utf-8" /><title>模型配置 · 本地演示</title>
+<meta name="viewport" content="width=device-width,initial-scale=1.0" /></head>
+<body><div id="app"></div>
+<script type="module">
+import {createApp} from "vue"
+import {createPinia} from "pinia"
+import {createRouter,createMemoryHistory} from "vue-router"
+import App from "/src/App.vue"
+import Layout from "/src/layouts/AdminLayout.vue"
+import Panel from "/src/views/model-directory/ModelDirectoryPanel.vue"
+import "/src/styles/index.css"
+const params=new URLSearchParams(location.search)
+if(params.has('width')){
+  const iframe=document.createElement('iframe')
+  iframe.src=location.pathname+'?'+(params.has('dark')?'dark':'light')
+  iframe.style='border:0;width:'+Number(params.get('width'))+'px;height:100vh'
+  document.body.appendChild(iframe)
+} else {
+if(params.has("dark"))document.documentElement.dataset.theme="charcoal"
+const router=createRouter({history:createMemoryHistory(),routes:[
+  {path:'/',component:Layout,children:[{path:'agent-models',component:Panel},{path:':pathMatch(.*)*',component:Panel}]}
+]})
+const now=new Date().toISOString(),old=new Date(Date.now()-9*86400000).toISOString()
+const channel=(id,name,code,configured=true,enabled=true,baseUrl=null)=>({id,name,code,configured,enabled,baseUrl,providerId:'openai',endpointRef:'provider-default',connectionVersion:3,legacySourceVersion:null})
+const model=(id,displayName,modelKey,preferredChannelId=null,enabled=false)=>({id,displayName,modelKey,preferredChannelId,enabled,providerId:'openai'})
+const binding=(channelId,modelId,upstreamModelId,verification='CALL',verifiedAt=now,enabled=true)=>({channelId,modelId,upstreamModelId,enabled,verification,verifiedAt,verifiedConnectionVersion:3,metadata:verification?{contextWindowTokens:128000}:null})
+const data={state:{revision:10,managed:!params.has('legacy'),defaultProviderId:'openai'},
+providers:['OpenAI','DeepSeek','Anthropic','MiniMax','Gemini'].map((displayName,i)=>({id:displayName.toLowerCase(),adapterCode:displayName.toLowerCase(),displayName,enabled:i!==2})),
+channels:[channel(1,'官方主渠道','openai-main'),channel(2,'华东网关','cn-east',true,true,'https://example.test/v1'),channel(3,'开发测试','test',true,false),channel(4,'新加坡节点','sg',false,false)],
+models:[model(11,'GPT-4.1','gpt-4.1',1,true),model(12,'GPT-4.1 mini','gpt-4.1-mini',1,true),model(13,'GPT-4o','gpt-4o',2,true),model(14,'推理模型','o3'),model(15,'写作助手','writer',1,true)],
+bindings:[binding(1,11,'gpt-4.1-2025-04-14'),binding(1,12,'gpt-4.1-mini','CATALOG'),binding(1,15,'writer-01','CATALOG',old),binding(1,14,'o3',null,null),binding(2,11,'gpt-4.1'),binding(2,13,'gpt-4o'),binding(3,13,'gpt-4o',null,null)],
+defaults:['chat','generate','notebook','optimize'].map((taskCode,i)=>({providerId:'openai',taskCode,modelId:[11,12,15,13][i]})),modelContextWindows:{11:128000,12:64000,13:128000},upstreamContextWindows:[{channelId:1,upstreamModelId:'gpt-4.1-mini',contextWindowTokens:64000}]}
+const catalog={}
+function discovery(id){const ch=data.channels.find(x=>x.id===id)
+return {connectionVersion:ch.connectionVersion,lastSuccessAt:now,lastAttemptAt:now,lastError:null,models:['gpt-4.1-mini','o3','writer-01','gpt-4.1-2025-04-14','gpt-4o','demo-upstream'].map(id=>({id,label:id==='demo-upstream'?'Demo':id,contextWindowTokens:128000}))}}
+catalog[1]=discovery(1)
+const json=(data,status=200)=>new Response(JSON.stringify({code:status,data,msg:status===200?'':'Invalid mock '+data}),{status})
+let failOnce=params.has("retry")
+window.fetch=async (url,init)=>{
+  const [,scope,id,op,sub]=url.toString().split('/model-config/directory')[1]?.split('/')??[]
+  const method=init.method || "GET"
+  const body=JSON.parse(init.body || "{}")
+  if(!url.toString().includes("/model-config/directory"))return json('unknown route',404)
+  if(!scope) return json(data)
+  const target=data[scope]?.find?.(item=>String(item.id)===id)
+  if(method==='GET' && op==='discovery')return json(catalog[id]??null)
+  if(body.revision!==data.state.revision && init.body)return json('stale revision',409)
+  if(op==='discovery'){
+    catalog[id]=discovery(+id)
+    data.bindings.filter(b=>b.channelId===+id && b.verification!=='CALL').forEach(b=>Object.assign(b,binding(+id,b.modelId,b.upstreamModelId,'CATALOG',now,b.enabled)))
+  }else if(op==='status'){
+    target.enabled=body.enabled
+  }else if(op==='upstream-context-window'){
+    data.upstreamContextWindows=data.upstreamContextWindows.filter(e=>e.channelId!==+id||e.upstreamModelId!==body.upstreamModelId)
+    if(body.contextWindowTokens)data.upstreamContextWindows.push({channelId:+id,...body})
+  }else if(scope==='models'&&!id){
+    if(data.models.some(m=>m.modelKey===body.modelKey&&m.providerId===body.providerId))return json('duplicate',409)
+    data.models.push({...model(data.models.length+100,body.displayName,body.modelKey),providerId:body.providerId})
+  }else if(scope==='models'&&id){Object.assign(target,body)}
+  else if(scope==='channels'&&!id){data.channels.push({...channel(data.channels.length+30,body.name,body.code,!!body.apiKey,false,body.baseUrl),providerId:body.providerId})}
+  else if(op==='bindings'){
+    const modelId=sub?+sub:body.modelId
+    const b=data.bindings.find(b=>b.channelId===+id&&b.modelId===modelId)
+    if(sub) Object.assign(b,binding(+id,modelId,b.upstreamModelId,'CALL'))
+    else{
+      if(failOnce){failOnce=false;return json('test failure',409)}
+      const known=catalog[id]?.models.some(m=>m.id===body.upstreamModelId)
+      const updated=binding(+id,modelId,body.upstreamModelId,known?'CATALOG':null,known?now:null,body.enabled)
+      if(b)Object.assign(b,updated)
+      else data.bindings.push(updated)
+    }
+  }else if(scope==='channels'&&id){
+    Object.assign(target,{name:body.name,baseUrl:body.baseUrl,configured:!!body.apiKey||target.configured})
+  } else if(scope==='activate') data.state.managed=true
+  else if(scope!=='defaults')return json('unsupported',404)
+  const d=body.replacement??body
+  if(d.defaultProviderId)data.state.defaultProviderId=d.defaultProviderId
+  for (const [taskCode,modelId] of Object.entries(d.models??{})){
+    data.defaults=data.defaults.filter(t=>t.providerId!==d.providerId||t.taskCode!==taskCode)
+    if(modelId!==null)data.defaults.push({providerId:d.providerId,taskCode,modelId})
+  }
+  return json(++data.state.revision)
+}
+await router.push("/agent-models")
+createApp(App).use(createPinia()).use(router).mount('#app')
+}
+</script></body></html>

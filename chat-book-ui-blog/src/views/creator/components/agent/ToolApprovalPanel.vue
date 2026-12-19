@@ -6,9 +6,16 @@
             <span v-if="isDraftGeneration && proposal.planVersion" class="plan-version">写作计划 v{{ proposal.planVersion }}</span>
         </header>
         <div class="approval-body">
+            <p v-if="proposal.article || proposal.draftVersion" class="approval-target">
+                <strong>{{ proposal.article?.title || '未命名文章' }}</strong>
+                <span v-if="proposal.article?.articleId">#{{ proposal.article.articleId }}</span>
+                <span v-if="proposal.draftVersion">v{{ proposal.draftVersion }}</span>
+            </p>
+            <div v-if="blockedReason" class="approval-warning" role="alert">
+                {{ blockedReason }}
+                <UiButton text size="small" :disabled="busy" @click="refresh">刷新状态</UiButton>
+            </div>
             <p v-if="confirmDeletion">删除后，这篇文章将从草稿箱移除。</p>
-            <p v-if="proposal.article?.title">{{ proposal.article.title }}</p>
-            <p v-if="proposal.draftVersion">当前草稿 v{{ proposal.draftVersion }}</p>
             <p v-if="proposal.candidateVersionNo">拟采用 v{{ proposal.candidateVersionNo }}</p>
             <p v-if="!isDraftGeneration && proposal.planVersion && !proposal.draftVersion">写作计划 v{{ proposal.planVersion }}</p>
             <p v-if="proposal.instruction">{{ proposal.instruction }}</p>
@@ -59,14 +66,14 @@
             <label v-if="requiresFiles">
                 本次允许读取的项目资料
                 <input type="file" multiple accept=".md,.txt,.vue,.js,.ts,.json,.csv,.html,.css"
-                    :disabled="busy" @change="files = Array.from($event.target.files)" />
+                    :disabled="busy || Boolean(blockedReason)" @change="files = Array.from($event.target.files)" />
             </label>
             <p v-if="busy" role="status">正在处理工具请求…</p>
             <p v-if="error" role="alert">{{ error }}</p>
         </div>
         <div class="approval-actions">
             <UiButton :disabled="busy" @click="decide(false)">继续讨论</UiButton>
-            <UiButton type="primary" :disabled="busy || (requiresFiles && !files.length)" @click="decide(true)">
+            <UiButton type="primary" :disabled="busy || !canApprove" @click="decide(true)">
                 {{ confirmDeletion ? '确认删除' : proposal.tool === 'start_article_draft' ? '确认生成' : '允许本次操作' }}
             </UiButton>
         </div>
@@ -88,6 +95,7 @@ const panel = ref(null);
 defineExpose({ busy, focus: () => panel.value?.focus() });
 const checking = ref(true);
 const dismissed = ref(false);
+const checkError = ref('');
 const error = ref('');
 const confirmDeletion = ref(false);
 const files = ref([]);
@@ -96,27 +104,69 @@ const isDraftGeneration = computed(() => props.proposal.tool === 'start_article_
 const planDocument = computed(() => isDraftGeneration.value ? getWritingPlanMarkdown(props.proposal.plan) : '');
 const planHtml = computed(() => buildRichTextHtml(planDocument.value, 'markdown'));
 const requiresFiles = computed(() => props.proposal.tool === 'revise_with_project_files');
+const blockedReason = computed(() => {
+    if (checkError.value) return checkError.value;
+    const { article, draftVersion, planVersion, tool } = props.proposal;
+    const context = store.workspaceContext;
+    const articleId = store.workspaceArticleId;
+    const canvas = store.workspace?.article;
+    const planTool = ['save_writing_plan', 'update_writing_plan', 'read_writing_plan'].includes(tool);
+    if (article || draftVersion || (!planTool && !isDraftGeneration.value)) {
+        if (!article?.articleId || !context || !draftVersion) return '无法核对本次操作的文章或版本。';
+        if (article.articleId !== articleId || context.articleId !== articleId
+            || (canvas && canvas.articleId !== articleId)) return '这项操作针对另一篇文章，请切回对应工作区。';
+        if (context.versionNo !== draftVersion || (canvas?.versionNo && canvas.versionNo !== draftVersion)
+            || (canvas?.saved?.versionNo && canvas.saved.versionNo !== draftVersion)) {
+            return '文章版本已变化，请重新发起操作。';
+        }
+        if (canvas?.saving || canvas?.dirty) return '请先保存画布中的修改，再核对最新版本。';
+    } else if (isDraftGeneration.value && articleId) {
+        return '当前工作区已有文章，无法继续生成首稿。';
+    }
+    if (context && (context.articleId ?? null) !== (articleId ?? null)) return '工作区已切换，请刷新状态。';
+    if (context && !context.tools?.some(item => item.id === tool)) return '当前状态下无法使用此工具。';
+    if (!draftVersion && context && planVersion != null && planVersion !== (context.plan?.version ?? 0)) {
+        return '写作计划已变化，请重新发起操作。';
+    }
+    return '';
+});
+const canApprove = computed(() => !blockedReason.value && (!requiresFiles.value || files.value.length > 0));
 const additionalDetails = computed(() => [
     { label: '素材', items: props.proposal.plan?.materials },
     { label: '写作要求', items: props.proposal.plan?.styleRules },
     { label: '待核实问题', items: props.proposal.plan?.openQuestions }
 ].filter(group => group.items?.length));
 
-onMounted(async () => {
+async function checkAvailability() {
     const { sessionId, approvalId } = props.proposal;
     try {
         dismissed.value = !await isAgentToolAvailable({ sessionId, approvalId });
+        checkError.value = '';
     } catch (failure) {
-        error.value = failure?.message || '无法查询本次授权状态';
+        checkError.value = failure?.message || '无法查询本次授权状态';
     } finally {
         checking.value = false;
     }
-});
+}
 
+async function refresh() {
+    if (busy.value) return;
+    busy.value = true;
+    try {
+        await store.refreshWorkspaceContext();
+        if (!unmounted) await checkAvailability();
+    } catch (failure) {
+        checkError.value = failure?.message || '无法刷新工作区状态';
+    } finally {
+        busy.value = false;
+    }
+}
+
+onMounted(checkAvailability);
 onBeforeUnmount(() => { unmounted = true; });
 
 async function decide(approved) {
-    if (busy.value || checking.value || (approved && requiresFiles.value && !files.value.length)) return;
+    if (busy.value || checking.value || (approved && !canApprove.value)) return;
     const proposal = props.proposal;
     busy.value = true;
     error.value = '';
@@ -125,7 +175,7 @@ async function decide(approved) {
             path: file.webkitRelativePath || file.name,
             text: await file.text()
         }))) : undefined;
-        if (unmounted) return;
+        if (unmounted || (approved && !canApprove.value)) return;
         const result = await store.decideWorkspaceTool(proposal, approved, sources, confirmDeletion.value);
         if (result?.requiresSecondConfirmation) {
             confirmDeletion.value = true;
@@ -155,6 +205,9 @@ async function decide(approved) {
 
 .tool-approval :is(h2, h3, p, ol, ul) { margin-block: 0; }
 .approval-header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.approval-target { display: flex; gap: 4px 8px; flex-wrap: wrap; align-items: baseline; }
+.approval-target span { font-size: 13px; color: var(--text-color-secondary); }
+.approval-warning { color: var(--color-danger); font-size: 13px; }
 .plan-version { color: var(--text-color-secondary); font-size: 0.82rem; }
 .approval-body {
     display: grid;

@@ -2,6 +2,7 @@ package com.putl.agentservice.tool;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.putl.agentservice.draft.FirstDraftAuthorization;
+import com.putl.agentservice.draft.FirstDraftService;
 import com.putl.agentservice.mapper.entity.AgentSessionDO;
 import com.putl.agentservice.model.dto.GenerateDraftRequest;
 import com.putl.agentservice.model.dto.ProjectFile;
@@ -53,8 +54,10 @@ public class ToolExecutor implements FirstDraftAuthorization {
 
     private DraftProposal proposeDraft(WritingTool tool, String userId, Integer sessionId, int planVersion, WritingPlan plan) {
         var session = plans.requireOwnedSession(sessionId, userId);
-        var state = session.getTargetDraftId() == null ? WritingResources.DraftState.UNBOUND : WritingResources.DraftState.UNAVAILABLE;
-        tool.requireAvailable(new WritingResources(false, state, false));
+        boolean hasArticle = session.getTargetArticleId() != null;
+        var state = hasArticle || session.getTargetDraftId() != null
+                ? WritingResources.DraftState.UNAVAILABLE : WritingResources.DraftState.UNBOUND;
+        tool.requireAvailable(new WritingResources(false, state, hasArticle));
         if (plan == null || plan.goal().isBlank() || plan.outline().isEmpty()) {
             throw new IllegalArgumentException("当前会话无法生成首稿，请补充写作目标或重新发起创作");
         }
@@ -64,7 +67,10 @@ public class ToolExecutor implements FirstDraftAuthorization {
     }
 
     public AuthorizedDraftRun decideDraft(String userId, Integer sessionId, String id, boolean approved) {
-        plans.requireOwnedSession(sessionId, userId);
+        var session = plans.requireOwnedSession(sessionId, userId);
+        if (approved && (session.getTargetArticleId() != null || session.getTargetDraftId() != null)) {
+            throw new IllegalArgumentException("当前对话已有文章，无法再生成首稿");
+        }
         var approval = approvals.decide(userId, sessionId, id, approved);
         if (!approved) {
             activity.update(userId, sessionId, id, "rejected", null);
@@ -78,7 +84,7 @@ public class ToolExecutor implements FirstDraftAuthorization {
     public boolean isApprovalAvailable(String userId, Integer sessionId, String id) {
         var session = plans.requireOwnedSession(sessionId, userId);
         if (!approvals.isAvailable(userId, sessionId, id)) return false;
-        if (session.getTargetDraftId() == null) return true;
+        if (session.getTargetDraftId() == null && session.getTargetArticleId() == null) return true;
         var tool = approvals.read(userId, sessionId, id).tool();
         return !WritingTool.START_ARTICLE_DRAFT.matches(tool) && !WritingTool.writesPlan(tool);
     }
@@ -151,8 +157,12 @@ public class ToolExecutor implements FirstDraftAuthorization {
         var record = approvals.read(userId, sessionId, id);
         String result;
         DraftDetailDTO draft = null;
-        if (WritingTool.START_ARTICLE_DRAFT.matches(record.tool()) && record.status() == ToolApprovalService.Status.APPROVED) {
+        if (WritingTool.START_ARTICLE_DRAFT.matches(record.tool())) {
+            if (record.status() != ToolApprovalService.Status.APPROVED) {
+                throw new IllegalArgumentException("工具尚未执行完成");
+            }
             draft = workspace.requireDraft(sessionId, userId, elapsedNanos);
+            FirstDraftService.requireApprovedSource(draft, sessionId, record.baseVersion());
             if (!WritingResources.DraftState.fromArticleStatus(draft.getStatus()).isReadable()) {
                 throw new IllegalArgumentException("当前稿件不可读取");
             }

@@ -59,6 +59,7 @@ create table agent_session
     create_time       datetime     default CURRENT_TIMESTAMP not null comment '创建时间',
     update_time       datetime     default CURRENT_TIMESTAMP not null on update CURRENT_TIMESTAMP comment '更新时间',
     key idx_user_id (user_id),
+    key idx_session_workspace (user_id, target_article_id, update_time, id),
     key idx_target_draft_id (target_draft_id)
 )
     comment '文章 Agent 会话表' row_format = DYNAMIC;

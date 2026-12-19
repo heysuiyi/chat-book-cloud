@@ -4,7 +4,7 @@ import { h, reactive, ref } from 'vue';
 import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-    getModerationRevisionBase, publishArticle, queryArticle, saveDraftArticle, submitModerationRevision,
+    getModerationRevisionBase, publishArticle, queryArticle, renameArticle, saveDraftArticle, submitModerationRevision,
     unpublishArticle
 } from '@/views/article/_domain/article.js';
 import { confirmAction, notify } from '@/utils/feedback.js';
@@ -12,7 +12,7 @@ import { saveDraft } from '@/utils/draftStorage.js';
 import { useEditorLogic } from './useEditorLogic.js';
 
 vi.mock('@/views/article/_domain/article.js', () => ({
-    queryArticle: vi.fn(), publishArticle: vi.fn(), saveDraftArticle: vi.fn(), unpublishArticle: vi.fn(),
+    queryArticle: vi.fn(), publishArticle: vi.fn(), saveDraftArticle: vi.fn(), unpublishArticle: vi.fn(), renameArticle: vi.fn(),
     getModerationRevisionBase: vi.fn(), submitModerationRevision: vi.fn(), uploadFile: vi.fn()
 }));
 vi.mock('@/views/creator/_domain/agent.js', () => ({ extractArticleSummary: vi.fn() }));
@@ -65,6 +65,39 @@ describe('useEditorLogic', () => {
         expect(confirmAction).not.toHaveBeenCalled();
         expect(queryArticle).not.toHaveBeenCalled();
         expect(saveDraftArticle).not.toHaveBeenCalled();
+    });
+
+    it('preserves pending body edits and uses the renamed version for the next autosave', async () => {
+        await open({ articleId: 42 });
+        canvas.editor.value.commands.insertContent('新段落');
+        const pending = Promise.withResolvers();
+        renameArticle.mockReturnValueOnce(pending.promise);
+        const rename = canvas.renameTitle('新标题');
+        await vi.advanceTimersByTimeAsync(2500);
+        expect(saveDraftArticle).not.toHaveBeenCalled();
+        expect(renameArticle).toHaveBeenCalledExactlyOnceWith({
+            articleId: 42, originalTitle: '文章标题', title: '新标题', currentVersionNo: 5
+        });
+        pending.resolve({ articleId: 42, status: 0, currentVersionNo: 6, updatedAt: '2020-08-01 09:25:00' });
+        await rename;
+        expect(article.dirty).toBe(true);
+        expect(canvas.editor.value.getText()).toContain('新段落');
+        expect(canvas.editor.value.can().undo()).toBe(true);
+        saveDraftArticle.mockResolvedValue({ articleId: 42, status: 0, currentVersionNo: 7 });
+        await vi.advanceTimersByTimeAsync(2500);
+        expect(saveDraftArticle).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+            title: '新标题', currentVersionNo: 6, updatedAt: '2020-08-01 09:25:00', content: expect.stringContaining('新段落')
+        }));
+    });
+
+    it('leaves the title and version intact when renaming fails', async () => {
+        await open({ articleId: 42 });
+        renameArticle.mockRejectedValueOnce(new Error('版本冲突'));
+        await expect(canvas.renameTitle('新标题')).rejects.toThrow('版本冲突');
+        expect(canvas.title.value).toBe(draft.title);
+        expect(article.versionNo).toBe(5);
+        expect(article.saving).toBe(false);
+        expect(article.dirty).toBe(false);
     });
 
     it('hydrates without an undo step or a save, then autosaves a metadata edit with original Markdown', async () => {

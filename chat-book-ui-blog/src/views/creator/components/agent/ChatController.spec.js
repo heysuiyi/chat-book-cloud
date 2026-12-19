@@ -38,7 +38,7 @@ const mockStore = reactive({
     interruptChat: vi.fn(),
     submitInteractiveForm: vi.fn(),
     decideWorkspaceTool: vi.fn(),
-    cancelProjectCandidate: vi.fn()
+    refreshWorkspaceContext: vi.fn()
 });
 
 vi.mock('./ModelPicker.vue', () => ({
@@ -80,6 +80,13 @@ vi.mock('@/views/creator/components/agent/InteractiveFormCard.vue', () => ({
 }));
 
 describe('ChatController', () => {
+    function selectArticle(tool, title) {
+        const article = { articleId: 42, title: '当前稿件' };
+        mockStore.workspaceArticleId = article.articleId;
+        mockStore.workspaceContext = { ...article, status: 'DRAFT', versionNo: 1, tools: [{ id: tool, title }] };
+        return { tool, title, article, draftVersion: 1 };
+    }
+
     beforeEach(() => {
         mockStore.sessionHeading = '';
         mockStore.currentSceneLabel = '讨论共创';
@@ -96,6 +103,8 @@ describe('ChatController', () => {
         mockStore.canGenerateFirstDraft = false;
         mockStore.writingNotebook = null;
         mockStore.draft = null;
+        mockStore.workspaceArticleId = null;
+        mockStore.workspaceContext = null;
         mockStore.sessionId = null;
         mockStore.editableTail = null;
         mockStore.sceneFooterHint = '继续讨论';
@@ -180,6 +189,48 @@ describe('ChatController', () => {
         expect(wrapper.get('.message-composer textarea').element.disabled).toBe(false);
     });
 
+    it('offers only the available tools and inserts the intent without sending or approving it', async () => {
+        selectArticle('review_draft', '审稿');
+        mockStore.messageDraft = '请重点检查引文。';
+        const wrapper = mount(ChatController, { attachTo: document.body });
+        const trigger = wrapper.get('[aria-label="工具"]');
+        await trigger.trigger('keydown', { key: 'ArrowDown' });
+        const menu = document.querySelector('.workspace-tools');
+        expect(menu.textContent).toContain('当前稿件');
+        expect(menu.textContent).toContain('v1');
+        expect(menu.querySelectorAll('[role="menuitem"]')).toHaveLength(1);
+        menu.querySelector('[role="menuitem"]').click();
+        await flushPromises();
+        expect(wrapper.get('textarea').element.value).toBe('请重点检查引文。\n请帮我审稿。');
+        expect(document.activeElement).toBe(wrapper.get('textarea').element);
+        expect(mockStore.submitMessageDraft).not.toHaveBeenCalled();
+        expect(mockStore.decideWorkspaceTool).not.toHaveBeenCalled();
+
+        await trigger.trigger('click');
+        mockStore.workspaceArticleId = 43;
+        await flushPromises();
+        expect(document.querySelector('.workspace-tools')).toBeNull();
+        expect(wrapper.find('[aria-label="工具"]').exists()).toBe(false);
+    });
+
+    it('shows the current plan for an unbound chat and allows plan approval', async () => {
+        mockStore.sessionId = 11;
+        const tool = 'update_writing_plan';
+        mockStore.workspaceContext = { articleId: null, status: 'UNBOUND', plan: { version: 2 },
+            tools: [{ id: tool, title: '修改写作计划' }] };
+        const payload = { tool, title: '修改写作计划', approvalId: 'plan', sessionId: 11, planVersion: 2 };
+        mockStore.visibleMessages = [{ id: 23, role: 'assistant', messageType: 'tool_approval', payload }];
+        const wrapper = mount(ChatController);
+        await flushPromises();
+        await wrapper.get('[aria-label="工具"]').trigger('click');
+        expect(document.querySelector('.workspace-tools').textContent).toContain('写作计划 v2');
+        expect(wrapper.get('.approval-actions button:last-child').element.disabled).toBe(false);
+        mockStore.workspaceContext.plan.version = 3;
+        await flushPromises();
+        expect(wrapper.get('.approval-warning').text()).toContain('写作计划已变化');
+        expect(wrapper.get('.approval-actions button:last-child').element.disabled).toBe(true);
+    });
+
     it('asks for tool approval above the composer and forwards the confirmed action', async () => {
         mockStore.sessionId = 11;
         mockStore.decideWorkspaceTool.mockResolvedValue(true);
@@ -233,15 +284,14 @@ describe('ChatController', () => {
     it('shows editor access only after a tool proposal for the current session', async () => {
         mockStore.sessionId = 11;
         mockStore.draft = { draftId: 24, versionNo: 1, content: '生成的正文' };
-        const proposal = { tool: 'open_draft_editor', approvalId: 'open', sessionId: 11,
-            title: '在编辑器中打开草稿', draftVersion: 1 };
+        const proposal = { ...selectArticle('open_draft_editor', '在编辑器中打开草稿'), approvalId: 'open', sessionId: 11 };
         mockStore.visibleMessages = [resolveCompletedStreamingMessage({}, {
             finalMessage: { id: 15, role: 'ASSISTANT', messageType: 'tool_approval', payload: proposal }
         })];
         mockStore.decideWorkspaceTool.mockResolvedValue(true);
         const wrapper = mount(ChatController);
         await flushPromises();
-        expect(wrapper.find('.chat-toolbar').exists()).toBe(false);
+        expect(wrapper.get('.chat-toolbar').text()).not.toContain('在编辑器中打开草稿');
         expect(mockStore.decideWorkspaceTool).not.toHaveBeenCalled();
         const button = wrapper.get('.tool-approval').findAll('button').find(item => item.text() === '允许本次操作');
         await button.trigger('click');
@@ -254,7 +304,7 @@ describe('ChatController', () => {
         mockStore.sessionId = 11;
         mockStore.visibleMessages = [resolveCompletedStreamingMessage({}, {
             finalMessage: { id: 16, role: 'ASSISTANT', messageType: 'tool_approval', payload: {
-                tool: 'read_article_draft', approvalId: 'read-draft', sessionId: 11, title: '读取当前草稿'
+                ...selectArticle('read_article_draft', '读取当前草稿'), approvalId: 'read-draft', sessionId: 11
             } }
         })];
         const decision = Promise.withResolvers();
@@ -285,8 +335,7 @@ describe('ChatController', () => {
 
     it('waits for a second explicit confirmation before completing deletion', async () => {
         mockStore.sessionId = 11;
-        const proposal = { tool: 'delete_article_draft', approvalId: 'remove', sessionId: 11,
-            title: '删除草稿', article: { articleId: 42, title: '当前稿件' }, draftVersion: 1 };
+        const proposal = { ...selectArticle('delete_article_draft', '删除草稿'), approvalId: 'remove', sessionId: 11 };
         mockStore.visibleMessages = [resolveCompletedStreamingMessage({}, {
             finalMessage: { id: 18, role: 'ASSISTANT', messageType: 'tool_approval', payload: proposal }
         })];
@@ -298,11 +347,44 @@ describe('ChatController', () => {
 
         expect(wrapper.get('.tool-approval h2').text()).toBe('再次确认删除草稿');
         expect(mockStore.decideWorkspaceTool.mock.calls).toEqual([[proposal, true, undefined, false]]);
-        await wrapper.get('.tool-approval button[type="button"]:last-child').trigger('click');
+        mockStore.workspaceArticleId = 43;
+        await flushPromises();
+        expect(wrapper.get('.approval-warning').text()).toContain('另一篇文章');
+        expect(wrapper.get('.approval-actions button:last-child').element.disabled).toBe(true);
+        mockStore.workspaceArticleId = 42;
+        await flushPromises();
+        await wrapper.get('.approval-actions button:last-child').trigger('click');
         await flushPromises();
 
         expect(mockStore.decideWorkspaceTool.mock.calls[1]).toEqual([proposal, true, undefined, true]);
         expect(wrapper.find('.tool-approval').exists()).toBe(false);
+    });
+
+    it('identifies the target and blocks stale approval until the workspace can be verified', async () => {
+        mockStore.sessionId = 11;
+        const payload = { ...selectArticle('review_draft', '审稿'), approvalId: 'review', sessionId: 11 };
+        mockStore.visibleMessages = [{ id: 12, role: 'assistant', messageType: 'tool_approval', payload }];
+        mockStore.workspaceContext.versionNo = 2;
+        const wrapper = mount(ChatController);
+        await flushPromises();
+        const approve = wrapper.get('.approval-actions button:last-child');
+        expect(wrapper.get('.approval-target').text()).toMatch(/当前稿件.*#42.*v1/);
+        expect(wrapper.get('.approval-warning').text()).toContain('文章版本已变化');
+        expect(approve.element.disabled).toBe(true);
+        expect(wrapper.get('.approval-actions button:first-child').element.disabled).toBe(false);
+        mockStore.workspaceContext.versionNo = 1;
+        mockStore.workspaceContext.tools = [];
+        await flushPromises();
+        expect(approve.element.disabled).toBe(true);
+        mockStore.workspaceContext = null;
+        await flushPromises();
+        expect(approve.element.disabled).toBe(true);
+        mockStore.refreshWorkspaceContext.mockImplementationOnce(() => selectArticle('review_draft', '审稿'));
+        await wrapper.get('.approval-warning button').trigger('click');
+        await flushPromises();
+        expect(mockStore.refreshWorkspaceContext).toHaveBeenCalledOnce();
+        expect(approve.element.disabled).toBe(false);
+        expect(mockStore.decideWorkspaceTool).not.toHaveBeenCalled();
     });
 
     it('shows only the active session approval and ignores earlier availability checks', async () => {

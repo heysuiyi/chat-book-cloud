@@ -6,8 +6,10 @@ import com.putl.articleservice.controller.vo.ArticleCommandResult;
 import com.putl.articleservice.controller.vo.ArticleReviewContentVO;
 import com.putl.articleservice.controller.vo.ArticleReviewResultVO;
 import com.putl.articleservice.controller.vo.ArticleVO;
+import com.putl.articleservice.api.dto.DraftDetailDTO;
 import com.putl.articleservice.api.dto.WorkspaceArticleCommand;
 import com.putl.articleservice.api.dto.WorkspaceArticleItem;
+import com.putl.articleservice.api.dto.WorkspaceArticlePage;
 import com.putl.articleservice.enums.ArticleReviewAction;
 import com.putl.articleservice.enums.ArticleStatus;
 import com.putl.articleservice.exception.ArticleNotFoundException;
@@ -55,6 +57,8 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class ArticleServiceImpl extends BaseAbstractArticle implements ArticleService {
     private static final boolean REVIEW_REQUIRED = true;
+    private static final List<ArticleStatus> WORKSPACE_STATUSES = List.of(ArticleStatus.DRAFT,
+            ArticleStatus.PENDING_REVIEW, ArticleStatus.PUBLISHED, ArticleStatus.UNPUBLISHED);
     private static final Set<String> VALID_ARTICLE_TYPES = Set.of("ORIGINAL", "REPRINT", "TRANSLATION");
     private static final Set<String> VALID_CREATION_STATEMENTS = Set.of("PERSONAL_VIEW", "NETWORK_SOURCE", "AI_ASSISTED");
 
@@ -134,14 +138,73 @@ public class ArticleServiceImpl extends BaseAbstractArticle implements ArticleSe
         };
     }
 
+    private static WorkspaceArticleItem workspaceItem(ArticleDO article) {
+        return new WorkspaceArticleItem(article.getId(), article.getTitle(), article.getStatus().name());
+    }
+
     @Override
-    public List<WorkspaceArticleItem> listWorkspaceArticles(Integer userId, boolean published) {
-        return articleMapper.selectList(Wrappers.<ArticleDO>lambdaQuery()
+    @Transactional(readOnly = true)
+    public WorkspaceArticlePage pageWorkspaceArticles(Integer userId, Integer pageNo, Integer pageSize, String keyword,
+                                                     List<Integer> matchingArticleIds) {
+        requireWorkspaceUser(userId);
+        int number = pageNo == null || pageNo < 1 ? 1 : pageNo;
+        int size = pageSize == null || pageSize < 1 ? 12 : Math.min(pageSize, 50);
+        var page = articleMapper.selectPage(new Page<>(number, size), Wrappers.<ArticleDO>lambdaQuery()
+                .select(ArticleDO::getId, ArticleDO::getTitle, ArticleDO::getStatus)
                 .eq(ArticleDO::getUserId, userId)
-                .in(ArticleDO::getStatus, published ? List.of(ArticleStatus.PUBLISHED, ArticleStatus.UNPUBLISHED)
-                        : List.of(ArticleStatus.DRAFT))
-                .orderByDesc(ArticleDO::getUpdateTime, ArticleDO::getId).last("LIMIT 20"))
-                .stream().map(article -> new WorkspaceArticleItem(article.getId(), article.getTitle(), article.getStatus().name())).toList();
+                .isNull(ArticleDO::getModerationId)
+                .in(ArticleDO::getStatus, WORKSPACE_STATUSES)
+                .and(StringUtils.hasText(keyword), search -> {
+                    search.like(ArticleDO::getTitle, keyword.trim());
+                    if (matchingArticleIds != null && !matchingArticleIds.isEmpty()) {
+                        search.or().in(ArticleDO::getId, matchingArticleIds);
+                    }
+                })
+                .orderByDesc(ArticleDO::getUpdateTime, ArticleDO::getId));
+        var items = page.getRecords().stream().map(ArticleServiceImpl::workspaceItem).toList();
+        return new WorkspaceArticlePage(items, page.getTotal());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public DraftDetailDTO getWorkspaceArticle(Integer userId, Integer articleId) {
+        requireWorkspaceUser(userId);
+        var article = articleId == null || articleId < 1 ? null : articleMapper.selectById(articleId);
+        if (article == null || !articleId.equals(article.getId()) || !userId.equals(article.getUserId()) || article.getModerationId() != null
+                || article.getStatus() == null || !WORKSPACE_STATUSES.contains(article.getStatus())) {
+            throw new ArticleNotFoundException("文章不存在或无权访问该工作区");
+        }
+        Integer draftId = article.getWorkspaceDraftId();
+        if (draftId == null) {
+            // 旧文首次保存时才建立版本历史，浏览工作区不创建草稿或会话。
+            var info = findArticleInfo(articleId);
+            if (info == null || info.getContent() == null || !articleId.equals(info.getArticleId()) || !userId.equals(info.getUserId())) {
+                throw new BusinessException(409, "文章正文暂不可用，请刷新后重试");
+            }
+            return DraftDetailDTO.builder()
+                    .articleId(articleId).userId(userId).status(article.getStatus().name())
+                    .title(article.getTitle()).summary(article.getAbstractText()).content(info.getContent()).build();
+        }
+
+        DraftDetailDTO draft;
+        try {
+            draft = workspaceDrafts.getDraftDetail(draftId);
+        } catch (IllegalArgumentException unavailable) {
+            throw new BusinessException(409, "文章关联的工作稿暂不可用，请刷新后重试");
+        }
+        if (draft == null || draftId < 1 || !draftId.equals(draft.getDraftId()) || !articleId.equals(draft.getArticleId())
+                || !userId.equals(draft.getUserId()) || !article.getStatus().name().equals(draft.getStatus())
+                || draft.getCurrentVersionNo() == null || draft.getCurrentVersionNo() < 1) {
+            throw new BusinessException(409, "文章与工作稿信息不一致，请刷新后重试");
+        }
+        return draft;
+    }
+
+    private static void requireWorkspaceUser(Integer userId) {
+        String caller = UserContext.getUserId();
+        if (userId == null || userId < 1 || !userId.toString().equals(caller)) {
+            throw new BusinessException(403, "无权访问文章工作区");
+        }
     }
 
     @Override
@@ -250,6 +313,53 @@ public class ArticleServiceImpl extends BaseAbstractArticle implements ArticleSe
     @Transactional
     public ArticleCommandResult saveDraft(ArticleVO articleVO) {
         return upsertArticle(articleVO, ArticleStatus.DRAFT);
+    }
+
+    @Override
+    @Transactional
+    public ArticleCommandResult renameArticle(Integer articleId, String title, String originalTitle, Integer currentVersionNo) {
+        if (articleId == null || articleId <= 0) throw new BusinessException(400, "请选择文章");
+        String name = Objects.toString(title, "").strip();
+        if (name.isEmpty() || name.length() > 48) throw new BusinessException(400, "请输入 1 至 48 个字符的文章标题");
+        ArticleDO existing = editableArticle(articleId);
+        if (!Objects.toString(existing.getTitle(), "").equals(Objects.toString(originalTitle, ""))) {
+            throw new BusinessException(409, "文章标题已更改，请刷新后重试");
+        }
+        Integer draftId = existing.getWorkspaceDraftId();
+        if (name.equals(existing.getTitle())) {
+            var current = commandResult(existing);
+            Integer version = draftId == null ? Integer.valueOf(0) : current.getCurrentVersionNo();
+            if (currentVersionNo != null && !currentVersionNo.equals(version)) {
+                throw new BusinessException(409, "工作稿已变化，请刷新后重试");
+            }
+            return current;
+        }
+        if (draftId != null) {
+            // 与画布保存、候选采用保持同一锁顺序，先锁工作稿，再锁文章。
+            try {
+                workspaceDrafts.renameEditorVersion(draftId, existing.getUserId(), currentVersionNo, name);
+            } catch (IllegalArgumentException conflict) {
+                throw new BusinessException(409, "工作稿已变化，请刷新后重试");
+            }
+        } else if (currentVersionNo != null && currentVersionNo != 0) {
+            throw new BusinessException(409, "工作稿已变化，请刷新后重试");
+        }
+        ArticleDO locked = lockEditableArticle(existing);
+        if (!Objects.equals(existing.getTitle(), locked.getTitle())) {
+            throw new BusinessException(409, "文章标题已更改，请刷新后重试");
+        }
+        ArticleInfoDO info = lockArticleInfo(articleId);
+        if (info == null || !locked.getUserId().equals(info.getUserId()) || info.getContent() == null) {
+            throw new BusinessException(409, "文章正文暂不可用，请刷新后重试");
+        }
+        if (draftId == null) {
+            draftId = workspaceDrafts.createEditorHistory(locked.getUserId(), locked.getTitle(), locked.getAbstractText(), info.getContent());
+            workspaceDrafts.renameEditorVersion(draftId, locked.getUserId(), 1, name);
+        }
+        var changedAt = LocalDateTime.now();
+        articleMapper.updateById(ArticleDO.builder().id(articleId).workspaceDraftId(draftId).title(name).updateTime(changedAt).build());
+        articleInfoMapper.updateById(ArticleInfoDO.builder().id(info.getId()).title(name).updateTime(changedAt).build());
+        return commandResult(articleMapper.selectById(articleId));
     }
 
     @Override
@@ -373,6 +483,10 @@ public class ArticleServiceImpl extends BaseAbstractArticle implements ArticleSe
             savedArticle = updateExistingArticle(command, currentUserId, usernameSnapshot, targetStatus);
         }
 
+        return commandResult(savedArticle);
+    }
+
+    private ArticleCommandResult commandResult(ArticleDO savedArticle) {
         return ArticleCommandResult.builder()
                 .articleId(savedArticle.getId())
                 .currentVersionNo(savedArticle.getWorkspaceDraftId() == null ? null :
@@ -404,36 +518,46 @@ public class ArticleServiceImpl extends BaseAbstractArticle implements ArticleSe
         return articleMapper.selectById(articleDO.getId());
     }
 
-    private ArticleDO updateExistingArticle(ArticleVO command, Integer currentUserId, String usernameSnapshot, ArticleStatus targetStatus) {
-        ArticleDO existing = articleMapper.selectById(command.getId());
+    private ArticleDO editableArticle(Integer articleId) {
+        ArticleDO existing = articleMapper.selectById(articleId);
         if (existing == null || existing.getStatus() == ArticleStatus.DELETED) {
-            throw new ArticleNotFoundException(command.getId());
+            throw new ArticleNotFoundException(articleId);
         }
         validateOwnership(existing);
-        requireNoActiveModeration(existing);
+        requireEditableArticle(existing);
+        return existing;
+    }
+
+    private ArticleDO lockEditableArticle(ArticleDO existing) {
+        ArticleDO locked = articleMapper.selectOne(Wrappers.<ArticleDO>lambdaQuery()
+                .eq(ArticleDO::getId, existing.getId()).last("FOR UPDATE"));
+        if (locked == null || !Objects.equals(locked.getWorkspaceDraftId(), existing.getWorkspaceDraftId())
+                || locked.getStatus() != existing.getStatus()) {
+            throw new BusinessException(409, "文章状态已变化，请刷新后重试");
+        }
+        validateOwnership(locked);
+        requireEditableArticle(locked);
+        return locked;
+    }
+
+    private ArticleInfoDO lockArticleInfo(Integer articleId) {
+        return articleInfoMapper.selectOne(Wrappers.<ArticleInfoDO>lambdaQuery()
+                .eq(ArticleInfoDO::getArticleId, articleId).last("FOR UPDATE"));
+    }
+
+    private ArticleDO updateExistingArticle(ArticleVO command, Integer currentUserId, String usernameSnapshot, ArticleStatus targetStatus) {
+        ArticleDO existing = editableArticle(command.getId());
         validateOptimisticLock(existing, command);
         Integer workspaceDraftId = existing.getWorkspaceDraftId();
-        ArticleDO locked;
-        if (existing.getWorkspaceDraftId() != null) {
-            workspaceDrafts.saveEditorVersion(existing.getWorkspaceDraftId(), currentUserId, command.getCurrentVersionNo(),
+        if (workspaceDraftId != null) {
+            // 与候选采用流程保持相同的锁顺序，先锁工作稿，再锁文章。
+            workspaceDrafts.saveEditorVersion(workspaceDraftId, currentUserId, command.getCurrentVersionNo(),
                     command.getTitle(), command.getAbstractText(), command.getContent());
-            locked = articleMapper.selectOne(Wrappers.<ArticleDO>lambdaQuery()
-                    .eq(ArticleDO::getId, existing.getId()).last("FOR UPDATE"));
-            if (locked == null || locked.getStatus() != existing.getStatus()
-                    || (locked.getStatus() != ArticleStatus.DRAFT && locked.getStatus() != ArticleStatus.UNPUBLISHED)) {
-                throw new BusinessException(409, "文章状态已变化，请先下架或等待审核完成");
-            }
-            requireNoActiveModeration(locked);
-        } else {
-            locked = articleMapper.selectOne(Wrappers.<ArticleDO>lambdaQuery()
-                    .eq(ArticleDO::getId, existing.getId()).last("FOR UPDATE"));
-            if (locked == null || locked.getStatus() == ArticleStatus.DELETED || locked.getWorkspaceDraftId() != null) {
-                throw new BusinessException(409, "文章已更新，请刷新后重试");
-            }
-            requireNoActiveModeration(locked);
-            validateOptimisticLock(locked, command);
-            var previous = articleInfoMapper.selectOne(Wrappers.<ArticleInfoDO>lambdaQuery()
-                    .eq(ArticleInfoDO::getArticleId, locked.getId()).last("FOR UPDATE"));
+        }
+        ArticleDO locked = lockEditableArticle(existing);
+        validateOptimisticLock(locked, command);
+        if (workspaceDraftId == null) {
+            var previous = lockArticleInfo(locked.getId());
             workspaceDraftId = workspaceDrafts.createEditorHistory(currentUserId, locked.getTitle(), locked.getAbstractText(),
                     previous == null ? "" : previous.getContent());
             workspaceDrafts.saveEditorVersion(workspaceDraftId, currentUserId, 1,
@@ -618,6 +742,13 @@ public class ArticleServiceImpl extends BaseAbstractArticle implements ArticleSe
     private static void requireNoActiveModeration(ArticleDO article) {
         if (article.getModerationId() != null) {
             throw new BusinessException(409, "文章处于治理下架状态，请查看处置通知");
+        }
+    }
+
+    private static void requireEditableArticle(ArticleDO article) {
+        requireNoActiveModeration(article);
+        if (article.getStatus() != ArticleStatus.DRAFT && article.getStatus() != ArticleStatus.UNPUBLISHED) {
+            throw new BusinessException(409, "请先撤回文章或等待审核完成");
         }
     }
 

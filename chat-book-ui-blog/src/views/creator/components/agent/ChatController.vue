@@ -1,13 +1,17 @@
 <template>
     <div class="chat-controller" :style="{ '--chat-scrollbar-inset': `${scrollbarInset}px` }">
-        <div v-if="store.sessionHeading || $slots.actions" class="chat-toolbar">
+        <div v-if="store.sessionHeading || toolContext || $slots.actions" class="chat-toolbar">
             <h1 v-if="store.sessionHeading" class="chat-title" :title="store.sessionHeading">{{ store.sessionHeading }}</h1>
             <RouterLink v-if="store.branchSource" class="source-link" :to="{
                 name: 'AgentStudio',
                 params: { sessionId: store.branchSource.sessionId },
                 query: { message: store.branchSource.messageId }
             }">返回原回答</RouterLink>
-            <slot name="actions" />
+            <div class="chat-toolbar-actions">
+                <WorkspaceToolsMenu v-if="toolContext" :key="store.sessionId" :context="toolContext" :disabled="inputDisabled"
+                    @insert="appendToMessage($event, '工具请求')" />
+                <slot name="actions" />
+            </div>
         </div>
 
         <div class="chat-main" :class="{ 'is-empty': showWelcome }">
@@ -25,13 +29,6 @@
                 </section>
 
                 <div v-else ref="messageList" class="chat-column chat-list">
-                    <div v-if="store.writingNotebook?.mode !== 'CHAT' && !latestDirectReply" class="chat-context">
-                        <p>{{ store.currentSceneSubtitle }}</p>
-                        <p v-if="store.nextSceneLabel && store.nextSceneLabel !== store.currentSceneLabel" class="chat-next">
-                            下一阶段 · {{ store.nextSceneLabel }}
-                        </p>
-                        <p v-if="store.switchReason" class="chat-reason">{{ store.switchReason }}</p>
-                    </div>
                     <article
                         v-for="msg in store.visibleMessages"
                         :key="msg.id"
@@ -148,7 +145,7 @@
                                 </template>
                             </UiDropdown>
                             <WritingMemoryPanel v-if="store.sessionId" :session-id="store.sessionId"
-                                :disabled="inputDisabled" @apply="applyWritingPreference" />
+                                :disabled="inputDisabled" @apply="appendToMessage($event, '偏好')" />
                             <p v-if="composerStatus" class="composer-status" role="status" :title="composerStatus">
                                 {{ composerStatus }}
                             </p>
@@ -181,6 +178,7 @@
 
 <script setup>
 import WritingMemoryPanel from './WritingMemoryPanel.vue';
+import WorkspaceToolsMenu from './WorkspaceToolsMenu.vue';
 import UiButton from '@/components/ui/UiButton.vue';
 import UiDropdown from '@/components/ui/UiDropdown.vue';
 import UiInput from '@/components/ui/UiInput.vue';
@@ -257,9 +255,11 @@ const writingStarters = [
     { label: '讨论结构', icon: List, tone: 'blue', instruction: '和我聊聊文章可以怎么展开。' }
 ];
 const showWelcome = computed(() => !store.hasMessages && !store.loadingSession);
-const latestDirectReply = computed(() => {
-    const latest = store.visibleMessages?.at(-1);
-    return latest?.role === 'assistant' && latest.payload?.directReply === true;
+const toolContext = computed(() => {
+    const context = store.workspaceContext;
+    if (store.loadingSession || !context?.tools?.length) return null;
+    if ((context.articleId ?? null) !== (store.workspaceArticleId ?? null)) return null;
+    return context;
 });
 const deletingActiveSession = computed(() => Boolean(store.deletingSessionId && store.deletingSessionId === store.sessionId));
 const inputDisabled = computed(() => (
@@ -324,12 +324,12 @@ const applyWritingStarter = (instruction) => {
     messageComposer.value?.focusSelection(start, selectTopic ? start + starterTopic.length : start);
 };
 
-const applyWritingPreference = (text) => {
+const appendToMessage = (text, label) => {
     if (inputDisabled.value) return;
     const draft = store.messageDraft;
     const message = draft ? `${draft}\n${text}` : text;
     if (message.length > messageMaxLength) {
-        notify.error(`加入偏好后会超过 ${messageMaxLength} 字，请先精简消息。`);
+        notify.error(`加入${label}后会超过 ${messageMaxLength} 字，请先精简消息。`);
         return;
     }
     store.messageDraft = message;
@@ -461,6 +461,13 @@ onBeforeUnmount(cancelScheduledAutoScroll);
     white-space: nowrap;
 }
 
+.chat-toolbar-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-inline-start: auto;
+    flex: none;
+}
 
 .chat-main {
     min-height: 0;
@@ -528,30 +535,6 @@ onBeforeUnmount(cancelScheduledAutoScroll);
     gap: 0;
 }
 
-.chat-context {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: space-between;
-    gap: 4px 16px;
-    padding: 0 0 12px;
-    border-bottom: 1px solid var(--border-color-base);
-    color: var(--text-color-secondary);
-    font-size: 12px;
-    line-height: 1.6;
-}
-
-.chat-context p {
-    margin: 0;
-}
-
-.chat-next {
-    color: var(--chat-accent-text);
-}
-
-.chat-reason {
-    flex-basis: 100%;
-}
-
 .chat-msg {
     display: flex;
     flex-direction: column;
@@ -561,7 +544,6 @@ onBeforeUnmount(cancelScheduledAutoScroll);
 }
 
 .chat-msg + .chat-msg { margin-top: 26px; }
-.chat-context + .chat-msg { margin-top: 20px; }
 .msg-user { align-items: flex-end; }
 .msg-system { align-items: center; }
 .msg-bubble {
@@ -777,7 +759,7 @@ onBeforeUnmount(cancelScheduledAutoScroll);
 }
 .msg-user:has(.user-actions) + .chat-msg { margin-top: 8px; }
 .message-edit-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
-.source-link { font-size: 0.8rem; color: var(--text-color-secondary); }
+.source-link { font-size: 0.8rem; color: var(--text-color-secondary); white-space: nowrap; }
 .source-link:hover { color: var(--text-color-primary); }
 
 .jump-to-latest {

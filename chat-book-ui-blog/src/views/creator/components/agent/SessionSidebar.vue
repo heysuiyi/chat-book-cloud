@@ -1,360 +1,345 @@
 <template>
     <div class="session-sidebar">
         <div class="sidebar-actions">
-            <UiButton class="new-session-btn" text @click="handleNewSession">
-                <UiIcon aria-hidden="true"><PenLine /></UiIcon>
-                <span>新对话</span>
-            </UiButton>
-
-            <UiInput
-                v-model="searchKeyword"
-                class="search-input"
-                size="small"
-                clearable
-                aria-label="搜索会话标题"
-                placeholder="搜索会话标题"
-                @input="handleSearchInput"
-                @clear="handleSearchClear"
-            >
-                <template #prefix>
-                    <UiIcon aria-hidden="true"><Search /></UiIcon>
-                </template>
+            <button type="button" class="sidebar-link" @click="newChat">
+                <PenLine aria-hidden="true" />新聊天
+            </button>
+            <UiInput v-model="searchKeyword" class="search-input" size="small" clearable
+                aria-label="搜索文章和对话" placeholder="搜索文章和对话"
+                @input="scheduleSearch" @clear="search" @keydown.enter.prevent="search">
+                <template #prefix><UiIcon aria-hidden="true"><Search /></UiIcon></template>
             </UiInput>
         </div>
 
-        <section class="history-section" aria-labelledby="agent-session-list-title">
-            <h3 id="agent-session-list-title" class="session-list-title">最近对话</h3>
-            <ul v-if="visibleSessions.length" class="session-list">
-                <li
-                    v-for="item in visibleSessions"
-                    :key="item.id"
-                    class="session-row"
-                    :class="{ 'is-active': item.id === store.sessionId }"
-                >
-                    <button
-                        type="button"
-                        class="session-item"
-                        :aria-current="item.id === store.sessionId ? 'true' : undefined"
-                        @click="handleSelectSession(item.id)"
-                    >
-                        <span class="session-name" :title="item.title">{{ item.title }}</span>
-                        <span v-if="item.id !== store.sessionId && store.isSessionRunning(item.id)"
-                            class="ui-spinner session-spinner" role="img" aria-label="任务进行中"></span>
+        <section v-for="group in groups" :key="group.id" class="history-section" :aria-label="group.title">
+            <div class="group-header">
+                <h3>
+                    <button type="button" class="group-heading" :aria-expanded="!collapsed[group.id]"
+                        @click="collapsed[group.id] = !collapsed[group.id]">
+                        {{ group.title }}<ChevronRight aria-hidden="true" />
                     </button>
-                    <button
-                        type="button"
-                        class="delete-session-btn"
-                        :aria-label="`删除会话 ${item.title}`"
-                        title="删除会话"
-                        :disabled="store.loadingSession || Boolean(store.deletingSessionId) || store.isSessionRunning(item.id)"
-                        @click="handleDeleteSession(item)"
-                    >
-                        <UiIcon aria-hidden="true"><Trash /></UiIcon>
-                    </button>
-                </li>
-            </ul>
-
-            <div v-if="store.sessionHistoryLoading" class="session-skeleton-list">
-                <div v-for="index in 5" :key="index" class="session-skeleton">
-                    <span class="session-skeleton__title"></span>
+                </h3>
+                <button v-if="group.id === 'articles'" type="button" class="workspace-action"
+                    aria-label="新建文章" title="新建文章" aria-haspopup="dialog" :disabled="store.creatingSession"
+                    @click="emit('create-article')">
+                    <Plus aria-hidden="true" />
+                </button>
+            </div>
+            <div v-if="!collapsed[group.id]">
+                <div v-for="{ article, threads } in group.scopes" :key="article?.articleId ?? 'chat'" class="history-group">
+                    <div v-if="article" class="workspace-row"
+                        :class="{ 'is-current': article.articleId === store.workspaceArticleId }">
+                        <button type="button" class="folder-toggle" :aria-expanded="expanded.has(article.articleId)"
+                            :aria-label="`${expanded.has(article.articleId) ? '收起' : '展开'}工作区 ${article.title || '未命名文章'}`"
+                            @click="toggleFolder(article.articleId)">
+                            <ChevronRight aria-hidden="true" />
+                        </button>
+                        <button type="button" class="sidebar-link workspace-link"
+                            :aria-current="article.articleId === store.workspaceArticleId ? 'location' : undefined"
+                            :title="article.title || '未命名文章'" @click="openWorkspace(article.articleId)">
+                            <component :is="expanded.has(article.articleId) ? FolderOpen : Folder" aria-hidden="true" />
+                            <span class="row-name">{{ article.title || '未命名文章' }}</span>
+                        </button>
+                        <button v-if="canRename(article)" type="button" class="workspace-action rename-action"
+                            :aria-label="`重命名文章 ${article.title || '未命名文章'}`" title="重命名文章" aria-haspopup="dialog"
+                            @click="emit('rename-article', article)">
+                            <Pencil aria-hidden="true" />
+                        </button>
+                    </div>
+                    <div v-if="!article || expanded.has(article.articleId)" :class="{ 'workspace-threads': article }">
+                        <button v-if="article" type="button" class="sidebar-link new-thread"
+                            @click="openWorkspace(article.articleId)">
+                            <Plus aria-hidden="true" />新对话
+                        </button>
+                        <ul v-if="threads.list.length" class="session-list">
+                            <li v-for="item in threads.list" :key="item.id" class="session-row"
+                                :class="{ 'is-active': item.id === store.sessionId }">
+                                <button type="button" class="sidebar-link session-item"
+                                    :aria-current="item.id === store.sessionId ? 'page' : undefined"
+                                    @click="selectSession(item, article)">
+                                    <span class="row-name" :title="item.title">{{ item.title }}</span>
+                                    <span v-if="item.id !== store.sessionId && store.isSessionRunning(item.id)"
+                                        class="ui-spinner session-spinner" role="img" aria-label="任务进行中"></span>
+                                </button>
+                                <button type="button" class="delete-session-btn"
+                                    :aria-label="`删除会话 ${item.title}`" title="删除会话"
+                                    :disabled="store.loadingSession || Boolean(store.deletingSessionId) || store.isSessionRunning(item.id)"
+                                    @click="deleteSession(item)">
+                                    <Trash aria-hidden="true" />
+                                </button>
+                            </li>
+                        </ul>
+                        <p v-if="threads.loading" role="status" class="hint">正在加载…</p>
+                        <p v-else-if="!threads.list.length && (searchKeyword.trim() || !article)" class="hint">
+                            {{ searchKeyword.trim() ? '没有匹配的对话' : '暂无聊天' }}
+                        </p>
+                        <UiButton v-if="threads.hasMore && !threads.loading" text class="load-more" :loading="threads.loadingMore"
+                            @click="loadMore(article)">{{ article ? '更多对话' : '更多聊天' }}</UiButton>
+                    </div>
                 </div>
+                <template v-if="group.id === 'articles'">
+                    <p v-if="store.workspacesLoading" role="status" class="hint">正在加载文章…</p>
+                    <p v-else-if="!group.scopes.length" class="hint">
+                        {{ searchKeyword.trim() ? '没有匹配的文章' : '暂无文章' }}
+                    </p>
+                    <UiButton v-else-if="store.hasMoreWorkspaces" text class="load-more"
+                        @click="store.loadMoreWorkspaces()">更多文章</UiButton>
+                </template>
             </div>
-
-            <div v-else-if="!visibleSessions.length" class="empty-hint">
-                {{ searchKeyword.trim() ? '没有匹配的会话。' : '还没有会话，先开始一段新对话。' }}
-            </div>
-
-            <UiButton
-                v-if="store.hasMoreSessionHistory && !store.sessionHistoryLoading"
-                class="load-more-btn"
-                text
-                :loading="store.sessionHistoryLoadingMore"
-                @click="store.loadMoreSessionHistory"
-            >
-                加载更多
-            </UiButton>
         </section>
     </div>
 </template>
 
 <script setup>
+import { computed, inject, onBeforeUnmount, reactive, ref, watch } from 'vue';
+import ChevronRight from '@lucide/vue/dist/esm/icons/chevron-right.mjs';
+import FolderOpen from '@lucide/vue/dist/esm/icons/folder-open.mjs';
+import { Folder, Pencil, PenLine, Plus, Search, Trash } from '@/components/ui/icons.js';
 import UiButton from '@/components/ui/UiButton.vue';
 import UiInput from '@/components/ui/UiInput.vue';
 import { UiIcon } from '@/components/ui/primitives.js';
-import { computed, inject, onBeforeUnmount, ref, watch } from 'vue';
 import { useAgentStudioStore } from '@/store/agentStudio.js';
 import { confirmAction } from '@/utils/feedback.js';
-import { PenLine, Search, Trash } from '@/components/ui/icons.js';
 
+const emit = defineEmits(['create-article', 'rename-article']);
 const store = useAgentStudioStore();
-const mobilePanel = inject('workspaceMobilePanel');
+const mobilePanel = inject('workspaceMobilePanel', null);
 const searchKeyword = ref('');
-let searchTimer = null;
+const collapsed = reactive({ articles: false, chats: false });
+const expanded = reactive(new Set());
+let searchTimer;
 
-const visibleSessions = computed(() => store.sessionHistoryLoading ? [] : store.sessionHistory);
+const articles = computed(() => {
+    const { workspaceArticleId: articleId, workspaceArticleTitle: title, workspaceArticles: list = [] } = store;
+    if (!articleId || store.sessionHistoryKeyword || store.workspaceContext?.status === 'UNAVAILABLE'
+        || list.some(item => item.articleId === articleId)) return list;
+    return [{ articleId, title, status: store.workspaceContext?.status }, ...list];
+});
 
-watch(() => store.sessionHistoryKeyword, (nextKeyword) => {
-    searchKeyword.value = nextKeyword ?? '';
+function canRename(article) {
+    const status = article.articleId === store.workspaceArticleId
+        ? store.workspaceContext?.status ?? article.status : article.status;
+    return status === 'DRAFT' || status === 'UNPUBLISHED';
+}
+
+const groups = computed(() => [
+    {
+        id: 'articles', title: '文章工作区',
+        scopes: articles.value.map(article => ({
+            article,
+            threads: store.workspaceThreads?.[article.articleId] ?? { list: [] }
+        }))
+    },
+    {
+        id: 'chats', title: '聊天',
+        scopes: [{ threads: {
+            list: store.sessionHistory, loading: store.sessionHistoryLoading,
+            hasMore: store.hasMoreSessionHistory, loadingMore: store.sessionHistoryLoadingMore
+        } }]
+    }
+]);
+
+watch(() => store.workspaceArticleId, articleId => {
+    if (articleId) {
+        collapsed.articles = false;
+        expanded.add(articleId);
+    }
 }, { immediate: true });
 
-const handleSearch = async () => {
-    await store.refreshSessionHistory(searchKeyword.value);
-};
+watch(() => store.sessionHistoryKeyword, keyword => {
+    searchKeyword.value = keyword ?? '';
+}, { immediate: true });
 
-const handleSearchInput = () => {
+function search() {
     window.clearTimeout(searchTimer);
-    searchTimer = window.setTimeout(() => {
-        handleSearch();
-    }, 260);
-};
+    collapsed.articles = false;
+    collapsed.chats = false;
+    store.refreshSessionHistory(searchKeyword.value.trim());
+}
 
-const handleSearchClear = async () => {
+function scheduleSearch() {
     window.clearTimeout(searchTimer);
-    await handleSearch();
-};
+    searchTimer = window.setTimeout(search, 260);
+}
 
-const handleNewSession = async () => {
+onBeforeUnmount(() => window.clearTimeout(searchTimer));
+
+function newChat() {
     mobilePanel?.close();
-    await store.openFreshSession();
-};
+    store.openFreshSession();
+}
 
-const handleSelectSession = async (targetSessionId) => {
+function openWorkspace(articleId) {
+    expanded.add(articleId);
     mobilePanel?.close();
-    await store.openSessionHistory(targetSessionId);
-};
+    store.openArticleWorkspace(articleId);
+}
 
-const handleDeleteSession = async (item) => {
+function toggleFolder(articleId) {
+    if (expanded.delete(articleId)) return;
+    expanded.add(articleId);
+    const threads = store.workspaceThreads?.[articleId];
+    if (!threads || (!threads.loading && threads.number === 0)) store.loadWorkspaceSessions(articleId);
+}
+
+function loadMore(article) {
+    if (article) store.loadWorkspaceSessions(article.articleId, true);
+    else store.loadMoreSessionHistory();
+}
+
+function selectSession(item, article) {
+    mobilePanel?.close();
+    store.openSessionHistory(article ? { ...item, articleId: article.articleId } : item);
+}
+
+async function deleteSession(item) {
     try {
         await confirmAction(`确定删除「${item.title}」吗？`, '删除会话', {
-            confirmButtonText: '删除',
-            cancelButtonText: '取消',
-            type: 'warning'
+            confirmButtonText: '删除', cancelButtonText: '取消', type: 'warning'
         });
         await store.removeSession(item.id);
     } catch (error) {
         if (error === 'cancel' || error === 'close') return;
         console.error('Failed to delete agent session:', error);
     }
-};
-
-onBeforeUnmount(() => {
-    window.clearTimeout(searchTimer);
-});
+}
 </script>
 
 <style scoped>
-.session-sidebar {
-    display: flex;
-    flex-direction: column;
-}
-
-.sidebar-actions {
-    display: grid;
-    gap: 6px;
-    padding-bottom: 12px;
-    border-bottom: 1px solid var(--border-color-base);
-}
-
-.new-session-btn {
-    --control-hover-bg: var(--workspace-hover);
-    --control-hover-border: transparent;
-    justify-content: flex-start;
-    gap: 8px;
-    min-height: 36px;
-    padding-inline: 8px;
-    border-radius: 8px;
-    font-size: 14px;
-    font-weight: 500;
-}
-
-.new-session-btn .ui-icon {
-    font-size: 15px;
-}
-
-.search-input :deep(.ui-input__wrapper) {
-    --control-bg: transparent;
-    --control-border: transparent;
-    border-radius: 9px;
-    padding-inline: 8px;
-}
-.search-input :deep(.ui-input__wrapper:is(:hover, :focus-within)) { --control-bg: var(--bg-color-white); }
-
-.history-section {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    margin-top: 12px;
-}
-
-.session-list-title {
-    margin: 0 8px 4px;
-    color: var(--text-color-secondary);
-    font-size: 12px;
-    font-weight: 650;
-}
-
-.session-list,
-.session-skeleton-list {
+.sidebar-actions, .session-list {
     display: grid;
     gap: 2px;
     margin: 0;
     padding: 0;
     list-style: none;
 }
-
+.sidebar-link, .group-heading, .delete-session-btn, .folder-toggle, .workspace-action {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    width: 100%;
+    min-width: 0;
+    min-height: 35px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--text-color-regular);
+    text-align: start;
+    font: inherit;
+    font-size: 14px;
+    cursor: pointer;
+}
+.sidebar-actions .sidebar-link {
+    min-height: 36px;
+    font-weight: 500;
+}
+.sidebar-link svg, .delete-session-btn svg, .group-heading svg, .workspace-action svg {
+    flex: none;
+    width: 16px;
+    height: 16px;
+}
+.search-input :deep(.ui-input__wrapper) {
+    --control-bg: transparent;
+    --control-border: transparent;
+    border-radius: 8px;
+    padding-inline: 8px;
+}
+.search-input :deep(.ui-input__wrapper:is(:hover, :focus-within)) { --control-bg: var(--bg-color-white); }
+.history-section { margin-block-start: 16px; }
+.group-header { display: flex; align-items: center; margin-block-end: 3px; }
+.group-header h3 { margin: 0; flex: 1; }
+.group-heading {
+    min-height: 28px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-color-secondary);
+    gap: 5px;
+}
+.group-heading:hover { color: var(--text-color-primary); }
+.workspace-row {
+    display: flex;
+    align-items: center;
+    border-radius: 8px;
+}
+.folder-toggle {
+    flex: 0 0 24px;
+    padding: 0;
+    justify-content: center;
+    color: var(--text-color-secondary);
+}
+.folder-toggle:hover { color: var(--text-color-primary); }
+.workspace-link { flex: 1; padding-inline-start: 0; gap: 7px; }
+.group-heading svg, .folder-toggle svg { width: 13px; height: 13px; }
+.group-heading[aria-expanded="true"] svg, .folder-toggle[aria-expanded="true"] svg { transform: rotate(90deg); }
+.session-spinner { flex: none; font-size: 12px; margin-inline-start: auto; }
+.workspace-threads {
+    margin: 2px 0 5px 31px;
+    padding-inline-start: 7px;
+    border-inline-start: 1px solid var(--border-color-base);
+}
+.workspace-threads .sidebar-link { font-size: 13px; min-height: 32px; }
+.new-thread { color: var(--text-color-secondary); gap: 5px; }
+.new-thread svg { width: 14px; height: 14px; }
 .session-row {
     display: flex;
     align-items: center;
     min-width: 0;
     padding-inline-end: 3px;
-    border-radius: 10px;
+    border-radius: 8px;
 }
-
+.sidebar-actions .sidebar-link:hover, .workspace-row:hover, .new-thread:hover,
 .session-row:is(:hover, :focus-within) {
     background: var(--workspace-hover);
 }
-
-.session-row.is-active {
+.session-row.is-active, .workspace-row.is-current {
     background: var(--workspace-selection);
+    color: var(--text-color-primary);
+    font-weight: 500;
 }
-
-.session-item,
-.delete-session-btn {
-    display: inline-flex;
-    align-items: center;
-    border: 0;
-    border-radius: 7px;
-    background: transparent;
-    color: var(--text-color-secondary);
-    cursor: pointer;
-}
-
-.session-item {
-    flex: 1;
-    color: var(--text-color-regular);
-    font: inherit;
-    gap: 8px;
-    min-width: 0;
-    min-height: 33px;
-    padding: 0 8px;
-    text-align: start;
-}
-
-.session-row.is-active .session-item { color: var(--text-color-primary); }
-
-.session-item:focus-visible,
-.delete-session-btn:focus-visible {
+.session-row.is-active .session-item, .workspace-row.is-current .workspace-link { color: inherit; }
+.session-item { flex: 1; }
+.row-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sidebar-link:focus-visible, .group-heading:focus-visible, .delete-session-btn:focus-visible,
+.folder-toggle:focus-visible, .workspace-action:focus-visible {
     outline: 2px solid var(--color-primary);
     outline-offset: -2px;
 }
-
-.session-name {
-    overflow: hidden;
-    font-size: 14px;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.session-row.is-active .session-name {
-    font-weight: 500;
-}
-
-.session-spinner {
-    flex: none;
-    margin-inline-start: auto;
-    font-size: 12px;
-    color: var(--text-color-secondary);
-}
-
-.delete-session-btn {
+.delete-session-btn, .workspace-action {
     flex: 0 0 28px;
-    height: 28px;
+    min-height: 28px;
     justify-content: center;
     padding: 0;
     opacity: 0;
     pointer-events: none;
-    font-size: 15px;
-    transition: background-color 0.15s ease, color 0.15s ease;
+    color: var(--text-color-secondary);
 }
-
-.session-row:is(:hover, :focus-within) .delete-session-btn {
-    opacity: 1;
-    pointer-events: auto;
-}
-
+.session-row:is(:hover, :focus-within) .delete-session-btn,
+:is(.group-header, .workspace-row):is(:hover, :focus-within) .workspace-action { opacity: 1; pointer-events: auto; }
+.workspace-action { margin-inline-end: 3px; }
+.workspace-action:hover { background: var(--workspace-selection); color: var(--text-color-primary); }
+.workspace-action:disabled { cursor: not-allowed; }
+.rename-action svg { width: 14px; height: 14px; }
 .delete-session-btn:hover:not(:disabled) {
     background: color-mix(in srgb, var(--color-danger) 12%, transparent);
     color: var(--color-danger);
 }
-
 .session-row:is(:hover, :focus-within) .delete-session-btn:disabled {
     opacity: 0.4;
     cursor: not-allowed;
 }
-
-@media (hover: none) {
-    .delete-session-btn {
-        flex-basis: 36px;
-        height: 36px;
-        opacity: 1;
-        pointer-events: auto;
-    }
-
-    .delete-session-btn:disabled {
-        opacity: 0.4;
-    }
-}
-
-.session-skeleton {
-    display: flex;
-    min-height: 36px;
-    align-items: center;
-    padding: 0 8px;
-}
-
-.session-skeleton__title {
-    width: 72%;
-    height: 12px;
-    border-radius: 999px;
-    background: linear-gradient(90deg, var(--border-color-light), var(--bg-color-hover), var(--border-color-light));
-    background-size: 200% 100%;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-    .session-skeleton__title {
-        animation: skeleton-shimmer 1.3s linear infinite;
-    }
-}
-
-.empty-hint {
-    padding: 20px 8px;
-    text-align: center;
-    font-size: 12px;
-    line-height: 1.6;
-    color: var(--text-color-secondary);
-    background: var(--bg-color-glass);
-    border-radius: 16px;
-    border: 1px dashed var(--border-color-base);
-}
-
-.load-more-btn {
-    margin-top: 6px;
-    align-self: center;
+.hint, .load-more {
+    margin: 0;
+    padding: 6px 8px;
     color: var(--text-color-secondary);
     font-size: 13px;
 }
-
-.load-more-btn:hover {
-    color: var(--color-primary);
-}
-
-@keyframes skeleton-shimmer {
-    from {
-        background-position: 200% 0;
-    }
-
-    to {
-        background-position: -200% 0;
-    }
+.load-more:hover { color: var(--color-primary); }
+@media (hover: none), (pointer: coarse) {
+    .folder-toggle { flex-basis: 36px; min-height: 40px; }
+    .workspace-threads { margin-inline-start: 43px; }
+    .delete-session-btn, .workspace-action { flex-basis: 38px; min-height: 38px; opacity: 1; pointer-events: auto; }
+    .delete-session-btn:disabled { opacity: 0.4; }
+    .sidebar-link, .workspace-threads .sidebar-link, .group-heading { min-height: 40px; }
 }
 </style>

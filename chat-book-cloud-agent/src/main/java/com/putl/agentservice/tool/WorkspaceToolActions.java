@@ -90,7 +90,7 @@ public class WorkspaceToolActions {
 
         return switch (resource) {
             case DRAFT -> draftTools.execute(operation, sessionId, draft, args, files, approvalId, control);
-            case EDITOR -> new Result("已取得当前稿件 v" + draft.getCurrentVersionNo() + "，可在编辑器中打开。", draft);
+            case EDITOR -> new Result("已取得当前稿件 v" + draft.getCurrentVersionNo() + "，可在工作区打开文章。", draft);
             case ARTICLE -> articleTools.execute(operation, draft, approvalId);
             case PLAN_DOCUMENT -> throw new IllegalStateException("计划文档应由计划工具执行");
         };
@@ -125,7 +125,8 @@ public class WorkspaceToolActions {
     private WorkspaceArticleCommand deletionCommand(String userId, Integer sessionId, ApprovalArguments args, String approvalId) {
         var session = plans.requireOwnedSession(sessionId, userId);
         if (args.article() == null || args.article().articleId() == null || args.draftId() == null
-                || !Objects.equals(args.draftId(), session.getTargetDraftId())) {
+                || !Objects.equals(args.draftId(), session.getTargetDraftId())
+                || (session.getTargetArticleId() != null && !session.getTargetArticleId().equals(args.article().articleId()))) {
             throw new IllegalArgumentException("删除授权与当前会话稿件不一致");
         }
         // 草稿删除后详情不可读。操作和回执均使用已确认的身份，由 Article 核对。
@@ -163,7 +164,9 @@ public class WorkspaceToolActions {
                                     LongConsumer elapsedNanos) {
         boolean hasPlan = planTools.hasPlan(session.getId(), userId);
         if (session.getTargetDraftId() == null) {
-            return new DraftPreflight(new WritingResources(hasPlan, DraftState.UNBOUND, false), null, false);
+            boolean hasArticle = session.getTargetArticleId() != null;
+            var state = hasArticle ? DraftState.UNAVAILABLE : DraftState.UNBOUND;
+            return new DraftPreflight(new WritingResources(hasPlan, state, hasArticle), null, false);
         }
         // 只复用本轮工具回执中与当前会话绑定一致的可读稿件。
         if (DraftDetailRead.readable(session, toolResultDraft)) {

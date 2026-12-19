@@ -1,7 +1,11 @@
 import { useAgentModelsStore } from '@/store/agentModels.js';
+import { createAgentHistory } from './agentHistory.js';
 import { defineStore } from 'pinia';
-import { computed, reactive, ref, shallowReactive, shallowRef } from 'vue';
+import { computed, reactive, ref, shallowReactive, shallowRef, watch } from 'vue';
 import { notify } from '@/utils/feedback.js';
+import { renameArticle, saveDraftArticle } from '@/views/article/_domain/article.js';
+import { buildArticlePayload } from '@/views/creator/_domain/editor.js';
+import { ARTICLE_STATUS } from '@/views/creator/_utils/constants.js';
 
 import { API_CONFIG } from '@/config/index.js';
 import { getAccessToken } from '@/utils/token.js';
@@ -10,25 +14,19 @@ import {
     AGENT_ASSISTANT_ACTION,
     AGENT_DRAFT_READINESS,
     AGENT_SCENE_TYPE,
-    adoptAgentDraftVersion,
     branchAgentSession,
     buildStreamingDraftPreview,
-    confirmProjectCandidate as confirmProjectCandidateRequest,
     createAgentSession,
     decideAgentTool,
     deleteAgentSession,
     getAgentSessionDetail,
-    getAgentSessionPage,
+    getWorkspaceContext,
+    bindAgentWorkspace,
     normalizeAssistantAction,
     normalizeAgentDraft,
     normalizeDraftReadiness,
     normalizeSceneType,
-    optimizeAgentDraft,
-    prepareProjectCandidate as prepareProjectCandidateRequest,
-    proposeAgentDraftFacts,
-    repairAgentDraft,
-    restoreAgentMessage,
-    reviewAgentDraft
+    restoreAgentMessage
 } from '@/views/creator/_domain/agent.js';
 import {
     AGENT_MESSAGE_TYPE,
@@ -76,7 +74,6 @@ import {
 import router from '@/router/index.js';
 
 const DEFAULT_SESSION_TITLE = '新的 AI 创作会话';
-const DEFAULT_HISTORY_PAGE_SIZE = 12;
 const CHAT_PREVIEW_SETTLE_DELAY_MS = 360;
 
 function createRequestId() {
@@ -90,13 +87,6 @@ const SCENE_LABELS = Object.freeze({
     [AGENT_SCENE_TYPE.EDIT]: '智能编辑'
 });
 
-const SCENE_SUBTITLES = Object.freeze({
-    [AGENT_SCENE_TYPE.DISCUSS]: '围绕主题、论点和事实边界展开讨论，逐步收敛写作方向。',
-    [AGENT_SCENE_TYPE.LEARN]: '聚焦概念解释、知识点梳理和例子拆解，把知识转成可写素材。',
-    [AGENT_SCENE_TYPE.DRAFT]: '当前材料已接近成稿条件，可以进入首稿生成并开始搭建正文。',
-    [AGENT_SCENE_TYPE.EDIT]: '已有草稿后，继续围绕润色、改写、扩写和补全推进。'
-});
-
 function normalizeNotebook(notebook = {}) {
     return {
         ...notebook,
@@ -104,50 +94,6 @@ function normalizeNotebook(notebook = {}) {
         draftReadiness: normalizeDraftReadiness(notebook.draftReadiness, AGENT_DRAFT_READINESS.NOT_READY),
         nextSuggestedAction: normalizeAssistantAction(notebook.nextSuggestedAction, AGENT_ASSISTANT_ACTION.ASK)
     };
-}
-
-function normalizeSessionSummary(sessionRecord = {}) {
-    return {
-        id: sessionRecord.id ? Number(sessionRecord.id) : null,
-        title: sessionRecord.title ?? DEFAULT_SESSION_TITLE,
-        sceneType: normalizeSceneType(sessionRecord.sceneType, AGENT_SCENE_TYPE.DISCUSS),
-        status: sessionRecord.status ?? 'ACTIVE',
-        targetDraftId: sessionRecord.targetDraftId ?? null,
-        createTime: sessionRecord.createTime ?? '',
-        updateTime: sessionRecord.updateTime ?? sessionRecord.createTime ?? ''
-    };
-}
-
-function toSessionTimestamp(value) {
-    if (!value) {
-        return 0;
-    }
-    const parsed = new Date(value).getTime();
-    return Number.isFinite(parsed) ? parsed : 0;
-}
-
-function sortSessionHistory(list = []) {
-    return [...list].sort((left, right) =>
-        toSessionTimestamp(right.updateTime) - toSessionTimestamp(left.updateTime)
-        || (Number(right.id) || 0) - (Number(left.id) || 0));
-}
-
-function mergeSessionHistory(existingList = [], incomingList = []) {
-    const mergedMap = new Map();
-    [...existingList, ...incomingList].forEach((item) => {
-        if (item?.id) {
-            mergedMap.set(item.id, item);
-        }
-    });
-    return sortSessionHistory([...mergedMap.values()]);
-}
-
-function matchesSessionKeyword(title, keyword = '') {
-    const normalizedKeyword = String(keyword || '').trim().toLowerCase();
-    if (!normalizedKeyword) {
-        return true;
-    }
-    return String(title || '').toLowerCase().includes(normalizedKeyword);
 }
 
 function createConversation(id = null) {
@@ -177,6 +123,10 @@ function createConversation(id = null) {
         interruptingChat: ref(false),
         interruptingDraft: ref(false),
         openPlanDocument: ref(null),
+        context: ref(null),
+        contextRequest: 0,
+        binding: null,
+        stopWaitingForBind: null,
         workspace: ref({ visible: false, tab: 'article', article: null, pending: null }),
         queuedPreviewTokens: [],
         previewPlaybackTimer: null,
@@ -191,9 +141,6 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
     // Basic States
     const loadingSession = ref(false);
     const creatingSession = ref(false);
-    const optimizingDraft = ref(false);
-    const adoptingCandidate = ref(false);
-
     // Context
     const conversations = shallowReactive(new Map());
     const activeConversation = shallowRef(createConversation());
@@ -206,13 +153,14 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
     const sessionId = ref(null);
     let sessionRequest = 0;
     const messageDrafts = reactive(new Map());
-    const activeMessageDraft = computed(() => messageDrafts.get(sessionId.value));
+    const messageKey = computed(() => sessionId.value ?? (workspaceArticleId.value ? 'article-' + workspaceArticleId.value : null));
+    const activeMessageDraft = computed(() => messageDrafts.get(messageKey.value));
     const messageDraft = computed({
         get: () => activeMessageDraft.value?.text ?? '',
         set(text) {
             const draft = activeMessageDraft.value;
             if (draft) draft.text = text;
-            else if (text) messageDrafts.set(sessionId.value, { text, sending: false });
+            else if (text) messageDrafts.set(messageKey.value, { text, sending: false });
         }
     });
     const sendingMessageDraft = computed(() => activeMessageDraft.value?.sending ?? false);
@@ -226,6 +174,97 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
     const writingNotebook = activeField('writingNotebook');
     const openPlanDocument = activeField('openPlanDocument');
     const workspace = activeField('workspace');
+    const workspaceContext = activeField('context');
+    const workspaceArticleId = computed(() => session.value?.articleId
+        ?? (workspace.value.article?.moderationId ? null : workspace.value.article?.articleId) ?? null);
+    const workspaceArticleTitle = computed(() => workspace.value.article?.saved?.title ?? workspaceContext.value?.title
+        ?? draft.value?.title ?? '');
+
+    function applyContext(conversation, context) {
+        conversation.context.value = context;
+        if (context?.plan) conversation.openPlanDocument.value = { ...context.plan, sessionId: conversation.id };
+        if (context?.articleId && !workspaceThreads[context.articleId]) void loadWorkspaceSessions(context.articleId);
+    }
+
+    watch(messageKey, (key, previous) => {
+        if (previous === null && typeof key === 'string' && workspace.value.article?.saved && messageDrafts.has(null)) {
+            messageDrafts.set(key, messageDrafts.get(null));
+            messageDrafts.delete(null);
+        }
+    });
+
+    async function refreshWorkspaceContext() {
+        const conversation = activeConversation.value;
+        if (conversation.workspace.value.article?.moderationId) return;
+        const articleId = workspaceArticleId.value;
+        const serial = ++conversation.contextRequest;
+        try {
+            const context = await getWorkspaceContext(conversation.id, articleId);
+            if (conversation.contextRequest !== serial || conversation !== activeConversation.value
+                || (context?.articleId ?? null) !== articleId || !Array.isArray(context?.tools)) return;
+            applyContext(conversation, context);
+        } catch {
+            if (conversation.contextRequest === serial) conversation.context.value = null;
+        }
+    }
+
+    async function bindSavedArticle(conversation, articleId) {
+        if (conversation.binding) return conversation.binding;
+        const epoch = historyEpoch;
+        const serial = ++conversation.contextRequest;
+        conversation.context.value = null;
+        conversation.binding = bindAgentWorkspace(conversation.id, articleId).then(context => {
+            if (context?.articleId !== articleId) throw new Error('工作区未关联');
+            if (epoch !== historyEpoch) return false;
+            conversation.session.value.articleId = articleId;
+            applyWritingNotebook({ ...conversation.writingNotebook.value, mode: 'WRITING' }, conversation);
+            syncSessionHistory(conversation);
+            if (serial === conversation.contextRequest) applyContext(conversation, context);
+            return true;
+        }).catch(() => {
+            notifyActiveConversation(conversation, '文章已保存，对话尚未关联。请在回复结束后重试。');
+            return false;
+        }).finally(() => { conversation.binding = null; });
+        return conversation.binding;
+    }
+
+    // Wait for this specific reply even if the user switches threads before it ends.
+    function bindAfterReply(conversation, articleId) {
+        if (!isConversationRunning(conversation)) return bindSavedArticle(conversation, articleId);
+        conversation.stopWaitingForBind ??= watch(() => isConversationRunning(conversation), () => {
+            conversation.stopWaitingForBind = null;
+            if (conversations.get(conversation.id) === conversation && !conversation.session.value?.articleId) {
+                void bindSavedArticle(conversation, articleId);
+            }
+        }, { once: true });
+    }
+
+    // The current editor is shared across conversations in one article. Only a successful save
+    // may promote an independent chat. Opening, previewing or hiding a blank canvas does nothing.
+    watch(() => workspace.value.article?.saved, async saved => {
+        if (!saved) return;
+        const conversation = activeConversation.value;
+        const { articleId, moderationId } = workspace.value.article;
+        if (!articleId || moderationId) return;
+        const status = Object.keys(ARTICLE_STATUS).find(key => ARTICLE_STATUS[key] === saved.status);
+        recordWorkspaceArticle({ articleId, title: saved.title, status });
+        const needsBinding = workspaceContext.value && !workspaceContext.value.versionNo && saved.versionNo;
+        if (workspaceContext.value?.articleId === articleId) {
+            Object.assign(workspaceContext.value, { title: saved.title, versionNo: saved.versionNo, status });
+        }
+        if (conversation.id && session.value && !session.value.articleId) {
+            await bindAfterReply(conversation, articleId);
+        } else if (!conversation.id && !creatingSession.value && !saved.leaving) {
+            if (router.currentRoute?.value && Number(router.currentRoute.value.query.articleId) !== articleId) {
+                await router.replace({ name: 'AgentStudio', query: { articleId } });
+            }
+            if (conversation === activeConversation.value) void refreshWorkspaceContext();
+        } else if (session.value?.articleId === articleId) {
+            if (needsBinding) {
+                await bindSavedArticle(conversation, articleId);
+            } else void refreshWorkspaceContext();
+        }
+    });
 
     function showArticle(conversation, articleId, { seed = null, refresh = false, moderationId = null, reveal = true } = {}) {
         const panel = conversation.workspace.value;
@@ -248,12 +287,14 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         panel.visible = true;
         panel.tab = 'article';
         if (!panel.article && !generatingDraft.value) {
-            showArticle(activeConversation.value, draft.value?.articleId ?? null, { seed: draft.value });
+            showArticle(activeConversation.value, workspaceArticleId.value, { seed: draft.value });
         }
     }
 
     function openWorkspaceArticle(articleId, moderationId = null) {
+        if (session.value && session.value.articleId !== articleId) return;
         showArticle(activeConversation.value, articleId, { moderationId, refresh: !articleId });
+        if (articleId && !moderationId && !workspaceThreads[articleId]) void loadWorkspaceSessions(articleId);
     }
 
     const currentScene = activeField('currentScene');
@@ -262,30 +303,13 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
     const assistantAction = activeField('assistantAction');
     const switchReason = activeField('switchReason');
 
-    const sessionHistory = ref([]);
-    const sessionHistoryLoading = ref(false);
-    const sessionHistoryLoadingMore = ref(false);
-    const sessionHistoryTotal = ref(0);
-    const sessionHistoryKeyword = ref('');
-    const sessionHistoryPageNo = ref(0);
-    const sessionHistoryPageSize = ref(DEFAULT_HISTORY_PAGE_SIZE);
+    let historyEpoch = 0;
+    const { bindings: history, upsertSessionHistory, forgetSession, loadWorkspaces, clearHistory, recordWorkspaceArticle } = createAgentHistory();
+    const { refreshSessionHistory, loadWorkspaceSessions, workspaceThreads } = history;
     const deletingSessionId = ref(null);
     
     // Draft states
     const draft = activeField('draft');
-    const candidateDraft = ref(null);
-    const projectCandidate = ref(null);
-    const projectCandidatePhase = ref(null);
-    const projectCandidateError = ref('');
-    const draftReview = ref(null);
-    const draftRepair = ref(null);
-    const draftReviewPhase = ref(null);
-    const draftReviewError = ref('');
-    const draftFactProposal = ref(null);
-    const draftFactProposalLoading = ref(false);
-    const draftFactProposalError = ref('');
-    const revisingDraft = computed(() => optimizingDraft.value || adoptingCandidate.value || !!draftReviewPhase.value
-        || draftFactProposalLoading.value || !!projectCandidatePhase.value);
     const chatRun = activeField('chatRun');
     const contextUsage = activeField('contextUsage');
     const draftRun = activeField('draftRun');
@@ -295,8 +319,6 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
     let socketService = null;
     let socketReadyPromise = null;
     let closingSocket = false;
-    let sessionHistoryRequestSerial = 0;
-    let draftRevisionRequest = null;
 
     // Computed
     const interactionResponseMap = computed(() => {
@@ -326,8 +348,6 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
 
     const hasMessages = computed(() => visibleMessages.value.length > 0);
     const hasDraft = computed(() => Boolean(draft.value?.draftId));
-    const hasCandidateDraft = computed(() => Boolean(candidateDraft.value?.versionNo));
-    const isDraftReady = computed(() => draftReadiness.value === AGENT_DRAFT_READINESS.READY);
     const hasPendingInteractiveForm = computed(() => writingNotebook.value?.mode !== 'CHAT' && visibleMessages.value.some((message) =>
         message.role === 'assistant'
         && message.messageType === AGENT_MESSAGE_TYPE.INTERACTIVE_FORM
@@ -351,7 +371,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
     });
     const editableTail = computed(() => {
         if (loadingSession.value || deletingSessionId.value === sessionId.value
-            || hasDraft.value || session.value?.targetDraftId || session.value?.sceneType === AGENT_SCENE_TYPE.EDIT
+            || hasDraft.value || session.value?.articleId || session.value?.sceneType === AGENT_SCENE_TYPE.EDIT
             || isActiveRun(chatRun.value) || isActiveRun(draftRun.value)) return null;
         const user = messages.value.at(-2);
         const reply = messages.value.at(-1);
@@ -362,29 +382,6 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         return { messageId: user.serverId, replyId: reply.serverId, canRestore: user.payload?.edited === true };
     });
     const currentSceneLabel = computed(() => SCENE_LABELS[currentScene.value] || '讨论共创');
-    const nextSceneLabel = computed(() => SCENE_LABELS[nextScene.value] || currentSceneLabel.value);
-    const currentSceneSubtitle = computed(() => SCENE_SUBTITLES[currentScene.value] || SCENE_SUBTITLES[AGENT_SCENE_TYPE.DISCUSS]);
-    const sceneFooterHint = computed(() => {
-        if (hasPendingInteractiveForm.value) {
-            return '请先完成上方问题卡片，Agent 会在收到完整答案后继续推进当前场景。';
-        }
-        if (currentScene.value === AGENT_SCENE_TYPE.LEARN) {
-            return isDraftReady.value
-                ? '知识点已逐步沉淀，可在写作计划中整理和确认。'
-                : '当前以知识解释和梳理为主，先把关键概念讲透。';
-        }
-        if (currentScene.value === AGENT_SCENE_TYPE.EDIT) {
-            return '当前已进入编辑语境，可以继续描述你想润色、改写或补全的目标。';
-        }
-        if (currentScene.value === AGENT_SCENE_TYPE.DRAFT) {
-            return '材料已接近成稿条件，可以检查并确认写作计划。';
-        }
-        if (isDraftReady.value) {
-            return '讨论信息已经比较完整，可以检查并确认写作计划。';
-        }
-        return '讨论中的主题、事实和结构会整理到写作计划。';
-    });
-    
     const streamingDraftPreview = computed(() => {
         if (!generatingDraft.value) {
             return null;
@@ -392,10 +389,6 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         return draftRun.value.artifactPreview;
     });
 
-    const activeDraftVersion = computed(() => draft.value?.versionNo ?? null);
-    const pendingDraftVersion = computed(() => candidateDraft.value?.versionNo ?? null);
-    const hasSessionHistory = computed(() => sessionHistory.value.length > 0);
-    const hasMoreSessionHistory = computed(() => sessionHistory.value.length < sessionHistoryTotal.value);
     const chatting = computed(() => isActiveRun(chatRun.value));
     const generatingDraft = computed(() => isActiveRun(draftRun.value));
     const interruptingDraft = activeField('interruptingDraft');
@@ -411,7 +404,6 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         if (chatting.value) return `${currentSceneLabel.value}中`;
         if (chatRun.value.status === AGENT_RUN_STATUS.STOPPED) return '已停止回复';
         if (generatingDraft.value) return '正在生成文章草稿';
-        if (optimizingDraft.value) return '优化重写中';
         if (sessionId.value) return `${currentSceneLabel.value}已激活`;
         return '尚未开始讨论';
     });
@@ -539,36 +531,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         });
     };
 
-    const upsertSessionHistory = (source = {}, options = {}) => {
-        const normalized = normalizeSessionSummary(source);
-        if (!normalized.id) {
-            return;
-        }
-
-        const {
-            ignoreFilter = false,
-            removeWhenFiltered = false
-        } = options;
-
-        const matchesKeyword = ignoreFilter || matchesSessionKeyword(normalized.title, sessionHistoryKeyword.value);
-        if (!matchesKeyword) {
-            if (removeWhenFiltered) {
-                sessionHistory.value = sessionHistory.value.filter((item) => item.id !== normalized.id);
-            }
-            return;
-        }
-
-        const existing = sessionHistory.value.find((item) => item.id === normalized.id) ?? {};
-        sessionHistory.value = sortSessionHistory([
-            {
-                ...existing,
-                ...normalized
-            },
-            ...sessionHistory.value.filter((item) => item.id !== normalized.id)
-        ]);
-    };
-
-    const syncSessionHistory = (conversation, overrides = {}, options = {}) => {
+    const syncSessionHistory = (conversation, overrides = {}) => {
         if (!conversation.id) {
             return;
         }
@@ -577,14 +540,13 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             title: overrides.title ?? conversation.sessionTitle.value ?? conversation.session.value?.title ?? DEFAULT_SESSION_TITLE,
             sceneType: overrides.sceneType ?? conversation.currentScene.value ?? conversation.session.value?.sceneType,
             status: overrides.status ?? conversation.session.value?.status ?? 'ACTIVE',
-            targetDraftId: overrides.targetDraftId ?? conversation.session.value?.targetDraftId ?? null,
+            articleId: overrides.articleId ?? conversation.session.value?.articleId ?? null,
             createTime: overrides.createTime ?? conversation.session.value?.createTime ?? '',
             updateTime: overrides.updateTime ?? new Date().toISOString()
-        }, options);
+        });
     };
 
-    const syncActiveSessionHistory = (overrides, options) =>
-        syncSessionHistory(activeConversation.value, overrides, options);
+    const syncActiveSessionHistory = overrides => syncSessionHistory(activeConversation.value, overrides);
 
     const applyScenePayload = (payload = {}, sourceNotebook = null, conversation = activeConversation.value) => {
         const normalizedNotebook = sourceNotebook ? normalizeNotebook(sourceNotebook) : null;
@@ -857,8 +819,6 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             syncSessionHistory(conversation, {
                 sceneType: payload.directReply ? conversation.currentScene.value : payload.currentScene ?? conversation.currentScene.value,
                 updateTime: new Date().toISOString()
-            }, {
-                removeWhenFiltered: true
             });
         });
 
@@ -921,7 +881,6 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             if (generated.articleId || generated.content) {
                 showArticle(conversation, generated.articleId, { seed: generated, refresh: true, reveal: false });
             }
-            if (conversation === activeConversation.value) resetDraftRevision();
             conversation.draftRun.value = completeArtifactRun(conversation.draftRun.value, {
                 sessionId: payload.sessionId ?? conversation.id,
                 artifactPreview: conversation.draftRun.value.artifactPreview,
@@ -931,7 +890,12 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             resetDraftStreamingState({ resetRuntime: false }, conversation);
         
             if (conversation.session.value) {
-                conversation.session.value.targetDraftId = conversation.draft.value?.draftId ?? null;
+                conversation.session.value.articleId = conversation.draft.value?.articleId ?? null;
+            }
+            if (generated.articleId) {
+                conversation.context.value = null;
+                if (conversation === activeConversation.value) void refreshWorkspaceContext();
+                void loadWorkspaces();
             }
             if (conversation.draft.value?.draftId) {
                 applyWritingNotebook({ ...conversation.writingNotebook.value, mode: 'WRITING' }, conversation);
@@ -956,10 +920,8 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         
             syncSessionHistory(conversation, {
                 sceneType: payload.currentScene ?? AGENT_SCENE_TYPE.DRAFT,
-                targetDraftId: conversation.draft.value?.draftId ?? null,
+                articleId: conversation.draft.value?.articleId ?? null,
                 updateTime: new Date().toISOString()
-            }, {
-                removeWhenFiltered: true
             });
         
         });
@@ -1048,10 +1010,13 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
     };
 
     const disconnectWebSocket = () => {
-        messageDrafts.delete(null);
+        historyEpoch++;
+        clearHistory();
+        messageDrafts.clear();
         closingSocket = true;
         socketReadyPromise = null;
         for (const conversation of conversations.values()) {
+            conversation.stopWaitingForBind?.();
             clearStreamingState({ resetRuntime: true }, conversation);
             resetDraftStreamingState({}, conversation);
             conversation.draftApprovalId = null;
@@ -1062,23 +1027,6 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             socketService = null;
         }
         resetStudioState();
-    };
-
-    const resetDraftRevision = () => {
-        draftRevisionRequest = null;
-        optimizingDraft.value = false;
-        adoptingCandidate.value = false;
-        candidateDraft.value = null;
-        projectCandidate.value = null;
-        projectCandidatePhase.value = null;
-        projectCandidateError.value = '';
-        draftReview.value = null;
-        draftRepair.value = null;
-        draftReviewPhase.value = null;
-        draftReviewError.value = '';
-        draftFactProposal.value = null;
-        draftFactProposalLoading.value = false;
-        draftFactProposalError.value = '';
     };
 
     // Actions
@@ -1098,68 +1046,14 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         activeConversation.value = conversation;
         sessionId.value = conversation.id;
         if (conversation.id != null) conversations.set(conversation.id, conversation);
-        resetDraftRevision();
     };
 
-    const resetStudioState = () => activateConversation(createConversation());
-
-    const fetchSessionHistory = async ({ reset = false, keyword = sessionHistoryKeyword.value } = {}) => {
-        if (!reset && (!hasMoreSessionHistory.value || sessionHistoryLoading.value || sessionHistoryLoadingMore.value)) {
-            return;
+    const resetStudioState = (articleId = null) => {
+        const next = createConversation();
+        if (articleId && workspace.value.article?.articleId === articleId && !workspace.value.article.moderationId) {
+            next.workspace.value.article = workspace.value.article;
         }
-
-        const normalizedKeyword = String(keyword || '').trim();
-        const nextPageNo = reset ? 1 : sessionHistoryPageNo.value + 1;
-        const requestSerial = ++sessionHistoryRequestSerial;
-
-        if (reset) {
-            sessionHistoryLoadingMore.value = false;
-            sessionHistoryLoading.value = true;
-            sessionHistoryKeyword.value = normalizedKeyword;
-        } else {
-            sessionHistoryLoadingMore.value = true;
-        }
-
-        try {
-            const response = await getAgentSessionPage(nextPageNo, sessionHistoryPageSize.value, normalizedKeyword);
-            if (requestSerial !== sessionHistoryRequestSerial || response === null) {
-                return;
-            }
-
-            const nextRecords = Array.isArray(response?.list)
-                ? response.list.map(normalizeSessionSummary)
-                : [];
-
-            sessionHistory.value = reset
-                ? sortSessionHistory(nextRecords)
-                : mergeSessionHistory(sessionHistory.value, nextRecords);
-            sessionHistoryTotal.value = Number(response?.total ?? sessionHistory.value.length);
-            sessionHistoryPageNo.value = nextPageNo;
-        } catch (error) {
-            console.error('Failed to fetch agent session history:', error);
-            notify.error('查询历史会话失败，请稍后重试');
-        } finally {
-            if (requestSerial === sessionHistoryRequestSerial) {
-                if (reset) {
-                    sessionHistoryLoading.value = false;
-                } else {
-                    sessionHistoryLoadingMore.value = false;
-                }
-            }
-        }
-    };
-
-    const refreshSessionHistory = async (keyword = sessionHistoryKeyword.value) => {
-        sessionHistoryPageNo.value = 0;
-        sessionHistoryTotal.value = 0;
-        await fetchSessionHistory({
-            reset: true,
-            keyword
-        });
-    };
-
-    const loadMoreSessionHistory = async () => {
-        await fetchSessionHistory();
+        activateConversation(next);
     };
 
     const removeSession = async (targetSessionId) => {
@@ -1174,9 +1068,10 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             await deleteAgentSession(targetSessionId);
             conversations.delete(targetSessionId);
             messageDrafts.delete(targetSessionId);
-            sessionHistory.value = sessionHistory.value.filter((item) => item.id !== targetSessionId);
+            forgetSession(targetSessionId);
             if (Number(router.currentRoute.value.params.sessionId) === targetSessionId) {
-                await router.replace({ name: 'AgentStudio' });
+                const query = workspaceArticleId.value ? { articleId: workspaceArticleId.value } : {};
+                await router.replace({ name: 'AgentStudio', query });
             }
             await refreshSessionHistory();
             notify.success('会话已删除');
@@ -1192,6 +1087,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         }
         if (targetSessionId === sessionId.value) {
             if (!loadingSession.value && !session.value) await hydrateSession(targetSessionId);
+            else if (session.value?.articleId) openWritingWorkspace();
             return;
         }
         if (creatingSession.value) {
@@ -1203,6 +1099,31 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             params: { sessionId: targetSessionId }
         });
     };
+
+    async function createWorkspaceArticle(title) {
+        const result = await saveDraftArticle(buildArticlePayload({ title, html: '', publishForm: {} }));
+        if (!Number.isSafeInteger(result?.articleId) || result.articleId <= 0 || result.status !== ARTICLE_STATUS.DRAFT) {
+            throw new Error('未收到创建结果，请刷新文章列表');
+        }
+        if (history.sessionHistoryKeyword.value) void refreshSessionHistory('');
+        recordWorkspaceArticle({ articleId: result.articleId, title, status: 'DRAFT' });
+        return result.articleId;
+    }
+
+    async function renameWorkspaceArticle(articleId, originalTitle, title) {
+        const result = await renameArticle({ articleId, originalTitle, title });
+        const status = result.status === ARTICLE_STATUS.UNPUBLISHED ? 'UNPUBLISHED' : 'DRAFT';
+        recordWorkspaceArticle({ articleId, title, status });
+    }
+
+    async function openArticleWorkspace(articleId) {
+        if (creatingSession.value || !Number.isSafeInteger(articleId) || articleId < 1) return;
+        if (!sessionId.value && articleId === workspaceArticleId.value) {
+            openWritingWorkspace();
+            return;
+        }
+        await router.push({ name: 'AgentStudio', query: { articleId } });
+    }
 
     const branchSource = computed(() => activeConversation.value?.session.value?.branchSource ?? null);
     const branchingMessageId = ref(null);
@@ -1243,8 +1164,16 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
 
         if (id !== sessionId.value) {
             const conversation = conversations.get(id) ?? createConversation(id);
+            const current = workspace.value.article;
+            if (current?.articleId && !current.moderationId && history.articleOfSession(id) === current.articleId) {
+                conversation.workspace.value.article = current;
+                conversation.workspace.value.visible = true;
+            }
             activateConversation(conversation);
-            if (conversation.loaded) return;
+            if (conversation.loaded) {
+                if (conversation.session.value?.articleId) void refreshWorkspaceContext();
+                return;
+            }
         } else if (isSessionRunning(id)) return;
         const conversation = activeConversation.value;
         const request = ++sessionRequest;
@@ -1270,7 +1199,15 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             notebook.value = null;
             writingNotebook.value = detail.writingNotebook ?? null;
             draft.value = detail.draft ? normalizeAgentDraft(detail.draft) : null;
-            resetDraftRevision();
+            ++conversation.contextRequest;
+            applyContext(conversation, detail.workspace ?? null);
+            const articleId = detail.session?.articleId;
+            if (articleId && detail.workspace?.status !== 'UNAVAILABLE') {
+                const current = workspace.value.article;
+                const changed = current?.versionNo && current.versionNo !== detail.workspace?.versionNo;
+                showArticle(conversation, articleId, { refresh: Boolean(changed), seed: draft.value });
+                if (!workspaceThreads[articleId]) void loadWorkspaceSessions(articleId);
+            }
             clearStreamingState({ resetRuntime: true });
             resetDraftStreamingState();
             applyScenePayload({
@@ -1288,7 +1225,13 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
     };
 
     const ensureSession = async (seedMessage = '') => {
-        if (sessionId.value) return sessionId.value;
+        if (sessionId.value) {
+            if (!session.value) return null;
+            if (!session.value.articleId && workspace.value.article?.saved) {
+                if (!await bindSavedArticle(activeConversation.value, workspace.value.article.articleId)) return null;
+            }
+            return sessionId.value;
+        }
         if (creatingSession.value) return null;
 
         const request = sessionRequest;
@@ -1296,16 +1239,16 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         try {
             const seedTitle = Array.from(seedMessage.trim().replace(/\s+/g, ' ')).slice(0, 20).join('');
             const title = sessionHeading.value || seedTitle || DEFAULT_SESSION_TITLE;
-            const response = await createAgentSession({
-                sceneType: AGENT_SCENE_TYPE.DISCUSS,
-                title
-            });
+            const articleId = workspaceArticleId.value;
+            const response = await createAgentSession({ title, ...(articleId ? { articleId } : {}) });
             if (request !== sessionRequest) return null;
+            if ((response.articleId ?? null) !== articleId) throw new Error('对话与文章工作区不一致');
+            const sceneType = articleId ? AGENT_SCENE_TYPE.EDIT : AGENT_SCENE_TYPE.DISCUSS;
             const now = new Date().toISOString();
-            const newMessageDraft = messageDrafts.get(null);
+            const newMessageDraft = messageDrafts.get(messageKey.value);
             if (newMessageDraft) {
                 messageDrafts.set(response.sessionId, newMessageDraft);
-                messageDrafts.delete(null);
+                messageDrafts.delete(messageKey.value);
             }
             const conversation = activeConversation.value;
             conversation.id = response.sessionId;
@@ -1315,39 +1258,40 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             session.value = {
                 id: response.sessionId,
                 title,
-                sceneType: AGENT_SCENE_TYPE.DISCUSS,
+                sceneType,
                 status: 'ACTIVE',
-                targetDraftId: null,
+                articleId,
                 createTime: now,
                 updateTime: now
             };
             sessionTitle.value = title;
-            writingNotebook.value = { mode: 'CHAT', planVersion: 0, plan: null };
+            writingNotebook.value = { mode: articleId ? 'WRITING' : 'CHAT', planVersion: 0, plan: null };
             notebook.value = normalizeNotebook({
                 goal: title,
-                currentScene: AGENT_SCENE_TYPE.DISCUSS,
+                currentScene: sceneType,
                 draftReadiness: AGENT_DRAFT_READINESS.NOT_READY,
                 nextSuggestedAction: AGENT_ASSISTANT_ACTION.ASK
             });
             applyScenePayload({
-                currentScene: AGENT_SCENE_TYPE.DISCUSS,
-                nextScene: AGENT_SCENE_TYPE.DISCUSS,
+                currentScene: sceneType,
+                nextScene: sceneType,
                 draftReadiness: AGENT_DRAFT_READINESS.NOT_READY,
                 assistantAction: AGENT_ASSISTANT_ACTION.ASK,
                 switchReason: ''
             }, notebook.value);
             syncActiveSessionHistory({
                 title,
-                sceneType: AGENT_SCENE_TYPE.DISCUSS,
+                sceneType,
                 createTime: now,
                 updateTime: now
-            }, {
-                removeWhenFiltered: true
             });
             await router.replace({
                 name: 'AgentStudio',
                 params: { sessionId: response.sessionId }
             });
+            const article = conversation.workspace.value.article;
+            if (!conversation.session.value.articleId && article?.saved && !article.moderationId
+                && !await bindSavedArticle(conversation, article.articleId)) return null;
             return response.sessionId;
         } finally {
             creatingSession.value = false;
@@ -1358,6 +1302,13 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         if (creatingSession.value) {
             notify.warning('正在创建会话，请稍后再新建');
             return;
+        }
+        if (!sessionId.value && !router.currentRoute?.value.query.articleId) {
+            if (workspace.value.article?.dirty || workspace.value.article?.saving) {
+                return router.push({ name: 'AgentStudio', query: { focus: 'composer' } });
+            }
+            resetStudioState();
+            void refreshWorkspaceContext();
         }
         messageDrafts.delete(null);
         await router.push({ name: 'AgentStudio' });
@@ -1449,8 +1400,6 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             }
             syncSessionHistory(conversation, {
                 updateTime: new Date().toISOString()
-            }, {
-                removeWhenFiltered: true
             });
 
             return true;
@@ -1560,6 +1509,9 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         const currentSessionId = sessionId.value;
         if (!currentSessionId || proposal.sessionId !== currentSessionId || loadingSession.value
             || deletingSessionId.value === currentSessionId) return false;
+        const targetId = session.value?.articleId ?? null;
+        if (approved && ((proposal.article?.articleId && proposal.article.articleId !== targetId)
+            || (proposal.tool === 'start_article_draft' && (targetId || workspace.value.article?.saved)))) return false;
         const command = { sessionId: currentSessionId, approvalId: proposal.approvalId, approved, finalConfirmation,
             ...(files?.length ? { files } : {}) };
         if (approved && proposal.tool === 'start_article_draft') {
@@ -1576,9 +1528,9 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             workspace.value.tab = 'plan';
             workspace.value.visible = true;
         }
-        const targetId = proposal.article?.articleId ?? draft.value?.articleId;
         const panel = workspace.value;
         if (result?.editorDraft?.articleId) {
+            if (result.editorDraft.articleId !== targetId) return false;
             openWorkspaceArticle(result.editorDraft.articleId);
         } else if (['revise_draft', 'precise_edit_draft', 'revise_with_project_files', 'repair_draft_finding'].includes(proposal.tool)
             && targetId) {
@@ -1594,6 +1546,8 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
                 if (panel.tab === 'article') panel.visible = false;
             }
         }
+        void refreshWorkspaceContext();
+        if (targetId) void loadWorkspaces();
         await sendMessage('', proposal.approvalId);
         return true;
     };
@@ -1612,263 +1566,6 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         } finally {
             conversation.decidingDraft.value = false;
         }
-    };
-
-    const optimizeCurrentDraft = async (instruction, editMode = 'POLISH') => {
-        const editingSession = sessionId.value;
-        const base = draft.value;
-        if (!editingSession || !base?.draftId || !base.versionNo || writingNotebook.value?.mode !== 'WRITING') {
-            notify.warning('请先打开写作状态下的草稿');
-            return;
-        }
-        if (!instruction?.trim() || revisingDraft.value) return;
-
-        const revision = Symbol();
-        draftRevisionRequest = revision;
-        optimizingDraft.value = true;
-        try {
-            const response = await optimizeAgentDraft({
-                sessionId: editingSession,
-                draftId: base.draftId,
-                baseVersionNo: base.versionNo,
-                editMode,
-                instruction: instruction.trim()
-            });
-            if (draftRevisionRequest !== revision || sessionId.value !== editingSession || draft.value?.draftId !== response.draftId
-                || draft.value?.versionNo !== response.baseVersionNo) return;
-
-            candidateDraft.value = normalizeAgentDraft(response);
-            notify.success('候选版本已生成');
-        } catch (error) {
-            if (draftRevisionRequest === revision) {
-                notify.error(error?.message || '生成候选版本失败，请稍后重试');
-            }
-        } finally {
-            if (draftRevisionRequest === revision) {
-                draftRevisionRequest = null;
-                optimizingDraft.value = false;
-            }
-        }
-    };
-
-    const runDraftReview = async ({ evidence, target, replacement, archiveForBook = false }) => {
-        const editingSession = sessionId.value;
-        const base = draft.value;
-        if (!editingSession || !base?.draftId || !base.versionNo || !base.content
-            || writingNotebook.value?.mode !== 'WRITING' || revisingDraft.value) return;
-
-        const repairing = Boolean(target);
-        const snapshot = draftReview.value;
-        if (repairing && (snapshot?.report.draftId !== base.draftId || snapshot.report.baseVersionNo !== base.versionNo
-            || !snapshot.report.findings.includes(target) || !replacement?.trim() || replacement === target.claim
-            || !['MISSING', 'INSUFFICIENT'].includes(target.status)
-            || base.content.slice(target.startOffset, target.endOffset) !== target.claim)) {
-            draftReviewError.value = '修复位置或基准版本已变化，请重新审稿。';
-            return;
-        }
-
-        const revision = Symbol();
-        draftRevisionRequest = revision;
-        draftReviewPhase.value = repairing ? 'repairing' : 'reviewing';
-        draftReviewError.value = '';
-        const stillActive = () => draftRevisionRequest === revision && sessionId.value === editingSession && draft.value === base;
-        const payload = { sessionId: editingSession, draftId: base.draftId, baseVersionNo: base.versionNo };
-        try {
-            const sources = repairing ? snapshot.evidence : evidence.map(source => ({ ...source }));
-            const response = repairing
-                ? await repairAgentDraft({ ...payload, target, replacement, evidence: sources,
-                    evidenceFingerprint: snapshot.report.evidenceFingerprint })
-                : await reviewAgentDraft({ ...payload, evidence: sources, ...(archiveForBook ? { archiveForBook } : {}) });
-            if (!stillActive()) return;
-            if (response?.draftId !== base.draftId || response.baseVersionNo !== base.versionNo) {
-                throw new Error('返回结果与当前草稿版本不符，请重新审稿。');
-            }
-
-            if (repairing) {
-                draftRepair.value = response;
-                if (response.status === 'VERIFIED' && response.candidateVersionNo) {
-                    candidateDraft.value = normalizeAgentDraft({ ...response, title: base.title, summary: base.summary });
-                }
-            } else {
-                draftReview.value = { report: response, evidence: sources, archiveForBook };
-                draftRepair.value = null;
-            }
-        } catch (error) {
-            if (stillActive()) draftReviewError.value = error?.message || '处理失败，请稍后重试。';
-        } finally {
-            if (draftRevisionRequest === revision) {
-                draftRevisionRequest = null;
-                draftReviewPhase.value = null;
-            }
-        }
-    };
-
-    const reviewCurrentDraft = (evidence = [], archiveForBook = false) => runDraftReview({ evidence, archiveForBook });
-    const repairDraftFinding = (target, replacement) => runDraftReview({ target, replacement });
-
-    const proposeCurrentDraftFacts = async (catalogue) => {
-        const editingSession = sessionId.value;
-        const base = draft.value;
-        if (!editingSession || !base?.draftId || !base.versionNo || !base.content?.trim() || !catalogue?.length
-            || writingNotebook.value?.mode !== 'WRITING' || loadingSession.value || revisingDraft.value) return;
-
-        const revision = Symbol();
-        draftRevisionRequest = revision;
-        draftFactProposalLoading.value = true;
-        draftFactProposal.value = null;
-        draftFactProposalError.value = '';
-        const snapshot = catalogue.map(fact => ({ ...fact }));
-        const stillActive = () => draftRevisionRequest === revision && sessionId.value === editingSession && draft.value === base;
-        try {
-            const report = await proposeAgentDraftFacts({
-                sessionId: editingSession, draftId: base.draftId, baseVersionNo: base.versionNo, catalogue: snapshot
-            });
-            if (!stillActive()) return;
-            if (report?.draftId !== base.draftId || report.versionNo !== base.versionNo) {
-                throw new Error('返回的标注与当前草稿版本不符，请重新提议。');
-            }
-            if (!Array.isArray(report.proposals) || !Array.isArray(report.rejected)
-                || !report.proposals.every(item => item?.versionNo === base.versionNo && typeof item.quote === 'string' && item.quote.trim()
-                    && Number.isInteger(item.startOffset) && Number.isInteger(item.endOffset)
-                    && item.startOffset >= 0 && item.endOffset > item.startOffset && item.endOffset <= base.content.length
-                    && base.content.slice(item.startOffset, item.endOffset) === item.quote)) {
-                throw new Error('返回的标注无法在当前正文定位，请重新提议。');
-            }
-            draftFactProposal.value = { report, catalogue: snapshot };
-        } catch (error) {
-            if (stillActive()) draftFactProposalError.value = error?.message || '提议标注失败，请稍后重试。';
-        } finally {
-            if (draftRevisionRequest === revision) {
-                draftRevisionRequest = null;
-                draftFactProposalLoading.value = false;
-            }
-        }
-    };
-
-    const prepareProjectCandidate = async (project) => {
-        const editingSession = sessionId.value;
-        const base = draft.value;
-        if (!editingSession || !base?.draftId || !base.versionNo || writingNotebook.value?.mode !== 'WRITING'
-            || loadingSession.value || revisingDraft.value) return;
-
-        const revision = Symbol();
-        draftRevisionRequest = revision;
-        projectCandidatePhase.value = 'preparing';
-        projectCandidate.value = null;
-        projectCandidateError.value = '';
-        const stillActive = () => draftRevisionRequest === revision && sessionId.value === editingSession && draft.value === base;
-        try {
-            const response = await prepareProjectCandidateRequest({
-                sessionId: editingSession, draftId: base.draftId, baseVersionNo: base.versionNo, project
-            });
-            if (!stillActive()) return;
-            if (!response?.preview?.collection?.status || (response.confirmationId && !response.preview.candidate?.content)) {
-                throw new Error('候选预览返回不完整，请重新准备。');
-            }
-            projectCandidate.value = { ...response, sessionId: editingSession, draftId: base.draftId, baseVersionNo: base.versionNo };
-        } catch (error) {
-            if (stillActive()) projectCandidateError.value = error?.message || '准备候选失败，请重试。';
-        } finally {
-            if (draftRevisionRequest === revision) {
-                draftRevisionRequest = null;
-                projectCandidatePhase.value = null;
-            }
-        }
-    };
-
-    const cancelProjectCandidate = () => {
-        if (projectCandidatePhase.value === 'confirming') return;
-        // 准备请求只读。关闭后忽略在途回执，防止它重新打开旧会话的确认。
-        if (projectCandidatePhase.value === 'preparing') {
-            draftRevisionRequest = null;
-            projectCandidatePhase.value = null;
-        }
-        projectCandidate.value = null;
-        projectCandidateError.value = '';
-    };
-
-    const confirmProjectCandidate = async () => {
-        const pending = projectCandidate.value;
-        const base = draft.value;
-        if (revisingDraft.value || !pending?.confirmationId || loadingSession.value) return;
-        if (pending.sessionId !== sessionId.value || pending.draftId !== base?.draftId
-            || pending.baseVersionNo !== base.versionNo || writingNotebook.value?.mode !== 'WRITING') {
-            projectCandidateError.value = '草稿版本已变化，请重新准备候选。';
-            return;
-        }
-
-        const revision = Symbol();
-        draftRevisionRequest = revision;
-        projectCandidatePhase.value = 'confirming';
-        projectCandidateError.value = '';
-        const stillActive = () => draftRevisionRequest === revision && sessionId.value === pending.sessionId
-            && draft.value === base && projectCandidate.value === pending;
-        try {
-            const response = await confirmProjectCandidateRequest({
-                sessionId: pending.sessionId, confirmationId: pending.confirmationId
-            });
-            if (!stillActive()) return;
-            if (response?.draftId !== pending.draftId || response.baseVersionNo !== pending.baseVersionNo
-                || !Number.isInteger(response.candidateVersionNo) || response.candidateVersionNo <= base.versionNo) {
-                throw new Error('确认回执与当前草稿不符，请重新准备。');
-            }
-
-            candidateDraft.value = normalizeAgentDraft({ ...pending.preview.candidate, ...response });
-            projectCandidate.value = null;
-            return candidateDraft.value;
-        } catch (error) {
-            if (stillActive()) projectCandidateError.value = error?.message || '确认保存失败，请重试。';
-        } finally {
-            if (draftRevisionRequest === revision) {
-                draftRevisionRequest = null;
-                projectCandidatePhase.value = null;
-            }
-        }
-    };
-
-    const adoptCandidateVersion = async () => {
-        const editingSession = sessionId.value;
-        const candidate = candidateDraft.value;
-        const base = draft.value;
-        if (!editingSession || !candidate?.versionNo || !base?.draftId || base.versionNo !== candidate.baseVersionNo) {
-            notify.warning('候选的基准版本已变化，请重新修改');
-            return;
-        }
-        if (revisingDraft.value) return;
-
-        const revision = Symbol();
-        draftRevisionRequest = revision;
-        adoptingCandidate.value = true;
-        try {
-            await adoptAgentDraftVersion({
-                sessionId: editingSession,
-                draftId: base.draftId,
-                versionNo: candidate.versionNo,
-                baseVersionNo: candidate.baseVersionNo
-            });
-            if (draftRevisionRequest !== revision || sessionId.value !== editingSession || draft.value !== base) return;
-
-            draft.value = { ...candidate };
-            candidateDraft.value = null;
-            draftFactProposal.value = null;
-            draftFactProposalError.value = '';
-            notify.success('已应用新版本');
-        } catch (error) {
-            if (draftRevisionRequest === revision) {
-                notify.error(error?.message || '应用候选版本失败，请稍后重试');
-            }
-        } finally {
-            if (draftRevisionRequest === revision) {
-                draftRevisionRequest = null;
-                adoptingCandidate.value = false;
-            }
-        }
-    };
-    
-    const rejectCandidateVersion = () => {
-        if (revisingDraft.value) return;
-        candidateDraft.value = null; // Reverts UI to active draft
-        notify.info('已撤销候选版本');
     };
 
     const submitInteractiveForm = async (message, answersMap = {}) => {
@@ -1904,8 +1601,6 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             }));
             syncActiveSessionHistory({
                 updateTime: new Date().toISOString()
-            }, {
-                removeWhenFiltered: true
             });
     
             const assistantMessageId = `assistant-${createRequestId()}`;
@@ -1951,8 +1646,6 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         chatStreamingStatusText,
         contextUsage,
         generatingDraft,
-        optimizingDraft,
-        adoptingCandidate,
         session,
         sessionId,
         messageDraft,
@@ -1965,6 +1658,13 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         applyWritingNotebook,
         openPlanDocument,
         workspace,
+        workspaceContext,
+        workspaceArticleId,
+        workspaceArticleTitle,
+        refreshWorkspaceContext,
+        createWorkspaceArticle,
+        renameWorkspaceArticle,
+        openArticleWorkspace,
         openWritingWorkspace,
         openWorkspaceArticle,
         currentScene,
@@ -1972,57 +1672,29 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         draftReadiness,
         assistantAction,
         switchReason,
-        sessionHistory,
-        sessionHistoryLoading,
-        sessionHistoryLoadingMore,
+        ...history,
         deletingSessionId,
-        sessionHistoryTotal,
-        sessionHistoryKeyword,
         visibleMessages,
         draft,
-        candidateDraft,
-        projectCandidate,
-        projectCandidatePhase,
-        projectCandidateError,
-        draftReview,
-        draftRepair,
-        draftReviewPhase,
-        draftReviewError,
-        draftFactProposal,
-        draftFactProposalLoading,
-        draftFactProposalError,
-        revisingDraft,
         streamingDraftPreview,
         draftStreamingStatusText,
         
         // Computed
         hasMessages,
         hasDraft,
-        hasCandidateDraft,
-        isDraftReady,
         hasPendingInteractiveForm,
         chatPreviewSettled,
         latestUserEditableMessage,
         editableTail,
         editAndResend,
         restoreEditedTail,
-        activeDraftVersion,
-        pendingDraftVersion,
         sessionStatusLabel,
         currentSceneLabel,
-        nextSceneLabel,
-        currentSceneSubtitle,
-        sceneFooterHint,
-        hasSessionHistory,
-        hasMoreSessionHistory,
         
         // Methods
         connectWebSocket,
         disconnectWebSocket,
         resetStudioState,
-        fetchSessionHistory,
-        refreshSessionHistory,
-        loadMoreSessionHistory,
         removeSession,
         isSessionRunning,
         openSessionHistory,
@@ -2035,15 +1707,6 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         submitMessageDraft,
         interruptChat,
         submitInteractiveForm,
-        decideWorkspaceTool,
-        optimizeCurrentDraft,
-        prepareProjectCandidate,
-        confirmProjectCandidate,
-        cancelProjectCandidate,
-        reviewCurrentDraft,
-        repairDraftFinding,
-        proposeCurrentDraftFacts,
-        adoptCandidateVersion,
-        rejectCandidateVersion
+        decideWorkspaceTool
     };
 });

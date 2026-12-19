@@ -22,7 +22,7 @@ public interface PlanDocuments {
     ApprovedSave findApprovedResult(@Param("sessionId") Integer sessionId, @Param("approvalId") String approvalId);
 
     @Select("""
-            SELECT id, target_draft_id AS targetDraftId
+            SELECT id, target_draft_id AS targetDraftId, target_article_id AS targetArticleId
             FROM agent_session
             WHERE id = #{sessionId} AND user_id = #{userId} AND status <> 'DELETED'
             FOR UPDATE
@@ -42,6 +42,6 @@ public interface PlanDocuments {
     record ApprovedSave(int baseVersion, int version, String markdown) {
     }
 
-    record LockedSession(Integer id, Integer targetDraftId) {
+    record LockedSession(Integer id, Integer targetDraftId, Integer targetArticleId) {
     }
 }

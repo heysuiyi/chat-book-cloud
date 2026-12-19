@@ -142,7 +142,7 @@ import SocketService, { formatWsUrl } from '@/utils/websocket.js';
 const sections = [
     { id: 'articles', label: '首页', route: 'Home', icon: House, panel: '首页导航' },
     { id: 'chat', label: '聊天', route: 'Chat', icon: ChatDotRound, panel: '会话列表' },
-    { id: 'agent', label: 'AI 创作', route: 'AgentStudio', icon: Sparkles, panel: '创作会话' }
+    { id: 'agent', label: 'AI 共创', route: 'AgentStudio', icon: Sparkles, panel: 'AI 共创' }
 ];
 
 const logoUrl = import.meta.env.BASE_URL + 'favicon.svg';

@@ -104,10 +104,10 @@ public class ModelResponseParser {
     }
 
     private AgentAssistantMessage parseDeepSeekEditorCall(String text, boolean allowConversationActions) {
-        // 仅接受完整的单个无参编辑器调用，仍由工具执行器校验会话资源并发起用户确认。
+        // 仅接受完整的单个无参打开请求，仍由工具执行器校验会话资源并发起用户确认。
         if (allowConversationActions && DEEPSEEK_OPEN_EDITOR.matcher(text).matches()) {
             return AgentAssistantMessage.builder().messageType(AgentMessageTypeConstants.TOOL_CALL)
-                    .content("在编辑器中打开当前草稿")
+                    .content(WritingTool.OPEN_DRAFT_EDITOR.title())
                     .toolCall(new DraftToolCall(WritingTool.OPEN_DRAFT_EDITOR.id(), null))
                     .build();
         }

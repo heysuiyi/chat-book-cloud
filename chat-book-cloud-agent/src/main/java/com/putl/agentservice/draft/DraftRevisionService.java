@@ -349,8 +349,7 @@ public class DraftRevisionService {
         }
         CommonResult<DraftDetailDTO> result = articleClient.getDraftDetail(draftId);
         DraftDetailDTO draft = result == null || !result.isSuccess() ? null : result.getData();
-        if (draft == null || !Objects.equals(draft.getUserId(), session.getUserId())
-                || !Objects.equals(draftId, draft.getDraftId())) {
+        if (!DraftDetailRead.boundTo(session, draft)) {
             throw new IllegalArgumentException("草稿不存在或无权限访问");
         }
         return draft;

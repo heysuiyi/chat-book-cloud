@@ -5,129 +5,77 @@
         {{ loading ? "读取中…" : "刷新目录" }}
       </button>
     </Teleport>
-    <div v-if="directory && error" class="directory-feedback" data-tone="danger" role="alert">{{ error }}</div>
-    <div v-else-if="notice" class="directory-feedback" data-tone="success" role="status">
-      {{ notice }}
-    </div>
-    <template v-if="directory">
-      <div
-        v-if="!directory.state.managed"
-        class="directory-feedback directory-inline directory-publish"
-        data-tone="warning"
-      >
+
+    <template v-if="directory && selectedProvider">
+      <div v-if="!directory.state.managed" class="directory-feedback directory-bar" data-tone="warning">
         <div>
           <strong>目录待发布</strong>
-          <p>确认默认厂商的任务模型可用后发布。</p>
+          <p>如有旧配置，请先导入，再核对各启用厂商的任务模型。</p>
+          <p v-if="!defaultProvider">请在「任务默认」设置服务端默认厂商。</p>
+          <p v-else-if="!defaultsReady(defaultProvider.id, directory)">
+            默认厂商 {{ defaultProvider.displayName }} 仍有任务缺少可调用的模型。
+            <button type="button" class="directory-link" :disabled="busy"
+              @click="selectProvider(defaultProvider.id); openView('defaults')">前往检查</button>
+          </p>
         </div>
         <div class="directory-inline">
-          <button
-            class="directory-button"
-            type="button"
-            :disabled="busy"
-            @click="submit('/import', 'POST', {}, '已核对并导入旧配置')"
-          >
-            导入旧配置
-          </button>
-          <button
-            class="directory-button"
-            data-variant="primary"
-            type="button"
+          <button class="directory-button" type="button" :disabled="busy"
+            @click="submit('/import', 'POST', {}, '已核对并导入旧配置')">导入旧配置</button>
+          <button class="directory-button" data-variant="primary" type="button"
             :disabled="busy || !defaultsReady(directory.state.defaultProviderId, directory)"
-            @click="submit('/activate', 'POST', {}, '渠道目录已发布')"
-          >
-            发布目录
-          </button>
+            @click="submit('/activate', 'POST', {}, '渠道目录已发布')">发布目录</button>
         </div>
       </div>
 
-      <div v-if="directory.providers.length" class="directory-workspace">
-        <nav class="directory-providers" aria-label="厂商">
-          <span class="directory-provider-label">厂商</span>
-          <button
-            v-for="provider in directory.providers"
-            :key="provider.id"
-            class="directory-provider"
-            type="button"
-            :aria-pressed="providerId === provider.id"
-            :disabled="busy"
-            @click="selectProvider(provider.id)"
-          >
-            <span class="directory-provider-name">
-              {{ provider.displayName }}
-              <span
-                v-if="directory.state.defaultProviderId === provider.id"
-                class="directory-badge"
-                data-tone="accent"
-                >默认</span
-              >
-            </span>
-            <span v-if="!provider.enabled" class="directory-muted">已下架</span>
+      <div class="directory-workspace">
+        <div class="directory-bar directory-scope">
+          <label class="directory-inline">厂商
+            <select :value="providerId" :disabled="busy"
+              @change="selectProvider(($event.target as HTMLSelectElement).value)">
+              <option v-for="provider in directory.providers" :key="provider.id" :value="provider.id">
+                {{ provider.displayName }}{{ provider.id === defaultProvider?.id ? " · 默认" : "" }}{{ provider.enabled ? "" : " · 已下架" }}
+              </option>
+            </select>
+          </label>
+          <div class="directory-inline">
+            <span v-if="directory.state.managed" class="directory-status" data-tone="success">目录已发布</span>
+            <button type="button" class="directory-link" :disabled="busy" @click="openView('defaults')">
+              {{ selectedProvider.enabled ? '厂商设置' : '厂商已下架，前往启用' }}
+            </button>
+          </div>
+        </div>
+
+        <nav ref="viewNavigation" class="directory-navigation" aria-label="厂商配置">
+          <button v-for="(item,index) in views" :key="item.id" type="button"
+            :aria-pressed="view === item.id" :disabled="busy" @click="openView(item.id)">
+            <span v-if="item.id !== 'overview'" class="directory-step" aria-hidden="true">{{ index + 1 }}</span>
+            <svg v-else width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+              <rect x="3" y="9" width="6" height="6" rx="1.5"/><rect x="15" y="3" width="6" height="6" rx="1.5"/><rect x="15" y="15" width="6" height="6" rx="1.5"/><path d="M9 12h3M15 6h-3v12h3"/>
+            </svg>
+            <span>{{ item.label }}</span>
+            <small v-if="item.id !== 'overview'">{{item.count}}/{{item.total}} {{item.unit}}</small>
           </button>
         </nav>
 
-        <div v-if="selectedProvider" class="directory-content">
-          <nav
-            ref="viewNavigation"
-            class="directory-tabs directory-navigation"
-            aria-label="厂商配置"
-          >
-            <button
-              v-for="item in views"
-              :key="item.id"
-              type="button"
-              :aria-pressed="view === item.id"
-              :disabled="busy"
-              @click="view = item.id"
-            >
-              {{ item.label }}
-            </button>
-          </nav>
+        <div v-if="error || notice" class="directory-feedback directory-bar directory-message"
+          :data-tone="error ? 'danger' : 'success'" :role="error ? 'alert' : 'status'">
+          {{ error || notice }}
+          <button type="button" class="directory-link" aria-label="关闭提示" @click="error = notice = ''">关闭</button>
+        </div>
 
-          <ModelRouteOverview
-            v-if="view === 'overview'"
-            :key="`overview:${providerId}`"
-            :directory="directory"
-            :provider="selectedProvider"
-            :busy="busy"
-            @open-model="openModel"
-            @open-channel="openChannel"
-            @open-defaults="openView('defaults')"
-          />
-          <ChannelSettings
-            v-else-if="view === 'channels'"
-            :key="`channels:${providerId}`"
-            v-model:selected-id="channelId"
-            :directory="directory"
-            :provider="selectedProvider"
-            :busy="busy"
-            :error="error"
-            :submit="submit"
-            @open-model="openModel"
-          />
-          <ModelSettings
-            v-else-if="view === 'models'"
-            :key="`models:${providerId}`"
-            v-model:selected-id="modelId"
-            :directory="directory"
-            :provider="selectedProvider"
-            :busy="busy"
-            :error="error"
-            :submit="submit"
-            @open-channel="openChannel"
-          />
-          <ProviderSettings
-            v-else-if="view === 'defaults'"
-            :key="`defaults:${providerId}`"
-            :directory="directory"
-            :provider="selectedProvider"
-            :busy="busy"
-            :error="error"
-            :submit="submit"
-          />
+        <div :key="providerId" class="directory-content">
+          <ChannelSettings v-if="view === 'channels'" v-model:selected-id="channelId"
+            v-bind="context" @open-model="openModel" @open-defaults="openView('defaults')" />
+          <ModelSettings v-else-if="view === 'models'" v-model:selected-id="modelId"
+            v-bind="context" @open-channel="openChannel" @open-defaults="openView('defaults')" />
+          <ProviderSettings v-else-if="view === 'defaults'" v-bind="context"
+            @open-model="openModel" />
+          <ModelRouteOverview v-else :directory="directory" :provider="selectedProvider" :busy="busy"
+            @open-model="openModel" @open-channel="openChannel" @open-defaults="openView('defaults')" />
         </div>
       </div>
-      <RequestStatePanel v-else title="暂无厂商" />
     </template>
+    <RequestStatePanel v-else-if="directory" title="暂无厂商" />
     <RequestStatePanel v-else-if="error" state="error" title="模型目录加载失败"
       :description="error" @retry="refresh" />
     <RequestStatePanel v-else state="loading" title="正在读取模型目录…" />
@@ -142,15 +90,10 @@ import ChannelSettings from "./ChannelSettings.vue";
 import ModelRouteOverview from "./ModelRouteOverview.vue";
 import ModelSettings from "./ModelSettings.vue";
 import ProviderSettings from "./ProviderSettings.vue";
-import { defaultsReady, type ModelDirectory, type SubmitChange } from "./model-directory";
+import { available, defaultsReady, taskDefaultId, tasks, type ModelDirectory, type SubmitChange } from "./model-directory";
 
-const views = [
-  { id: "overview", label: "路由总览" },
-  { id: "channels", label: "渠道" },
-  { id: "models", label: "模型" },
-  { id: "defaults", label: "任务默认项" },
-] as const;
-const view = ref<(typeof views)[number]["id"]>("overview");
+type View = "channels" | "models" | "defaults" | "overview";
+const view = ref<View>("channels");
 const viewNavigation = ref<HTMLElement>();
 const directory = ref<ModelDirectory>();
 const providerId = ref("");
@@ -165,6 +108,33 @@ const selectedProvider = computed(() =>
   directory.value?.providers.find((provider) => provider.id === providerId.value)
 );
 
+const views = computed(() => {
+  const current = directory.value!;
+  const channels = current.channels.filter((item) => item.providerId === providerId.value);
+  const models = current.models.filter((item) => item.providerId === providerId.value);
+  const ready = new Set(models.filter((item) => available(item, current)).map((item) => item.id));
+  const assigned = tasks.filter((task) => {
+    const id = taskDefaultId(current, providerId.value, task.id);
+    return id !== undefined && ready.has(id);
+  });
+  return [
+    { id: "channels", label: "渠道接入", count: channels.filter((item) => item.enabled).length, total: channels.length, unit: "已启用" },
+    { id: "models", label: "对外模型", count: ready.size, total: models.length, unit: "可调用" },
+    { id: "defaults", label: "任务默认", count: assigned.length, total: tasks.length, unit: "可调用" },
+    { id: "overview", label: "路由总览" },
+  ] as const;
+});
+const context = computed(() => ({
+  provider: selectedProvider.value!,
+  directory: directory.value!,
+  busy: busy.value,
+  error: error.value,
+  submit,
+}));
+const defaultProvider = computed(() =>
+  directory.value?.providers.find((item) => item.id === directory.value?.state.defaultProviderId)
+);
+
 function selectProvider(id: string) {
   if (id === providerId.value) return;
   providerId.value = id;
@@ -174,18 +144,21 @@ function selectProvider(id: string) {
   notice.value = "";
 }
 
-function openChannel(id: number) {
-  channelId.value = id;
+function openChannel(id?: number) {
+  if (id !== undefined) channelId.value = id;
   void openView("channels");
 }
 
-function openModel(id: number) {
-  modelId.value = id;
+function openModel(id?: number) {
+  if (id !== undefined) modelId.value = id;
   void openView("models");
 }
 
-async function openView(id: (typeof views)[number]["id"]) {
+async function openView(id: View) {
+  if (busy.value) return;
   view.value = id;
+  notice.value = "";
+  error.value = "";
   await nextTick();
   viewNavigation.value?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]')?.focus();
 }
@@ -194,14 +167,12 @@ async function refresh() {
   if (loading.value) return false;
   loading.value = true;
   error.value = "";
+  notice.value = "";
   try {
     const next = await requestModelDirectory<ModelDirectory>();
     directory.value = next;
     if (!next.providers.some((provider) => provider.id === providerId.value)) {
-      const defaultProvider = next.providers.find(
-        (provider) => provider.id === next.state.defaultProviderId
-      );
-      selectProvider(defaultProvider?.id ?? next.providers[0]?.id ?? "");
+      selectProvider(defaultProvider.value?.id ?? next.providers[0]?.id ?? "");
     }
     return true;
   } catch (cause) {

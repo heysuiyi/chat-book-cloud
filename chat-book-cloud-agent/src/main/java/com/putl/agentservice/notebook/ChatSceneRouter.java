@@ -117,7 +117,7 @@ public class ChatSceneRouter {
     private AgentSceneType resolveBaselineScene(AgentSessionDO session,
                                                 NotebookSummary notebook,
                                                 boolean hasDraftContext) {
-        // 优先使用笔记本中的场景类型
+        if (session != null && session.getTargetArticleId() != null) return AgentSceneType.EDIT;
         AgentSceneType notebookScene = notebook == null ? null : notebook.getCurrentScene();
         if (notebookScene != null) {
             return notebookScene.toRuntimeScene();

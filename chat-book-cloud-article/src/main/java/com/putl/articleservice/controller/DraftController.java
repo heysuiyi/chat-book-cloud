@@ -12,6 +12,7 @@ import com.putl.articleservice.api.dto.StartDraftRepairRequest;
 import com.putl.articleservice.api.dto.ResumeDraftRepairRequest;
 import com.putl.articleservice.api.dto.SaveDraftReviewRequest;
 import com.putl.articleservice.api.dto.WorkspaceArticleCommand;
+import com.putl.articleservice.api.dto.WorkspaceArticlePage;
 import com.putl.articleservice.service.DraftService;
 import com.putl.articleservice.service.ArticleService;
 import com.putl.articleservice.service.DraftReviewArchive;
@@ -25,6 +26,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
 
 @Tag(name = "草稿服务")
 @RestController
@@ -49,10 +52,18 @@ public class DraftController {
         return CommonResult.success(articles.findPublicationReceipt(articleId, draftId, userId, version, approvalId, action));
     }
 
-    @GetMapping("/internal/article/list")
-    public CommonResult<java.util.List<com.putl.articleservice.api.dto.WorkspaceArticleItem>> listArticles(
-            @RequestParam("userId") Integer userId, @RequestParam("published") boolean published) {
-        return CommonResult.success(articles.listWorkspaceArticles(userId, published));
+    @GetMapping("/internal/article/detail")
+    public CommonResult<DraftDetailDTO> getWorkspaceArticle(@RequestParam("userId") Integer userId,
+                                                           @RequestParam("articleId") Integer articleId) {
+        return CommonResult.success(articles.getWorkspaceArticle(userId, articleId));
+    }
+
+    @PostMapping("/internal/article/page")
+    public CommonResult<WorkspaceArticlePage> pageWorkspaceArticles(@RequestParam("userId") Integer userId,
+            @RequestParam("pageNo") Integer pageNo, @RequestParam("pageSize") Integer pageSize,
+            @RequestParam(value = "keyword", required = false) String keyword,
+            @RequestBody(required = false) List<Integer> matchingArticleIds) {
+        return CommonResult.success(articles.pageWorkspaceArticles(userId, pageNo, pageSize, keyword, matchingArticleIds));
     }
 
     @Operation(summary = "创建草稿")

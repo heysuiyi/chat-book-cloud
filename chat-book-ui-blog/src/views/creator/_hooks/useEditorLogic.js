@@ -4,7 +4,7 @@ import { Selection } from '@tiptap/pm/state';
 import { notify, confirmAction } from '@/utils/feedback.js';
 import { clearDraft, isDraftNewer, loadDraft, saveDraft } from '@/utils/draftStorage.js';
 import {
-    getModerationRevisionBase, publishArticle, queryArticle, saveDraftArticle, submitModerationRevision,
+    getModerationRevisionBase, publishArticle, queryArticle, renameArticle, saveDraftArticle, submitModerationRevision,
     unpublishArticle
 } from '@/views/article/_domain/article.js';
 import { getHotAuthorTags, searchAuthorTags } from '@/views/article/_domain/tag.js';
@@ -56,6 +56,7 @@ export function useEditorLogic(workspaceArticle) {
     const saveState = ref(SAVE_STATE_ENUM.SAVED);
     const spellcheckEnabled = ref(localStorage.getItem(SPELLCHECK_STORAGE_KEY) === 'true');
     let lastSavedAt = null;
+    let lastSavedTitle = '';
     let original = null;
     let disposed = false;
     let hydrating = false;
@@ -167,7 +168,9 @@ export function useEditorLogic(workspaceArticle) {
             }
             articleStatus.value = data.status;
             currentVersionNo.value = data.currentVersionNo ?? null;
+            article.versionNo = currentVersionNo.value;
             lastSavedAt = data.updatedAt ?? null;
+            lastSavedTitle = data.title ?? '';
             const local = !published.value && loadDraft(userId.value, articleId.value);
             if (local && local.currentVersionNo === currentVersionNo.value && local.updatedAt === lastSavedAt
                 && isDraftNewer(local, lastSavedAt)) {
@@ -208,6 +211,7 @@ export function useEditorLogic(workspaceArticle) {
         }
         // Withdrawal changes the server's optimistic lock. Read it before enabling edits.
         await loadArticle();
+        if (!loadError.value) article.saved = { title: title.value, status: articleStatus.value, versionNo: currentVersionNo.value };
         return editable.value;
     }
 
@@ -250,7 +254,43 @@ export function useEditorLogic(workspaceArticle) {
         }
     }, { deep: true, flush: 'sync' });
 
-    async function submitArticle(publish, showMessage) {
+    function recordSave(result, savedTitle, leaving = false) {
+        articleStatus.value = result.status;
+        lastSavedAt = result.updatedAt ?? null;
+        lastSavedTitle = savedTitle;
+        currentVersionNo.value = result.currentVersionNo ?? null;
+        article.versionNo = currentVersionNo.value;
+        article.saved = { title: savedTitle, status: result.status, versionNo: currentVersionNo.value, leaving };
+    }
+
+    async function renameTitle(nextTitle) {
+        if (disposed || revisionMode || !articleId.value || !editable.value) throw new Error('这篇文章暂时无法改名');
+        if (isSaving.value) throw new Error('文章正在保存，请稍后重试');
+        if (nextTitle === lastSavedTitle) {
+            title.value = nextTitle;
+            return;
+        }
+        cancelAutosave();
+        isSaving.value = true;
+        try {
+            const result = await renameArticle({
+                articleId: articleId.value, title: nextTitle, originalTitle: lastSavedTitle,
+                currentVersionNo: currentVersionNo.value ?? 0
+            });
+            if (disposed) return;
+            // A title-only save advances the server version without replacing local body edits or undo history.
+            recordSave(result, nextTitle);
+            hydrating = true;
+            title.value = nextTitle;
+            cacheChanges();
+        } finally {
+            hydrating = false;
+            isSaving.value = false;
+            if (!disposed && hasUnsavedChanges.value) queueAutosave();
+        }
+    }
+
+    async function submitArticle(publish, showMessage, { leaving = false } = {}) {
         if (disposed || revisionMode || !editable.value || isSaving.value) return false;
         if (!hasContent.value) {
             if (showMessage) notify.warning('请先填写标题、摘要或正文');
@@ -278,9 +318,7 @@ export function useEditorLogic(workspaceArticle) {
                 throw new Error('没有收到当前稿件的保存结果');
             }
             articleId.value = id;
-            articleStatus.value = result.status;
-            lastSavedAt = result.updatedAt ?? null;
-            currentVersionNo.value = result.currentVersionNo ?? null;
+            recordSave(result, payload.title, leaving && sequence === editSequence);
             if (sequence !== editSequence) {
                 // Changes typed during a save must use the returned id and version, even for a new draft.
                 cacheChanges();
@@ -410,7 +448,7 @@ export function useEditorLogic(workspaceArticle) {
             type: 'warning', distinguishCancelAndClose: true
         }).catch(action => action);
         if (disposed) return false;
-        if (action === 'confirm') return submitSaveDraft();
+        if (action === 'confirm') return submitArticle(false, false, { leaving: true });
         if (action === 'cancel') {
             if (articleId.value) clearDraft(userId.value, articleId.value);
             hasUnsavedChanges.value = false;
@@ -437,7 +475,7 @@ export function useEditorLogic(workspaceArticle) {
         articleLoading, articleLoadError, loadArticle, isSaving, hasUnsavedChanges, saveState, statusText,
         publishDialogVisible, publishForm, authorTagOptions, publishing, published, summaryGenerating,
         setAuthorTags, handleAuthorTagSearch, handleCoverUpload, beforeCoverUpload, handleExtractSummary,
-        submitSaveDraft, confirmPublish, unpublishForEditing, confirmNavigation,
+        submitSaveDraft, renameTitle, confirmPublish, unpublishForEditing, confirmNavigation,
         revisionLoading, revisionLoadError, revisionSubmitError, loadModerationRevision: loadArticle, sendModerationRevision
     };
 }

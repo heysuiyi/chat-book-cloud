@@ -372,17 +372,35 @@ public class DraftServiceImpl implements DraftService {
     @Override
     @Transactional
     public void lockWorkspaceVersion(Integer draftId, Integer userId, Integer version) {
+        requireBaseVersion(lockOwnedDraft(draftId, userId), version);
+    }
+
+    private ArticleDraftDO lockOwnedDraft(Integer draftId, Integer userId) {
         var draft = lockDraft(draftId);
         if (!Objects.equals(draft.getUserId(), userId)) throw new IllegalArgumentException("草稿不可访问");
-        requireBaseVersion(draft, version);
+        return draft;
     }
 
     @Override
     @Transactional
     public Integer saveEditorVersion(Integer draftId, Integer userId, Integer baseVersion, String title, String summary, String content) {
-        var draft = lockDraft(draftId);
-        if (!Objects.equals(draft.getUserId(), userId)) throw new IllegalArgumentException("草稿不可访问");
+        var draft = lockOwnedDraft(draftId, userId);
         requireBaseVersion(draft, baseVersion);
+        return saveEditorVersion(draft, title, summary, content);
+    }
+
+    @Override
+    @Transactional
+    public void renameEditorVersion(Integer draftId, Integer userId, Integer baseVersion, String title) {
+        var draft = lockOwnedDraft(draftId, userId);
+        if (baseVersion != null) requireBaseVersion(draft, baseVersion);
+        // 文章表的摘要可能被截短，改名必须保留工作稿中的完整摘要和正文。
+        saveEditorVersion(draft, title, draft.getSummary(), draft.getContent());
+    }
+
+    private Integer saveEditorVersion(ArticleDraftDO draft, String title, String summary, String content) {
+        var draftId = draft.getId();
+        var baseVersion = draft.getCurrentVersionNo();
         if (Objects.equals(draft.getTitle(), title) && Objects.equals(draft.getSummary(), summary)
                 && Objects.equals(draft.getContent(), content)) return baseVersion;
         var request = new CreateDraftVersionRequest();

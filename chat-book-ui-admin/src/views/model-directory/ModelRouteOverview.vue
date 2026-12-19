@@ -15,9 +15,9 @@
         </dd>
       </div>
       <div>
-        <dt>已设置默认模型的任务</dt>
+        <dt>默认模型可调用的任务</dt>
         <dd>
-          {{ tasks.length - unassignedTasks.length }} <small>/ {{ tasks.length }}</small>
+          {{ tasks.length - unavailableTasks.length }} <small>/ {{ tasks.length }}</small>
         </dd>
       </div>
       <div>
@@ -27,11 +27,11 @@
     </dl>
 
     <div
-      v-if="unassignedTasks.length"
+      v-if="unavailableTasks.length"
       class="directory-feedback directory-inline route-warning"
       data-tone="warning"
     >
-      <p>未设置有效默认模型 · {{ unassignedTasks.map((task) => task.label).join("、") }}</p>
+      <p>默认模型缺失或不可调用 · {{ unavailableTasks.map((task) => task.label).join("、") }}</p>
       <button class="directory-link" type="button" :disabled="busy" @click="emit('open-defaults')">
         设置任务默认项
       </button>
@@ -99,7 +99,7 @@
         </li>
       </ul>
     </div>
-    <p v-else class="directory-empty">当前厂商暂无模型。可在「模型」中新增。</p>
+    <p v-else class="directory-empty">当前厂商暂无模型，可从「渠道接入」添加或在「对外模型」中新增。</p>
 
     <section
       v-if="channelSummary.length"
@@ -134,7 +134,7 @@
 import { computed } from "vue";
 import {
   available,
-  bindingReady,
+  routeIssue,
   taskDefaultId,
   tasks,
   verificationLabel,
@@ -173,8 +173,8 @@ const taskSelections = computed(() =>
     modelId: taskDefaultId(props.directory, props.provider.id, task.id),
   }))
 );
-const unassignedTasks = computed(() =>
-  taskSelections.value.filter((task) => !models.value.some((model) => model.id === task.modelId))
+const unavailableTasks = computed(() =>
+  taskSelections.value.filter((task) => !models.value.some((model) => model.id === task.modelId && available(model, props.directory)))
 );
 
 const rows = computed(() => {
@@ -203,14 +203,8 @@ const rows = computed(() => {
 const availableCount = computed(() => rows.value.filter((row) => row.available).length);
 
 function channelStatus(channel: Channel, binding?: Binding) {
-  if (!channel.enabled) return { label: "渠道已停用", tone: "neutral" };
-  if (!channel.configured) return { label: "缺少凭证", tone: "warning" };
-  if (!binding) return { label: "缺少模型绑定", tone: "warning" };
-  if (!binding.enabled) return { label: "绑定已停用", tone: "neutral" };
-  if (binding.metadata === null) return { label: "缺少上游模型信息", tone: "warning" };
-  return {
-    label: verificationLabel(binding, channel),
-    tone: bindingReady(binding, channel) ? "success" : "warning",
-  };
+  const issue = routeIssue(channel, binding);
+  if (issue || !binding) return { label: issue, tone: "warning" };
+  return { label: verificationLabel(binding, channel), tone: "success" };
 }
 </script>

@@ -9,6 +9,7 @@ import com.putl.agentservice.client.engine.request.ModelRequestFactory;
 import com.putl.agentservice.client.engine.response.ModelResponseParser;
 import com.putl.agentservice.client.engine.stream.DistributedRunCancellation;
 import com.putl.agentservice.client.engine.stream.StreamingCancelledException;
+import com.putl.agentservice.client.engine.stream.StreamingControl;
 import com.putl.agentservice.client.task.ArticleSummaryTask;
 import com.putl.agentservice.client.task.DraftEvidenceReviewTask;
 import com.putl.agentservice.client.task.DraftEvidenceReviewTask.Assessment;
@@ -29,6 +30,7 @@ import com.putl.agentservice.model.dto.ReviewDraftRequest.Evidence;
 import com.putl.agentservice.model.vo.AiInvocationResult;
 import com.putl.agentservice.model.vo.ArticleDraftResult;
 import com.putl.agentservice.model.vo.ArticleSummaryResponse;
+import com.putl.agentservice.model.vo.DraftGenerateResponse;
 import com.putl.agentservice.model.vo.DraftReviewReport.EvidenceReference;
 import com.putl.agentservice.model.vo.DraftReviewReport.SupportStatus;
 import com.putl.agentservice.model.vo.FirstDraftSection.Issue.Code;
@@ -153,6 +155,131 @@ class FirstDraftServiceTest {
         });
         org.mockito.Mockito.lenient().when(notebookSummaryStore.getNotebook(anyInt()))
                 .thenReturn(NotebookSummary.builder().build());
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+            "101, 42, 2, 1, DRAFT",
+            "102, 42, 1, 1, DRAFT",
+            "101, 43, 1, 1, DRAFT",
+            "101,   , 1, 1, DRAFT",
+            "101, 42, 1, 0, DRAFT",
+            "101, 42, 1, 1, DELETED",
+            "101, 42, 1, 1, UNKNOWN"
+    })
+    void neverReturnsAnUnrelatedOrUnreadableExistingDraft(int draftId, Integer articleId, int userId,
+                                                         int version, String status) {
+        var session = AgentSessionDO.builder().id(11).userId(1).targetDraftId(101).targetArticleId(42).build();
+        when(writingPlans.requireOwnedSession(11, "1")).thenReturn(session);
+        when(articleClient.getDraftDetail(101)).thenReturn(CommonResult.success(DraftDetailDTO.builder()
+                .draftId(draftId).articleId(articleId).userId(userId).currentVersionNo(version).status(status).build()));
+
+        assertThrows(IllegalStateException.class, this::generateForSession);
+        verifyNoInteractions(manuscriptEngine, agentSceneRouter);
+        verify(articleClient, never()).createDraft(any());
+    }
+
+    @Test
+    void articleOnlySessionCannotBeReboundByGeneratingAnotherDraft() {
+        when(writingPlans.requireOwnedSession(11, "1")).thenReturn(
+                AgentSessionDO.builder().id(11).userId(1).targetArticleId(42).build());
+        assertThrows(IllegalArgumentException.class, this::generateForSession);
+        verifyNoInteractions(manuscriptEngine, articleClient);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void rechecksTheCommittedSessionBeforeReusingTheCurrentArticle(boolean reusedByArticleService) {
+        var unbound = AgentSessionDO.builder().id(11).userId(1).build();
+        var bound = AgentSessionDO.builder().id(11).userId(1).targetDraftId(101).targetArticleId(42).build();
+        when(writingPlans.requireOwnedSession(11, "1")).thenReturn(unbound, bound);
+        when(manuscriptEngine.execute(eq(sectionTask), any(FirstDraftTask.Manuscript.class), isNull(), any()))
+                .thenReturn(sectionResult("标题", "摘要", "刚生成的内容"));
+        var receipt = reusedByArticleService
+                ? CreateDraftResponse.builder().draftId(101).articleId(42).versionNo(1).reused(true).build() : null;
+        org.mockito.Mockito.doReturn(new WritingPlanService.DraftCommit(101, receipt)).when(writingPlans)
+                .commitFirstDraft(eq(11), eq("1"), eq(2), any());
+        when(articleClient.getDraftDetail(101)).thenReturn(CommonResult.success(DraftDetailDTO.builder()
+                .draftId(101).articleId(42).userId(1).sourceSessionId(10).currentVersionNo(3)
+                .status("DRAFT").content("当前文章正文").build()));
+        when(agentSceneRouter.draftGeneratedDecision(any())).thenReturn(SceneDecision.builder().build());
+
+        var result = generateForSession();
+
+        assertEquals(42, result.getArticleId());
+        assertEquals(3, result.getVersionNo());
+        assertEquals("当前文章正文", result.getContent());
+        verify(writingPlans, times(2)).requireOwnedSession(11, "1");
+    }
+
+    private DraftGenerateResponse generateForSession() {
+        var request = new GenerateDraftRequest();
+        request.setSessionId(11);
+        request.setPlanVersion(2);
+        return service.stream("1", request, StreamingControl.noop(), null);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"0,,", "0,11,", "3,12,3", "3,11,4"})
+    void approvedStreamRejectsManualOrUnrelatedDrafts(int approvedVersion, Integer sourceId, Integer sourceVersion) {
+        var request = approvedRequest(approvedVersion);
+        when(writingPlans.requireOwnedSession(11, "1")).thenReturn(boundSession());
+        when(articleClient.getDraftDetail(101)).thenReturn(CommonResult.success(savedDraft(sourceId, sourceVersion)));
+
+        assertThrows(IllegalArgumentException.class, () -> service.stream("1", request, StreamingControl.noop(), null));
+        verifyNoInteractions(manuscriptEngine, agentSceneRouter);
+        verify(articleClient, never()).createDraft(any());
+    }
+
+    @Test
+    void aManualBindingDuringGenerationCannotBecomeTheApprovedResult() {
+        var request = approvedRequest(0);
+        when(writingPlans.requireOwnedSession(11, "1"))
+                .thenReturn(AgentSessionDO.builder().id(11).userId(1).build(), boundSession());
+        when(manuscriptEngine.execute(eq(sectionTask), any(FirstDraftTask.Manuscript.class), isNull(), any()))
+                .thenReturn(sectionResult("标题", "摘要", "刚生成的内容"));
+        when(writingPlans.commitToolFirstDraft(eq(11), eq("1"), any()))
+                .thenReturn(new WritingPlanService.DraftCommit(101, null));
+        when(articleClient.getDraftDetail(101)).thenReturn(CommonResult.success(savedDraft(null, null)));
+
+        assertThrows(IllegalArgumentException.class, () -> service.stream("1", request, StreamingControl.noop(), null));
+        verify(articleClient, never()).createDraft(any());
+        verifyNoInteractions(agentSceneRouter);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(ints = {0, 3})
+    void approvedStreamReplaysItsOwnDraftEvenAfterLaterEdits(int version) {
+        var request = approvedRequest(version);
+        when(writingPlans.requireOwnedSession(11, "1")).thenReturn(boundSession());
+        when(articleClient.getDraftDetail(101)).thenReturn(CommonResult.success(savedDraft(11, version)));
+        when(agentSceneRouter.draftGeneratedDecision(any())).thenReturn(SceneDecision.builder().build());
+
+        var result = service.stream("1", request, StreamingControl.noop(), null);
+        assertEquals(101, result.getDraftId());
+        assertEquals(5, result.getVersionNo());
+        assertEquals(version == 0 ? null : Integer.valueOf(version), result.getPlanVersion());
+        verifyNoInteractions(manuscriptEngine);
+        verify(articleClient, never()).createDraft(any());
+    }
+
+    private GenerateDraftRequest approvedRequest(int version) {
+        var request = new GenerateDraftRequest();
+        request.setSessionId(11);
+        request.setApprovalId("draft-approval");
+        var plan = new WritingPlan("计划", "", List.of("结构"), null, null, null);
+        when(tools.approvedDraftMaterial("1", request))
+                .thenReturn(new FirstDraftAuthorization.ApprovedDraftMaterial(plan, version));
+        return request;
+    }
+
+    private AgentSessionDO boundSession() {
+        return AgentSessionDO.builder().id(11).userId(1).targetDraftId(101).targetArticleId(42).build();
+    }
+
+    private DraftDetailDTO savedDraft(Integer sourceId, Integer sourceVersion) {
+        return DraftDetailDTO.builder().draftId(101).articleId(42).userId(1)
+                .sourceSessionId(sourceId).sourcePlanVersion(sourceVersion).currentVersionNo(5).status("DRAFT").build();
     }
 
     @org.junit.jupiter.params.ParameterizedTest
@@ -535,8 +662,7 @@ class FirstDraftServiceTest {
             chapterSessions.get(request.getSourceSessionId()).setTargetDraftId(draftId);
             return CommonResult.success(CreateDraftResponse.builder().draftId(draftId).versionNo(1).build());
         });
-        var existingDraft = new DraftDetailDTO();
-        existingDraft.setCurrentVersionNo(1);
+        var existingDraft = DraftDetailDTO.builder().draftId(111).userId(1).currentVersionNo(1).status("DRAFT").build();
         when(articleClient.getDraftDetail(111)).thenReturn(CommonResult.success(existingDraft));
 
         var first = new BookDraftService.GenerateChapterRequest(book, "send", 11, 2);

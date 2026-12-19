@@ -2,14 +2,18 @@ package com.putl.agentservice.tool;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.putl.agentservice.draft.FirstDraftAuthorization;
+import com.putl.agentservice.mapper.entity.AgentSessionDO;
 import com.putl.agentservice.model.dto.GenerateDraftRequest;
 import com.putl.agentservice.model.vo.AgentAssistantMessage.DraftToolCall;
 import com.putl.agentservice.model.vo.WritingPlan;
 import com.putl.agentservice.notebook.PlanDocumentService;
 import com.putl.agentservice.notebook.WritingPlanService;
 import com.putl.agentservice.workspace.WritingTool;
+import com.putl.articleservice.api.dto.DraftDetailDTO;
 import fun.amireux.chat.book.framework.common.utils.JsonUtil;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.util.List;
 import java.util.Map;
@@ -18,6 +22,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -44,7 +50,7 @@ class ToolExecutorTest {
         when(workspace.currentPlan(12, "8")).thenReturn(document);
 
         when(plans.requireOwnedSession(12, "8")).thenReturn(
-                com.putl.agentservice.mapper.entity.AgentSessionDO.builder().id(12).userId(8).build());
+                AgentSessionDO.builder().id(12).userId(8).build());
         var proposal = tools.propose(new DraftToolCall(DRAFT, null), "8", 12, ignored -> {});
 
         verify(plans).requireOwnedSession(12, "8");
@@ -52,6 +58,18 @@ class ToolExecutorTest {
         assertEquals("approval", proposal.approvalId());
         assertEquals(plan, proposal.plan());
         assertEquals(3, proposal.planVersion());
+    }
+
+    @Test
+    void neverRequestsApprovalForANewDraftWhenTheSessionAlreadyHasAnArticle() {
+        when(workspace.currentPlan(12, "8")).thenReturn(new PlanDocumentService.Document(3, "# 文章主题"));
+        when(plans.requireOwnedSession(12, "8")).thenReturn(
+                AgentSessionDO.builder().id(12).userId(8).targetArticleId(42).build());
+
+        assertThrows(IllegalArgumentException.class,
+                () -> tools.propose(new DraftToolCall(DRAFT, null), "8", 12, ignored -> {}));
+        assertThrows(IllegalArgumentException.class, () -> tools.decideDraft("8", 12, "old", true));
+        verifyNoInteractions(approvals);
     }
 
     @Test
@@ -78,6 +96,30 @@ class ToolExecutorTest {
     }
 
     @Test
+    void aMatchingFirstDraftReceiptCanBeReplayedAfterTheDraftVersionChanges() {
+        var draft = approvedDraft(12, 3, 3);
+        var result = tools.resultForModel("8", 12, "approval", ignored -> {});
+        assertEquals(draft, result.draft());
+        assertTrue(result.content().contains("\"saved\":true"));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"0,,", "0,12,", "3,13,3", "3,12,4"})
+    void cannotReportAnUnrelatedArticleAsAnApprovedDraft(int approvedVersion, Integer sourceId, Integer sourceVersion) {
+        approvedDraft(sourceId, sourceVersion, approvedVersion);
+        assertThrows(IllegalArgumentException.class, () -> tools.resultForModel("8", 12, "approval", ignored -> {}));
+    }
+
+    private DraftDetailDTO approvedDraft(Integer sourceId, Integer sourceVersion, int approvedVersion) {
+        when(approvals.read("8", 12, "approval")).thenReturn(new ToolApprovalService.Approval(
+                DRAFT, 12, approvedVersion, ARGUMENTS, ToolApprovalService.Status.APPROVED));
+        var draft = DraftDetailDTO.builder().draftId(24).articleId(42).userId(8).status("DRAFT")
+                .sourceSessionId(sourceId).sourcePlanVersion(sourceVersion).currentVersionNo(5).build();
+        when(workspace.requireDraft(eq(12), eq("8"), any())).thenReturn(draft);
+        return draft;
+    }
+
+    @Test
     void doesNotReadADraftWhenAResultHasNotBeenApproved() {
         when(approvals.read("8", 12, "approval")).thenReturn(new ToolApprovalService.Approval(
                 DRAFT, 12, 0, ARGUMENTS, ToolApprovalService.Status.PENDING));
@@ -96,6 +138,7 @@ class ToolExecutorTest {
 
     @Test
     void usesTheApprovedMaterialWithoutConfirmingALegacyPlan() {
+        when(plans.requireOwnedSession(12, "8")).thenReturn(AgentSessionDO.builder().id(12).userId(8).build());
         var approved = new ToolApprovalService.Approval(DRAFT, 12, 0, ARGUMENTS, ToolApprovalService.Status.APPROVED);
         when(approvals.decide("8", 12, "approval", true)).thenReturn(approved);
         when(approvals.requireApproved("8", 12, "approval")).thenReturn(approved);

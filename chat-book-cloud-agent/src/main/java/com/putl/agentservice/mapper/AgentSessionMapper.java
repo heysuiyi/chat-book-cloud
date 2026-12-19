@@ -6,9 +6,28 @@ import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
+import org.apache.ibatis.annotations.Update;
+
+import java.util.List;
 
 @Mapper
 public interface AgentSessionMapper extends BaseMapper<AgentSessionDO> {
+
+    @Select("""
+            SELECT DISTINCT target_article_id FROM agent_session
+            WHERE user_id = #{userId} AND status <> 'DELETED' AND target_article_id IS NOT NULL
+              AND title LIKE CONCAT('%', #{keyword}, '%')
+            """)
+    List<Integer> matchingArticles(@Param("userId") int userId, @Param("keyword") String keyword);
+
+    @Update("""
+            UPDATE agent_session
+            SET target_draft_id = #{draftId}, notebook_mode = 'WRITING', scene_type = 'EDIT', update_time = update_time
+            WHERE id = #{sessionId} AND user_id = #{userId} AND status <> 'DELETED'
+              AND target_article_id = #{articleId} AND target_draft_id IS NULL
+            """)
+    int completeWorkspaceBinding(@Param("sessionId") int sessionId, @Param("userId") int userId,
+                                 @Param("articleId") int articleId, @Param("draftId") int draftId);
 
     @Select("""
             SELECT session_id, source_session_id, anchor_message_id

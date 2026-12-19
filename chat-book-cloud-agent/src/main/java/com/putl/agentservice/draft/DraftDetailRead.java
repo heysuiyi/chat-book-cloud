@@ -9,14 +9,15 @@ import fun.amireux.chat.book.framework.common.pojo.CommonResult;
 
 import java.util.function.LongConsumer;
 
-/** 测量一次 Article 客户端调用，资源校验仍由各业务入口负责。 */
+/** 按会话当前的作者、草稿和文章校验稿件，同一文章可由多个会话访问。 */
 public final class DraftDetailRead {
     private DraftDetailRead() {
     }
 
     public static boolean boundTo(AgentSessionDO session, DraftDetailDTO draft) {
-        return draft != null && session.getTargetDraftId() != null
+        return session != null && draft != null && session.getTargetDraftId() != null
                 && session.getTargetDraftId().equals(draft.getDraftId())
+                && (session.getTargetArticleId() == null || session.getTargetArticleId().equals(draft.getArticleId()))
                 && session.getUserId() != null && session.getUserId().equals(draft.getUserId())
                 && draft.getCurrentVersionNo() != null && draft.getCurrentVersionNo() > 0;
     }

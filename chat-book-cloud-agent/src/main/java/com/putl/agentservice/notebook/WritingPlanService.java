@@ -105,9 +105,18 @@ public class WritingPlanService {
         if (session.getTargetDraftId() != null) {
             return new DraftCommit(session.getTargetDraftId(), null);
         }
+        // 旧会话可能只保存了文章 ID。持锁后复查，避免并发生成把原文章换成新稿。
+        if (session.getTargetArticleId() != null) {
+            throw new IllegalArgumentException("当前会话已有文章，请在新会话中生成首稿");
+        }
         CreateDraftResponse draft = createDraft.get();
-        sessions.updateById(AgentSessionDO.builder().id(session.getId()).targetDraftId(draft.getDraftId())
+        if (draft == null || draft.getArticleId() == null || draft.getArticleId() <= 0
+                || draft.getDraftId() == null || draft.getDraftId() <= 0) {
+            throw new IllegalStateException("首稿缺少有效的文章工作区");
+        }
+        int updated = sessions.updateById(AgentSessionDO.builder().id(session.getId()).targetDraftId(draft.getDraftId())
                 .targetArticleId(draft.getArticleId()).notebookMode(NotebookMode.WRITING).build());
+        if (updated != 1) throw new IllegalStateException("首稿关联失败，请重试");
         return new DraftCommit(draft.getDraftId(), draft);
     }
 

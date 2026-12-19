@@ -112,6 +112,20 @@ class ProjectCandidateConfirmationTest {
     }
 
     @Test
+    void confirmationRejectsAnotherArticleEvenWhenTheDraftAndAuthorMatch() {
+        var session = AgentSessionDO.builder().id(11).userId(7).targetArticleId(42).targetDraftId(21).build();
+        when(plans.requireOwnedSession(11, "7")).thenReturn(session);
+        when(plans.snapshot(session)).thenReturn(new WritingNotebook(NotebookMode.WRITING, 1, null));
+        base.setArticleId(42);
+        var id = confirmation.prepare(prepare).confirmationId();
+        base.setArticleId(43);
+
+        assertThrows(IllegalArgumentException.class,
+                () -> confirmation.confirm(new ProjectCandidateConfirmation.ConfirmRequest(11, id)));
+        verify(articles, never()).createDraftVersion(any());
+    }
+
+    @Test
     void rejectsAnExistingConfirmationInAnotherSessionOrAccount() {
         String id = confirmation.prepare(prepare).confirmationId();
         assertThrows(IllegalArgumentException.class,

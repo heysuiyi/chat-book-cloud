@@ -15,4 +15,6 @@ public class AgentSessionCreateResponse {
 
     @Schema(description = "会话 ID")
     private Integer sessionId;
+
+    private Integer articleId;
 }

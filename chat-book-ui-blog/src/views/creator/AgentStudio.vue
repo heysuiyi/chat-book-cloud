@@ -2,8 +2,10 @@
     <div class="workspace-layout" :class="{ 'is-split': panel.visible, 'is-full': full }"
         @keydown.esc="exitFullView">
         <Teleport to="#workspace-agent-sessions" defer>
-            <SessionSidebar />
+            <SessionSidebar @create-article="nameArticle()" @rename-article="nameArticle" />
         </Teleport>
+        <WorkspaceTitleDialog v-if="naming" :initial-title="naming.title" :renaming="!!naming.articleId"
+            :submit="saveArticleTitle" @close="naming = null" />
         <ChatController class="studio-chat" @append="appendReply">
             <template #actions>
                 <button v-if="!panel.visible" ref="opener" class="workspace-toggle" type="button"
@@ -75,6 +77,7 @@ import { useAgentStudioStore } from '@/store/agentStudio.js';
 import { useSiteTheme } from '@/composables/useSiteTheme.js';
 import { getWritingPlanMarkdown } from './_domain/agent.js';
 import SessionSidebar from './components/agent/SessionSidebar.vue';
+import WorkspaceTitleDialog from './components/agent/WorkspaceTitleDialog.vue';
 import ChatController from './components/agent/ChatController.vue';
 import RichTextViewer from '@/components/common/rich-text/RichTextViewer.vue';
 import { buildRichTextHtml } from '@/components/common/rich-text/content-pipeline.js';
@@ -89,6 +92,8 @@ const showCanvas = computed(() => panel.value.tab === 'article' && !store.genera
 const full = inject('fullWorkspace', ref(false));
 const fullLabel = computed(() => full.value ? '退出完整视图' : '进入完整视图');
 const canvas = ref(null);
+const mobilePanel = inject('workspaceMobilePanel', null);
+const naming = ref(null);
 const opener = ref(null);
 const hideButton = ref(null);
 const planDocument = computed(() => {
@@ -102,6 +107,28 @@ const planLabel = computed(() => panel.value.tab === 'plan' ? '返回文章' : '
 const planHtml = computed(() => buildRichTextHtml(planDocument.value?.markdown || '', 'markdown'));
 const preview = computed(() => store.streamingDraftPreview);
 const previewHtml = computed(() => buildRichTextHtml(preview.value?.content || '', 'markdown'));
+
+function nameArticle(article = {}) {
+    const current = article.articleId && article.articleId === panel.value.article?.articleId;
+    naming.value = {
+        articleId: article.articleId,
+        title: (current ? canvas.value?.title : null) ?? article.title ?? ''
+    };
+}
+
+async function saveArticleTitle(title) {
+    const { articleId, title: originalTitle } = naming.value;
+    if (!articleId) {
+        const id = await store.createWorkspaceArticle(title);
+        mobilePanel?.close();
+        void store.openArticleWorkspace(id);
+    } else if (articleId === panel.value.article?.articleId) {
+        if (!canvas.value) throw new Error('正在加载文章，请稍后重试');
+        await canvas.value.renameTitle(title);
+    } else {
+        await store.renameWorkspaceArticle(articleId, originalTitle, title);
+    }
+}
 
 function togglePlan() {
     if (panel.value.tab === 'plan') store.openWritingWorkspace();
@@ -148,25 +175,37 @@ const positiveId = value => {
     return Number.isSafeInteger(id) && id > 0 ? id : null;
 };
 
-// Creating the first conversation assigns an ID without replacing the open document.
+// A new thread in the same article keeps the live editor. Session URLs never choose a tool target.
 onBeforeRouteLeave(() => canvas.value?.confirmNavigation());
 onBeforeRouteUpdate((to, from) => {
     if (!from.params.sessionId && store.sessionId && positiveId(to.params.sessionId) === store.sessionId) return;
+    const nextId = positiveId(to.params.sessionId);
+    const nextArticle = nextId ? store.articleOfSession(nextId) : positiveId(to.query.articleId);
+    if (nextArticle && nextArticle === panel.value.article?.articleId
+        && !panel.value.article.moderationId && !to.query.moderationId) return;
     if (to.params.sessionId !== from.params.sessionId || to.query.articleId !== from.query.articleId
-        || to.query.moderationId !== from.query.moderationId) return canvas.value?.confirmNavigation();
+        || to.query.moderationId !== from.query.moderationId
+        || (!nextId && to.query.focus !== from.query.focus)) return canvas.value?.confirmNavigation();
 });
 
-watch([() => route.params.sessionId, () => route.query.articleId, () => route.query.moderationId],
-    ([session, article, moderation], [previousSession, previousArticle]) => {
+watch([() => route.params.sessionId, () => route.query.articleId, () => route.query.moderationId, () => route.query.focus],
+    ([session, article, moderation]) => {
         const id = positiveId(session);
-        if (previousSession !== session && id && id === store.sessionId) return;
-        full.value = false;
-        if (!id) store.resetStudioState();
-        else if (id !== store.sessionId) store.hydrateSession(id);
+        if (id) {
+            if (id !== store.sessionId) {
+                full.value = false;
+                store.hydrateSession(id);
+            }
+            return;
+        }
         const articleId = positiveId(article);
+        if (!store.sessionId && articleId && articleId === panel.value.article?.articleId
+            && !moderation && !panel.value.article.moderationId) return;
+        full.value = false;
+        store.resetStudioState(moderation ? null : articleId);
         if (articleId) store.openWorkspaceArticle(articleId, positiveId(moderation));
         else if (article === 'new') store.openWorkspaceArticle(null);
-        else if (previousArticle && session === previousSession) panel.value.visible = false;
+        if (!moderation) void store.refreshWorkspaceContext();
     }, { immediate: true });
 
 onMounted(() => {

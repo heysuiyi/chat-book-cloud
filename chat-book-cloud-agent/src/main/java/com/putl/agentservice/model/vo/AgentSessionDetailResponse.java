@@ -24,6 +24,8 @@ public class AgentSessionDetailResponse {
     @Schema(description = "当前草稿")
     private Draft draft;
 
+    private WorkspaceContext workspace;
+
     /** 记事本模式和当前计划书快照。 */
     private WritingNotebook writingNotebook;
 

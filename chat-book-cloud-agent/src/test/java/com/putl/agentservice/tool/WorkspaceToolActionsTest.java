@@ -27,6 +27,7 @@ import java.util.ArrayList;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.doThrow;
@@ -84,6 +85,33 @@ class WorkspaceToolActionsTest {
         assertEquals(WritingResources.DraftState.UNAVAILABLE, failed.resources().draftState());
         assertNull(failed.draft());
         assertEquals(5, elapsed.size());
+    }
+
+    @Test
+    void preflightDoesNotOfferGenerationOrUseAReceiptForAnArticleOnlySession() {
+        when(documents.current(12, "8")).thenReturn(new PlanDocumentService.Document(0, ""));
+        var session = AgentSessionDO.builder().id(12).userId(8).targetArticleId(42).build();
+
+        var result = actions.preflight("8", session, draft(4), ignored -> {});
+        assertNull(result.draft());
+        assertEquals(WritingResources.DraftState.UNAVAILABLE, result.resources().draftState());
+        assertFalse(WritingTool.START_ARTICLE_DRAFT.isAvailable(result.resources()));
+        verifyNoInteractions(articles);
+    }
+
+    @Test
+    void anArticleMismatchInvalidatesBothTheReceiptAndTheFetchedDraft() {
+        when(documents.current(12, "8")).thenReturn(new PlanDocumentService.Document(0, ""));
+        var session = ownedSession();
+        session.setTargetArticleId(43);
+        when(articles.getDraftDetail(24)).thenReturn(CommonResult.success(draft(4)));
+
+        var result = actions.preflight("8", session, draft(4), ignored -> {});
+        assertNull(result.draft());
+        assertFalse(result.reusedToolResultDraft());
+        assertFalse(WritingTool.START_ARTICLE_DRAFT.isAvailable(result.resources()));
+        assertThrows(IllegalArgumentException.class, () -> actions.bind("8", 12,
+                new DraftToolCall(WritingTool.OPEN_DRAFT_EDITOR.id(), null), ignored -> {}));
     }
 
     @Test
@@ -190,7 +218,7 @@ class WorkspaceToolActionsTest {
     }
 
     @Test
-    void openingAnEditorReturnsTheCurrentDraftWithoutInvokingWritingServices() {
+    void openingTheArticleWorkspaceReturnsTheCurrentDraftWithoutInvokingWritingServices() {
         var session = ownedSession();
         when(plans.snapshot(session)).thenReturn(new WritingNotebook(NotebookMode.WRITING, 1, null));
         var draft = draft(4);
@@ -200,6 +228,7 @@ class WorkspaceToolActionsTest {
         var result = actions.execute(WritingTool.OPEN_DRAFT_EDITOR.id(), "8", 12, args, null, APPROVAL_ID);
 
         assertEquals(draft, result.editorDraft());
+        assertEquals("已取得当前稿件 v4，可在工作区打开文章。", result.modelResult());
         verifyNoInteractions(drafts);
     }
 

@@ -71,6 +71,15 @@ public class ArticleController {
         return CommonResult.success(articleService.saveDraft(articleVO));
     }
 
+    @Operation(summary = "重命名文章工作区")
+    @PostMapping("/rename")
+    public CommonResult<ArticleCommandResult> rename(@RequestBody RenameArticleRequest request) {
+        return CommonResult.success(articleService.renameArticle(request.articleId(), request.title(),
+                request.originalTitle(), request.currentVersionNo()));
+    }
+
+    public record RenameArticleRequest(Integer articleId, String title, String originalTitle, Integer currentVersionNo) {}
+
     @Operation(summary = "发布文章")
     @PostMapping("/publish")
     public CommonResult<ArticleCommandResult> publish(@RequestBody ArticleVO articleVO) {

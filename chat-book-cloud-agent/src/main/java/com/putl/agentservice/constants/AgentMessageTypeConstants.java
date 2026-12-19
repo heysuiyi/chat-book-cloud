@@ -20,5 +20,6 @@ public final class AgentMessageTypeConstants {
 
     public static final String TOOL_RESULT = "tool_result";
 
+    /** 旧编辑助手的历史消息，仅供会话回放和上下文读取。 */
     public static final String EDITOR_SUGGESTION = "editor_suggestion";
 }

@@ -68,7 +68,10 @@ public class FirstDraftService {
             authorization.updateDraftActivity(user, request, "running", null);
         }
         int id = session.getId();
-        if (session.getTargetDraftId() != null) return existingDraft(id, session.getTargetDraftId(), material.version());
+        if (session.getTargetDraftId() != null) return existingDraft(session, material);
+        if (session.getTargetArticleId() != null) {
+            throw new IllegalArgumentException("当前会话已有文章，请在新会话中生成首稿");
+        }
 
         boolean sectional = request.getGenerationMode() == GenerationMode.SECTIONAL;
         var chunks = events == null ? null : events.chunk();
@@ -93,7 +96,14 @@ public class FirstDraftService {
                 ? writingPlans.commitFirstDraft(id, user, material.version(), create)
                 : writingPlans.commitToolFirstDraft(id, user, create);
         var created = committed.created();
-        if (created == null || created.isReused()) return existingDraft(id, committed.draftId(), material.version());
+        if (created == null || created.isReused()) {
+            // 并发生成或幂等重试时，以提交后的会话归属复核，不能沿用生成前的空快照。
+            var current = writingPlans.requireOwnedSession(id, user);
+            if (!Objects.equals(committed.draftId(), current.getTargetDraftId())) {
+                throw new IllegalStateException("会话关联稿件已变化，请重新读取");
+            }
+            return existingDraft(current, material);
+        }
         var scene = updateNotebookAfterDraftGeneration(id);
         return DraftGenerateResponse.builder().draftId(committed.draftId()).articleId(created.getArticleId())
                 .versionNo(created.getVersionNo()).planVersion(material.version()).title(draft.getTitle())
@@ -112,19 +122,23 @@ public class FirstDraftService {
         return new Material(writingPlans.requireConfirmedPlan(session, version), version, true, null);
     }
 
-    private DraftGenerateResponse existingDraft(Integer sessionId, Integer draftId, Integer planVersion) {
+    private DraftGenerateResponse existingDraft(AgentSessionDO session, Material material) {
+        Integer draftId = session.getTargetDraftId();
         CommonResult<DraftDetailDTO> result = articleClient.getDraftDetail(draftId);
-        if (result == null || !result.isSuccess() || result.getData() == null) {
+        if (result == null || !result.isSuccess() || !DraftDetailRead.readable(session, result.getData())) {
             throw new IllegalStateException("无法读取已生成的草稿，请稍后重试");
         }
         DraftDetailDTO draft = result.getData();
+        if (material.approvedVersion() != null) {
+            requireApprovedSource(draft, session.getId(), material.approvedVersion());
+        }
         Integer sourceVersion = draft.getSourcePlanVersion();
-        SceneDecision scene = scenes.draftGeneratedDecision(notebookSummaryStore.getNotebook(sessionId));
+        SceneDecision scene = scenes.draftGeneratedDecision(notebookSummaryStore.getNotebook(session.getId()));
         return DraftGenerateResponse.builder()
                 .draftId(draftId)
                 .articleId(draft.getArticleId())
                 .versionNo(draft.getCurrentVersionNo())
-                .planVersion(sourceVersion == null ? planVersion : documentVersion(sourceVersion))
+                .planVersion(sourceVersion == null ? material.version() : documentVersion(sourceVersion))
                 .title(draft.getTitle())
                 .summary(draft.getSummary())
                 .content(draft.getContent())
@@ -133,6 +147,14 @@ public class FirstDraftService {
                 .assistantAction(scene.getAssistantAction())
                 .draftReadiness(scene.getDraftReadiness())
                 .build();
+    }
+
+    /** 首稿审批重放必须命中创建时的来源会话和计划版本。直接使用对话素材时版本为 0，手工稿为 null。 */
+    public static void requireApprovedSource(DraftDetailDTO draft, int sessionId, int sourcePlanVersion) {
+        if (!Objects.equals(draft.getSourceSessionId(), sessionId)
+                || !Objects.equals(draft.getSourcePlanVersion(), sourcePlanVersion)) {
+            throw new IllegalArgumentException("当前文章并非本次审批生成的首稿");
+        }
     }
 
     private static Integer documentVersion(int sourceVersion) {

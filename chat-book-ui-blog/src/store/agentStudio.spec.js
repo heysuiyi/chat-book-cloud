@@ -314,6 +314,7 @@ describe('Agent Studio conversation state', () => {
     });
 
     it('opens an approved draft inline and refreshes only the target of a publication change', async () => {
+        request.get.mockResolvedValueOnce({ session: { id: 11, articleId: 42 } });
         await store.hydrateSession(11);
         send.mockReturnValue(true);
         request.post.mockResolvedValueOnce({ editorDraft: { articleId: 42 } });
@@ -325,7 +326,8 @@ describe('Agent Studio conversation state', () => {
         const publish = articleId => store.decideWorkspaceTool({
             sessionId: 11, approvalId: 'publish', tool: 'publish_article_draft', article: { articleId }
         }, true);
-        await publish(17);
+        expect(await publish(17)).toBe(false);
+        expect(request.post).toHaveBeenCalledTimes(1);
         expect(store.workspace.article).toBe(initial);
         await publish(42);
         expect(store.workspace.article).not.toBe(initial);
@@ -359,6 +361,27 @@ describe('Agent Studio conversation state', () => {
         expect(store.sessionId).toBe(13);
         expect(store.sessionHeading).toBe('会话 13');
         expect(store.messageDraft).toBe('当前会话的输入');
+    });
+
+    it('binds a saved article to the original thread when its reply finishes in the background', async () => {
+        send.mockReturnValue(true);
+        await store.hydrateSession(11);
+        await store.sendMessage('问题 A');
+        const first = { sessionId: 11, requestId: send.mock.lastCall[1].requestId };
+        store.openWritingWorkspace();
+        Object.assign(store.workspace.article, { articleId: 32, saved: { title: '文章 A', versionNo: 1 } });
+        await flushPromises();
+        expect(request.post).not.toHaveBeenCalled();
+        await store.hydrateSession(12);
+        request.post.mockResolvedValueOnce({ articleId: 32, tools: [] });
+        socketEvents.get('message.completed')({
+            ...first, finalMessage: { id: 101, role: 'ASSISTANT', content: '回答 A' }
+        });
+        await flushPromises();
+        expect(request.post).toHaveBeenCalledExactlyOnceWith('/agent/session/bind', { sessionId: 11, articleId: 32 });
+        expect(store.articleOfSession(11)).toBe(32);
+        expect(store.sessionId).toBe(12);
+        expect(store.workspaceArticleId).toBeNull();
     });
 
     it('streams in two sessions and restores the original turn including deltas received in the background', async () => {

@@ -94,7 +94,7 @@ it.each([false, true])('opens the profile only through the bottom account menu (
     const wrapper = mount(WorkspaceNavigation, { attachTo: document.body, global: { plugins: [router] } });
     await flushPromises();
     expect(wrapper.findAll('.rail-links a').map(link => link.attributes('aria-label')))
-        .toEqual(['首页', '聊天', 'AI 创作']);
+        .toEqual(['首页', '聊天', 'AI 共创']);
     if (compact) await wrapper.get('[aria-label="展开更多菜单"]').trigger('click');
     await wrapper.get('.rail-bottom [aria-label="账户菜单"]').trigger('click');
     const items = [...document.querySelectorAll('.ui-dropdown-item')];

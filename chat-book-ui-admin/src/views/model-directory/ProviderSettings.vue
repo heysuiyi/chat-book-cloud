@@ -1,108 +1,75 @@
 <template>
-  <section class="directory-section">
-    <form class="directory-section" @submit.prevent="saveDefaults">
+  <section class="directory-section directory-settings">
+    <form class="directory-section" @submit.prevent="saveDefaults(false)">
       <div class="directory-bar">
-        <h4>任务默认项</h4>
-        <button
-          class="directory-button"
-          data-variant="primary"
-          type="submit"
-          :disabled="busy || !Object.keys(changes).length"
-        >
-          保存默认项
-        </button>
+        <div>
+          <h2>任务默认模型</h2>
+          <p class="directory-muted">未指定模型时，使用对应任务的默认模型。保存前可核对实际调用的渠道。</p>
+        </div>
+        <div class="directory-inline">
+          <button v-if="dirty" class="directory-link" type="button" :disabled="busy" @click="reset">撤销更改</button>
+          <button class="directory-button" data-variant="primary" type="submit" :disabled="busy || !dirty">
+            保存默认项{{ dirty ? '（' + Object.keys(changes).length + '）' : '' }}
+          </button>
+        </div>
       </div>
-      <p v-if="!selectable.length" class="directory-hint">
-        当前无可调用模型。请先在「模型」中完成上架。
-      </p>
-      <AdminTableRegion label="任务默认模型列表">
-        <table class="directory-table">
-          <thead>
-            <tr>
-              <th scope="col">任务</th>
-              <th scope="col">默认模型</th>
-              <th scope="col">当前状态</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="task in rows" :key="task.id">
-              <th scope="row">{{ task.label }}</th>
-              <td>
-                <select
-                  v-model="draft[task.id]"
-                  :aria-label="task.label + '默认模型'"
-                  :disabled="busy || !selectable.length"
-                >
-                  <option :value="null" :disabled="!task.inheritsChat">
-                    {{ task.inheritsChat ? "沿用聊天模型" : "未设置" }}
-                  </option>
-                  <option
-                    v-for="model in task.options"
-                    :value="model.id"
-                    :key="model.id"
-                    :disabled="!available(model, directory)"
-                  >
-                    {{ model.displayName }}{{ available(model, directory) ? "" : "（不可用）" }}
-                  </option>
-                </select>
-              </td>
-              <td>
-                <span class="directory-badge" :data-tone="task.ready ? 'success' : 'warning'">
-                  {{ task.ready ? "可调用" : task.effective === undefined ? "未设置" : "不可调用" }}
-                </span>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </AdminTableRegion>
+      <div v-if="selectable.length" class="directory-inline directory-assignment">
+        <label for="default-bulk">统一设置</label>
+        <select id="default-bulk" v-model="bulkId" :disabled="busy">
+          <option :value="null" disabled>选择可调用模型</option>
+          <option v-for="model in selectable" :key="model.id" :value="model.id">
+            {{ model.displayName }} · {{ model.modelKey }}
+          </option>
+        </select>
+        <button class="directory-button" type="button" :disabled="busy || bulkId === null" @click="applyAll">应用到全部任务</button>
+        <span class="directory-muted">评论 @AI 将沿用聊天模型。</span>
+      </div>
+      <div v-else class="directory-feedback directory-inline" data-tone="warning">
+        {{ provider.enabled ? "暂时没有可调用的模型。" : "厂商已下架，请先在下方启用厂商。" }}
+        <button v-if="provider.enabled" type="button" class="directory-link" :disabled="busy" @click="emit('open-model')">管理对外模型</button>
+      </div>
+      <ul class="task-assignments" aria-label="任务默认模型列表" role="list">
+        <li v-for="task in rows" :key="task.id">
+          <label :for="'task-' + task.id">{{ task.label }}</label>
+          <select :id="'task-' + task.id" v-model="draft[task.id]" :aria-label="task.label + '默认模型'"
+            :disabled="busy || (!selectable.length && (!task.inheritsChat || task.current === null))">
+            <option :value="null" :disabled="!task.inheritsChat">{{ task.inheritsChat ? "沿用聊天模型" : "未设置" }}</option>
+            <option v-for="model in task.options" :value="model.id" :key="model.id" :disabled="!selectable.includes(model)">
+              {{ model.displayName }} · {{ model.modelKey }}{{ selectable.includes(model) ? "" : "（不可用）" }}
+            </option>
+          </select>
+          <div class="task-route">
+            <span class="directory-status" :data-tone="task.ready ? 'success' : 'warning'">
+              {{ task.ready ? "可调用" : task.effective === null ? "未设置" : "不可调用" }}
+            </span>
+            <span v-if="task.inheritsChat && draft[task.id] === null && task.model">{{ task.model.displayName }}</span>
+            <span v-if="task.ready && task.route?.channel">{{ task.route.channel.name }} / {{ task.route.binding?.upstreamModelId }}</span>
+            <button v-else-if="task.model" class="directory-link" type="button" :disabled="busy" @click="emit('open-model',task.model.id)">检查模型</button>
+          </div>
+        </li>
+      </ul>
     </form>
-
-    <section class="directory-card directory-card-header directory-bar">
+    <section class="directory-bar directory-setting">
       <div>
-        <h4>服务端默认厂商</h4>
-        <p class="directory-muted">
-          {{
-            isDefault
-              ? "当前厂商已作为服务端默认。"
-              : ready
-                ? "任务默认模型均可调用。"
-                : "配置可调用的任务默认模型后，即可设为服务端默认。"
-          }}
-        </p>
+        <h3>服务端默认厂商</h3>
+        <p class="directory-muted">{{ isDefault ? "当前默认厂商为 " + provider.displayName + "。" :
+          ready ? "全部任务均有可调用的模型。" : "全部任务均有可调用的模型后，可设为默认厂商。" }}</p>
       </div>
-      <button
-        v-if="!isDefault"
-        class="directory-button"
-        type="button"
-        :disabled="busy || !ready"
-        @click="makeDefault"
-      >
-        设为服务端默认
+      <button v-if="!isDefault" class="directory-button" type="button" :disabled="busy || !ready" @click="saveDefaults(true)">
+        {{ dirty ? "保存并设为默认厂商" : "设为默认厂商" }}
       </button>
     </section>
-    <section class="directory-card directory-card-header directory-bar">
+    <section class="directory-bar directory-setting">
       <div>
-        <h4>厂商状态</h4>
-        <p class="directory-muted">
-          {{
-            provider.enabled
-              ? "厂商已启用，可以使用已上架的模型。"
-              : "厂商已下架，旗下模型暂不可调用。"
-          }}
-        </p>
+        <h3>{{ provider.displayName }} 厂商状态</h3>
+        <p class="directory-muted">{{ provider.enabled ? "厂商已启用，下架将影响所有渠道和模型。" : "厂商已下架，旗下模型暂不可调用。" }}</p>
       </div>
-      <button
-        class="directory-button"
-        :data-variant="provider.enabled ? 'danger' : undefined"
-        type="button"
-        :disabled="busy"
-        @click="provider.enabled ? (confirming = true) : toggle()"
-      >
+      <button class="directory-button" :data-variant="provider.enabled ? 'danger' : 'primary'"
+        type="button" :disabled="busy" @click="provider.enabled ? (confirming = true) : toggle()">
         {{ provider.enabled ? "下架厂商" : "启用厂商" }}
       </button>
     </section>
-
-    <DirectoryDialog
+        <DirectoryDialog
       v-if="confirming"
       title="下架厂商"
       :busy="busy"
@@ -137,115 +104,64 @@
   </section>
 </template>
 
+
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import AdminTableRegion from "@/components/shared/AdminTableRegion.vue";
 import DirectoryDialog from "./DirectoryDialog.vue";
 import {
-  available,
-  commentReadingTask,
-  defaultsReady,
-  taskDefaultId,
-  tasks,
-  type ModelDirectory,
-  type Provider,
-  type SubmitChange,
+  available, commentReadingTask, defaultsReady, preferredRoute, tasks, type DirectoryContext,
 } from "./model-directory";
 
-const props = defineProps<{
-  directory: ModelDirectory;
-  provider: Provider;
-  busy: boolean;
-  error: string;
-  submit: SubmitChange;
-}>();
+const props = defineProps<DirectoryContext>();
+const emit = defineEmits<{ "open-model": [id?: number] }>();
 const draft = ref<Record<string, number | null>>({});
+const bulkId = ref<number | null>(null);
 const confirming = ref(false);
 const replacement = ref("");
 const isDefault = computed(() => props.directory.state.defaultProviderId === props.provider.id);
-const models = computed(() =>
-  props.directory.models.filter((model) => model.providerId === props.provider.id)
-);
-const selectable = computed(() =>
-  models.value.filter((model) => available(model, props.directory))
-);
-const rows = computed(() =>
-  tasks.map((task) => {
-    const current = taskModel(props.provider.id, task.id);
-    const effective = taskDefaultId(props.directory, props.provider.id, task.id);
-    return {
-      ...task,
-      current,
-      effective,
-      inheritsChat: task.id === commentReadingTask,
-      ready: selectable.value.some((model) => model.id === effective),
-      options: models.value.filter(
-        (model) => model.id === current || available(model, props.directory)
-      ),
-    };
-  })
-);
-const changes = computed(() =>
-  Object.fromEntries(
-    rows.value.flatMap(({ id, current }) => {
-      const pending = draft.value[id];
-      const valid = (id === commentReadingTask && pending === null)
-        || selectable.value.some((model) => model.id === pending);
-      return pending !== current && valid ? [[id, pending]] : [];
-    })
-  )
-);
+const models = computed(() => props.directory.models.filter((model) => model.providerId === props.provider.id));
+const selectable = computed(() => models.value.filter((model) => available(model, props.directory)));
+const current = computed(() => Object.fromEntries(tasks.map((task) => [
+  task.id, props.directory.defaults.find((item) =>
+    item.providerId === props.provider.id && item.taskCode === task.id)?.modelId ?? null,
+])));
+const rows = computed(() => tasks.map((task) => {
+  const inheritsChat = task.id === commentReadingTask;
+  const effective = draft.value[task.id] ?? (inheritsChat ? draft.value.chat : null);
+  const model = models.value.find((item) => item.id === effective);
+  return {
+    ...task, inheritsChat, effective, model, current: current.value[task.id],
+    ready: !!model && selectable.value.includes(model),
+    route: model && preferredRoute(model, props.directory),
+    options: models.value.filter((item) => item.id === current.value[task.id] || selectable.value.includes(item)),
+  };
+}));
+const changes = computed(() => Object.fromEntries(
+  Object.entries(draft.value).filter(([key,value]) => value !== current.value[key])
+));
+const dirty = computed(() => !!Object.keys(changes.value).length);
 const ready = computed(() => rows.value.every((task) => task.ready));
-const replacements = computed(() =>
-  props.directory.providers.filter(
-    (candidate) =>
-      candidate.id !== props.provider.id && defaultsReady(candidate.id, props.directory)
-  )
-);
+const replacements = computed(() => props.directory.providers.filter(
+  (candidate) => candidate.id !== props.provider.id && defaultsReady(candidate.id, props.directory)
+));
 
-watch(
-  () => props.directory.state.revision,
-  () => {
-    draft.value = Object.fromEntries(rows.value.map(({ id, current }) => [id, current]));
-  },
-  { immediate: true }
-);
-watch(confirming, () => {
-  replacement.value = "";
-});
+watch(() => props.directory.state.revision, reset, { immediate: true });
+watch(confirming, () => { replacement.value = ""; });
 
-function taskModel(providerId: string, taskId: string) {
-  return (
-    props.directory.defaults.find(
-      (item) => item.providerId === providerId && item.taskCode === taskId
-    )?.modelId ?? null
-  );
+function reset() {
+  draft.value = { ...current.value };
+  bulkId.value = null;
 }
-
-function saveDefaults() {
-  return props.submit(
-    "/defaults",
-    "PUT",
-    {
-      providerId: props.provider.id,
-      models: changes.value,
-      defaultProviderId: null,
-    },
-    "已保存任务默认项"
-  );
+function applyAll() {
+  if (bulkId.value === null) return;
+  for (const task of tasks) draft.value[task.id] = task.id === commentReadingTask ? null : bulkId.value;
 }
-
-function makeDefault() {
-  return props.submit(
-    "/defaults",
-    "PUT",
-    {
-      providerId: props.provider.id,
-      models: {},
-      defaultProviderId: props.provider.id,
-    },
-    "已更新服务端默认厂商"
-  );
+function saveDefaults(makeDefault: boolean) {
+  if (!dirty.value && !makeDefault) return;
+  return props.submit("/defaults", "PUT", {
+    providerId: props.provider.id, models: changes.value,
+    defaultProviderId: makeDefault ? props.provider.id : null,
+  }, makeDefault ? "已更新服务端默认厂商和任务默认项" : "已保存任务默认项");
 }
 
 async function toggle() {

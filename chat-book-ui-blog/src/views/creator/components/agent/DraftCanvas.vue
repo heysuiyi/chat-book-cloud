@@ -120,9 +120,9 @@ const {
     articleLoading, articleLoadError, loadArticle, summaryGenerating, saveState, statusText, editor, spellcheckEnabled,
     revisionLoading, revisionLoadError, revisionSubmitError, loadModerationRevision, sendModerationRevision,
     setAuthorTags, handleAuthorTagSearch, handleCoverUpload, beforeCoverUpload, handleExtractSummary,
-    toggleSpellcheck, submitSaveDraft, confirmPublish, confirmNavigation, articleStatus, currentVersionNo, unpublishForEditing
+    toggleSpellcheck, submitSaveDraft, renameTitle, confirmPublish, confirmNavigation, articleStatus, currentVersionNo, unpublishForEditing
 } = useEditorLogic(article);
-defineExpose({ confirmNavigation });
+defineExpose({ confirmNavigation, title, renameTitle });
 
 const loading = computed(() => articleLoading.value || revisionLoading.value);
 const loadError = computed(() => articleLoadError.value || revisionLoadError.value);

@@ -1,5 +1,6 @@
 package com.putl.articleservice.api;
 
+import com.putl.articleservice.api.config.ArticleFeignConfig;
 import com.putl.articleservice.api.dto.ArchivedDraftReview;
 import com.putl.articleservice.api.dto.ArticleListVO;
 import com.putl.articleservice.api.dto.ArticleVO;
@@ -14,7 +15,7 @@ import com.putl.articleservice.api.dto.StartDraftRepairRequest;
 import com.putl.articleservice.api.dto.ResumeDraftRepairRequest;
 import com.putl.articleservice.api.dto.SaveDraftReviewRequest;
 import com.putl.articleservice.api.dto.WorkspaceArticleCommand;
-import com.putl.articleservice.api.dto.WorkspaceArticleItem;
+import com.putl.articleservice.api.dto.WorkspaceArticlePage;
 import com.putl.articleservice.api.fallback.ArticleClientFallback;
 import fun.amireux.chat.book.framework.common.pojo.CommonResult;
 import org.springframework.cloud.openfeign.FeignClient;
@@ -32,7 +33,7 @@ import java.util.List;
  * @author ChatBook Cloud Team
  * @since 1.0.0
  */
-@FeignClient(name = "chat-book-cloud-article", fallbackFactory = ArticleClientFallback.class)
+@FeignClient(name = "chat-book-cloud-article", configuration = ArticleFeignConfig.class, fallbackFactory = ArticleClientFallback.class)
 public interface ArticleClient {
 
     /**
@@ -146,9 +147,17 @@ public interface ArticleClient {
             @RequestParam("version") Integer version, @RequestParam("approvalId") String approvalId,
             @RequestParam("action") WorkspaceArticleCommand.Action action);
 
-    @GetMapping("/draft/internal/article/list")
-    CommonResult<List<WorkspaceArticleItem>> listWorkspaceArticles(@RequestParam("userId") Integer userId,
-                                                                 @RequestParam("published") boolean published);
+    /** 按作者和文章定位工作稿。未建立版本历史的旧文只返回文章内容，草稿 ID 与版本号为空。 */
+    @GetMapping(ArticleFeignConfig.WORKSPACE_DETAIL)
+    CommonResult<DraftDetailDTO> getWorkspaceArticle(@RequestParam("userId") Integer userId,
+                                                    @RequestParam("articleId") Integer articleId);
+
+    @PostMapping(ArticleFeignConfig.WORKSPACE_PAGE)
+    CommonResult<WorkspaceArticlePage> pageWorkspaceArticles(@RequestParam("userId") Integer userId,
+                                                            @RequestParam("pageNo") Integer pageNo,
+                                                            @RequestParam("pageSize") Integer pageSize,
+                                                            @RequestParam(value = "keyword", required = false) String keyword,
+                                                            @RequestBody List<Integer> matchingArticleIds);
 
     /**
      * 清除热门页面缓存

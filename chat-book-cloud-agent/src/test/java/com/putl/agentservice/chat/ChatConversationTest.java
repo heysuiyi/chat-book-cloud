@@ -204,7 +204,8 @@ class ChatConversationTest {
         when(writingPlans.requireOwnedSession(101, "u-1"))
                 .thenReturn(AgentSessionDO.builder().id(101).userId(7).targetDraftId(24).build());
         when(articleClient.getDraftDetail(24)).thenReturn(CommonResult.success(DraftDetailDTO.builder()
-                .draftId(24).userId(7).currentVersionNo(4).status("DRAFT").title("已写稿").build()));
+                .draftId(24).userId(7).sourceSessionId(101).sourcePlanVersion(0)
+                .currentVersionNo(4).status("DRAFT").title("已写稿").build()));
         var documents = org.mockito.Mockito.mock(PlanDocumentService.class);
         when(documents.current(101, "u-1")).thenReturn(new PlanDocumentService.Document(0, ""));
         var approvals = org.mockito.Mockito.mock(ToolApprovalService.class);
@@ -293,7 +294,7 @@ class ChatConversationTest {
         });
         var proposedCall = new AgentAssistantMessage.DraftToolCall("open_draft_editor", null);
         when(tools.propose(eq(proposedCall), eq("u-1"), eq(101), any(LongConsumer.class))).thenReturn(
-                new DraftProposal("editor-approval", proposedCall.name(), "在编辑器中打开草稿", 101, null));
+                new DraftProposal("editor-approval", proposedCall.name(), "在工作区打开文章", 101, null));
         var request = new AgentChatRequest();
         request.setSessionId(101);
         request.setContent("打开");

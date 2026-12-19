@@ -15,6 +15,7 @@ import com.putl.articleservice.api.dto.SaveDraftReviewRequest;
 import com.putl.articleservice.api.dto.WorkspaceArticleCommand;
 import com.putl.articleservice.controller.vo.ArticleVO;
 import com.putl.articleservice.enums.ArticleStatus;
+import com.putl.articleservice.exception.BusinessException;
 import com.putl.articleservice.mapper.ArticleBookEditionMapper;
 import com.putl.articleservice.mapper.ArticleDraftMapper;
 import com.putl.articleservice.mapper.ArticleDraftRepairRunMapper;
@@ -57,11 +58,13 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.transaction.annotation.EnableTransactionManagement;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.nio.charset.StandardCharsets;
 import java.sql.Statement;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -86,6 +89,104 @@ import static org.mockito.Mockito.when;
 
 @EnabledIfEnvironmentVariable(named = "WRITING_REPAIR_MYSQL_URL", matches = ".+")
 class WritingPersistenceMysqlTest {
+
+    @Test
+    void backfillsOnlyUnambiguousLegacyWorkspacesAndKeepsTheirIdentityOnReplay() throws Exception {
+        // Run the offline script against session-local copies, never other articles in the test database.
+        String routine = "fixture_" + UUID.randomUUID().toString().replace("-", "");
+        String script = new ClassPathResource("db/migrate-legacy-article-workspaces.sql")
+                .getContentAsString(StandardCharsets.UTF_8)
+                .replaceAll("(?m)^DELIMITER .*", "")
+                .replace("cb_backfill_legacy_article_workspaces_v1", routine)
+                .replaceAll("\\b(article|article_info|article_draft|article_draft_version)\\b", "fixture_$1");
+        try (var connection = datasource().getConnection()) {
+            var sql = new JdbcTemplate(new SingleConnectionDataSource(connection, true));
+            for (String table : List.of("article", "article_info", "article_draft", "article_draft_version")) {
+                sql.execute("CREATE TEMPORARY TABLE fixture_" + table + " LIKE " + table);
+            }
+            sql.execute("""
+                    INSERT INTO fixture_article (id, user_id, title, status, workspace_draft_id, moderation_id, update_time)
+                    VALUES (71, 7, '已发布', 2, NULL, NULL, '2024-04-03 02:01:00'),
+                           (72, 7, '旧草稿', 0, NULL, NULL, NOW()), (73, 7, '旧关联', 0, 99, NULL, NOW()),
+                           (74, 7, '已删除', -1, NULL, NULL, NOW()), (75, 7, '归属不一致', 0, NULL, NULL, NOW()),
+                           (76, 7, '治理下架', 2, NULL, 3, NOW()), (77, 7, '缺少正文', 0, NULL, NULL, NOW())
+                    """);
+            sql.execute("""
+                    INSERT INTO fixture_article_info (article_id, user_id, content_format, content)
+                    VALUES (71, 7, 'HTML', '<p>原文</p>'), (72, 7, 'MARKDOWN', '## 第一节'),
+                           (73, 7, 'HTML', '跳过'), (74, 7, 'HTML', '跳过'),
+                           (75, 8, 'HTML', '跳过'), (76, 7, 'HTML', '跳过')
+                    """);
+            try {
+                for (int pass = 0; pass < 2; pass++) {
+                    for (String statement : script.split("\\$\\$")) {
+                        if (!statement.isBlank()) sql.execute(statement);
+                    }
+                }
+            } finally {
+                sql.execute("DROP PROCEDURE IF EXISTS " + routine);
+            }
+            assertEquals(2, sql.queryForObject("SELECT COUNT(*) FROM fixture_article_draft", Integer.class));
+            assertEquals(2, sql.queryForObject("SELECT COUNT(*) FROM fixture_article_draft_version", Integer.class));
+            assertEquals(List.of("<p>原文</p>", "## 第一节"), sql.queryForList("""
+                    SELECT v.content FROM fixture_article a
+                    JOIN fixture_article_draft d ON a.workspace_draft_id = d.id AND a.user_id = d.user_id
+                    JOIN fixture_article_draft_version v ON d.id = v.draft_id AND v.version_no = d.current_version_no
+                    WHERE d.source_session_id IS NULL AND v.adopted = 1 AND v.source_type = 'USER_EDIT' AND v.version_no = 1
+                    ORDER BY a.id
+                    """, String.class));
+            assertEquals(1, sql.queryForObject("""
+                    SELECT COUNT(*) FROM fixture_article WHERE id = 71 AND status = 2 AND update_time = '2024-04-03 02:01:00'
+                    """, Integer.class));
+        }
+    }
+
+    @Test
+    void renamingKeepsTheLegacyArticleAndBothEditorVersionsIntact() throws Exception {
+        var datasource = datasource();
+        var sql = new JdbcTemplate(datasource);
+        try (var context = serviceContext(datasource)) {
+            var articles = context.getBean(ArticleService.class);
+            UserContext.setUser(UserInfo.builder().userId("701").build());
+            new TransactionTemplate(context.getBean(DataSourceTransactionManager.class)).executeWithoutResult(tx -> {
+                tx.setRollbackOnly();
+                sql.update("""
+                        INSERT INTO article (user_id, title, status, cover, category, article_type, abstract_text, creation_statement)
+                        VALUES (701, '', 3, 'cover.jpg', 2, 'ORIGINAL', '原摘要', 'PERSONAL_VIEW')
+                        """);
+                int id = sql.queryForObject("SELECT LAST_INSERT_ID()", Integer.class);
+                sql.update("""
+                        INSERT INTO article_info (article_id, user_id, title, content_format, content)
+                        VALUES (?, 701, '', 'MARKDOWN', '## 原正文')
+                        """, id);
+                var first = articles.renameArticle(id, "  第一次命名  ", "", 0);
+                assertEquals(ArticleStatus.UNPUBLISHED, first.getStatus());
+                assertEquals(2, first.getCurrentVersionNo());
+                var second = articles.renameArticle(id, "新标题", "第一次命名", null);
+                assertEquals(3, second.getCurrentVersionNo());
+                assertNotNull(second.getUpdatedAt());
+                assertEquals(1, sql.queryForObject("""
+                        SELECT COUNT(*) FROM article a
+                        JOIN article_info i ON a.id = i.article_id
+                        JOIN article_draft d ON d.id = a.workspace_draft_id
+                        WHERE a.id = ? AND a.title = '新标题' AND i.title = a.title AND d.title = a.title
+                          AND d.current_version_no = 3 AND a.status = 3 AND a.cover = 'cover.jpg' AND a.category = 2
+                          AND a.article_type = 'ORIGINAL' AND a.creation_statement = 'PERSONAL_VIEW'
+                          AND a.abstract_text = '原摘要' AND d.summary = a.abstract_text
+                          AND i.content_format = 'MARKDOWN' AND i.content = '## 原正文' AND d.content = i.content
+                        """, Integer.class, id));
+                assertEquals(List.of("", "第一次命名", "新标题"), sql.queryForList("""
+                        SELECT v.title FROM article_draft_version v JOIN article a ON a.workspace_draft_id = v.draft_id
+                        WHERE a.id = ? AND v.content = '## 原正文' AND v.summary = '原摘要'
+                          AND v.source_type = 'USER_EDIT' ORDER BY v.version_no
+                        """, String.class, id));
+                assertEquals(409, assertThrows(BusinessException.class,
+                        () -> articles.renameArticle(id, "旧画布", "新标题", 2)).getCode());
+            });
+        } finally {
+            UserContext.remove();
+        }
+    }
 
     @Test
     void savesEditorDraftWithDefaultCreationTimeAndUsesFirstPublicationAfterApproval() throws Exception {
@@ -862,6 +963,7 @@ class WritingPersistenceMysqlTest {
         configuration.addMapper(ArticleDraftReviewMapper.class);
         configuration.addMapper(ArticleBookEditionMapper.class);
         configuration.addMapper(ArticleMapper.class);
+        configuration.addMapper(ArticleInfoMapper.class);
         configuration.addMapper(ArticleReviewLogMapper.class);
         var template = new SqlSessionTemplate(sessions);
         var context = new AnnotationConfigApplicationContext();
@@ -877,7 +979,7 @@ class WritingPersistenceMysqlTest {
         context.registerBean(UserClient.class, () -> mock(UserClient.class));
         context.registerBean(SystemTagService.class, () -> mock(SystemTagService.class));
         context.registerBean(ArticleService.class, () -> new ArticleServiceImpl(context.getBean(ArticleMapper.class),
-                mock(ArticleInfoMapper.class), template.getMapper(ArticleReviewLogMapper.class),
+                template.getMapper(ArticleInfoMapper.class), template.getMapper(ArticleReviewLogMapper.class),
                 context.getBean(InteractionClient.class), context.getBean(UserClient.class), mock(ArticleTagService.class),
                 context.getBean(AuthorTagService.class), context.getBean(SystemTagService.class), context.getBean(DraftService.class)));
         context.registerBean(BookManuscriptService.class, () -> new BookManuscriptService(

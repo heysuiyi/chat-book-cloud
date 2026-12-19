@@ -38,18 +38,4 @@ class WorkspacePromptTest {
                 new DiscussionChatTask.View(null, List.of(), List.of(), null))).getSystemPrompt())
                 .doesNotContain(WritingTool.UPDATE_WRITING_PLAN.id());
     }
-
-    @Test
-    void editorReceivesTheToolSpecificationOnlyForAnAuthorizedSelection() {
-        var task = new EditorAssistTask(new ModelRequestFactory(new AgentModelProperties()),
-                new ModelResponseParser(), prompts, new AgentMessageAssembler());
-        var spec = new ToolDescription(WritingTool.PRECISE_EDIT_DRAFT.id(), "仅修改选区",
-                Map.of("originalText", "原文", "replacement", "替换文本"));
-        var context = new EditorAssistTask.Input("", "", "", "", List.of(), null, null, List.of(spec));
-
-        assertThat(task.createRequest(context).getSystemPrompt())
-                .contains(spec.name(), spec.description(), "originalText", "replacement");
-        assertThat(task.createRequest(new EditorAssistTask.Input("", "", "", "", List.of(), null, null, List.of())).getSystemPrompt())
-                .doesNotContain(spec.name(), "originalText", "replacement");
-    }
 }

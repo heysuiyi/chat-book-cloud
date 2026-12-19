@@ -24,7 +24,8 @@ public class PlanDocumentService {
 
     public SessionPlan currentInSession(Integer sessionId, String userId) {
         var session = plans.requireOwnedSession(sessionId, userId);
-        return new SessionPlan(currentDocument(sessionId), session.getTargetDraftId() != null);
+        return new SessionPlan(currentDocument(sessionId),
+                session.getTargetDraftId() != null || session.getTargetArticleId() != null);
     }
 
     private Document currentDocument(Integer sessionId) {
@@ -57,8 +58,8 @@ public class PlanDocumentService {
             }
             return new Document(saved.version(), saved.markdown());
         }
-        if (session.targetDraftId() != null) {
-            throw new IllegalArgumentException("当前会话已生成草稿，写作计划已锁定");
+        if (session.targetDraftId() != null || session.targetArticleId() != null) {
+            throw new IllegalArgumentException("当前会话已关联文章，写作计划已锁定");
         }
         var current = currentDocument(sessionId);
         if (current.version() != expectedVersion) throw new IllegalArgumentException("计划文档已经更新，请重新发起操作");

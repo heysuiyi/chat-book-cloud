@@ -46,6 +46,17 @@ export function saveDraftArticle(params) {
     return request.post(`/article/saveDraft`, params);
 }
 
+export async function renameArticle({ articleId, originalTitle, title, currentVersionNo }) {
+    const result = await request.post('/article/rename', {
+        articleId, originalTitle: originalTitle ?? '', title,
+        ...(currentVersionNo != null ? { currentVersionNo } : {})
+    });
+    if (result?.articleId !== articleId || !Number.isInteger(result.currentVersionNo) || result.currentVersionNo < 1) {
+        throw new Error('未收到文章的新版本，请刷新后确认标题');
+    }
+    return result;
+}
+
 /**
  * 发布文章
  * @param {object} params ArticleVO

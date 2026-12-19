@@ -153,7 +153,7 @@ public class ManagedModelDirectory {
             case "article_reading" -> ModelDirectory.COMMENT_READING;
             case "article_generate" -> "generate";
             case "notebook_summarize" -> "notebook";
-            case "article_optimize", "article_editor_assist", "draft_edit_step", "draft_edit_review",
+            case "article_optimize", "draft_edit_step", "draft_edit_review",
                  "draft_evidence_review", "article_summary" -> "optimize";
             default -> "chat";
         };

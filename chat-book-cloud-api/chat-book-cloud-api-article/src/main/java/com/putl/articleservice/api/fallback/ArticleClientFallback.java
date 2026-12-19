@@ -1,6 +1,7 @@
 package com.putl.articleservice.api.fallback;
 
 import com.putl.articleservice.api.dto.WorkspaceArticleCommand;
+import com.putl.articleservice.api.dto.WorkspaceArticlePage;
 import com.putl.articleservice.api.dto.ArchivedDraftReview;
 import com.putl.articleservice.api.ArticleClient;
 import com.putl.articleservice.api.dto.ArticleListVO;
@@ -129,8 +130,13 @@ public class ArticleClientFallback implements FallbackFactory<ArticleClient> {
             }
 
             @Override
-            public CommonResult<List<com.putl.articleservice.api.dto.WorkspaceArticleItem>> listWorkspaceArticles(
-                    Integer userId, boolean published) {
+            public CommonResult<DraftDetailDTO> getWorkspaceArticle(Integer userId, Integer articleId) {
+                return CommonResult.error(503, "文章服务暂不可用");
+            }
+
+            @Override
+            public CommonResult<WorkspaceArticlePage> pageWorkspaceArticles(Integer userId, Integer pageNo,
+                    Integer pageSize, String keyword, List<Integer> matchingArticleIds) {
                 return CommonResult.error(503, "文章服务暂不可用");
             }
 

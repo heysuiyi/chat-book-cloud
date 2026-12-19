@@ -55,43 +55,22 @@ export function getAgentSessionDetail(sessionId) {
     });
 }
 
-export function getAgentSessionPage(pageNo = 1, pageSize = 12, keyword = '') {
+export function getAgentSessionPage(pageNo = 1, pageSize = 12, keyword = '', articleId = null) {
     return request.get('/agent/session/page', {
-        params: { pageNo, pageSize, keyword }
+        params: { pageNo, pageSize, keyword, ...(articleId ? { articleId } : {}) }
     });
 }
 
-export function chatWithAgent(params) {
-    return request.post('/agent/session/chat', params, {
-        timeout: 60000
-    });
+export function getAgentWorkspaces(pageNo, pageSize, keyword) {
+    return request.get('/agent/session/workspaces', { params: { pageNo, pageSize, keyword } });
 }
 
-/** 以已加载的草稿版本发起润色或多步改写，返回独立的候选版本。 */
-export function optimizeAgentDraft(params) {
-    return request.post('/agent/draft/optimize', params, {
-        timeout: params.editMode === 'REWRITE' ? 300000 : 60000
-    });
+export function getWorkspaceContext(sessionId, articleId) {
+    return request.get('/agent/session/context', { params: sessionId ? { sessionId } : { articleId } });
 }
 
-export function reviewAgentDraft(params) {
-    return request.post('/agent/draft/review', params, { timeout: 120000 });
-}
-
-export function proposeAgentDraftFacts(params) {
-    return request.post('/agent/draft/facts/propose', params, { timeout: 120000 });
-}
-
-export function repairAgentDraft(params) {
-    return request.post('/agent/draft/review/repair', params, { timeout: 120000 });
-}
-
-export function prepareProjectCandidate(params) {
-    return request.post('/agent/draft/project/candidate/prepare', params, { timeout: 300000 });
-}
-
-export function confirmProjectCandidate(params) {
-    return request.post('/agent/draft/project/candidate/confirm', params);
+export function bindAgentWorkspace(sessionId, articleId) {
+    return request.post('/agent/session/bind', { sessionId, articleId });
 }
 
 export function decideAgentTool(params) {
@@ -100,11 +79,6 @@ export function decideAgentTool(params) {
 
 export function isAgentToolAvailable(params) {
     return request.get('/agent/tools/available', { params });
-}
-
-/** 明确提交显示给用户的候选版本与其基准。 */
-export function adoptAgentDraftVersion(params) {
-    return request.post('/agent/draft/version/adopt', params);
 }
 
 export function extractArticleSummary(params) {

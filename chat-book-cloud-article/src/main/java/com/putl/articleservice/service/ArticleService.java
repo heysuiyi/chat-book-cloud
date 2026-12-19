@@ -1,5 +1,7 @@
 package com.putl.articleservice.service;
 
+import com.putl.articleservice.api.dto.DraftDetailDTO;
+import com.putl.articleservice.api.dto.WorkspaceArticlePage;
 import com.putl.articleservice.controller.vo.ArticleCommandResult;
 import com.putl.articleservice.controller.vo.ArticleReviewContentVO;
 import com.putl.articleservice.controller.vo.ArticleReviewResultVO;
@@ -23,7 +25,10 @@ public interface ArticleService {
     String findPublicationReceipt(Integer articleId, Integer draftId, Integer userId, Integer version, String approvalId,
                                   com.putl.articleservice.api.dto.WorkspaceArticleCommand.Action action);
 
-    java.util.List<com.putl.articleservice.api.dto.WorkspaceArticleItem> listWorkspaceArticles(Integer userId, boolean published);
+    DraftDetailDTO getWorkspaceArticle(Integer userId, Integer articleId);
+
+    WorkspaceArticlePage pageWorkspaceArticles(Integer userId, Integer pageNo, Integer pageSize, String keyword,
+                                              List<Integer> matchingArticleIds);
 
     void transitionOwnedArticle(Integer articleId, boolean deleteDraft);
 
@@ -36,6 +41,9 @@ public interface ArticleService {
     ArticleReviewContentVO getReviewContent(Integer articleId);
 
     ArticleCommandResult saveDraft(ArticleVO articleVO);
+
+    /** 画布打开时传入当前版本，未建版本的旧文传 0。仅从侧栏操作时可省略版本。 */
+    ArticleCommandResult renameArticle(Integer articleId, String title, String originalTitle, Integer currentVersionNo);
 
     ArticleCommandResult publish(ArticleVO articleVO);
 

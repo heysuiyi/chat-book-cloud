@@ -115,7 +115,7 @@ public class ConversationTurns {
     }
 
     private void requireEditableSession(AgentSessionDO session) {
-        // 编辑器与稿件操作有各自的写入链路，独立讨论会话先启用原地编辑。
+        // 原地编辑仅限独立讨论会话，避免改写已参与稿件操作的历史。
         if (session.getTargetArticleId() != null || session.getTargetDraftId() != null || session.getSceneType() == AgentSceneType.EDIT) {
             throw new IllegalArgumentException("请从上一条回答新建分支后继续");
         }
