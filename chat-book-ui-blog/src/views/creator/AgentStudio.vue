@@ -1,7 +1,7 @@
 <template>
     <div class="workspace-layout" :class="{ 'is-split': panel.visible, 'is-full': full }"
         @keydown.esc="exitFullView">
-        <Teleport to="#workspace-agent-sessions" defer>
+        <Teleport v-if="sidebarReady" to="#workspace-agent-sessions">
             <SessionSidebar @create-space="nameWorkspace()" @rename-space="nameWorkspace" @new-thread="startThread"
                 @choose-article="choosingArticle = true" />
         </Teleport>
@@ -106,6 +106,7 @@ const fullLabel = computed(() => full.value ? '退出完整视图' : '进入完�
 const chat = ref(null);
 const canvas = ref(null);
 const mobilePanel = inject('workspaceMobilePanel', null);
+const sidebarReady = ref(false);
 const naming = ref(null);
 const choosingArticle = ref(false);
 const opener = ref(null);
@@ -238,10 +239,11 @@ watch(() => panel.value.visible, visible => {
 }, { immediate: true });
 
 // A saved plan is ready to open, but its follow-up prompt should stay on screen on phones.
-watch([() => store.openPlanDocument, () => store.generatingDraft], ([plan, running], [previous, wasRunning]) => {
-    if (!singlePane?.matches || !plan || panel.value.tab !== 'outline' || running) return;
-    if (wasRunning || plan !== previous && plan.version !== previous?.version) panel.value.visible = false;
-});
+watch([() => store.openPlanDocument, () => store.generatingDraft, () => panel.value.visible],
+    ([plan, running, visible], [previous, wasRunning, wasVisible]) => {
+        if (!singlePane?.matches || !visible || !plan || running || panel.value.tab !== 'outline') return;
+        if (wasRunning || (!wasVisible && plan !== previous)) panel.value.visible = false;
+    });
 
 async function restoreThread(id) {
     full.value = false;
@@ -306,6 +308,8 @@ watch([() => route.params.sessionId, () => route.query.articleId, () => route.qu
     }, { immediate: true });
 
 onMounted(() => {
+    // The section navigation and the route mount together. Wait for its target before teleporting.
+    sidebarReady.value = true;
     modelPreferences.ensureProviders().then(() => {
         const providerId = modelPreferences.activeProvider?.id;
         if (providerId) modelPreferences.loadCatalog(providerId);
@@ -398,6 +402,9 @@ div.workspace-layout {
     overscroll-behavior: contain;
 }
 .writing-workspace :deep(.document-view > h2) { font-size: 22px; margin: 12px 0 24px; }
+@container studio (min-width: 970px) {
+    .is-split:not(.is-full) .writing-workspace:has(.outline-toggle[aria-expanded="true"]) { flex-basis: 61%; }
+}
 @container studio (max-width: 699px) {
     .is-split .studio-chat { display: none; }
     .writing-workspace { flex-basis: 100%; border: 0; }

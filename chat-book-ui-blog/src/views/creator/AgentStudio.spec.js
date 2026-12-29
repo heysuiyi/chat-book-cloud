@@ -127,6 +127,18 @@ describe('Agent Studio writing workspace', () => {
         expect([...request.get.mock.calls, ...request.post.mock.calls].some(([url]) => url.startsWith('/article/'))).toBe(false);
     });
 
+    it('mounts one session sidebar after returning from model settings', async () => {
+        await openStudio('/creative/agent/41');
+        await waitForEditor();
+        await byLabel('模型设置').trigger('click');
+        await vi.waitFor(() => expect(page.get('.return-link').attributes('href')).toBe('/creative/agent/41'));
+        expect(page.find('.session-sidebar').exists()).toBe(false);
+        await page.get('.return-link').trigger('click');
+        await waitForEditor();
+        expect(page.findAll('#workspace-agent-sessions .session-sidebar')).toHaveLength(1);
+        expect(byLabel('文章标题').element.value).toBe('已有文章');
+    });
+
     it('opens session history on the conversation on phones and keeps the manuscript ready to reveal', async () => {
         vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
         await openStudio('/creative/agent/41');

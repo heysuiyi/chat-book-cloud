@@ -249,7 +249,24 @@ watch([editor, loading, () => article.append], ([instance, pending, content]) =>
     padding: clamp(16px, 3cqi, 28px) var(--writing-inset) 48px;
 }
 .paper :deep(.ProseMirror) { min-height: 100%; flex: 1; }
-.paper :deep(.rich-text-viewer__body .ProseMirror > :first-child) { margin-top: 0; }
+.paper :deep(.content-theme[data-readonly="false"] .ProseMirror) {
+    --content-font-size: clamp(.9375rem, 2.6cqi, 1rem);
+    --content-line-height: 1.8;
+    --content-block-gap: .75rem;
+}
+.paper :deep(.content-theme[data-readonly="false"] .rich-text-viewer__body .ProseMirror h2) {
+    font-size: clamp(1.125rem, 3.4cqi, 1.4375rem);
+    line-height: 1.45;
+    margin-block: 1.3em .5em;
+}
+.paper :deep(.content-theme[data-content-style="light"][data-readonly="false"] .ProseMirror h2::before) {
+    width: .72em;
+    height: .72em;
+    top: .35em;
+    background: var(--color-primary);
+    box-shadow: none;
+}
+.paper :deep(.content-theme[data-readonly] .rich-text-viewer__body .ProseMirror > :first-child) { margin-top: 0; }
 .summary { display: grid; gap: 8px; margin-bottom: 22px; color: var(--text-color-secondary); font-size: 13px; }
 .summary textarea {
     padding: 10px;
