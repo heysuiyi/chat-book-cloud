@@ -571,6 +571,61 @@ describe('Agent Studio writing workspace', () => {
         expect(byLabel('文章标题').element.value).toBe('已有文章');
     });
 
+    async function openPublicationReview(authorTags) {
+        const get = request.get.getMockImplementation();
+        const proposal = { tool: 'publish_article_draft', title: '提交发布', approvalId: 'pub', sessionId: 41,
+            article: { articleId: 42, title: '已有文章' }, draftVersion: 3 };
+        request.get.mockImplementation(async (url, config) => {
+            if (url === '/agent/tools/available') return true;
+            const result = await get(url, config);
+            if (url === '/agent/session/detail') {
+                result.workspace.tools = [{ id: proposal.tool, title: proposal.title }];
+                result.messages = [{ id: 2, role: 'ASSISTANT', messageType: 'tool_approval', payload: proposal }];
+            }
+            if (url === '/article/query') Object.assign(result, { authorTags, abstractText: '摘要示例' });
+            return result;
+        });
+        await openStudio('/creative/agent/41');
+        await waitForEditor();
+        await flushPromises();
+        await page.get('.approval-actions .is-primary').trigger('click');
+        await flushPromises();
+        return new DOMWrapper(document.querySelector('.publication-review[open]'));
+    }
+
+    it('reviews a saved publication before approval and blocks stale versions inside the drawer', async () => {
+        const review = await openPublicationReview(['数据库']);
+        expect(review.text()).toContain('已有文章 · v3');
+        expect(review.text()).toContain('数据库');
+        expect(review.text()).toContain('摘要示例');
+        expect(request.post).not.toHaveBeenCalled();
+        const submit = review.get('.drawer-footer .is-primary');
+        store.workspaceContext.versionNo = 4;
+        await flushPromises();
+        expect(submit.element.disabled).toBe(true);
+        expect(review.get('[role="alert"]').text()).toContain('版本已变化');
+        store.workspaceContext.versionNo = 3;
+        await flushPromises();
+        request.post.mockResolvedValueOnce({ modelResult: { articleId: 42, status: 'PENDING_REVIEW' } });
+        await submit.trigger('click');
+        await flushPromises();
+        expect(request.post).toHaveBeenCalledExactlyOnceWith('/agent/tools/decision',
+            { sessionId: 41, approvalId: 'pub', approved: true, finalConfirmation: false }, expect.anything());
+        expect(document.querySelector('.publication-review[open]')).toBeNull();
+    });
+
+    it('lets the author complete missing publication metadata without approving the saved version', async () => {
+        const review = await openPublicationReview([]);
+        expect(review.get('.drawer-footer .is-primary').element.disabled).toBe(true);
+        await review.get('.ui-overlay__body button').trigger('click');
+        await flushPromises();
+        expect(document.querySelector('.publication-review[open]')).toBeNull();
+        const dialog = new DOMWrapper(document.querySelector('.publish-drawer[open]'));
+        expect(dialog.get('textarea').element.value).toBe('摘要示例');
+        await dialog.get('[aria-label="关闭"]').trigger('click');
+        expect(request.post).not.toHaveBeenCalled();
+    });
+
     it('presents publication choices and the review notice, then keeps the generated summary after cancel', async () => {
         await openStudio('/creative/agent?articleId=42');
         await waitForEditor();

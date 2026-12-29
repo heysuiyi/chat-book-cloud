@@ -116,7 +116,8 @@
                         @submit="store.submitInteractiveForm(pendingForm, $event)" />
                     <ToolApprovalPanel v-if="toolProposal"
                         :key="`${toolProposal.sessionId}:${toolProposal.approvalId}`"
-                        ref="toolApprovalPanel" :proposal="toolProposal" @discuss="continueDiscussion" />
+                        ref="toolApprovalPanel" :proposal="toolProposal" :publication="publication"
+                        @edit-publication="emit('edit-publication')" @discuss="continueDiscussion" />
                     <MessageComposer
                         :key="store.sessionId"
                         ref="messageComposer"
@@ -224,8 +225,8 @@ import { AGENT_MESSAGE_TYPE } from '@/views/creator/_domain/agent-interaction.js
 import { AGENT_MESSAGE_MAX_LENGTH as messageMaxLength } from '@/views/creator/_domain/agent-message.js';
 import { ArrowDown, Compass, List, Pencil, PenLine, Plus, Square, WandSparkles } from '@/components/ui/icons.js';
 
-defineProps({ readOnlyArticle: Boolean });
-const emit = defineEmits(['append']);
+defineProps({ readOnlyArticle: Boolean, publication: Object });
+const emit = defineEmits(['append', 'edit-publication']);
 const store = useAgentStudioStore();
 const route = useRoute();
 let lastHandledNavigation = '';

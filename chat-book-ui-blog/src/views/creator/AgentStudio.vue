@@ -11,7 +11,8 @@
         <WorkspaceTitleDialog v-if="naming" :initial-title="naming.title" :space="naming.space"
             :renaming="!!(naming.workspaceId || naming.articleId)" :submit="saveTitle"
             @remove="removeWorkspace" @close="naming = null" />
-        <ChatController ref="chat" class="studio-chat" :read-only-article="canvas?.published || !!canvas?.loadError" @append="appendReply">
+        <ChatController ref="chat" class="studio-chat" :read-only-article="canvas?.published || !!canvas?.loadError"
+            :publication="canvas?.publication" @edit-publication="editPublication" @append="appendReply">
             <template #actions>
                 <button v-if="!panel.visible" ref="opener" class="workspace-toggle" type="button"
                     aria-label="展开写作画布" title="展开写作画布" aria-controls="writing-workspace"
@@ -223,6 +224,12 @@ function appendReply(content) {
     if (store.generatingDraft) return;
     store.openWritingWorkspace();
     panel.value.article.append = content;
+}
+
+async function editPublication() {
+    const current = canvas.value;
+    await openTab('article');
+    if (current && current === canvas.value) current.openPublishDialog();
 }
 
 watch(() => panel.value.visible, visible => {

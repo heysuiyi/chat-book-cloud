@@ -16,6 +16,7 @@
                 <UiButton text size="small" :disabled="busy" @click="refresh">刷新状态</UiButton>
             </div>
             <p v-if="confirmDeletion">删除后，这篇文章将从草稿箱移除。</p>
+            <p v-if="publishing">请先核对已保存版本的发布信息。</p>
             <p v-if="proposal.candidateVersionNo">拟采用 v{{ proposal.candidateVersionNo }}</p>
             <p v-if="!isDraftGeneration && proposal.planVersion && !proposal.draftVersion">写作计划 v{{ proposal.planVersion }}</p>
             <p v-if="proposal.instruction">{{ proposal.instruction }}</p>
@@ -69,23 +70,57 @@
         </div>
         <div class="approval-actions">
             <UiButton :disabled="busy" @click="decide(false)">继续讨论</UiButton>
-            <UiButton type="primary" :disabled="busy || !canApprove" @click="decide(true)">
+            <UiButton v-if="publishing" type="primary" :disabled="busy || !canApprove" @click="reviewing = true">
+                核对发布信息
+            </UiButton>
+            <UiButton v-else type="primary" :disabled="busy || !canApprove" @click="decide(true)">
                 {{ confirmDeletion ? '确认删除' : proposal.tool === 'start_article_draft' ? '确认生成' : '允许本次操作' }}
             </UiButton>
         </div>
+        <UiOverlay v-if="reviewing" v-model="reviewing" title="核对发布信息" direction="rtl" size="460px"
+            class="publish-drawer publication-review" :dismissible="!busy">
+            <p v-if="blockedReason" class="approval-warning" role="alert">{{ blockedReason }}</p>
+            <template v-else-if="publication">
+                <h3>{{ publication.title }} · v{{ proposal.draftVersion }}</h3>
+                <dl class="publication-details">
+                    <dt>作者标签</dt><dd>{{ publication.authorTags.join('、') || '尚未填写，请先补充作者标签' }}</dd>
+                    <dt>文章类型</dt><dd>{{ ARTICLE_TYPE_NAMES[publication.articleType] || '未选择' }}</dd>
+                    <dt>创作声明</dt>
+                    <dd>{{ publication.creationStatements.map(key => CREATION_STATEMENT_NAMES[key]).join('、') || '无' }}</dd>
+                    <dt>栏目分类</dt><dd>{{ CATEGORY_NAMES[publication.category] || '未选择' }}</dd>
+                    <dt>内容类型</dt><dd>{{ publication.contentType === 1 ? '实战/项目' : '学习/教程' }}</dd>
+                    <dt>文章摘要</dt><dd>{{ publication.abstractText || '未填写' }}</dd>
+                    <template v-if="publication.cover">
+                        <dt>文章封面</dt><dd><img :src="publication.cover" alt="文章封面预览" /></dd>
+                    </template>
+                </dl>
+                <UiButton text type="primary" :disabled="busy" @click="editPublication">在画布中编辑发布信息</UiButton>
+            </template>
+            <p v-if="error" role="alert">{{ error }}</p>
+            <template #footer>
+                <p class="review-note">只提交本次核对的已保存版本，审核通过后公开。</p>
+                <div class="drawer-footer">
+                    <UiButton :disabled="busy" @click="reviewing = false">取消</UiButton>
+                    <UiButton type="primary" :loading="busy" :disabled="!canApprove || !publication?.authorTags.length"
+                        @click="decide(true)">确认送审</UiButton>
+                </div>
+            </template>
+        </UiOverlay>
     </section>
 </template>
 
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import UiButton from '@/components/ui/UiButton.vue';
+import UiOverlay from '@/components/ui/UiOverlay.vue';
+import { ARTICLE_TYPE_NAMES, CATEGORY_NAMES, CREATION_STATEMENT_NAMES } from '@/constants';
 import RichTextViewer from '@/components/common/rich-text/RichTextViewer.vue';
 import { buildRichTextHtml } from '@/components/common/rich-text/content-pipeline.js';
 import { useAgentStudioStore } from '@/store/agentStudio.js';
 import { getWritingPlanMarkdown, isAgentToolAvailable } from '@/views/creator/_domain/agent.js';
 
-const props = defineProps({ proposal: { type: Object, required: true } });
-const emit = defineEmits(['discuss']);
+const props = defineProps({ proposal: { type: Object, required: true }, publication: Object });
+const emit = defineEmits(['discuss', 'edit-publication']);
 const change = computed(() => props.proposal.preciseEdit ?? (props.proposal.repair && {
     originalText: props.proposal.repair.target.claim, replacement: props.proposal.repair.replacement
 }));
@@ -98,6 +133,8 @@ const dismissed = ref(false);
 const checkError = ref('');
 const error = ref('');
 const confirmDeletion = ref(false);
+const publishing = computed(() => props.proposal.tool === 'publish_article_draft');
+const reviewing = ref(false);
 const files = ref([]);
 let unmounted = false;
 const isDraftGeneration = computed(() => props.proposal.tool === 'start_article_draft');
@@ -120,6 +157,11 @@ const blockedReason = computed(() => {
             return '文章版本已变化，请重新发起操作。';
         }
         if (canvas?.saving || canvas?.dirty) return '请先保存画布中的修改，再核对最新版本。';
+        if (publishing.value) {
+            const current = props.publication;
+            if (!current || current.articleId !== articleId || current.version !== draftVersion) return '请在画布中核对当前稿件和版本。';
+            if (!current.title.trim() || current.empty) return '请先在画布中补齐文章标题和正文。';
+        }
     } else if (isDraftGeneration.value && articleId) {
         return '当前对话已选用文章，无法继续生成首稿。';
     }
@@ -165,8 +207,14 @@ async function refresh() {
 onMounted(checkAvailability);
 onBeforeUnmount(() => { unmounted = true; });
 
+function editPublication() {
+    reviewing.value = false;
+    emit('edit-publication');
+}
+
 async function decide(approved) {
     if (busy.value || checking.value || (approved && !canApprove.value)) return;
+    if (approved && publishing.value && (!reviewing.value || !props.publication?.authorTags.length)) return;
     const proposal = props.proposal;
     busy.value = true;
     error.value = '';
@@ -193,6 +241,10 @@ async function decide(approved) {
 </script>
 
 <style scoped>
+.publication-details { display: grid; gap: 4px; margin: 20px 0; }
+.publication-details dt { font-size: 13px; color: var(--text-color-secondary); }
+.publication-details dd { margin: 0 0 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.publication-details img { max-width: 100%; max-height: 160px; border-radius: 10px; }
 .tool-approval {
     display: grid;
     gap: 8px;

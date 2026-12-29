@@ -126,7 +126,15 @@ const {
 const toc = ref(null);
 const loading = computed(() => articleLoading.value || revisionLoading.value);
 const loadError = computed(() => articleLoadError.value || revisionLoadError.value);
-defineExpose({ confirmNavigation, title, renameTitle, toc, wordCount, loading, loadError, published });
+const publication = computed(() => {
+    if (revisionMode || loading.value || loadError.value || published.value || !editor.value) return null;
+    return {
+        ...publishForm.value, title: title.value, empty: editor.value.isEmpty,
+        articleId: article.articleId, version: currentVersionNo.value
+    };
+});
+defineExpose({ confirmNavigation, title, renameTitle, toc, wordCount, loading, loadError, published,
+    publication, openPublishDialog });
 const previewing = ref(false);
 const previewLabel = computed(() => previewing.value ? '继续编辑' : '预览文章');
 const readOnly = computed(() => published.value || publishing.value || !!loadError.value || (revisionMode && isSaving.value));
