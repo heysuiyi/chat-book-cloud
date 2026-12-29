@@ -30,6 +30,7 @@ const props = defineProps({ editor: { type: Object, required: true } });
 const emit = defineEmits(['navigate']);
 const tocContent = ref(null);
 const { headings, activePosition, scrollToHeading } = useArticleToc(toRef(props, 'editor'));
+defineExpose({ headings, navigate });
 
 function navigate(pos) {
     if (scrollToHeading(pos)) emit('navigate');

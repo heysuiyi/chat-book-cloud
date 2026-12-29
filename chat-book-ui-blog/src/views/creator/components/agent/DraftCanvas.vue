@@ -4,10 +4,6 @@
         <UiRequestState v-else-if="loadError && !article.seed?.content" state="error" :message="loadError"
             @retry="revisionMode ? loadModerationRevision() : loadArticle()" />
         <template v-else>
-            <Teleport v-if="editor && !locked" to="#workspace-format-tools" defer>
-                <TiptapToolbar :editor="editor" :spellcheck-enabled="spellcheckEnabled"
-                    @toggle-spellcheck="toggleSpellcheck" />
-            </Teleport>
             <div v-if="loadError" role="alert" class="load-warning">
                 {{ loadError }}，当前仅预览生成内容。
                 <button type="button" @click="loadArticle()">重试</button>
@@ -39,6 +35,18 @@
                     <ListTree aria-hidden="true" />
                 </button>
             </header>
+            <div class="format-row">
+                <TiptapToolbar v-if="editor && !locked" :editor="editor" :spellcheck-enabled="spellcheckEnabled"
+                    @toggle-spellcheck="toggleSpellcheck" />
+                <div class="canvas-meta" role="group" aria-label="文章状态">
+                    <span v-if="!published && !loadError" role="status" :class="{ 'save-error': saveState === 'error' }">{{ statusText }}</span>
+                    <span v-if="currentVersionNo" title="文章版本">v{{ currentVersionNo }}</span>
+                    <span>{{ wordCount }} 字</span>
+                    <button v-if="!locked" type="button" :aria-expanded="summaryOpen" @click="summaryOpen = !summaryOpen">
+                        {{ summaryOpen ? '收起摘要' : '摘要' }}
+                    </button>
+                </div>
+            </div>
             <div class="canvas-body">
                 <div class="writing-surface">
                     <div class="scroll-area custom-scrollbar">
@@ -52,20 +60,12 @@
                             <RichTextEditor :editor="editor" :editable="!locked" variant="article" :theme="articleTheme" />
                         </div>
                     </div>
-                    <footer class="canvas-meta">
-                        <span v-if="!published && !loadError" role="status" :class="{ 'save-error': saveState === 'error' }">{{ statusText }}</span>
-                        <span v-if="currentVersionNo" title="文章版本">v{{ currentVersionNo }}</span>
-                        <span>{{ wordCount }} 字</span>
-                        <button v-if="!locked" type="button" :aria-expanded="summaryOpen" @click="summaryOpen = !summaryOpen">
-                            {{ summaryOpen ? '收起摘要' : '摘要' }}
-                        </button>
-                    </footer>
                 </div>
                 <button v-if="showOutline && narrow" class="outline-shade" type="button" tabindex="-1"
                     aria-label="关闭大纲" @click="toggleOutline"></button>
                 <aside v-if="editor" v-show="showOutline" id="article-outline" aria-label="文章大纲" class="outline"
                     @keydown.esc.stop="toggleOutline">
-                    <ArticleToc :editor="editor" @navigate="closeCompactOutline" />
+                    <ArticleToc ref="toc" :editor="editor" @navigate="closeCompactOutline" />
                 </aside>
             </div>
         </template>
@@ -122,10 +122,10 @@ const {
     setAuthorTags, handleAuthorTagSearch, handleCoverUpload, beforeCoverUpload, handleExtractSummary,
     toggleSpellcheck, submitSaveDraft, renameTitle, confirmPublish, confirmNavigation, articleStatus, currentVersionNo, unpublishForEditing
 } = useEditorLogic(article);
-defineExpose({ confirmNavigation, title, renameTitle });
-
+const toc = ref(null);
 const loading = computed(() => articleLoading.value || revisionLoading.value);
 const loadError = computed(() => articleLoadError.value || revisionLoadError.value);
+defineExpose({ confirmNavigation, title, renameTitle, toc, wordCount, loading, loadError, published });
 const previewing = ref(false);
 const previewLabel = computed(() => previewing.value ? '继续编辑' : '预览文章');
 const readOnly = computed(() => published.value || publishing.value || !!loadError.value || (revisionMode && isSaving.value));
@@ -192,13 +192,17 @@ watch([editor, loading, () => article.append], ([instance, pending, content]) =>
     min-width: 0;
 }
 .draft-canvas { container: canvas / inline-size; --writing-inset: clamp(12px, 2cqi, 18px); }
-.canvas-titlebar {
+.canvas-titlebar, .format-row {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
+    justify-content: flex-end;
     gap: 6px;
     padding: 5px var(--workspace-edge) 5px var(--writing-inset);
-    border-bottom: 1px solid var(--border-color-light);
+    border-bottom: 1px solid var(--border-color-base);
 }
+.format-row { padding-block: 2px; gap: 2px 12px; }
+.format-row .format-strip { min-width: 0; flex: 1 1 246px; }
 .title-input {
     flex: 1;
     min-width: 0;
@@ -233,7 +237,7 @@ watch([editor, loading, () => article.append], ([instance, pending, content]) =>
     min-height: 100%;
     width: min(100%, 840px);
     margin-inline: auto;
-    padding: 14px var(--writing-inset) 0;
+    padding: clamp(16px, 3cqi, 28px) var(--writing-inset) 48px;
 }
 .paper :deep(.ProseMirror) { min-height: 100%; flex: 1; }
 .paper :deep(.rich-text-viewer__body .ProseMirror > :first-child) { margin-top: 0; }
@@ -255,17 +259,22 @@ watch([editor, loading, () => article.append], ([instance, pending, content]) =>
     background: var(--bg-color-white);
 }
 .outline :deep(.article-toc) { border-radius: 0; padding-top: 0; }
-.outline :deep(.toc-header) { min-height: 43px; padding: 0 12px 0 16px; margin-bottom: 8px; border-color: var(--border-color-light); }
-.outline :deep(.toc-title) { font-size: 13px; }
+.outline :deep(.toc-header) { min-height: 52px; padding: 0 12px 0 16px; margin-bottom: 2px; border: none; }
+.outline :deep(.toc-title) { font-size: 14px; color: var(--text-color-primary); }
+.outline :deep(.toc-content) { padding: 0; }
+.outline :deep(.toc-item) { padding: 7px 6px 7px 9px; white-space: normal; overflow-wrap: anywhere; color: var(--text-color-regular); }
+.outline :deep(.toc-item:is(.level-3,.level-4,.level-5,.level-6)) { padding-inline-start: 21px; }
+.outline :deep(.toc-item.active) { background: var(--workspace-selection); color: var(--color-primary-active); font-weight: 600; }
 .outline :deep(.empty-toc) { padding: 6px 0 0 16px; color: var(--text-color-secondary); font-size: 12px; line-height: 1.8; }
 .canvas-meta, .submitted { font-size: 12px; color: var(--text-color-secondary); }
 .canvas-meta {
     flex: none;
     display: flex;
     align-items: center;
-    gap: 12px;
-    padding: 5px 14px;
-    border-top: 1px solid var(--border-color-light);
+    gap: 10px;
+    padding-block: 2px;
+    margin-inline-start: auto;
+    font-variant-numeric: tabular-nums;
 }
 .canvas-meta .save-error { color: var(--color-danger); }
 .canvas-meta button, .canvas-action {
@@ -288,7 +297,7 @@ watch([editor, loading, () => article.append], ([instance, pending, content]) =>
 .canvas-meta button:hover, .canvas-action:hover, .canvas-action[aria-pressed="true"] {
     background: var(--workspace-hover); color: var(--text-color-primary);
 }
-.outline-toggle { width: 35px; height: 35px; margin-inline-start: 6px; border-radius: 50%; }
+.outline-toggle { margin-inline-start: 2px; }
 .outline-toggle[aria-expanded="true"] {
     background: color-mix(in srgb, var(--color-primary) 9%, var(--bg-color-white));
     color: var(--color-primary);
@@ -296,6 +305,9 @@ watch([editor, loading, () => article.append], ([instance, pending, content]) =>
 .revision-submit-form { display: grid; gap: 12px; }
 .revision-submit-form p { margin: 0; }
 .revision-submit-form > div { display: flex; flex-wrap: wrap; gap: 8px; }
+@container canvas (max-width: 470px) {
+    .title-input { flex: 0 0 100%; }
+}
 @container canvas (max-width: 559px) {
     .canvas-titlebar .ui-button { padding-inline: 10px; }
     .outline-toggle { margin-inline-start: 0; }

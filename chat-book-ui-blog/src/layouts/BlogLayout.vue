@@ -54,7 +54,7 @@ provide('updateWorkspaceAccountProfile', profile => {
 .agent-layout {
     --workspace-panel-surface: color-mix(in srgb, var(--text-color-primary) 2%, var(--bg-color-white));
     --workspace-rail-surface: var(--workspace-panel-surface);
-    --workspace-selection: color-mix(in srgb, var(--text-color-primary) 7%, var(--workspace-panel-surface));
+    --workspace-selection: color-mix(in srgb, var(--color-primary) 10%, var(--bg-color-white));
     --workspace-hover: color-mix(in srgb, var(--text-color-primary) 4%, var(--workspace-panel-surface));
 }
 

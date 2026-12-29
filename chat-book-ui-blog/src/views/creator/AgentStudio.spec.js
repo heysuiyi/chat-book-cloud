@@ -44,6 +44,11 @@ describe('Agent Studio writing workspace', () => {
     }
     const titleDialog = () => new DOMWrapper(document.querySelector('.workspace-title-dialog[open]'));
     const waitForEditor = () => vi.waitFor(() => page.get('.ProseMirror'), { timeout: 4000 });
+    const tab = key => page.get('#canvas-tab-' + key);
+    async function openBlankArticle() {
+        await byLabel('展开写作画布').trigger('click');
+        await byLabel('打开文章').trigger('click');
+    }
 
     async function openStudio(path) {
         const pinia = createPinia();
@@ -173,7 +178,7 @@ describe('Agent Studio writing workspace', () => {
 
     it('keeps an unsaved canvas and the first message in place when its workspace is deleted', async () => {
         await openStudio('/creative/agent?workspaceId=8');
-        await byLabel('展开写作画布').trigger('click');
+        await openBlankArticle();
         const editor = await waitForEditor();
         await byLabel('文章标题').setValue('还未保存');
         store.messageDraft = '还未发送';
@@ -247,7 +252,7 @@ describe('Agent Studio writing workspace', () => {
 
     it.each([false, true])('uses a saved canvas for the first message only when selected (%s)', async select => {
         await openStudio('/creative/agent?workspaceId=8');
-        await byLabel('展开写作画布').trigger('click');
+        await openBlankArticle();
         const editor = await waitForEditor();
         store.messageDraft = '讨论选题';
         await byLabel('文章标题').setValue('单独保存的草稿');
@@ -274,7 +279,7 @@ describe('Agent Studio writing workspace', () => {
 
     it('keeps the original conversation independent after an untitled autosave and the next message', async () => {
         await openStudio('/creative/agent/11');
-        await byLabel('展开写作画布').trigger('click');
+        await openBlankArticle();
         await waitForEditor();
         request.post.mockResolvedValueOnce({ articleId: 32, status: 0, currentVersionNo: 1 });
         vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
@@ -431,7 +436,7 @@ describe('Agent Studio writing workspace', () => {
 
     it('keeps a saved canvas independent until the author chooses to use it, without moving the chat', async () => {
         await openStudio('/creative/agent/11');
-        await byLabel('展开写作画布').trigger('click');
+        await openBlankArticle();
         await waitForEditor();
         await byLabel('文章标题').setValue('清晨');
         expect(request.post).not.toHaveBeenCalled();
@@ -504,9 +509,12 @@ describe('Agent Studio writing workspace', () => {
         await flushPromises();
         expect(byLabel('写作画布').isVisible()).toBe(false);
         await byLabel('展开写作画布').trigger('click');
-        await byLabel('查看写作计划').trigger('click');
+        expect(byLabel('打开大纲').text()).toContain('写作计划 v2');
+        await byLabel('打开大纲').trigger('click');
         expect(page.get('.document-view').text()).toContain('沿江路线');
-        await byLabel('返回文章').trigger('click');
+        expect(page.findComponent(RichTextEditor).exists()).toBe(false);
+        await byLabel('新建页签').trigger('click');
+        await byLabel('打开文章').trigger('click');
         expect((await waitForEditor()).text()).toBe('');
         expect(send).not.toHaveBeenCalled();
     });
@@ -545,7 +553,7 @@ describe('Agent Studio writing workspace', () => {
 
     it('keeps a blank canvas and unsaved edits in place through hide, full view and plan switches', async () => {
         await openStudio('/creative/agent/11');
-        await byLabel('展开写作画布').trigger('click');
+        await openBlankArticle();
         const body = await waitForEditor();
         expect(byLabel('文章标题').element.value).toBe('');
         expect(body.text()).toBe('');
@@ -565,7 +573,8 @@ describe('Agent Studio writing workspace', () => {
         expect(page.get('.document-view').text()).toContain('计划内容');
         expect(body.isVisible()).toBe(false);
         expect(byLabel('正文格式').isVisible()).toBe(false);
-        await byLabel('返回文章').trigger('click');
+        expect(tab('outline').attributes('aria-selected')).toBe('true');
+        await tab('article').trigger('click');
         expect(body.isVisible()).toBe(true);
         expect(body.text()).toBe('写到这里');
         expect(router.currentRoute.value.fullPath).toBe('/creative/agent/11');
@@ -578,9 +587,9 @@ describe('Agent Studio writing workspace', () => {
         expect(byLabel('文章标题').element.value).toBe('已有文章');
         expect(body.get('h2').text()).toBe('第一节');
         expect(body.text()).toContain('正文内容');
-        const bar = page.get('.workspace-bar');
-        expect(bar.get('.tiptap-toolbar').isVisible()).toBe(true);
-        expect(bar.text()).not.toContain('正文');
+        expect(page.get('.workspace-bar').text()).toContain('大纲文章');
+        expect(page.get('.format-row .tiptap-toolbar').isVisible()).toBe(true);
+        expect(byLabel('文章状态').text()).toContain('v3');
         const toggle = page.get('.canvas-titlebar > button:last-child');
         expect(toggle.attributes('aria-label')).toBe('隐藏大纲');
         await toggle.trigger('click');
@@ -625,8 +634,49 @@ describe('Agent Studio writing workspace', () => {
         await router.push('/creative/agent/12');
         await flushPromises();
         expect(byLabel('写作画布').isVisible()).toBe(false);
-        await byLabel('展开写作画布').trigger('click');
+        await openBlankArticle();
         expect((await waitForEditor()).text()).toBe('');
         expect(byLabel('文章标题').element.value).toBe('');
+    });
+
+    it('opens a lightweight start page and returns focus when the last tab closes', async () => {
+        await openStudio('/creative/agent');
+        await byLabel('展开写作画布').trigger('click');
+        expect(tab('new').attributes('aria-selected')).toBe('true');
+        expect(byLabel('打开文章').text()).toContain('空白文章');
+        await byLabel('打开大纲').trigger('click');
+        expect(page.get('.no-headings').text()).toContain('正文中的标题会显示在这里');
+        expect(store.workspace.article).toBeNull();
+        await tab('outline').trigger('keydown', { key: 'Delete' });
+        expect(document.activeElement).toBe(tab('new').element);
+        await byLabel('关闭新页签').trigger('click');
+        expect(byLabel('写作画布').isVisible()).toBe(false);
+        expect(document.activeElement).toBe(byLabel('展开写作画布').element);
+        expect(request.post).not.toHaveBeenCalled();
+    });
+
+    it('uses the live editor for chapter previews and jumps after closing and reopening a tab', async () => {
+        await openStudio('/creative/agent?articleId=42');
+        const body = await waitForEditor();
+        const editor = page.getComponent(RichTextEditor).props('editor');
+        editor.commands.insertContentAt(editor.state.doc.content.size, '<h3>第一节</h3><p>补充说明</p>');
+        await byLabel('新建页签').trigger('click');
+        expect(byLabel('打开大纲').text()).toContain('2 个章节');
+        await tab('new').trigger('keydown', { key: 'Home' });
+        expect(document.activeElement).toBe(tab('outline').element);
+        await tab('outline').trigger('keydown', { key: 'ArrowRight' });
+        expect(document.activeElement).toBe(tab('article').element);
+        await tab('article').trigger('keydown', { key: 'Delete' });
+        expect(document.activeElement).toBe(tab('new').element);
+        await byLabel('打开大纲').trigger('click');
+        expect(page.findAll('.chapter').map(link => link.text())).toEqual(['01第一节正文内容', '02第一节补充说明']);
+        expect(body.isVisible()).toBe(false);
+        await page.get('.chapter.nested').trigger('click');
+        expect(page.get('.ProseMirror').element).toBe(body.element);
+        expect(body.isVisible()).toBe(true);
+        expect(page.get('.toc-item.active').classes()).toContain('level-3');
+        expect(editor.commands.undo()).toBe(true);
+        expect(body.text()).not.toContain('补充说明');
+        expect(request.post).not.toHaveBeenCalled();
     });
 });

@@ -36,9 +36,13 @@ export function useArticleToc(editorRef) {
         function readHeadings() {
             // Positions identify even duplicate headings without writing IDs into the document.
             const items = [];
-            editor.state.doc.descendants((node, pos) => {
+            editor.state.doc.descendants((node, pos, parent, index) => {
                 if (node.type.name === 'heading') {
-                    items.push({ pos, text: node.textContent.trim() || '未命名标题', level: node.attrs.level });
+                    const next = parent.maybeChild(index + 1);
+                    items.push({
+                        pos, text: node.textContent.trim() || '未命名标题', level: node.attrs.level,
+                        excerpt: next && next.type.name !== 'heading' ? next.textContent.trim().slice(0, 160) : ''
+                    });
                 }
                 return !node.isTextblock;
             });
@@ -53,6 +57,10 @@ export function useArticleToc(editorRef) {
         function followScroll() {
             if (editor.isDestroyed || !headings.value.length || scrollArea.scrollTop === jumpOffset) return;
             jumpOffset = undefined;
+            if (scrollArea.scrollTop > 0 && scrollArea.scrollTop + scrollArea.clientHeight >= scrollArea.scrollHeight - 1) {
+                activePosition.value = headings.value.at(-1).pos;
+                return;
+            }
             const top = scrollArea.getBoundingClientRect().top + 24;
             let current = headings.value[0];
             for (const item of headings.value) {

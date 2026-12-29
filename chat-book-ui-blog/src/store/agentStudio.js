@@ -134,7 +134,7 @@ function createConversation(id = null, workspaceId = null) {
         draftScope: workspaceId ? 'workspace-' + workspaceId : null,
         pendingWorkspaceId: ref(workspaceId),
         pendingArticleId: ref(null),
-        workspace: ref({ visible: false, tab: 'article', article: null, pending: null }),
+        workspace: ref({ visible: false, tabs: ['new'], tab: 'new', article: null, pending: null }),
         queuedPreviewTokens: [],
         previewPlaybackTimer: null,
         pendingCompletionPayload: null,
@@ -268,12 +268,34 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         } else if (targetArticleId.value === articleId) void refreshWorkspaceContext();
     });
 
+    // Tabs are views of one conversation. Closing a view never discards its live editor.
+    function openTab(panel, tab) {
+        if (tab !== 'new') panel.tabs = panel.tabs.filter(key => key !== 'new');
+        if (!panel.tabs.includes(tab)) panel.tabs.push(tab);
+        panel.tab = tab;
+        panel.visible = true;
+    }
+
+    function closeWorkspaceTab(tab) {
+        const panel = workspace.value;
+        const index = panel.tabs.indexOf(tab);
+        if (index < 0) return;
+        panel.tabs.splice(index, 1);
+        if (!panel.tabs.length) {
+            panel.tabs.push('new');
+            if (tab === 'new') panel.visible = false;
+        }
+        if (panel.tab === tab) panel.tab = panel.tabs[Math.min(index, panel.tabs.length - 1)];
+    }
+
+    function revealArticle(panel) {
+        if (!panel.article && panel.tabs.length === 1 && panel.tab === 'new') openTab(panel, 'outline');
+        openTab(panel, 'article');
+    }
+
     function showArticle(conversation, articleId, { seed = null, refresh = false, moderationId = null, reveal = true } = {}) {
         const panel = conversation.workspace.value;
-        if (reveal) {
-            panel.visible = true;
-            panel.tab = 'article';
-        }
+        if (reveal) revealArticle(panel);
         if (panel.article && !refresh && panel.article.articleId === articleId && panel.article.moderationId === moderationId) return;
         const next = { key: Symbol('article'), articleId, moderationId, seed, dirty: false, saving: false };
         // A tool or a background generation must never replace edits in progress.
@@ -284,12 +306,11 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         }
     }
 
-    function openWritingWorkspace() {
+    function openWritingWorkspace(tab = 'article') {
         const panel = workspace.value;
-        panel.visible = true;
-        panel.tab = 'article';
-        if (!panel.article && !generatingDraft.value) {
-            showArticle(activeConversation.value, targetArticleId.value, { seed: draft.value });
+        openTab(panel, tab);
+        if (tab === 'article' && !panel.article && !generatingDraft.value) {
+            showArticle(activeConversation.value, targetArticleId.value, { seed: draft.value, reveal: false });
         }
     }
 
@@ -963,6 +984,10 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             conversation.draftApprovalId = null;
             const partial = conversation.draftRun.value.artifactPreview;
             if (partial?.content) showArticle(conversation, null, { seed: partial, refresh: true, reveal: false });
+            else if (conversation.workspace.value.visible && conversation.workspace.value.tab === 'article'
+                && !conversation.workspace.value.article && conversation.openPlanDocument.value) {
+                openTab(conversation.workspace.value, 'outline');
+            }
             conversation.draftRun.value = stopArtifactRun(conversation.draftRun.value, payload.statusText || '已停止生成');
             resetDraftStreamingState({ resetRuntime: false }, conversation);
         });
@@ -1226,8 +1251,8 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             const conversation = conversations.get(id) ?? createConversation(id);
             const current = workspace.value.article;
             if (current?.articleId && !current.moderationId && history.articleOfSession(id) === current.articleId) {
+                revealArticle(conversation.workspace.value);
                 conversation.workspace.value.article = current;
-                conversation.workspace.value.visible = true;
             }
             activateConversation(conversation);
             if (conversation.loaded) {
@@ -1549,8 +1574,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             if (!socket.send(AGENT_RUNTIME_COMMAND.ARTIFACT_GENERATE, { ...request, requestId, modelSelection })) {
                 throw new Error('生成通道未连接，请重试');
             }
-            conversation.workspace.value.tab = 'article';
-            conversation.workspace.value.visible = true;
+            revealArticle(conversation.workspace.value);
             return true;
         } catch (error) {
             if (conversations.get(targetSessionId) === conversation && conversation.draftRun.value.runId === requestId) {
@@ -1583,8 +1607,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         if (['save_writing_plan', 'read_writing_plan', 'update_writing_plan'].includes(proposal.tool)
             && typeof result?.modelResult?.markdown === 'string') {
             openPlanDocument.value = { ...result.modelResult, sessionId: currentSessionId };
-            workspace.value.tab = 'plan';
-            workspace.value.visible = true;
+            openTab(workspace.value, 'outline');
         }
         const panel = workspace.value;
         if (proposal.tool === 'revise_with_project_files' && result?.modelResult?.saved === false) {
@@ -1603,7 +1626,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             if (panel.pending?.articleId === targetId) panel.pending = null;
             if (panel.article?.articleId === targetId && !panel.article.dirty && !panel.article.saving) {
                 panel.article = null;
-                if (panel.tab === 'article') panel.visible = false;
+                closeWorkspaceTab('article');
             }
         }
         void refreshWorkspaceContext();
@@ -1731,6 +1754,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         renameStudioArticle,
         useCanvasArticle,
         openWritingWorkspace,
+        closeWorkspaceTab,
         openWorkspaceArticle,
         currentScene,
         nextScene,
