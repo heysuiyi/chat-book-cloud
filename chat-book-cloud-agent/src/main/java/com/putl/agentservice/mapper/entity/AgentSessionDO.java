@@ -1,6 +1,8 @@
 package com.putl.agentservice.mapper.entity;
 
+import com.baomidou.mybatisplus.annotation.FieldStrategy;
 import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import com.fasterxml.jackson.annotation.JsonIgnore;
@@ -25,6 +27,10 @@ public class AgentSessionDO {
     private Integer id;
 
     private Integer userId;
+
+    // 只有显式移动会话才更新分组，后台回复不能用旧快照覆盖新的归属。
+    @TableField(updateStrategy = FieldStrategy.NEVER)
+    private Integer workspaceId;
 
     private AgentSceneType sceneType;
 

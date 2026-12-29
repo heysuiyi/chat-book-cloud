@@ -41,10 +41,27 @@ CREATE TABLE IF NOT EXISTS system_config_audit (
 );
 
 
+CREATE TABLE IF NOT EXISTS agent_workspace (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    user_id INT NOT NULL,
+    title VARCHAR(48) NOT NULL,
+    create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    update_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    KEY idx_workspace_owner (user_id, update_time, id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT '用户创建的创作工作区';
+
+CREATE TABLE IF NOT EXISTS agent_workspace_article (
+    workspace_id INT NOT NULL,
+    article_id INT NOT NULL,
+    PRIMARY KEY (workspace_id, article_id),
+    CONSTRAINT fk_workspace_article_workspace FOREIGN KEY (workspace_id) REFERENCES agent_workspace(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT '显式添加到工作区的文章引用';
+
 create table agent_session
 (
     id                int auto_increment primary key,
     user_id           int                                    not null comment '用户ID',
+    workspace_id      int                                    null comment '用户选择的工作区，空表示未分组',
     scene_type        varchar(16)                            not null comment 'DISCUSS/LEARN/DRAFT/EDIT',
     target_article_id int                                    null comment '关联文章ID',
     target_draft_id   int                                    null comment '关联草稿ID',
@@ -59,6 +76,8 @@ create table agent_session
     create_time       datetime     default CURRENT_TIMESTAMP not null comment '创建时间',
     update_time       datetime     default CURRENT_TIMESTAMP not null on update CURRENT_TIMESTAMP comment '更新时间',
     key idx_user_id (user_id),
+    key idx_session_folder (user_id, workspace_id, update_time, id),
+    constraint fk_session_workspace foreign key (workspace_id) references agent_workspace(id) on delete set null,
     key idx_session_workspace (user_id, target_article_id, update_time, id),
     key idx_target_draft_id (target_draft_id)
 )
