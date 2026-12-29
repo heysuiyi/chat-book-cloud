@@ -29,7 +29,10 @@ public class AgentSessionListItemResponse {
     @Schema(description = "会话状态")
     private AgentSessionStatus status;
 
-    @Schema(description = "所属文章工作区，独立聊天为空")
+    @Schema(description = "所属工作区，未分组时为空")
+    private Integer workspaceId;
+
+    @Schema(description = "对话的稿件目标，与工作区归属无关")
     private Integer articleId;
 
     @Schema(description = "创建时间")

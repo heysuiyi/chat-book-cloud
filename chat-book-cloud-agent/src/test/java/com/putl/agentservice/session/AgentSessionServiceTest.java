@@ -28,8 +28,6 @@ import com.putl.agentservice.notebook.PlanDocumentService.Document;
 import com.putl.agentservice.notebook.WritingPlanService;
 import com.putl.articleservice.api.ArticleClient;
 import com.putl.articleservice.api.dto.DraftDetailDTO;
-import com.putl.articleservice.api.dto.WorkspaceArticleItem;
-import com.putl.articleservice.api.dto.WorkspaceArticlePage;
 import fun.amireux.chat.book.framework.common.context.UserContext;
 import fun.amireux.chat.book.framework.common.context.UserInfo;
 import fun.amireux.chat.book.framework.common.pojo.CommonResult;
@@ -86,6 +84,9 @@ class AgentSessionServiceTest {
     @Mock
     private ConversationTurnMapper turns;
 
+    @Mock
+    private AgentWorkspaceService workspaces;
+
     private AgentSessionService service;
 
     @BeforeEach
@@ -99,7 +100,7 @@ class AgentSessionServiceTest {
                 notebookSummaryStore,
                 properties,
                 articleClient,
-                new WritingPlanService(agentSessionMapper), documents, turns);
+                new WritingPlanService(agentSessionMapper), documents, turns, workspaces);
         UserContext.setUser(UserInfo.builder().userId("7").build());
     }
 
@@ -139,34 +140,44 @@ class AgentSessionServiceTest {
     }
 
     @Test
-    void plainChatPageExcludesBothCurrentAndLegacyWorkspaceRecords() {
+    void recentChatsIncludeLegacyAndArticleConversationsWithoutAWorkspace() {
         when(agentSessionMapper.selectPage(any(Page.class), any())).thenAnswer(call -> {
             Page<AgentSessionDO> page = call.getArgument(0);
             assertEquals(1L, page.getCurrent());
             assertEquals(50L, page.getSize());
             LambdaQueryWrapper<AgentSessionDO> query = call.getArgument(1);
             String sql = query.getSqlSegment();
-            assertTrue(sql.contains("target_article_id IS NULL") && sql.contains("target_draft_id IS NULL"), sql);
+            assertTrue(sql.contains("workspace_id IS NULL"), sql);
+            assertFalse(sql.contains("target_article_id") || sql.contains("target_draft_id"), sql);
             assertTrue(sql.contains("user_id =") && sql.contains("status <>"), sql);
             assertTrue(query.getParamNameValuePairs().values().containsAll(List.of(7, AgentSessionStatus.DELETED)));
             assertFalse(sql.contains("LIKE"), sql);
             return page;
         });
-        assertEquals(0L, service.getSessionPage(-1, 500, " ", null).getTotal());
-        assertThrows(IllegalArgumentException.class, () -> service.getSessionPage(1, 12, "", 0));
+        assertEquals(0L, service.getSessionPage(-1, 500, " ", null, null).getTotal());
+        assertThrows(IllegalArgumentException.class, () -> service.getSessionPage(1, 12, "", null, 0));
     }
 
     @Test
-    void workspacesAreReadFromTheAuthorsArticlesEvenBeforeAnyConversationExists() {
-        var page = new WorkspaceArticlePage(List.of(new WorkspaceArticleItem(88, "原文", "DRAFT")), 1);
-        when(agentSessionMapper.matchingArticles(7, "原文")).thenReturn(List.of(88));
-        when(articleClient.pageWorkspaceArticles(7, 2, 10, "原文", List.of(88))).thenReturn(CommonResult.success(page));
-        assertEquals(page, service.getWorkspaces(2, 10, " 原文 "));
-        assertThrows(IllegalStateException.class, () -> service.getWorkspaces(3, 10, "原文"));
-        when(articleClient.pageWorkspaceArticles(7, 1, 10, null, List.of())).thenReturn(CommonResult.success(page));
-        assertEquals(page, service.getWorkspaces(1, 10, " "));
-        verify(agentSessionMapper, times(2)).matchingArticles(7, "原文");
-        verifyNoInteractions(agentMessageMapper);
+    void workspaceConversationHasNoArticleOrDraftUnlessExplicitlyChosen() {
+        var request = new CreateAgentSessionRequest();
+        request.setWorkspaceId(8);
+        when(agentSessionMapper.insert(any(AgentSessionDO.class))).thenAnswer(call -> {
+            AgentSessionDO row = call.getArgument(0);
+            assertEquals(8, row.getWorkspaceId());
+            assertNull(row.getTargetArticleId());
+            assertNull(row.getTargetDraftId());
+            assertEquals(NotebookMode.CHAT, row.getNotebookMode());
+            row.setId(41);
+            return 1;
+        });
+        assertEquals(8, service.createSession(request).getWorkspaceId());
+        verify(workspaces).requireOwned(8);
+        when(workspaces.requireOwned(9)).thenThrow(new IllegalArgumentException());
+        request.setWorkspaceId(9);
+        assertThrows(IllegalArgumentException.class, () -> service.createSession(request));
+        assertThrows(IllegalArgumentException.class, () -> service.getSessionPage(1, 12, null, 9, null));
+        verifyNoInteractions(articleClient, agentMessageMapper);
     }
 
     @ParameterizedTest
@@ -183,7 +194,7 @@ class AgentSessionServiceTest {
 
         assertThrows(IllegalArgumentException.class, () -> service.createSession(request));
         assertThrows(IllegalArgumentException.class, () -> service.context(null, 88));
-        assertThrows(IllegalArgumentException.class, () -> service.bindWorkspace(42, 88));
+        assertThrows(IllegalArgumentException.class, () -> service.bindArticle(42, 88));
         verifyNoInteractions(agentSessionMapper, turns);
     }
 
@@ -218,9 +229,9 @@ class AgentSessionServiceTest {
         when(agentSessionMapper.selectOne(any())).thenReturn(chat, bound);
         when(agentSessionMapper.updateById(any(AgentSessionDO.class))).thenReturn(1);
 
-        var result = service.bindWorkspace(42, 88);
+        var result = service.bindArticle(42, 88);
         assertEquals(88, result.articleId());
-        assertEquals(result, service.bindWorkspace(42, 88));
+        assertEquals(result, service.bindArticle(42, 88));
         verify(turns).countConflictingTurns(42, true);
         var changed = ArgumentCaptor.forClass(AgentSessionDO.class);
         verify(agentSessionMapper).updateById(changed.capture());
@@ -244,7 +255,7 @@ class AgentSessionServiceTest {
                 AgentSessionDO.builder().id(42).userId(7).targetArticleId(88).targetDraftId(10).build());
         when(turns.countConflictingTurns(42, true)).thenReturn(1);
         for (int attempt = 0; attempt < 3; attempt++) {
-            assertThrows(IllegalArgumentException.class, () -> service.bindWorkspace(42, 88));
+            assertThrows(IllegalArgumentException.class, () -> service.bindArticle(42, 88));
         }
         verify(turns).countConflictingTurns(42, true);
         verify(agentSessionMapper, never()).updateById(any(AgentSessionDO.class));
@@ -287,7 +298,7 @@ class AgentSessionServiceTest {
     @Test
     void branchCopiesOnlyPlainVisibleTextUpToTheSelectedAssistantAnswer() {
         TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), "test"), AgentMessageDO.class);
-        var source = AgentSessionDO.builder().id(42).userId(7).title("原会话").targetArticleId(88).targetDraftId(9).build();
+        var source = AgentSessionDO.builder().id(42).userId(7).title("原会话").workspaceId(8).targetArticleId(88).targetDraftId(9).build();
         when(articleClient.getWorkspaceArticle(7, 88)).thenReturn(CommonResult.success(article()));
         when(agentSessionMapper.selectOne(any())).thenReturn(source);
         var anchor = AgentMessageDO.builder().id(12).sessionId(42).role(AgentMessageRole.ASSISTANT)
@@ -306,6 +317,7 @@ class AgentSessionServiceTest {
         when(agentSessionMapper.insert(any(AgentSessionDO.class))).thenAnswer(call -> {
             AgentSessionDO branch = call.getArgument(0);
             assertEquals(9, branch.getTargetDraftId());
+            assertEquals(8, branch.getWorkspaceId());
             assertEquals(88, branch.getTargetArticleId());
             assertEquals(NotebookMode.WRITING, branch.getNotebookMode());
             branch.setId(57);
@@ -314,6 +326,7 @@ class AgentSessionServiceTest {
 
         var response = service.branchSession(new BranchAgentSessionRequest(42, 12, "req"));
         assertEquals(57, response.getSessionId());
+        assertEquals(8, response.getWorkspaceId());
         assertEquals(88, response.getArticleId());
         verify(agentSessionMapper).insertBranch(57, 42, 12, 7, "req");
         var copied = ArgumentCaptor.forClass(AgentMessageDO.class);
@@ -369,7 +382,7 @@ class AgentSessionServiceTest {
             return page;
         });
 
-        AgentSessionPageResponse response = service.getSessionPage(1, 12, " 并发 ", 88);
+        AgentSessionPageResponse response = service.getSessionPage(1, 12, " 并发 ", null, 88);
 
         assertEquals(1L, response.getTotal());
         assertEquals(1, response.getList().size());

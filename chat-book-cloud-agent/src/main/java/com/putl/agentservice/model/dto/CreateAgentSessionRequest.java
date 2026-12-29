@@ -10,6 +10,9 @@ public class CreateAgentSessionRequest {
     @Schema(description = "会话标题")
     private String title;
 
-    @Schema(description = "文章工作区 ID，留空时创建独立聊天")
+    @Schema(description = "可选的工作区 ID")
+    private Integer workspaceId;
+
+    @Schema(description = "本次对话选择的文章，可独立于工作区使用")
     private Integer articleId;
 }

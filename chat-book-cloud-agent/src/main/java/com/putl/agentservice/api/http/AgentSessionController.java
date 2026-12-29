@@ -8,7 +8,6 @@ import com.putl.agentservice.model.vo.AgentSessionCreateResponse;
 import com.putl.agentservice.model.vo.AgentSessionDetailResponse;
 import com.putl.agentservice.model.vo.AgentSessionPageResponse;
 import com.putl.agentservice.model.vo.WorkspaceContext;
-import com.putl.articleservice.api.dto.WorkspaceArticlePage;
 import com.putl.agentservice.api.ChatDelivery;
 import com.putl.agentservice.chat.ConversationTurns;
 import com.putl.agentservice.session.AgentSessionService;
@@ -90,36 +89,28 @@ public class AgentSessionController {
         return CommonResult.success(true);
     }
 
-    @Operation(summary = "列出我的文章工作区，包含还没有对话的文章")
-    @GetMapping("/workspaces")
-    public CommonResult<WorkspaceArticlePage> workspaces(
-            @RequestParam(defaultValue = "1") Integer pageNo,
-            @RequestParam(defaultValue = "12") Integer pageSize,
-            @RequestParam(required = false) String keyword) {
-        return CommonResult.success(agentSessionService.getWorkspaces(pageNo, pageSize, keyword));
-    }
-
-    @Operation(summary = "查看对话或新工作区当前可用的工具与版本")
+    @Operation(summary = "查看对话或选定文章可用的工具与版本")
     @GetMapping("/context")
     public CommonResult<WorkspaceContext> context(@RequestParam(required = false) Integer sessionId,
                                                   @RequestParam(required = false) Integer articleId) {
         return CommonResult.success(agentSessionService.context(sessionId, articleId));
     }
 
-    public record BindWorkspace(Integer sessionId, Integer articleId) {}
+    public record BindArticle(Integer sessionId, Integer articleId) {}
 
-    @Operation(summary = "首次保存文章后将独立聊天归入文章工作区")
+    @Operation(summary = "为对话明确选择稿件，不改变工作区")
     @PostMapping("/bind")
-    public CommonResult<WorkspaceContext> bind(@RequestBody BindWorkspace request) {
-        return CommonResult.success(agentSessionService.bindWorkspace(request.sessionId(), request.articleId()));
+    public CommonResult<WorkspaceContext> bind(@RequestBody BindArticle request) {
+        return CommonResult.success(agentSessionService.bindArticle(request.sessionId(), request.articleId()));
     }
 
-    @Operation(summary = "按文章分页查询对话，省略文章时仅返回独立聊天")
+    @Operation(summary = "按工作区或指定文章查对话，无筛选时返回未分组的最近对话")
     @GetMapping("/page")
     public CommonResult<AgentSessionPageResponse> page(@RequestParam(value = "pageNo", defaultValue = "1") Integer pageNo,
                                                        @RequestParam(value = "pageSize", defaultValue = "12") Integer pageSize,
                                                        @RequestParam(value = "keyword", required = false) String keyword,
+                                                       @RequestParam(value = "workspaceId", required = false) Integer workspaceId,
                                                        @RequestParam(value = "articleId", required = false) Integer articleId) {
-        return CommonResult.success(agentSessionService.getSessionPage(pageNo, pageSize, keyword, articleId));
+        return CommonResult.success(agentSessionService.getSessionPage(pageNo, pageSize, keyword, workspaceId, articleId));
     }
 }

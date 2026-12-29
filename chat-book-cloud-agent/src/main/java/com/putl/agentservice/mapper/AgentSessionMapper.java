@@ -8,17 +8,14 @@ import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 import org.apache.ibatis.annotations.Update;
 
-import java.util.List;
-
 @Mapper
 public interface AgentSessionMapper extends BaseMapper<AgentSessionDO> {
 
-    @Select("""
-            SELECT DISTINCT target_article_id FROM agent_session
-            WHERE user_id = #{userId} AND status <> 'DELETED' AND target_article_id IS NOT NULL
-              AND title LIKE CONCAT('%', #{keyword}, '%')
+    @Update("""
+            UPDATE agent_session SET workspace_id = #{workspaceId}, update_time = update_time
+            WHERE id = #{sessionId} AND user_id = #{userId} AND status <> 'DELETED'
             """)
-    List<Integer> matchingArticles(@Param("userId") int userId, @Param("keyword") String keyword);
+    int move(@Param("sessionId") int sessionId, @Param("userId") int userId, @Param("workspaceId") Integer workspaceId);
 
     @Update("""
             UPDATE agent_session

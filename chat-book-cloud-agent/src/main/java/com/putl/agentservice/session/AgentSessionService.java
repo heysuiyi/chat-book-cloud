@@ -31,8 +31,6 @@ import com.putl.agentservice.notebook.WritingPlanService;
 import com.putl.agentservice.workspace.WritingResources;
 import com.putl.articleservice.api.ArticleClient;
 import com.putl.articleservice.api.dto.DraftDetailDTO;
-import com.putl.articleservice.api.dto.WorkspaceArticlePage;
-import fun.amireux.chat.book.framework.common.context.UserContext;
 import fun.amireux.chat.book.framework.common.pojo.CommonResult;
 import fun.amireux.chat.book.framework.common.utils.JsonUtil;
 import lombok.RequiredArgsConstructor;
@@ -42,6 +40,8 @@ import org.springframework.util.StringUtils;
 
 import java.util.List;
 import java.util.Objects;
+
+import static com.putl.agentservice.session.SessionOwner.currentUserId;
 
 @Service
 @RequiredArgsConstructor
@@ -56,27 +56,17 @@ public class AgentSessionService {
     private final WritingPlanService writingPlans;
     private final PlanDocuments documents;
     private final ConversationTurnMapper turns;
-
-    public WorkspaceArticlePage getWorkspaces(Integer pageNo, Integer pageSize, String keyword) {
-        int userId = currentUserId();
-        String search = StringUtils.hasText(keyword) ? keyword.trim() : null;
-        List<Integer> matches = search == null ? List.of() : agentSessionMapper.matchingArticles(userId, search);
-        var result = articleClient.pageWorkspaceArticles(userId, pageNo, pageSize, search, matches);
-        if (result == null || !result.isSuccess() || result.getData() == null) {
-            throw new IllegalStateException("暂时无法读取文章工作区");
-        }
-        return result.getData();
-    }
+    private final AgentWorkspaceService workspaces;
 
     private DraftDetailDTO requireArticle(int userId, Integer articleId) {
-        if (articleId == null || articleId <= 0) throw new IllegalArgumentException("请选择文章工作区");
+        if (articleId == null || articleId <= 0) throw new IllegalArgumentException("请选择文章");
         CommonResult<DraftDetailDTO> result = articleClient.getWorkspaceArticle(userId, articleId);
         var data = result == null || !result.isSuccess() ? null : result.getData();
         if (data == null || !Objects.equals(userId, data.getUserId()) || !articleId.equals(data.getArticleId())
                 || !WritingResources.DraftState.fromArticleStatus(data.getStatus()).isReadable()
                 || (data.getDraftId() != null && (data.getDraftId() <= 0
                     || data.getCurrentVersionNo() == null || data.getCurrentVersionNo() <= 0))) {
-            throw new IllegalArgumentException("文章工作区不可用或无权访问");
+            throw new IllegalArgumentException("文章不可用或无权访问");
         }
         return data;
     }
@@ -113,7 +103,7 @@ public class AgentSessionService {
         }
         var session = requireOwnedSession(sessionId);
         if (articleId != null && !articleId.equals(session.getTargetArticleId())) {
-            throw new IllegalArgumentException("会话不属于该文章工作区");
+            throw new IllegalArgumentException("当前会话未选用这篇文章");
         }
         return workspace(session, readBoundArticle(session));
     }
@@ -126,7 +116,7 @@ public class AgentSessionService {
     }
 
     @Transactional
-    public WorkspaceContext bindWorkspace(Integer sessionId, Integer articleId) {
+    public WorkspaceContext bindArticle(Integer sessionId, Integer articleId) {
         int userId = currentUserId();
         if (sessionId == null || sessionId <= 0) throw new IllegalArgumentException("请选择对话");
         var article = requireArticle(userId, articleId);
@@ -143,7 +133,7 @@ public class AgentSessionService {
         }
         if (session.getTargetDraftId() != null || (session.getTargetArticleId() != null
                 && !articleId.equals(session.getTargetArticleId()))) {
-            throw new IllegalArgumentException("已有工作区的对话不能换绑文章");
+            throw new IllegalArgumentException("当前对话已有稿件，请新建对话编辑另一篇文章");
         }
         if (turns.countConflictingTurns(sessionId, true) > 0) {
             throw new IllegalArgumentException("请等待当前对话回复完成");
@@ -165,6 +155,8 @@ public class AgentSessionService {
                 : "新的 AI 创作会话";
         int userId = currentUserId();
         Integer articleId = request == null ? null : request.getArticleId();
+        Integer workspaceId = request == null ? null : request.getWorkspaceId();
+        if (workspaceId != null) workspaces.requireOwned(workspaceId);
         var article = articleId == null ? null : requireArticle(userId, articleId);
         AgentSceneType initialScene = article == null ? AgentSceneType.DISCUSS : AgentSceneType.EDIT;
         NotebookSummary notebook = notebookInitializer.initializeNotebook(
@@ -172,6 +164,7 @@ public class AgentSessionService {
                 initialScene);
         AgentSessionDO session = AgentSessionDO.builder()
                 .userId(userId)
+                .workspaceId(workspaceId)
                 .sceneType(initialScene)
                 .targetArticleId(articleId)
                 .targetDraftId(article == null ? null : article.getDraftId())
@@ -187,6 +180,7 @@ public class AgentSessionService {
         if (cacheNotebook) notebookSummaryStore.cacheNotebook(session.getId(), notebook);
         return AgentSessionCreateResponse.builder()
                 .sessionId(session.getId())
+                .workspaceId(workspaceId)
                 .articleId(articleId)
                 .build();
     }
@@ -214,7 +208,7 @@ public class AgentSessionService {
             }
             var created = requireOwnedSession(existing.sessionId());
             return AgentSessionCreateResponse.builder().sessionId(existing.sessionId())
-                    .articleId(created.getTargetArticleId()).build();
+                    .workspaceId(created.getWorkspaceId()).articleId(created.getTargetArticleId()).build();
         }
 
         var anchor = agentMessageMapper.selectById(request.anchorMessageId());
@@ -230,9 +224,10 @@ public class AgentSessionService {
                 .orderByAsc(AgentMessageDO::getId));
         var creation = new CreateAgentSessionRequest();
         if (source.getTargetArticleId() == null && source.getTargetDraftId() != null) {
-            throw new IllegalArgumentException("原会话缺少文章关联，请先修复工作区");
+            throw new IllegalArgumentException("原会话缺少文章关联，暂时无法创建分支");
         }
         creation.setArticleId(source.getTargetArticleId());
+        creation.setWorkspaceId(source.getWorkspaceId());
         String title = Objects.toString(source.getTitle(), "创作会话");
         creation.setTitle("分支 · " + title.substring(0, Math.min(title.length(), 120)));
         var branch = createSession(creation, false);
@@ -289,8 +284,10 @@ public class AgentSessionService {
                 .build();
     }
 
-    public AgentSessionPageResponse getSessionPage(Integer pageNo, Integer pageSize, String keyword, Integer articleId) {
-        if (articleId != null && articleId <= 0) throw new IllegalArgumentException("无效的文章工作区");
+    public AgentSessionPageResponse getSessionPage(Integer pageNo, Integer pageSize, String keyword,
+                                                   Integer workspaceId, Integer articleId) {
+        if (workspaceId != null) workspaces.requireOwned(workspaceId);
+        if (articleId != null && articleId <= 0) throw new IllegalArgumentException("无效的文章");
         int normalizedPageNo = pageNo == null || pageNo < 1 ? 1 : pageNo;
         int normalizedPageSize = pageSize == null || pageSize < 1 ? 12 : Math.min(pageSize, 50);
         String normalizedKeyword = StringUtils.hasText(keyword) ? keyword.trim() : null;
@@ -301,8 +298,8 @@ public class AgentSessionService {
                         .eq(AgentSessionDO::getUserId, currentUserId())
                         .ne(AgentSessionDO::getStatus, AgentSessionStatus.DELETED)
                         .eq(articleId != null, AgentSessionDO::getTargetArticleId, articleId)
-                        .isNull(articleId == null, AgentSessionDO::getTargetArticleId)
-                        .isNull(articleId == null, AgentSessionDO::getTargetDraftId)
+                        .eq(workspaceId != null, AgentSessionDO::getWorkspaceId, workspaceId)
+                        .isNull(workspaceId == null && articleId == null, AgentSessionDO::getWorkspaceId)
                         .like(StringUtils.hasText(normalizedKeyword), AgentSessionDO::getTitle, normalizedKeyword)
                         .orderByDesc(AgentSessionDO::getUpdateTime)
                         .orderByDesc(AgentSessionDO::getId));
@@ -335,14 +332,6 @@ public class AgentSessionService {
         }
     }
 
-    private Integer currentUserId() {
-        String userId = UserContext.getUserId();
-        if (!StringUtils.hasText(userId) || Integer.parseInt(userId) <= 0) {
-            throw new IllegalArgumentException("请先登录");
-        }
-        return Integer.parseInt(userId);
-    }
-
     private AgentSessionDO requireOwnedSession(Integer sessionId) {
         if (sessionId == null || sessionId <= 0) {
             throw new IllegalArgumentException("会话不存在或已失效");
@@ -364,6 +353,7 @@ public class AgentSessionService {
                 .title(session.getTitle())
                 .sceneType(session.getSceneType())
                 .status(session.getStatus())
+                .workspaceId(session.getWorkspaceId())
                 .articleId(session.getTargetArticleId())
                 .createTime(session.getCreateTime())
                 .updateTime(session.getUpdateTime())
