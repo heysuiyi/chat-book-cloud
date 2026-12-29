@@ -7,9 +7,11 @@
         <div class="composer-row">
             <div ref="field" class="composer-field" @focusout="handleBlur" @keydown.esc="dismissSuggestion">
                 <button v-if="mention" type="button" class="mention-text" :disabled="locked"
-                    aria-label="移除 @AI 提及" @click="removeMention">@AI</button>
+                    aria-label="移除 @AI 提及" title="移除 @AI 提及" @click="removeMention">
+                    @AI<X aria-hidden="true" :size="13" />
+                </button>
                 <UiInput :id="inputId" v-model="content" type="textarea" :autosize="{ minRows: 1, maxRows: 4 }"
-                    :maxlength="mention ? 2000 : undefined"
+                    :maxlength="mention ? questionLimit : undefined"
                     :aria-label="reply ? undefined : label" :placeholder="placeholder"
                     :readonly="busy" enterkeyhint="send" :aria-describedby="description"
                     :aria-controls="suggestion ? suggestionId : undefined"
@@ -25,7 +27,10 @@
             <UiButton type="primary" native-type="submit" :loading="busy" :disabled="locked || !canSend"
                 :aria-label="reply ? '发送回复' : '发布评论'">发送</UiButton>
         </div>
-        <small v-if="mention" :id="`${inputId}-public`" class="composer-assist" role="status">{{ publicNotice }} · 最多 2000 字</small>
+        <small :id="assistId" class="composer-assist" role="status">
+            <template v-if="mention">{{ publicNotice }} · 最多 {{ questionLimit }} 字</template>
+            <template v-else>输入 @ 可选择 AI 阅读助手</template>
+        </small>
         <p v-if="error" :id="`${inputId}-error`" class="composer-error" role="alert">{{ error }}</p>
     </form>
 </template>
@@ -34,6 +39,7 @@
 import { computed, nextTick, ref, useId } from 'vue';
 import UiButton from '@/components/ui/UiButton.vue';
 import UiInput from '@/components/ui/UiInput.vue';
+import { X } from '@/components/ui/icons.js';
 
 const props = defineProps({ label: String, reply: Boolean, busy: Boolean, locked: Boolean, error: String });
 const content = defineModel({ type: String, required: true });
@@ -46,14 +52,15 @@ const suggestion = ref(null);
 let composing = false;
 const inputId = useId();
 const suggestionId = `${inputId}-mention`;
+const assistId = `${inputId}-assist`;
+const questionLimit = 2000;
 const publicNotice = '提问和 AI 回答将在评论区公开';
 const placeholder = computed(() => {
     if (mention.value) return '写下你的问题…';
     return props.reply ? '写下你的回复…' : '说说你的看法…';
 });
-const canSend = computed(() => Boolean(content.value.trim()) && (!mention.value || content.value.trim().length <= 2000));
-const description = computed(() => [props.error && `${inputId}-error`, mention.value && `${inputId}-public`]
-    .filter(Boolean).join(' ') || undefined);
+const canSend = computed(() => Boolean(content.value.trim()) && (!mention.value || content.value.trim().length <= questionLimit));
+const description = computed(() => props.error ? `${inputId}-error ${assistId}` : assistId);
 
 function focus() {
     form.value?.querySelector('textarea')?.focus({ preventScroll: true });
@@ -149,15 +156,30 @@ function handleKeydown(event) {
 .composer-heading button { min-block-size: var(--control-height-small); }
 .composer-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: var(--space-2); }
 .composer-row :deep(.ui-button) { min-block-size: var(--control-height-large); }
-.composer-assist { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.composer-assist { color: var(--text-color-secondary); font-size: 12px; line-height: 1.6; }
 .composer-field { position: relative; display: flex; min-width: 0; align-items: flex-start; border: 1px solid var(--border-color-light); border-radius: var(--border-radius-large); background: var(--bg-color-white); }
 .composer-field:focus-within { border-color: var(--color-primary); }
 .composer-field :deep(.ui-textarea) { flex: 1; min-width: 0; }
 .mention-text { padding: 0; border: 0; background: none; color: var(--color-primary-active); font: inherit; font-weight: 650; }
-.composer-field > .mention-text { margin: 10px 0 0 12px; }
+.composer-field > .mention-text {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    flex: none;
+    margin: 6px 0 6px 6px;
+    padding: 0 7px;
+    min-height: 28px;
+    font-size: 13px;
+    border-radius: 7px;
+    background: color-mix(in srgb, var(--color-primary) 10%, var(--bg-color-white));
+    cursor: pointer;
+}
 .mention-suggestion { position: absolute; z-index: 2; inset: auto 0 calc(100% + var(--space-1)); display: grid; gap: var(--space-1); padding: var(--space-2) var(--space-3); border: 1px solid var(--border-color-light); border-radius: var(--border-radius-base); background: var(--bg-color-white); color: var(--text-color-primary); text-align: start; font: inherit; cursor: pointer; }
 .mention-suggestion small { color: var(--text-color-secondary); }
-.mention-suggestion:hover, .mention-suggestion:focus-visible { background: var(--bg-color-secondary); }
+.mention-suggestion { box-shadow: var(--box-shadow-base); }
+.mention-suggestion:hover, .mention-suggestion:focus-visible, .composer-field > .mention-text:hover {
+    background: color-mix(in srgb, var(--color-primary) 14%, var(--bg-color-white));
+}
 .mention-suggestion:focus-visible, button.mention-text:focus-visible { outline: var(--focus-ring-width) solid var(--color-primary); outline-offset: 2px; }
 .composer-error { color: var(--text-color-primary); background: color-mix(in srgb, var(--color-danger) 12%, var(--bg-color-white)); padding: var(--space-2); border-radius: var(--border-radius-base); overflow-wrap: anywhere; }
 .composer-field :deep(.ui-textarea__inner) { border: 0; box-shadow: none; outline: none; background: transparent; border-radius: var(--border-radius-large); padding: 10px 12px; }

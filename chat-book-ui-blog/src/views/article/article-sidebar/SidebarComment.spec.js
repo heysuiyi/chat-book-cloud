@@ -87,6 +87,9 @@ it('sends an unselected @AI as text and allows removing a selected mention', asy
     saveReview.mockResolvedValue(null);
     const wrapper = mount(SidebarComment, { attachTo: document.body, props: { articleId: 24 } });
     const input = wrapper.get('textarea');
+    const hint = wrapper.get('.composer-assist');
+    expect(input.attributes('aria-describedby')).toBe(hint.attributes('id'));
+    expect(hint.text()).toContain('输入 @ 可选择 AI 阅读助手');
     await input.setValue('@AI');
     await input.trigger('keydown', { key: 'Enter' });
     await flushPromises();
@@ -96,8 +99,13 @@ it('sends an unselected @AI as text and allows removing a selected mention', asy
     await input.trigger('keydown', { key: 'ArrowDown' });
     expect(document.activeElement).toBe(wrapper.get('.mention-suggestion').element);
     await wrapper.get('.mention-suggestion').trigger('click');
+    expect(hint.text()).toContain('提问和 AI 回答将在评论区公开 · 最多 2000 字');
+    expect(input.attributes('maxlength')).toBe('2000');
+    expect(document.activeElement).toBe(input.element);
     await input.trigger('keydown', { key: 'Backspace' });
     expect(wrapper.find('.composer-field > .mention-text').exists()).toBe(false);
+    expect(hint.text()).toContain('输入 @ 可选择 AI 阅读助手');
+    expect(input.attributes('maxlength')).toBeUndefined();
     await input.setValue('继续讨论');
     await wrapper.get('form').trigger('submit');
     await flushPromises();
