@@ -263,8 +263,21 @@ describe('Agent Studio conversation state', () => {
         expect(store.visibleMessages.at(-1).activity).toEqual(completed);
     });
 
+    it('keeps unsent input when a plan is approved and does not prefill on viewing a plan', async () => {
+        await store.hydrateSession(11);
+        store.messageDraft = '我想先调整读者定位';
+        send.mockReturnValue(true);
+        request.post.mockResolvedValue({ modelResult: { version: 2, markdown: '# 新提纲' } });
+        await store.decideWorkspaceTool({ sessionId: 11, approvalId: 'update', tool: 'update_writing_plan' }, true);
+        expect(store.messageDraft).toBe('我想先调整读者定位');
+        await store.hydrateSession(12);
+        await store.decideWorkspaceTool({ sessionId: 12, approvalId: 'read', tool: 'read_writing_plan' }, true);
+        expect(store.messageDraft).toBe('');
+    });
+
     it('can stop queued first-draft generation from the same request', async () => {
         await store.hydrateSession(11);
+        store.openPlanDocument = { version: 1, markdown: '# 已保存的提纲' };
         send.mockReturnValue(true);
         request.post.mockResolvedValueOnce({ sessionId: 11, approvalId: 'write' });
         await store.decideWorkspaceTool({ sessionId: 11, approvalId: 'write', tool: 'start_article_draft' }, true);
@@ -279,6 +292,8 @@ describe('Agent Studio conversation state', () => {
         expect(send).toHaveBeenLastCalledWith('artifact.stop', requestId);
         socketEvents.get('artifact.stopped')(requestId);
         expect(store.generatingDraft).toBe(false);
+        expect(store.workspace.tab).toBe('outline');
+        expect(store.messageDraft).toContain('生成首稿');
     });
 
     it('keeps the workspace hidden on completion and offers the new article without discarding edits', async () => {
@@ -298,6 +313,7 @@ describe('Agent Studio conversation state', () => {
         store.openWritingWorkspace();
         expect(store.workspace.article).toBe(manual);
         expect(store.workspace.pending).toMatchObject({ articleId: 31, seed: { content: 'AI 草稿' } });
+        expect(store.messageDraft).toBe('');
         expect(router.push).not.toHaveBeenCalled();
     });
 

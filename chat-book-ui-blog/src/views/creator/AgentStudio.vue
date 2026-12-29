@@ -231,10 +231,9 @@ watch(() => panel.value.visible, visible => {
 }, { immediate: true });
 
 // A saved plan is ready to open, but its follow-up prompt should stay on screen on phones.
-watch([() => panel.value.visible, () => store.openPlanDocument], ([visible, plan], [wasVisible, oldPlan]) => {
-    if (visible && !wasVisible && plan && plan !== oldPlan && singlePane?.matches && panel.value.tab === 'outline') {
-        panel.value.visible = false;
-    }
+watch([() => store.openPlanDocument, () => store.generatingDraft], ([plan, running], [previous, wasRunning]) => {
+    if (!singlePane?.matches || !plan || panel.value.tab !== 'outline' || running) return;
+    if (wasRunning || plan !== previous && plan.version !== previous?.version) panel.value.visible = false;
 });
 
 async function restoreThread(id) {

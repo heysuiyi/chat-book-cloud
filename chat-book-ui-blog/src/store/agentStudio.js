@@ -178,6 +178,13 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         }
     });
     const sendingMessageDraft = computed(() => activeMessageDraft.value?.sending ?? false);
+    const draftPrompt = '请按刚才确认的写作计划生成首稿。';
+    function suggestNextMessage(conversation, text) {
+        if (conversation !== activeConversation.value || messageDraft.value || sendingMessageDraft.value) return;
+        const panel = conversation.workspace.value;
+        if (panel.pending || panel.article?.dirty || panel.article?.saving) return;
+        messageDraft.value = text;
+    }
     const sessionTitle = activeField('sessionTitle');
     const sessionHeading = computed(() => {
         const title = sessionTitle.value.trim();
@@ -940,6 +947,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             }
             if (generated.articleId) {
                 conversation.context.value = null;
+                suggestNextMessage(conversation, '请检查首稿的开头，给出一句更具体的修改建议。');
                 if (conversation === activeConversation.value) void refreshWorkspaceContext();
             }
             if (conversation.draft.value?.draftId) {
@@ -985,9 +993,10 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             conversation.draftApprovalId = null;
             const partial = conversation.draftRun.value.artifactPreview;
             if (partial?.content) showArticle(conversation, null, { seed: partial, refresh: true, reveal: false });
-            else if (conversation.workspace.value.visible && conversation.workspace.value.tab === 'article'
-                && !conversation.workspace.value.article && conversation.openPlanDocument.value) {
-                openTab(conversation.workspace.value, 'outline');
+            else if (!conversation.workspace.value.article && conversation.openPlanDocument.value) {
+                const panel = conversation.workspace.value;
+                if (panel.visible && panel.tab === 'article') openTab(panel, 'outline');
+                suggestNextMessage(conversation, draftPrompt);
             }
             conversation.draftRun.value = stopArtifactRun(conversation.draftRun.value, payload.statusText || '已停止生成');
             resetDraftStreamingState({ resetRuntime: false }, conversation);
@@ -1610,6 +1619,9 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             && typeof result?.modelResult?.markdown === 'string') {
             openPlanDocument.value = { ...result.modelResult, sessionId: currentSessionId };
             openTab(workspace.value, 'outline');
+            if (!targetId && !workspace.value.article?.saved && proposal.tool !== 'read_writing_plan') {
+                suggestNextMessage(activeConversation.value, draftPrompt);
+            }
         }
         const panel = workspace.value;
         if (proposal.tool === 'revise_with_project_files' && result?.modelResult?.saved === false) {

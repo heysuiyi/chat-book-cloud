@@ -151,6 +151,10 @@ describe('Agent Studio writing workspace', () => {
         await store.decideWorkspaceTool({ sessionId: 11, approvalId: 'plan', tool: 'save_writing_plan' }, true);
         await flushPromises();
         expect(byLabel('写作画布').isVisible()).toBe(false);
+        expect(page.get('.message-composer textarea').element.value).toContain('生成首稿');
+        expect(send.mock.calls.map(([type]) => type)).toEqual(['message.create']);
+        expect(send.mock.lastCall[1]).toMatchObject({ toolResultApprovalId: 'plan' });
+        expect(send.mock.lastCall[1]).not.toHaveProperty('content');
         await byLabel('展开写作画布').trigger('click');
         expect(tab('outline').attributes('aria-selected')).toBe('true');
         expect(page.get('.document-view').text()).toContain('写作提纲');
@@ -681,6 +685,7 @@ describe('Agent Studio writing workspace', () => {
         events.get('artifact.completed')({ ...run, finalArtifact: { articleId: 42, draftId: 91, versionNo: 3 } });
         const body = await waitForEditor();
         expect(store.targetArticleId).toBe(42);
+        expect(store.messageDraft).toContain('首稿的开头');
         expect(store.sessionHistory[0].id).toBe(11);
         expect(store.workspaceThreads).toEqual({});
         expect(body.attributes('contenteditable')).toBe('true');
@@ -690,6 +695,7 @@ describe('Agent Studio writing workspace', () => {
         await router.push('/creative/agent/12');
         await flushPromises();
         expect(byLabel('写作画布').isVisible()).toBe(false);
+        expect(store.messageDraft).toBe('');
         await openBlankArticle();
         expect((await waitForEditor()).text()).toBe('');
         expect(byLabel('文章标题').element.value).toBe('');
