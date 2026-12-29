@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router';
 import router from '@/router/index.js';
 import request from '@/utils/http.js';
+import { notify } from '@/utils/feedback.js';
 import AgentStudio from '@/views/creator/AgentStudio.vue';
 import { useAgentStudioStore } from './agentStudio.js';
 
@@ -334,6 +335,26 @@ describe('Agent Studio conversation state', () => {
         expect(store.workspace.article.articleId).toBe(42);
         expect(store.workspace.visible).toBe(false);
         expect(router.push).not.toHaveBeenCalled();
+    });
+
+    it('keeps the canvas untouched when project evidence is insufficient and continues with just the receipt', async () => {
+        request.get.mockResolvedValueOnce({ session: { id: 11, articleId: 42 } });
+        await store.hydrateSession(11);
+        const article = store.workspace.article;
+        store.workspace.visible = false;
+        const proposal = { sessionId: 11, approvalId: 'sources', tool: 'revise_with_project_files', article: { articleId: 42 } };
+        const reason = '所选资料不足以支持改稿，请补充相关原文。';
+        request.post.mockResolvedValueOnce({ modelResult: { collection: { status: 'INSUFFICIENT' }, saved: false, reason } });
+        send.mockReturnValue(true);
+
+        await store.decideWorkspaceTool(proposal, true, [{ path: 'notes.md', text: '仅允许本次读取' }]);
+
+        expect(notify.warning).toHaveBeenCalledWith(reason);
+        expect(store.workspace.article).toBe(article);
+        expect(store.workspace.visible).toBe(false);
+        expect(send).toHaveBeenCalledExactlyOnceWith('message.create',
+            expect.objectContaining({ sessionId: 11, toolResultApprovalId: 'sources' }));
+        expect(send.mock.lastCall[1]).not.toHaveProperty('files');
     });
 
     it('ignores a late session response and a tool decision from the previous conversation', async () => {

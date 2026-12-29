@@ -2,11 +2,15 @@ package com.putl.agentservice.tool;
 
 import com.putl.agentservice.client.engine.stream.StreamingControl;
 import com.putl.agentservice.draft.DraftRevisionService;
+import com.putl.agentservice.draft.ProjectArticleCandidate;
 import com.putl.agentservice.draft.ProjectCandidateConfirmation;
 import com.putl.agentservice.enums.NotebookMode;
+import com.putl.agentservice.harness.ProjectReadLoop;
+import com.putl.agentservice.harness.ProjectResourceReader;
 import com.putl.agentservice.mapper.entity.AgentSessionDO;
 import com.putl.agentservice.model.dto.AdoptDraftVersionRequest;
 import com.putl.agentservice.model.dto.PreciseDraftEdit;
+import com.putl.agentservice.model.dto.ProjectFile;
 import com.putl.agentservice.model.dto.RepairDraftRequest;
 import com.putl.agentservice.model.vo.AgentAssistantMessage.DraftToolCall;
 import com.putl.agentservice.model.vo.DraftOptimizeResponse;
@@ -22,14 +26,18 @@ import com.putl.articleservice.api.dto.WorkspaceArticleCommand;
 import fun.amireux.chat.book.framework.common.pojo.CommonResult;
 import fun.amireux.chat.book.framework.common.utils.JsonUtil;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -48,9 +56,35 @@ class WorkspaceToolActionsTest {
     private final PlanDocumentService documents = mock(PlanDocumentService.class);
     private final PlanTools planTools = new PlanTools(documents);
     private final ArticleTools articleTools = new ArticleTools(articles);
+    private final ProjectCandidateConfirmation projects = mock(ProjectCandidateConfirmation.class);
     private final WorkspaceToolActions actions = new WorkspaceToolActions(plans, articles, planTools,
-            new DraftTools(drafts, mock(ProjectCandidateConfirmation.class), mock(ToolApprovalService.class), planTools),
+            new DraftTools(drafts, projects, mock(ToolApprovalService.class), planTools),
             articleTools);
+
+    @ParameterizedTest
+    @EnumSource(value = ProjectReadLoop.Status.class, mode = EnumSource.Mode.EXCLUDE, names = "COMPLETE")
+    void incompleteProjectRevisionDoesNotSaveOrForwardRawExcerpts(ProjectReadLoop.Status status) {
+        ownedSession();
+        when(articles.getDraftDetail(24)).thenReturn(CommonResult.success(draft(4)));
+        var files = List.of(new ProjectFile("private.md", "仅限取证的材料"));
+        var read = new ProjectResourceReader().read(new ProjectResourceReader.ReadRequest(
+                "12", files, "private.md", null, null, null));
+        var preview = new ProjectArticleCandidate.Result(new ProjectReadLoop.Result(status, List.of(read)),
+                List.of(), null, null, new ProjectArticleCandidate.Timings(1, null, null));
+        when(projects.prepare(any())).thenReturn(new ProjectCandidateConfirmation.Preparation(null, preview));
+        var args = ApprovalArguments.forDraft(2, draft(4)).instruction("根据资料修改").build();
+
+        var result = actions.execute(WritingTool.PROJECT_REVISION.id(), "8", 12, args, files, APPROVAL_ID);
+
+        var receipt = JsonUtil.parseTree(JsonUtil.toJsonString(result.modelResult()));
+        assertEquals(status.name(), receipt.at("/collection/status").asText());
+        assertFalse(receipt.path("saved").asBoolean(true));
+        assertFalse(receipt.path("reason").asText().isBlank());
+        assertFalse(receipt.toString().contains("private.md"));
+        assertFalse(receipt.toString().contains("仅限取证的材料"));
+        verify(projects, never()).confirm(any());
+        verifyNoInteractions(drafts);
+    }
 
     @Test
     void preflightMeasuresTheClientCallAndMissingBindingDoesNotReadArticle() {

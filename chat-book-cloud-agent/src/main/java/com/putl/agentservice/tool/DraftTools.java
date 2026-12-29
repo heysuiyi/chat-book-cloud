@@ -25,6 +25,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -132,7 +133,15 @@ public class DraftTools {
         var prepared = projects.prepare(new ProjectCandidateConfirmation.PrepareRequest(
                 sessionId, args.draftId(), args.draftVersion(), request));
         if (prepared.confirmationId() == null) {
-            return prepared.preview();
+            // 回执会留在审批记录里并交给聊天模型。未成稿时不转交项目原文或内部取证轨迹。
+            var status = prepared.preview().collection().status();
+            String reason = switch (status) {
+                case INSUFFICIENT -> "所选资料不足以支持改稿，请补充相关原文。";
+                case REPEATED_REQUEST -> "重复请求了相同的资料，请明确需要参考的文件或段落。";
+                case BUDGET_EXHAUSTED -> "已达到本次取证上限，请缩小资料范围后重试。";
+                case COMPLETE -> throw new IllegalStateException("未取得项目候选确认凭据");
+            };
+            return Map.of("collection", Map.of("status", status), "saved", false, "reason", reason);
         }
         var saved = projects.confirm(new ProjectCandidateConfirmation.ConfirmRequest(sessionId, prepared.confirmationId()));
         adoptVersion(sessionId, args, saved.candidateVersionNo());

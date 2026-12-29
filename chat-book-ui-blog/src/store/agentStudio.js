@@ -1529,7 +1529,9 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             workspace.value.visible = true;
         }
         const panel = workspace.value;
-        if (result?.editorDraft?.articleId) {
+        if (proposal.tool === 'revise_with_project_files' && result?.modelResult?.saved === false) {
+            notify.warning(result.modelResult.reason || '本次未生成候选，稿件保持不变。');
+        } else if (result?.editorDraft?.articleId) {
             if (result.editorDraft.articleId !== targetId) return false;
             openWorkspaceArticle(result.editorDraft.articleId);
         } else if (['revise_draft', 'precise_edit_draft', 'revise_with_project_files', 'repair_draft_finding'].includes(proposal.tool)
