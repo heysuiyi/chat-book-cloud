@@ -1,7 +1,7 @@
 <template>
     <div class="app-layout" :class="{ 'agent-layout': route.name === 'AgentStudio', 'full-workspace': fullWorkspace }">
         <a class="workspace-skip" href="#workspace-main" @click.prevent="mainContent?.focus()">跳到主要内容</a>
-        <WorkspaceNavigation v-show="!fullWorkspace" ref="navigation" />
+        <WorkspaceNavigation v-show="!fullWorkspace" ref="navigation" :canvas-visible="canvasVisible" />
         <div class="workspace-content">
             <main id="workspace-main" ref="mainContent" class="workspace-view" tabindex="-1">
                 <RouterView v-slot="{ Component }">
@@ -23,6 +23,8 @@ const route = useRoute();
 const navigation = ref(null);
 const mainContent = ref(null);
 const fullWorkspace = ref(false);
+const canvasVisible = ref(false);
+provide('agentCanvasVisible', canvasVisible);
 provide('fullWorkspace', fullWorkspace);
 provide('workspaceMobilePanel', {
     open: () => navigation.value?.openMobilePanel(),
@@ -52,6 +54,7 @@ provide('updateWorkspaceAccountProfile', profile => {
 }
 
 .agent-layout {
+    --workspace-panel-width: clamp(200px, 18vw, 252px);
     --workspace-panel-surface: color-mix(in srgb, var(--text-color-primary) 2%, var(--bg-color-white));
     --workspace-rail-surface: var(--workspace-panel-surface);
     --workspace-selection: color-mix(in srgb, var(--color-primary) 10%, var(--bg-color-white));

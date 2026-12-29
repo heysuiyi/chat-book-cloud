@@ -60,10 +60,11 @@
             </Teleport>
         </div>
 
-        <button v-if="compact && panelOpen" class="workspace-backdrop" type="button"
-            tabindex="-1" aria-label="关闭更多菜单" @click="closeMobilePanel"></button>
+        <button v-if="overlay && panelOpen" class="workspace-backdrop" type="button"
+            tabindex="-1" :aria-label="compact ? '关闭更多菜单' : '关闭会话侧栏'" @click="closeMobilePanel"></button>
 
-        <aside v-show="panelOpen && (compact || panelTitle)" id="workspace-section-nav" class="workspace-section-nav">
+        <aside v-show="panelOpen && (compact || panelTitle)" id="workspace-section-nav" class="workspace-section-nav"
+            :class="{ 'session-drawer': overlay && !compact }">
             <nav :aria-label="panelTitle || '更多菜单'" class="section-nav">
                 <div class="section-heading">
                     <h2 class="section-title">{{ panelTitle || '更多菜单' }}</h2>
@@ -73,6 +74,11 @@
                         aria-label="查找用户" title="查找用户"
                         @click="closeMobilePanel">
                         <UiIcon aria-hidden="true"><UserRoundPlus /></UiIcon>
+                    </RouterLink>
+                    <RouterLink v-else-if="route.name === 'AgentStudio'" class="section-heading__action"
+                        :to="{ name: 'AgentModels', query: { sessionId: route.params.sessionId || undefined } }"
+                        aria-label="模型设置" title="模型设置" @click="closeMobilePanel">
+                        <UiIcon aria-hidden="true"><Settings /></UiIcon>
                     </RouterLink>
                 </div>
                 <div id="workspace-menu-utilities"></div>
@@ -127,6 +133,7 @@ import UiOverlay from '@/components/ui/UiOverlay.vue';
 import { UiIcon } from '@/components/ui/primitives.js';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import Settings from '@lucide/vue/dist/esm/icons/settings.mjs';
 import {
     Bell, Box, MessageCircleMore as ChatDotRound, BookOpen as Collection, Compass, Files as DocumentCopy,
     PanelLeftOpen as Expand, PanelLeftClose as Fold, Folder, House, Menu, Monitor,
@@ -153,18 +160,23 @@ const homeLinks = [
     { route: 'Message', label: '我的消息', icon: Bell }
 ];
 
+const props = defineProps({ canvasVisible: Boolean });
 const route = useRoute();
 const router = useRouter();
 const section = computed(() => route.meta.section);
 const inUserDiscovery = computed(() => route.name === 'UserSearch' || route.name === 'ChatPublicProfile');
 const menuLinks = computed(() => section.value === 'articles' ? homeLinks : null);
-const panelTitle = computed(() => sections.find((item) => item.id === section.value)?.panel);
+const panelTitle = computed(() => route.meta.hideSectionPanel ? null : sections.find(item => item.id === section.value)?.panel);
 const compactQuery = window.matchMedia('(max-width: 820px)');
 const compact = ref(compactQuery.matches);
+const splitQuery = window.matchMedia('(max-width: 964px)');
+const narrowSplit = ref(splitQuery.matches);
+const overlay = computed(() => compact.value || (props.canvasVisible && narrowSplit.value));
 const desktopOpen = ref(true);
 const mobileOpen = ref(false);
 const panelToggle = ref(null);
-const panelOpen = computed(() => compact.value ? mobileOpen.value : desktopOpen.value);
+const panelOpen = computed(() => overlay.value ? mobileOpen.value : desktopOpen.value);
+watch(overlay, () => { mobileOpen.value = false; });
 const panelToggleLabel = computed(() => {
     if (compact.value) return panelOpen.value ? '收起更多菜单' : '展开更多菜单';
     return panelOpen.value ? '收起二级导航' : '展开二级导航';
@@ -205,8 +217,13 @@ function resizeNavigation(event) {
     mobileOpen.value = false;
 }
 
+function resizeSplit(event) {
+    narrowSplit.value = event.matches;
+}
+
 onMounted(async () => {
     compactQuery.addEventListener('change', resizeNavigation);
+    splitQuery.addEventListener('change', resizeSplit);
     document.addEventListener('visibilitychange', refreshVisibleChatUnread);
     if (signedIn.value) {
         try {
@@ -233,11 +250,12 @@ watch([signedIn, () => section.value === 'chat'], ([authenticated, inChat], _, o
 onBeforeUnmount(() => {
     unreadRequest++;
     compactQuery.removeEventListener('change', resizeNavigation);
+    splitQuery.removeEventListener('change', resizeSplit);
     document.removeEventListener('visibilitychange', refreshVisibleChatUnread);
 });
 
 async function togglePanel() {
-    if (!compact.value) {
+    if (!overlay.value) {
         desktopOpen.value = !desktopOpen.value;
         return;
     }
@@ -249,7 +267,7 @@ async function togglePanel() {
 }
 
 async function openMobilePanel() {
-    if (!compact.value || mobileOpen.value) return;
+    if (!overlay.value || mobileOpen.value) return;
     mobileOpen.value = true;
     await nextTick();
     document.querySelector('#workspace-section-nav :is(a, button)')?.focus();
@@ -366,6 +384,8 @@ async function accountAction(command) {
 }
 
 .section-nav { padding: 24px 14px; }
+.section-nav:has(#workspace-agent-sessions) { padding-top: 7px; }
+.section-nav:has(#workspace-agent-sessions) .section-heading { margin-bottom: 8px; }
 .section-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 8px 15px; }
 .section-title { margin: 0; color: var(--text-color-regular); font-size: 15px; font-weight: 700; }
 .section-heading__action {
@@ -443,7 +463,18 @@ async function accountAction(command) {
     --section-icon-color: var(--color-primary-active);
     background: color-mix(in srgb, var(--color-primary) 17%, var(--bg-color-white));
 }
-.workspace-backdrop { display: none; }
+.workspace-backdrop {
+    position: fixed;
+    inset: 0;
+    border: 0;
+    background: color-mix(in srgb, var(--text-color-primary) 19%, transparent);
+}
+.session-drawer {
+    position: absolute;
+    inset: 0 auto 0 100%;
+    width: 256px;
+    box-shadow: var(--box-shadow-hover);
+}
 
 .workspace-navigation :is(a, button):focus-visible { outline: 2px solid var(--color-primary); outline-offset: -2px; }
 .workspace-navigation .section-home-create:focus-visible { outline-color: var(--on-accent-color); outline-offset: -4px; }
@@ -534,12 +565,5 @@ async function accountAction(command) {
         white-space: nowrap;
     }
 
-    .workspace-backdrop {
-        display: block;
-        position: fixed;
-        inset: 0;
-        border: 0;
-        background: color-mix(in srgb, var(--text-color-primary) 19%, transparent);
-    }
 }
 </style>

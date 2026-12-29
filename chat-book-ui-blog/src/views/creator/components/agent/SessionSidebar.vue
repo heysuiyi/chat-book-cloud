@@ -1,9 +1,16 @@
 <template>
     <div class="session-sidebar">
         <div class="sidebar-actions">
-            <button type="button" class="sidebar-link" @click="newChat">
-                <SquarePen aria-hidden="true" />新聊天
-            </button>
+            <div class="sidebar-shortcuts">
+                <button type="button" class="sidebar-link" @click="newChat">
+                    <SquarePen aria-hidden="true" />新聊天
+                </button>
+                <button class="sidebar-link" type="button" aria-label="选择文章" title="选择文章"
+                    aria-haspopup="dialog" :disabled="store.loadingSession || store.creatingSession"
+                    @click="chooseArticle">
+                    <FileText aria-hidden="true" />文章
+                </button>
+            </div>
             <UiInput v-model="searchKeyword" class="search-input" size="small" clearable
                 aria-label="搜索工作区和对话" placeholder="搜索工作区和对话"
                 @input="scheduleSearch" @clear="search" @keydown.enter.prevent="search">
@@ -104,14 +111,14 @@ import FolderInput from '@lucide/vue/dist/esm/icons/folder-input.mjs';
 import FolderOpen from '@lucide/vue/dist/esm/icons/folder-open.mjs';
 import SquarePen from '@lucide/vue/dist/esm/icons/square-pen.mjs';
 import TextCursorInput from '@lucide/vue/dist/esm/icons/text-cursor-input.mjs';
-import { Folder, Plus, Search, Trash } from '@/components/ui/icons.js';
+import { FileText, Folder, Plus, Search, Trash } from '@/components/ui/icons.js';
 import UiButton from '@/components/ui/UiButton.vue';
 import UiInput from '@/components/ui/UiInput.vue';
 import { UiIcon } from '@/components/ui/primitives.js';
 import { useAgentStudioStore } from '@/store/agentStudio.js';
 import { confirmAction } from '@/utils/feedback.js';
 
-const emit = defineEmits(['create-space', 'rename-space', 'new-thread']);
+const emit = defineEmits(['create-space', 'rename-space', 'new-thread', 'choose-article']);
 const store = useAgentStudioStore();
 const mobilePanel = inject('workspaceMobilePanel', null);
 const searchKeyword = ref('');
@@ -175,6 +182,11 @@ function newChat() {
     store.openFreshSession();
 }
 
+function chooseArticle() {
+    mobilePanel?.close();
+    emit('choose-article');
+}
+
 function openWorkspace(workspaceId) {
     expanded.add(workspaceId);
     mobilePanel?.close();
@@ -236,10 +248,13 @@ async function deleteSession(item) {
     font-size: 14px;
     cursor: pointer;
 }
-.sidebar-actions .sidebar-link {
+.sidebar-shortcuts { display: flex; justify-content: space-between; }
+.sidebar-shortcuts .sidebar-link {
+    width: auto;
     min-height: 36px;
     font-weight: 500;
 }
+.sidebar-shortcuts .sidebar-link:disabled { opacity: .5; cursor: default; }
 .sidebar-link svg, .delete-session-btn svg, .group-heading svg, .workspace-action svg {
     flex: none;
     width: 16px;
@@ -299,7 +314,7 @@ async function deleteSession(item) {
 }
 .session-row.is-active, .workspace-row.is-current {
     background: var(--workspace-selection);
-    color: var(--text-color-primary);
+    color: var(--color-primary-active);
     font-weight: 500;
 }
 .session-row.is-active .session-item, .workspace-row.is-current .workspace-link { color: inherit; }
@@ -320,7 +335,7 @@ async function deleteSession(item) {
     color: var(--text-color-secondary);
 }
 .group-header .workspace-action,
-.session-row:is(:hover, :focus-within) .move-session,
+.session-row:is(:hover, :focus-within, .is-active) .move-session,
 .session-row:is(:hover, :focus-within) .delete-session-btn,
 .workspace-row.is-current .new-thread,
 .workspace-row:is(:hover, :focus-within) .workspace-action { opacity: 1; pointer-events: auto; }
@@ -343,7 +358,8 @@ async function deleteSession(item) {
 }
 .load-more:hover { color: var(--color-primary); }
 @media (hover: hover) and (pointer: fine) {
-    .session-row:not(:hover, :focus-within) .move-session,
+    .session-row:not(:hover, :focus-within, .is-active) .move-session,
+    .session-row:not(:hover, :focus-within) .delete-session-btn,
     .workspace-row:not(:hover, :focus-within) .rename-action,
     .workspace-row:not(:hover, :focus-within, .is-current) .new-thread {
         flex-basis: 0;

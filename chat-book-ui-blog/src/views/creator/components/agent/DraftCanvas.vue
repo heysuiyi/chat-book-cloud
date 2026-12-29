@@ -305,7 +305,7 @@ watch([editor, loading, () => article.append], ([instance, pending, content]) =>
 .revision-submit-form { display: grid; gap: 12px; }
 .revision-submit-form p { margin: 0; }
 .revision-submit-form > div { display: flex; flex-wrap: wrap; gap: 8px; }
-@container canvas (max-width: 470px) {
+@container canvas (max-width: 375px) {
     .title-input { flex: 0 0 100%; }
 }
 @container canvas (max-width: 559px) {

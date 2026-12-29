@@ -1,6 +1,6 @@
 <template>
     <div class="model-settings">
-        <RouterLink class="return-link" :to="{ name: 'AgentStudio' }"><ArrowLeft aria-hidden="true" />返回 Agent 工作台</RouterLink>
+        <RouterLink class="return-link" :to="{ name: 'AgentStudio', params: { sessionId } }"><ArrowLeft aria-hidden="true" />返回 AI 共创</RouterLink>
         <h1>模型设置</h1>
         <label>厂商
             <select v-model="providerId" :disabled="store.loadingProviders || !store.providers.length">
@@ -43,6 +43,7 @@ import UiButton from '@/components/ui/UiButton.vue';
 import { useAgentModelsStore } from '@/store/agentModels.js';
 
 const store = useAgentModelsStore();
+defineProps({ sessionId: { type: String, default: '' } });
 const providerId = ref('');
 const manual = ref('');
 const manualError = ref('');

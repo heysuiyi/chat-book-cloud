@@ -147,6 +147,7 @@ const routes = [
                 path: 'creative/models',
                 name: 'AgentModels',
                 component: () => import('@/views/creator/AgentModelSettings.vue'),
+                props: route => ({ sessionId: /^\d+$/.test(route.query.sessionId) ? String(route.query.sessionId) : '' }),
                 meta: { requiresAuth: true, section: 'agent', showFooter: false, hideSectionPanel: true }
             },
             {

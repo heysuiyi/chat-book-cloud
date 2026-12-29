@@ -4,7 +4,6 @@
             :aria-label="current ? '写作偏好，' + current.label : '写作偏好'" title="写作偏好">
             <UiIcon class="memory-compact"><PenLine /></UiIcon>
             <span>{{ current?.label || '写作偏好' }}</span>
-            <ChevronDown :size="13" aria-hidden="true" />
         </button>
         <template #dropdown>
             <div class="ui-dropdown-menu memory-menu" role="menu" aria-label="写作偏好">
@@ -30,7 +29,6 @@
 <script setup>
 import { computed, ref } from 'vue';
 import Check from '@lucide/vue/dist/esm/icons/check.mjs';
-import ChevronDown from '@lucide/vue/dist/esm/icons/chevron-down.mjs';
 import AlignLeft from '@lucide/vue/dist/esm/icons/text-align-start.mjs';
 import ListOrdered from '@lucide/vue/dist/esm/icons/list-ordered.mjs';
 import { BookOpen, PenLine } from '@/components/ui/icons.js';
@@ -121,7 +119,7 @@ async function remove() {
 .memory-trigger:disabled, .memory-menu button:disabled { opacity: .5; cursor: not-allowed; }
 :global(.ui-dropdown__panel:has(> .memory-menu)) {
     border-radius: 16px;
-    box-shadow: 0 4px 16px rgb(0 0 0 / 10%), 0 2px 6px rgb(0 0 0 / 4%);
+    box-shadow: var(--box-shadow-hover);
 }
 .memory-menu {
     width: min(308px, calc(90vw - 12px));
@@ -135,7 +133,10 @@ async function remove() {
 .memory-choice .ui-icon { flex: none; font-size: 16px; }
 .memory-description { flex: 1; }
 .memory-description small { display: block; color: var(--text-color-secondary); font-size: 13px; }
-.memory-choice[aria-checked="true"] { color: var(--text-color-primary); }
+.memory-menu .memory-choice[aria-checked="true"] {
+    color: var(--color-primary-active);
+    background: color-mix(in srgb, var(--color-primary) 9%, var(--bg-color-white));
+}
 .memory-actions { border-top: 1px solid var(--border-color-base); margin-top: 4px; padding-top: 4px; }
 .memory-actions button { width: auto; min-height: 34px; padding: 0 10px; font-size: 13px; }
 .memory-actions .ui-dropdown-item { color: var(--text-color-primary); font-weight: 500; }

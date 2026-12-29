@@ -34,6 +34,7 @@ function createNavigationRouter() {
             { name: 'Chat', path: '/chat', component, meta: { section: 'chat' } },
             { name: 'UserSearch', path: '/chat/people', component },
             { name: 'AgentStudio', path: '/creative/agent/:sessionId?', component, meta: { section: 'agent' } },
+            { name: 'AgentModels', path: '/creative/models', component, meta: { section: 'agent', hideSectionPanel: true } },
             { name: 'Profile', path: '/profile', component, meta: { section: 'account' } }
         ]
     });
@@ -85,6 +86,28 @@ it.each([false, true])('opens a new AI conversation from the home action (compac
         await wrapper.get('[aria-label="展开更多菜单"]').trigger('click');
     }
     expect(sessions.isVisible()).toBe(true);
+});
+
+it('turns session navigation into a dismissible drawer while writing on a narrow desktop', async () => {
+    vi.stubGlobal('matchMedia', query => ({ matches: query.includes('964px'), addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+    const router = createNavigationRouter();
+    await router.push('/creative/agent/41');
+    const wrapper = mount(WorkspaceNavigation, { attachTo: document.body, global: { plugins: [router] } });
+    const sessions = wrapper.get('#workspace-agent-sessions');
+    expect(sessions.isVisible()).toBe(true);
+    await wrapper.setProps({ canvasVisible: true });
+    expect(sessions.isVisible()).toBe(false);
+    const toggle = wrapper.get('[aria-label="展开二级导航"]');
+    await toggle.trigger('click');
+    expect(sessions.isVisible()).toBe(true);
+    await wrapper.get('[aria-label="关闭会话侧栏"]').trigger('click');
+    expect(document.activeElement).toBe(toggle.element);
+    await wrapper.setProps({ canvasVisible: false });
+    expect(sessions.isVisible()).toBe(true);
+    await wrapper.get('[aria-label="模型设置"]').trigger('click');
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe('/creative/models?sessionId=41');
+    expect(sessions.isVisible()).toBe(false);
 });
 
 it.each([false, true])('opens the profile only through the bottom account menu (compact %s)', async compact => {

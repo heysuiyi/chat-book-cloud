@@ -127,6 +127,35 @@ describe('Agent Studio writing workspace', () => {
         expect([...request.get.mock.calls, ...request.post.mock.calls].some(([url]) => url.startsWith('/article/'))).toBe(false);
     });
 
+    it('opens session history on the conversation on phones and keeps the manuscript ready to reveal', async () => {
+        vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
+        await openStudio('/creative/agent/41');
+        expect(byLabel('写作画布').isVisible()).toBe(false);
+        await byLabel('展开写作画布').trigger('click');
+        expect((await waitForEditor()).isVisible()).toBe(true);
+        expect(byLabel('文章标题').element.value).toBe('已有文章');
+        await byLabel('隐藏写作画布').trigger('click');
+        await byLabel('展开更多菜单').trigger('click');
+        expect(page.get('#workspace-agent-sessions [aria-label="选择文章"]').isVisible()).toBe(true);
+        await byLabel('选择文章').trigger('click');
+        expect(page.get('#workspace-section-nav').isVisible()).toBe(false);
+        await flushPromises();
+        const dialog = new DOMWrapper(document.querySelector('.studio-articles[open]'));
+        await dialog.get('[aria-label="关闭"]').trigger('click');
+    });
+
+    it('leaves the next prompt visible on phones when a writing plan is saved', async () => {
+        vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
+        await openStudio('/creative/agent/11');
+        request.post.mockResolvedValueOnce({ modelResult: { markdown: '## 写作提纲', version: 1 } });
+        await store.decideWorkspaceTool({ sessionId: 11, approvalId: 'plan', tool: 'save_writing_plan' }, true);
+        await flushPromises();
+        expect(byLabel('写作画布').isVisible()).toBe(false);
+        await byLabel('展开写作画布').trigger('click');
+        expect(tab('outline').attributes('aria-selected')).toBe('true');
+        expect(page.get('.document-view').text()).toContain('写作提纲');
+    });
+
     it('creates an empty workspace and starts a chat there without creating or choosing an article', async () => {
         await openStudio('/creative/agent');
         expect(page.find('.workspace-link').text()).toBe('日报');

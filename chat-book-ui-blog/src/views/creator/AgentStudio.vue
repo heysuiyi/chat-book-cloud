@@ -2,7 +2,8 @@
     <div class="workspace-layout" :class="{ 'is-split': panel.visible, 'is-full': full }"
         @keydown.esc="exitFullView">
         <Teleport to="#workspace-agent-sessions" defer>
-            <SessionSidebar @create-space="nameWorkspace()" @rename-space="nameWorkspace" @new-thread="startThread" />
+            <SessionSidebar @create-space="nameWorkspace()" @rename-space="nameWorkspace" @new-thread="startThread"
+                @choose-article="choosingArticle = true" />
         </Teleport>
         <StudioArticles v-if="choosingArticle" :workspace="store.activeWorkspace" @close="choosingArticle = false"
             @create="nameArticle()" @rename="nameArticle" @open="openArticle"
@@ -12,11 +13,6 @@
             @remove="removeWorkspace" @close="naming = null" />
         <ChatController ref="chat" class="studio-chat" :read-only-article="canvas?.published || !!canvas?.loadError" @append="appendReply">
             <template #actions>
-                <button class="workspace-toggle article-picker" type="button" aria-label="选择文章"
-                    title="选择文章" aria-haspopup="dialog" :disabled="store.loadingSession || store.creatingSession"
-                    @click="choosingArticle = true">
-                    <FileText aria-hidden="true" /><span>文章</span>
-                </button>
                 <button v-if="!panel.visible" ref="opener" class="workspace-toggle" type="button"
                     aria-label="展开写作画布" title="展开写作画布" aria-controls="writing-workspace"
                     aria-expanded="false" :disabled="store.loadingSession" @click="expand">
@@ -81,7 +77,6 @@ import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute } from 'vue-router';
 import Maximize from '@lucide/vue/dist/esm/icons/maximize.mjs';
 import Minimize from '@lucide/vue/dist/esm/icons/minimize.mjs';
 import PanelRight from '@lucide/vue/dist/esm/icons/panel-right.mjs';
-import { FileText } from '@/components/ui/icons.js';
 import { UiSkeleton } from '@/components/ui/primitives.js';
 import { useAgentModelsStore } from '@/store/agentModels.js';
 import { useAgentStudioStore } from '@/store/agentStudio.js';
@@ -104,6 +99,8 @@ const modelPreferences = useAgentModelsStore();
 const { articleTheme } = useSiteTheme();
 const panel = computed(() => store.workspace);
 const full = inject('fullWorkspace', ref(false));
+const canvasVisible = inject('agentCanvasVisible', ref(false));
+const singlePane = window.matchMedia?.('(max-width: 699px)');
 const fullLabel = computed(() => full.value ? '退出完整视图' : '进入完整视图');
 const chat = ref(null);
 const canvas = ref(null);
@@ -229,8 +226,22 @@ function appendReply(content) {
 }
 
 watch(() => panel.value.visible, visible => {
+    canvasVisible.value = visible;
     if (!visible) full.value = false;
+}, { immediate: true });
+
+// A saved plan is ready to open, but its follow-up prompt should stay on screen on phones.
+watch([() => panel.value.visible, () => store.openPlanDocument], ([visible, plan], [wasVisible, oldPlan]) => {
+    if (visible && !wasVisible && plan && plan !== oldPlan && singlePane?.matches && panel.value.tab === 'outline') {
+        panel.value.visible = false;
+    }
 });
+
+async function restoreThread(id) {
+    full.value = false;
+    await store.hydrateSession(id);
+    if (singlePane?.matches && store.sessionId === id && !store.generatingDraft) panel.value.visible = false;
+}
 
 async function switchArticle() {
     const current = panel.value;
@@ -267,10 +278,7 @@ watch([() => route.params.sessionId, () => route.query.articleId, () => route.qu
     ([session, article, moderation, workspace], [, , , previousWorkspace]) => {
         const id = positiveId(session);
         if (id) {
-            if (id !== store.sessionId) {
-                full.value = false;
-                store.hydrateSession(id);
-            }
+            if (id !== store.sessionId) void restoreThread(id);
             return;
         }
         if (clearingDeletedWorkspace(previousWorkspace, workspace)) return;
@@ -302,6 +310,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
     full.value = false;
+    canvasVisible.value = false;
     store.disconnectWebSocket();
 });
 </script>
@@ -361,9 +370,6 @@ div.workspace-layout {
     cursor: pointer;
 }
 .workspace-toggle:disabled, .workspace-notice button:disabled { opacity: .5; cursor: default; }
-@container (max-width: 420px) {
-    .article-picker span { display: none; }
-}
 .workspace-toggle svg { width: 17px; height: 17px; }
 .workspace-toggle:hover {
     color: var(--text-color-primary);
@@ -386,7 +392,7 @@ div.workspace-layout {
     overscroll-behavior: contain;
 }
 .writing-workspace :deep(.document-view > h2) { font-size: 22px; margin: 12px 0 24px; }
-@container studio (max-width: 830px) {
+@container studio (max-width: 699px) {
     .is-split .studio-chat { display: none; }
     .writing-workspace { flex-basis: 100%; border: 0; }
     .studio-chat, .writing-workspace { --workspace-edge: 7px; }
