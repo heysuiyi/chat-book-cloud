@@ -154,12 +154,8 @@ public class ArticleServiceImpl extends BaseAbstractArticle implements ArticleSe
                 .eq(ArticleDO::getUserId, userId)
                 .isNull(ArticleDO::getModerationId)
                 .in(ArticleDO::getStatus, WORKSPACE_STATUSES)
-                .and(StringUtils.hasText(keyword), search -> {
-                    search.like(ArticleDO::getTitle, keyword.trim());
-                    if (matchingArticleIds != null && !matchingArticleIds.isEmpty()) {
-                        search.or().in(ArticleDO::getId, matchingArticleIds);
-                    }
-                })
+                .in(matchingArticleIds != null && !matchingArticleIds.isEmpty(), ArticleDO::getId, matchingArticleIds)
+                .like(StringUtils.hasText(keyword), ArticleDO::getTitle, keyword == null ? null : keyword.strip())
                 .orderByDesc(ArticleDO::getUpdateTime, ArticleDO::getId));
         var items = page.getRecords().stream().map(ArticleServiceImpl::workspaceItem).toList();
         return new WorkspaceArticlePage(items, page.getTotal());
@@ -172,11 +168,11 @@ public class ArticleServiceImpl extends BaseAbstractArticle implements ArticleSe
         var article = articleId == null || articleId < 1 ? null : articleMapper.selectById(articleId);
         if (article == null || !articleId.equals(article.getId()) || !userId.equals(article.getUserId()) || article.getModerationId() != null
                 || article.getStatus() == null || !WORKSPACE_STATUSES.contains(article.getStatus())) {
-            throw new ArticleNotFoundException("文章不存在或无权访问该工作区");
+            throw new ArticleNotFoundException("文章不存在或无权访问");
         }
         Integer draftId = article.getWorkspaceDraftId();
         if (draftId == null) {
-            // 旧文首次保存时才建立版本历史，浏览工作区不创建草稿或会话。
+            // 旧文首次保存时才建立版本历史，浏览文章不创建草稿或会话。
             var info = findArticleInfo(articleId);
             if (info == null || info.getContent() == null || !articleId.equals(info.getArticleId()) || !userId.equals(info.getUserId())) {
                 throw new BusinessException(409, "文章正文暂不可用，请刷新后重试");
@@ -203,7 +199,7 @@ public class ArticleServiceImpl extends BaseAbstractArticle implements ArticleSe
     private static void requireWorkspaceUser(Integer userId) {
         String caller = UserContext.getUserId();
         if (userId == null || userId < 1 || !userId.toString().equals(caller)) {
-            throw new BusinessException(403, "无权访问文章工作区");
+            throw new BusinessException(403, "无权访问该作者的文章");
         }
     }
 

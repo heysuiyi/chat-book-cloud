@@ -231,7 +231,7 @@ public class ArticleModerationService {
         var now = LocalDateTime.now();
         if (approved && article.getStatus() != ArticleStatus.DELETED) {
             if (!Objects.equals(draftId, article.getWorkspaceDraftId())) {
-                throw new BusinessException(409, "文章工作区已变化，请重新审核");
+                throw new BusinessException(409, "文章关联的工作稿已变化，请重新审核");
             }
             if (draftId != null) {
                 workspaceDrafts.saveEditorVersion(draftId, article.getUserId(), draftVersion,

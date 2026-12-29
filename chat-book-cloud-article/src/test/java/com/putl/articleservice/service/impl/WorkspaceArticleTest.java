@@ -212,11 +212,11 @@ class WorkspaceArticleTest {
     }
 
     @Test
-    void groupsMatchingSessionIdsAndTitlesInsideTheAuthorAndStatusFilters() {
+    void limitsTitleSearchToExplicitlyLinkedArticlesOfTheOwner() {
         doAnswer(invocation -> {
             LambdaQueryWrapper<ArticleDO> query = invocation.getArgument(1);
             assertThat(query.getSqlSegment()).contains("user_id =", "moderation_id IS NULL", "status IN")
-                    .containsPattern("AND \\(title LIKE [^)]* OR id IN \\([^)]+\\)\\)");
+                    .contains("AND id IN", "AND title LIKE").doesNotContain(" OR ");
             assertThat(query.getParamNameValuePairs().values()).containsExactlyInAnyOrder(
                     7, ArticleStatus.DRAFT, ArticleStatus.PENDING_REVIEW, ArticleStatus.PUBLISHED,
                     ArticleStatus.UNPUBLISHED, "%对话%", 42, 43);
