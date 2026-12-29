@@ -11,7 +11,7 @@ import * as feedback from '@/utils/feedback.js';
 import RichTextEditor from '@/components/common/rich-text/RichTextEditor.vue';
 
 const { events, send } = vi.hoisted(() => ({ events: new Map(), send: vi.fn() }));
-vi.mock('@/utils/http.js', () => ({ default: { get: vi.fn(), post: vi.fn() } }));
+vi.mock('@/utils/http.js', () => ({ default: { get: vi.fn(), post: vi.fn(), delete: vi.fn() } }));
 vi.mock('@/utils/websocket.js', () => ({
     formatWsUrl: () => 'ws://localhost',
     default: class {
@@ -34,6 +34,14 @@ describe('Agent Studio writing workspace', () => {
     let page;
     let store;
     const byLabel = label => page.get(`[aria-label="${label}"]`);
+    async function articleAction(label) {
+        await byLabel('选择文章').trigger('click');
+        await flushPromises();
+        const dialog = new DOMWrapper(document.querySelector('.studio-articles[open]'));
+        const action = label === '新建文章' ? dialog.findAll('button').find(btn => btn.text() === label)
+            : dialog.get(`[aria-label="${label}"]`);
+        await action.trigger('click');
+    }
     const titleDialog = () => new DOMWrapper(document.querySelector('.workspace-title-dialog[open]'));
     const waitForEditor = () => vi.waitFor(() => page.get('.ProseMirror'), { timeout: 4000 });
 
@@ -67,12 +75,17 @@ describe('Agent Studio writing workspace', () => {
                 return { session: { id: params.sessionId, title: '测试会话', articleId },
                     workspace: { articleId, title: articleId ? '已有文章' : null, versionNo: articleId ? 3 : null, tools: [] } };
             }
-            if (url === '/agent/session/page' && params.articleId === 42) return {
+            if (url === '/agent/session/page' && !params.workspaceId) return {
                 list: [41, 43].map(id => ({ id, title: '对话 ' + id, articleId: 42 })), total: 2
             };
             if (url === '/agent/session/page') return { list: [], total: 0 };
-            if (url === '/agent/session/workspaces') return {
-                list: [{ articleId: 42, title: '已有文章', status: 'DRAFT' }], total: 1
+            if (url === '/agent/session/workspaces') return { list: [{ id: 8, title: '日报' }], total: 1 };
+            if (url === '/agent/session/workspace') return { id: params.workspaceId, title: '日报' };
+            if (url === '/agent/session/context') return {
+                articleId: params.articleId ?? null, title: params.articleId ? '已有文章' : null, tools: []
+            };
+            if (url === '/agent/session/articles') return {
+                list: [{ articleId: 42, title: '已有文章', status: 'DRAFT' }], total: 1, linkedIds: []
             };
             if (url === '/agent/models/providers') return { providers: [] };
             if (url === '/article/query') return {
@@ -92,7 +105,9 @@ describe('Agent Studio writing workspace', () => {
 
     it('keeps ordinary chat independent of the editor and article APIs', async () => {
         await openStudio('/creative/agent');
-        expect(byLabel('写作工作区').isVisible()).toBe(false);
+        expect(page.get('.welcome-title').text()).toBe('今天想写点什么？');
+        expect(page.find('.chat-welcome p').exists()).toBe(true);
+        expect(byLabel('写作画布').isVisible()).toBe(false);
         request.post.mockResolvedValueOnce({ sessionId: 11 });
         const input = page.get('.message-composer textarea');
         await input.setValue('你好');
@@ -102,14 +117,209 @@ describe('Agent Studio writing workspace', () => {
         expect(router.currentRoute.value.path).toBe('/creative/agent/11');
         expect(send).toHaveBeenCalledWith('message.create', expect.objectContaining({ content: '你好' }));
         await completeReply('你好！');
-        expect(byLabel('写作工作区').isVisible()).toBe(false);
+        expect(byLabel('写作画布').isVisible()).toBe(false);
         expect(page.findComponent(RichTextEditor).exists()).toBe(false);
         expect([...request.get.mock.calls, ...request.post.mock.calls].some(([url]) => url.startsWith('/article/'))).toBe(false);
     });
 
+    it('creates an empty workspace and starts a chat there without creating or choosing an article', async () => {
+        await openStudio('/creative/agent');
+        expect(page.find('.workspace-link').text()).toBe('日报');
+        expect(page.text()).not.toContain('已有文章');
+        await byLabel('新建工作区').trigger('click');
+        const dialog = titleDialog();
+        await dialog.get('input').setValue(' 周刊 ');
+        request.post.mockResolvedValueOnce({ id: 9, title: '周刊' });
+        await dialog.get('form').trigger('submit');
+        await flushPromises();
+        expect(request.post).toHaveBeenCalledExactlyOnceWith('/agent/session/workspace/create', { title: '周刊' });
+        expect(router.currentRoute.value.query).toEqual({ workspaceId: '9' });
+        expect(store.activeWorkspace.title).toBe('周刊');
+        expect(store.sessionId).toBeNull();
+        expect(store.workspace.article).toBeNull();
+        expect(page.get('.welcome-article').text()).toBe('周刊');
+        expect(document.activeElement).toBe(byLabel('创作消息').element);
+        request.post.mockResolvedValueOnce({ sessionId: 77, workspaceId: 9 });
+        await store.sendMessage('选题讨论');
+        expect(request.post).toHaveBeenLastCalledWith('/agent/session/create', { title: '选题讨论', workspaceId: 9 });
+        expect(store.workspaceThreads[9].list[0]).toMatchObject({ id: 77, workspaceId: 9, articleId: null });
+        expect(request.get.mock.calls.some(([url]) => url === '/agent/session/articles')).toBe(false);
+        await store.openFreshSession();
+        await flushPromises();
+        expect(store.activeWorkspaceId).toBeNull();
+        expect(store.targetArticleId).toBeNull();
+    });
+
+    it('renames and removes the current workspace without editing or deleting an article', async () => {
+        await openStudio('/creative/agent?workspaceId=8');
+        await byLabel('重命名工作区 日报').trigger('click');
+        const dialog = titleDialog();
+        await dialog.get('input').setValue('每日简讯');
+        request.post.mockResolvedValueOnce({ id: 8, title: '每日简讯' });
+        await dialog.get('form').trigger('submit');
+        await flushPromises();
+        expect(request.post).toHaveBeenCalledExactlyOnceWith('/agent/session/workspace/rename',
+            { workspaceId: 8, title: '每日简讯' });
+        expect(store.activeWorkspace.title).toBe('每日简讯');
+        await byLabel('重命名工作区 每日简讯').trigger('click');
+        vi.spyOn(feedback, 'confirmAction').mockResolvedValue('confirm');
+        request.delete.mockResolvedValueOnce(true);
+        await titleDialog().get('.remove').trigger('click');
+        await flushPromises();
+        expect(request.delete).toHaveBeenCalledExactlyOnceWith('/agent/session/workspace', { params: { workspaceId: 8 } });
+        expect(store.activeWorkspaceId).toBeNull();
+        expect(router.currentRoute.value.query).toEqual({});
+    });
+
+    it('keeps an unsaved canvas and the first message in place when its workspace is deleted', async () => {
+        await openStudio('/creative/agent?workspaceId=8');
+        await byLabel('展开写作画布').trigger('click');
+        const editor = await waitForEditor();
+        await byLabel('文章标题').setValue('还未保存');
+        store.messageDraft = '还未发送';
+        const confirm = vi.spyOn(feedback, 'confirmAction').mockResolvedValue('confirm');
+        request.delete.mockResolvedValueOnce(true);
+        await byLabel('重命名工作区 日报').trigger('click');
+        await titleDialog().get('.remove').trigger('click');
+        await flushPromises();
+        expect(confirm).toHaveBeenCalledTimes(1);
+        expect(store.activeWorkspaceId).toBeNull();
+        expect(router.currentRoute.value.query).toEqual({});
+        expect(store.messageDraft).toBe('还未发送');
+        expect(byLabel('文章标题').element.value).toBe('还未保存');
+        expect(page.get('.ProseMirror').element).toBe(editor.element);
+        expect(request.post).not.toHaveBeenCalled();
+        request.post.mockResolvedValueOnce({ sessionId: 77 });
+        await store.sendMessage(store.messageDraft);
+        expect(request.post).toHaveBeenCalledExactlyOnceWith('/agent/session/create', { title: '还未发送' });
+    });
+
+    it('moves an active conversation between a workspace and recent chats without changing its manuscript', async () => {
+        await openStudio('/creative/agent/41');
+        const body = await waitForEditor();
+        await byLabel('文章标题').setValue('未保存');
+        const usual = request.get.getMockImplementation();
+        let folder = null;
+        request.post.mockImplementation(async (url, data) => {
+            if (url !== '/agent/session/move') throw new Error(url);
+            folder = data.workspaceId;
+            return true;
+        });
+        request.get.mockImplementation(async (url, opts) => {
+            if (url !== '/agent/session/page') return usual(url, opts);
+            const list = (opts.params.workspaceId ?? null) === folder
+                ? [{ id: 41, title: '对话 41', articleId: 42, workspaceId: folder }] : [];
+            return { list, total: list.length };
+        });
+        for (const id of [8, null]) {
+            await byLabel('移动对话 对话 41').trigger('click');
+            await flushPromises();
+            const destinations = new DOMWrapper(document.querySelector('.destinations'));
+            await destinations.findAll('button').find(btn => !btn.element.disabled).trigger('click');
+            await flushPromises();
+            expect(request.post).toHaveBeenLastCalledWith('/agent/session/move', { sessionId: 41, workspaceId: id });
+            expect(store.activeWorkspaceId).toBe(id);
+            expect(store.session.articleId).toBe(42);
+            expect(page.get('.ProseMirror').element).toBe(body.element);
+            expect(byLabel('文章标题').element.value).toBe('未保存');
+        }
+    });
+
+    it('links and removes a manuscript without selecting it for tools or moving a conversation', async () => {
+        await openStudio('/creative/agent?workspaceId=8');
+        await byLabel('选择文章').trigger('click');
+        await flushPromises();
+        const dialog = new DOMWrapper(document.querySelector('.studio-articles[open]'));
+        await dialog.findAll('button').find(btn => btn.text() === '我的文章').trigger('click');
+        await flushPromises();
+        for (const linked of [true, false]) {
+            const label = linked ? '添加到工作区 已有文章' : '从工作区移除 已有文章';
+            request.post.mockResolvedValueOnce(true);
+            await dialog.get(`[aria-label="${label}"]`).trigger('click');
+            await flushPromises();
+            expect(request.post).toHaveBeenLastCalledWith('/agent/session/workspace/article',
+                { articleId: 42, workspaceId: 8, linked });
+        }
+        expect(store.targetArticleId).toBeNull();
+        expect(store.sessionId).toBeNull();
+        await dialog.get('[aria-label="关闭"]').trigger('click');
+    });
+
+    it.each([false, true])('uses a saved canvas for the first message only when selected (%s)', async select => {
+        await openStudio('/creative/agent?workspaceId=8');
+        await byLabel('展开写作画布').trigger('click');
+        const editor = await waitForEditor();
+        store.messageDraft = '讨论选题';
+        await byLabel('文章标题').setValue('单独保存的草稿');
+        request.post.mockResolvedValueOnce({ articleId: 32, status: 0, currentVersionNo: 1 });
+        await byLabel('保存草稿').trigger('click');
+        await flushPromises();
+        expect(router.currentRoute.value.query).toEqual({ workspaceId: '8' });
+        expect(store.targetArticleId).toBeNull();
+        if (select) {
+            await page.get('.workspace-notice button').trigger('click');
+            await flushPromises();
+            expect(router.currentRoute.value.query).toEqual({ workspaceId: '8', articleId: '32' });
+        }
+        expect(store.messageDraft).toBe('讨论选题');
+        expect(store.sessionId).toBeNull();
+        expect(page.get('.ProseMirror').element).toBe(editor.element);
+        const target = select ? { articleId: 32 } : {};
+        request.post.mockResolvedValueOnce({ sessionId: 77, workspaceId: 8, ...target });
+        await store.sendMessage('讨论选题');
+        expect(request.post).toHaveBeenLastCalledWith('/agent/session/create', { title: '讨论选题', workspaceId: 8, ...target });
+        expect(store.targetArticleId).toBe(select ? 32 : null);
+        expect(request.post).toHaveBeenCalledTimes(2);
+    });
+
+    it('keeps the original conversation independent after an untitled autosave and the next message', async () => {
+        await openStudio('/creative/agent/11');
+        await byLabel('展开写作画布').trigger('click');
+        await waitForEditor();
+        request.post.mockResolvedValueOnce({ articleId: 32, status: 0, currentVersionNo: 1 });
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        try {
+            page.getComponent(RichTextEditor).props('editor').commands.insertContent('只写正文');
+            await vi.advanceTimersByTimeAsync(2000);
+            await flushPromises();
+        } finally {
+            vi.useRealTimers();
+        }
+        expect(store.workspace.article.articleId).toBe(32);
+        expect(store.targetArticleId).toBeNull();
+        await store.sendMessage('继续讨论');
+        expect(request.post).toHaveBeenCalledExactlyOnceWith('/article/saveDraft', expect.objectContaining({ title: '' }));
+        expect(store.workspaceThreads).toEqual({});
+        expect(store.activeWorkspaceId).toBeNull();
+        expect(send).toHaveBeenCalledWith('message.create', expect.objectContaining({ sessionId: 11 }));
+    });
+
+    it('starts the selected article chat with a focused composer and binds only on first send', async () => {
+        await openStudio('/creative/agent');
+        await articleAction('新对话 已有文章');
+        await flushPromises();
+        expect(store.targetArticleId).toBe(42);
+        expect(store.sessionId).toBeNull();
+        expect(byLabel('写作画布').isVisible()).toBe(false);
+        expect(page.get('.welcome-article').text()).toBe('已有文章');
+        expect(page.find('.chat-welcome p').exists()).toBe(false);
+        const input = byLabel('创作消息');
+        expect(document.activeElement).toBe(input.element);
+        expect(request.post).not.toHaveBeenCalled();
+
+        request.post.mockResolvedValueOnce({ sessionId: 17, articleId: 42 });
+        await input.setValue('帮我改改开头');
+        await input.trigger('keydown', { key: 'Enter' });
+        await flushPromises();
+        expect(request.post).toHaveBeenCalledExactlyOnceWith('/agent/session/create', { title: '帮我改改开头', articleId: 42 });
+        expect(page.find('.chat-welcome').exists()).toBe(false);
+        expect(byLabel('写作画布').isVisible()).toBe(false);
+        expect(store.sessionHistory[0].id).toBe(17);
+    });
+
     it('creates a named empty draft once, then opens it independently from the previous chat', async () => {
         await openStudio('/creative/agent/11');
-        await byLabel('新建文章').trigger('click');
+        await articleAction('新建文章');
         const modal = titleDialog();
         const input = modal.get('input');
         expect(input.attributes('maxlength')).toBe('48');
@@ -130,7 +340,7 @@ describe('Agent Studio writing workspace', () => {
         await waitForEditor();
         expect(router.currentRoute.value.query.articleId).toBe('32');
         expect(store.sessionId).toBeNull();
-        expect(store.workspaceArticles[0]).toMatchObject({ articleId: 32, title: '清晨' });
+        expect(store.workspaces).toEqual([{ id: 8, title: '日报' }]);
         expect(request.post).toHaveBeenCalledTimes(1);
         expect(document.querySelector('.workspace-title-dialog')).toBeNull();
     });
@@ -138,7 +348,7 @@ describe('Agent Studio writing workspace', () => {
     it('renames without losing the open editor or changing the active conversation', async () => {
         await openStudio('/creative/agent/41');
         const body = await waitForEditor();
-        await byLabel('重命名文章 已有文章').trigger('click');
+        await articleAction('重命名文章 已有文章');
         const modal = titleDialog();
         expect(modal.get('input').element.value).toBe('已有文章');
         expect(modal.get('[type="submit"]').element.disabled).toBe(true);
@@ -150,19 +360,19 @@ describe('Agent Studio writing workspace', () => {
             articleId: 42, title: '新标题', originalTitle: '已有文章', currentVersionNo: 3
         });
         expect(store.sessionId).toBe(41);
-        expect(store.workspaceArticles[0].title).toBe('新标题');
+        expect(store.workspaces[0].title).toBe('日报');
         expect(byLabel('文章标题').element.value).toBe('新标题');
         expect(page.get('.ProseMirror').element).toBe(body.element);
         expect(store.workspace.article.versionNo).toBe(4);
         expect(store.workspace.article.dirty).toBe(false);
     });
 
-    it('renames another workspace in place and keeps the user input on failure', async () => {
+    it('renames an unrelated article and keeps the user input on failure', async () => {
         await openStudio('/creative/agent/11');
-        await byLabel('新建文章').trigger('click');
+        await articleAction('新建文章');
         await titleDialog().get('form [type="button"]').trigger('click');
         expect(request.post).not.toHaveBeenCalled();
-        await byLabel('重命名文章 已有文章').trigger('click');
+        await articleAction('重命名文章 已有文章');
         const modal = titleDialog();
         await modal.get('input').setValue(' 改名 ');
         request.post.mockRejectedValueOnce(new Error('标题已变更'));
@@ -170,28 +380,28 @@ describe('Agent Studio writing workspace', () => {
         await flushPromises();
         expect(modal.get('[role="alert"]').text()).toBe('标题已变更');
         expect(modal.get('input').element.value).toBe(' 改名 ');
-        expect(store.workspaceArticles[0].title).toBe('已有文章');
+        expect(store.workspaces[0].title).toBe('日报');
         request.post.mockResolvedValueOnce({ articleId: 42, status: 0, currentVersionNo: 4 });
         await modal.get('form').trigger('submit');
         await flushPromises();
         expect(request.post).toHaveBeenLastCalledWith('/article/rename', {
             articleId: 42, title: '改名', originalTitle: '已有文章'
         });
-        expect(store.workspaceArticles[0].title).toBe('改名');
+        expect(store.workspaces[0].title).toBe('日报');
         expect(store.sessionId).toBe(11);
         expect(store.workspace.visible).toBe(false);
     });
 
     it('uses only the server binding for conversation URLs, even with a conflicting article query', async () => {
-        await openStudio('/creative/agent/11?articleId=42');
-        expect(store.workspaceArticleId).toBeNull();
-        expect(byLabel('写作工作区').isVisible()).toBe(false);
+        await openStudio('/creative/agent/11?articleId=42&workspaceId=8');
+        expect(store.targetArticleId).toBeNull();
+        expect(byLabel('写作画布').isVisible()).toBe(false);
         expect(request.get.mock.calls.some(([url]) => url === '/article/query')).toBe(false);
         await store.openSessionHistory({ id: 41, articleId: 42 });
         await waitForEditor();
-        expect(store.workspaceArticleId).toBe(42);
-        expect(store.workspaceThreads[42].list.map(item => item.id)).toEqual([41, 43]);
-        expect(store.sessionHistory).toEqual([]);
+        expect(store.targetArticleId).toBe(42);
+        expect(store.sessionHistory.map(item => item.id)).toEqual([41, 43]);
+        expect(store.activeWorkspaceId).toBeNull();
     });
 
     it('shares the live editor across sibling threads and a new thread without sharing messages', async () => {
@@ -205,18 +415,23 @@ describe('Agent Studio writing workspace', () => {
         expect(store.messageDraft).toBe('');
         expect(page.get('.ProseMirror').element).toBe(body.element);
         expect(byLabel('文章标题').element.value).toBe('保留未保存的标题');
-        await store.openArticleWorkspace(42);
+        await articleAction('新对话 已有文章');
         await flushPromises();
         expect(store.sessionId).toBeNull();
         expect(router.currentRoute.value.query.articleId).toBe('42');
+        expect(byLabel('写作画布').isVisible()).toBe(false);
+        expect(page.get('.welcome-article').text()).toBe('已有文章');
+        expect(byLabel('创作消息').element.value).toBe('');
+        await byLabel('展开写作画布').trigger('click');
+        expect(byLabel('写作画布').isVisible()).toBe(true);
         expect(byLabel('文章标题').element.value).toBe('保留未保存的标题');
         expect(page.get('.ProseMirror').element).toBe(body.element);
         expect(request.post).not.toHaveBeenCalled();
     });
 
-    it('moves a chat to the new article exactly once, only after a successful first save', async () => {
+    it('keeps a saved canvas independent until the author chooses to use it, without moving the chat', async () => {
         await openStudio('/creative/agent/11');
-        await byLabel('展开写作工作区').trigger('click');
+        await byLabel('展开写作画布').trigger('click');
         await waitForEditor();
         await byLabel('文章标题').setValue('清晨');
         expect(request.post).not.toHaveBeenCalled();
@@ -225,10 +440,15 @@ describe('Agent Studio writing workspace', () => {
             .mockResolvedValueOnce({ articleId: 32, title: '清晨', versionNo: 1, tools: [] });
         await byLabel('保存草稿').trigger('click');
         await flushPromises();
+        expect(request.post).toHaveBeenCalledTimes(1);
+        expect(store.session.articleId).toBeNull();
+        expect(store.targetArticleId).toBeNull();
+        await page.get('.workspace-notice button').trigger('click');
+        await flushPromises();
         expect(request.post).toHaveBeenCalledWith('/agent/session/bind', { sessionId: 11, articleId: 32 });
         expect(store.session.articleId).toBe(32);
-        expect(store.sessionHistory).toHaveLength(0);
-        expect(store.workspaceThreads[32].list.map(item => item.id)).toEqual([11]);
+        expect(store.sessionHistory[0].id).toBe(11);
+        expect(store.workspaceThreads).toEqual({});
         expect(router.currentRoute.value.path).toBe('/creative/agent/11');
         request.post.mockResolvedValueOnce({ ...result, currentVersionNo: 2 });
         await byLabel('文章标题').setValue('江边的清晨');
@@ -261,7 +481,20 @@ describe('Agent Studio writing workspace', () => {
         await flushPromises();
         expect(request.post).toHaveBeenCalledExactlyOnceWith('/article/saveDraft', expect.objectContaining({ title: '独立文章' }));
         expect(router.currentRoute.value.path).toBe('/creative/agent/11');
-        expect(store.workspaceArticleId).toBeNull();
+        expect(store.targetArticleId).toBeNull();
+    });
+
+    it('keeps the editor visible when leaving for another article chat is cancelled', async () => {
+        await openStudio('/creative/agent?articleId=new');
+        await waitForEditor();
+        await byLabel('文章标题').setValue('还在写的草稿');
+        vi.spyOn(feedback, 'confirmAction').mockRejectedValueOnce('close');
+        await articleAction('新对话 已有文章');
+        await flushPromises();
+        expect(router.currentRoute.value.query.articleId).toBe('new');
+        expect(byLabel('写作画布').isVisible()).toBe(true);
+        expect(byLabel('文章标题').element.value).toBe('还在写的草稿');
+        expect(request.post).not.toHaveBeenCalled();
     });
 
     it('makes a saved writing plan available on demand without opening the workspace for chat', async () => {
@@ -269,8 +502,8 @@ describe('Agent Studio writing workspace', () => {
         store.applyWritingNotebook({ mode: 'CHAT', planVersion: 2,
             plan: { goal: '城市骑行', materials: ['# 城市骑行\n\n沿江路线'] } });
         await flushPromises();
-        expect(byLabel('写作工作区').isVisible()).toBe(false);
-        await byLabel('展开写作工作区').trigger('click');
+        expect(byLabel('写作画布').isVisible()).toBe(false);
+        await byLabel('展开写作画布').trigger('click');
         await byLabel('查看写作计划').trigger('click');
         expect(page.get('.document-view').text()).toContain('沿江路线');
         await byLabel('返回文章').trigger('click');
@@ -286,10 +519,10 @@ describe('Agent Studio writing workspace', () => {
         }));
         await openStudio('/creative/agent/41?articleId=99');
         const body = await waitForEditor();
-        await byLabel('隐藏写作工作区').trigger('click');
+        await byLabel('隐藏写作画布').trigger('click');
         await store.sendMessage('帮我续写');
         await completeReply('## 第二节\n\n新的段落');
-        expect(byLabel('写作工作区').isVisible()).toBe(false);
+        expect(byLabel('写作画布').isVisible()).toBe(false);
 
         await byLabel('追加到正文').trigger('click');
         expect(body.isVisible()).toBe(true);
@@ -312,7 +545,7 @@ describe('Agent Studio writing workspace', () => {
 
     it('keeps a blank canvas and unsaved edits in place through hide, full view and plan switches', async () => {
         await openStudio('/creative/agent/11');
-        await byLabel('展开写作工作区').trigger('click');
+        await byLabel('展开写作画布').trigger('click');
         const body = await waitForEditor();
         expect(byLabel('文章标题').element.value).toBe('');
         expect(body.text()).toBe('');
@@ -322,9 +555,9 @@ describe('Agent Studio writing workspace', () => {
         expect(page.get('.app-layout').classes()).toContain('full-workspace');
         await byLabel('退出完整视图').trigger('click');
         expect(page.get('.app-layout').classes()).not.toContain('full-workspace');
-        await byLabel('隐藏写作工作区').trigger('click');
-        expect(byLabel('写作工作区').isVisible()).toBe(false);
-        await byLabel('展开写作工作区').trigger('click');
+        await byLabel('隐藏写作画布').trigger('click');
+        expect(byLabel('写作画布').isVisible()).toBe(false);
+        await byLabel('展开写作画布').trigger('click');
         expect(byLabel('文章标题').element.value).toBe('我的文章');
 
         request.post.mockResolvedValueOnce({ modelResult: { markdown: '## 计划内容', version: 2 } });
@@ -352,7 +585,7 @@ describe('Agent Studio writing workspace', () => {
         expect(toggle.attributes('aria-label')).toBe('隐藏大纲');
         await toggle.trigger('click');
         expect(byLabel('文章大纲').isVisible()).toBe(false);
-        expect(byLabel('写作工作区').isVisible()).toBe(true);
+        expect(byLabel('写作画布').isVisible()).toBe(true);
         await byLabel('显示大纲').trigger('click');
         expect(byLabel('文章大纲').isVisible()).toBe(true);
         expect(store.sessionId).toBeNull();
@@ -362,8 +595,8 @@ describe('Agent Studio writing workspace', () => {
         request.post.mockResolvedValueOnce({ sessionId: 17, articleId: 42 });
         await store.sendMessage('你好');
         expect(request.post).toHaveBeenCalledWith('/agent/session/create', { title: '你好', articleId: 42 });
-        expect(store.sessionHistory).toEqual([]);
-        expect(store.workspaceThreads[42].list[0].id).toBe(17);
+        expect(store.workspaceThreads).toEqual({});
+        expect(store.sessionHistory[0].id).toBe(17);
         expect(router.currentRoute.value.params.sessionId).toBe('17');
         expect(router.currentRoute.value.query).not.toHaveProperty('articleId');
         expect(byLabel('文章标题').element.value).toBe('暂未保存的标题');
@@ -377,22 +610,22 @@ describe('Agent Studio writing workspace', () => {
         const run = { sessionId: 11, requestId: send.mock.lastCall[1].requestId };
         events.get('artifact.delta')({ ...run, chunk: '{"title":"文章预览","content":"正在写作' });
         await flushPromises();
-        expect(byLabel('写作工作区').isVisible()).toBe(true);
+        expect(byLabel('写作画布').isVisible()).toBe(true);
         expect(page.get('.document-view').text()).toContain('正在写作');
 
         events.get('artifact.completed')({ ...run, finalArtifact: { articleId: 42, draftId: 91, versionNo: 3 } });
         const body = await waitForEditor();
-        expect(store.workspaceArticleId).toBe(42);
-        expect(store.workspaceThreads[42].list[0].id).toBe(11);
-        expect(store.sessionHistory).toEqual([]);
+        expect(store.targetArticleId).toBe(42);
+        expect(store.sessionHistory[0].id).toBe(11);
+        expect(store.workspaceThreads).toEqual({});
         expect(body.attributes('contenteditable')).toBe('true');
         expect(body.text()).toContain('正文内容');
         expect(router.currentRoute.value.fullPath).toBe('/creative/agent/11');
 
         await router.push('/creative/agent/12');
         await flushPromises();
-        expect(byLabel('写作工作区').isVisible()).toBe(false);
-        await byLabel('展开写作工作区').trigger('click');
+        expect(byLabel('写作画布').isVisible()).toBe(false);
+        await byLabel('展开写作画布').trigger('click');
         expect((await waitForEditor()).text()).toBe('');
         expect(byLabel('文章标题').element.value).toBe('');
     });

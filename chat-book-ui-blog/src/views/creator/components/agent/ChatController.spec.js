@@ -82,7 +82,7 @@ vi.mock('@/views/creator/components/agent/InteractiveFormCard.vue', () => ({
 describe('ChatController', () => {
     function selectArticle(tool, title) {
         const article = { articleId: 42, title: '当前稿件' };
-        mockStore.workspaceArticleId = article.articleId;
+        mockStore.targetArticleId = article.articleId;
         mockStore.workspaceContext = { ...article, status: 'DRAFT', versionNo: 1, tools: [{ id: tool, title }] };
         return { tool, title, article, draftVersion: 1 };
     }
@@ -103,7 +103,7 @@ describe('ChatController', () => {
         mockStore.canGenerateFirstDraft = false;
         mockStore.writingNotebook = null;
         mockStore.draft = null;
-        mockStore.workspaceArticleId = null;
+        mockStore.targetArticleId = null;
         mockStore.workspaceContext = null;
         mockStore.sessionId = null;
         mockStore.editableTail = null;
@@ -207,7 +207,7 @@ describe('ChatController', () => {
         expect(mockStore.decideWorkspaceTool).not.toHaveBeenCalled();
 
         await trigger.trigger('click');
-        mockStore.workspaceArticleId = 43;
+        mockStore.targetArticleId = 43;
         await flushPromises();
         expect(document.querySelector('.workspace-tools')).toBeNull();
         expect(wrapper.find('[aria-label="工具"]').exists()).toBe(false);
@@ -347,11 +347,11 @@ describe('ChatController', () => {
 
         expect(wrapper.get('.tool-approval h2').text()).toBe('再次确认删除草稿');
         expect(mockStore.decideWorkspaceTool.mock.calls).toEqual([[proposal, true, undefined, false]]);
-        mockStore.workspaceArticleId = 43;
+        mockStore.targetArticleId = 43;
         await flushPromises();
         expect(wrapper.get('.approval-warning').text()).toContain('另一篇文章');
         expect(wrapper.get('.approval-actions button:last-child').element.disabled).toBe(true);
-        mockStore.workspaceArticleId = 42;
+        mockStore.targetArticleId = 42;
         await flushPromises();
         await wrapper.get('.approval-actions button:last-child').trigger('click');
         await flushPromises();

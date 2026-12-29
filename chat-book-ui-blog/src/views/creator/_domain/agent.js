@@ -55,9 +55,9 @@ export function getAgentSessionDetail(sessionId) {
     });
 }
 
-export function getAgentSessionPage(pageNo = 1, pageSize = 12, keyword = '', articleId = null) {
+export function getAgentSessionPage(pageNo = 1, pageSize = 12, keyword = '', workspaceId = null) {
     return request.get('/agent/session/page', {
-        params: { pageNo, pageSize, keyword, ...(articleId ? { articleId } : {}) }
+        params: { pageNo, pageSize, keyword, ...(workspaceId ? { workspaceId } : {}) }
     });
 }
 
@@ -97,7 +97,7 @@ export function getWorkspaceContext(sessionId, articleId) {
     return request.get('/agent/session/context', { params: sessionId ? { sessionId } : { articleId } });
 }
 
-export function bindAgentWorkspace(sessionId, articleId) {
+export function bindSessionArticle(sessionId, articleId) {
     return request.post('/agent/session/bind', { sessionId, articleId });
 }
 

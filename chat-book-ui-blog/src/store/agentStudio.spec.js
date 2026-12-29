@@ -384,7 +384,7 @@ describe('Agent Studio conversation state', () => {
         expect(store.messageDraft).toBe('当前会话的输入');
     });
 
-    it('binds a saved article to the original thread when its reply finishes in the background', async () => {
+    it('does not bind an autosaved article when a background reply finishes', async () => {
         send.mockReturnValue(true);
         await store.hydrateSession(11);
         await store.sendMessage('问题 A');
@@ -394,15 +394,14 @@ describe('Agent Studio conversation state', () => {
         await flushPromises();
         expect(request.post).not.toHaveBeenCalled();
         await store.hydrateSession(12);
-        request.post.mockResolvedValueOnce({ articleId: 32, tools: [] });
         socketEvents.get('message.completed')({
             ...first, finalMessage: { id: 101, role: 'ASSISTANT', content: '回答 A' }
         });
         await flushPromises();
-        expect(request.post).toHaveBeenCalledExactlyOnceWith('/agent/session/bind', { sessionId: 11, articleId: 32 });
-        expect(store.articleOfSession(11)).toBe(32);
+        expect(request.post).not.toHaveBeenCalled();
+        expect(store.articleOfSession(11)).toBeNull();
         expect(store.sessionId).toBe(12);
-        expect(store.workspaceArticleId).toBeNull();
+        expect(store.targetArticleId).toBeNull();
     });
 
     it('streams in two sessions and restores the original turn including deltas received in the background', async () => {

@@ -21,7 +21,11 @@ import {
     deleteAgentSession,
     getAgentSessionDetail,
     getWorkspaceContext,
-    bindAgentWorkspace,
+    bindSessionArticle,
+    getAgentWorkspace,
+    saveAgentWorkspace,
+    deleteAgentWorkspace,
+    moveAgentSession,
     normalizeAssistantAction,
     normalizeAgentDraft,
     normalizeDraftReadiness,
@@ -96,7 +100,7 @@ function normalizeNotebook(notebook = {}) {
     };
 }
 
-function createConversation(id = null) {
+function createConversation(id = null, workspaceId = null) {
     return {
         id,
         loaded: false,
@@ -126,7 +130,10 @@ function createConversation(id = null) {
         context: ref(null),
         contextRequest: 0,
         binding: null,
-        stopWaitingForBind: null,
+        // Removing a workspace must not swap this unsent message with another chat's input.
+        draftScope: workspaceId ? 'workspace-' + workspaceId : null,
+        pendingWorkspaceId: ref(workspaceId),
+        pendingArticleId: ref(null),
         workspace: ref({ visible: false, tab: 'article', article: null, pending: null }),
         queuedPreviewTokens: [],
         previewPlaybackTimer: null,
@@ -153,7 +160,13 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
     const sessionId = ref(null);
     let sessionRequest = 0;
     const messageDrafts = reactive(new Map());
-    const messageKey = computed(() => sessionId.value ?? (workspaceArticleId.value ? 'article-' + workspaceArticleId.value : null));
+    const pendingWorkspaceId = activeField('pendingWorkspaceId');
+    const activeWorkspaceId = computed(() => sessionId.value ? session.value?.workspaceId ?? null : pendingWorkspaceId.value);
+    const messageKey = computed(() => {
+        if (sessionId.value) return sessionId.value;
+        const space = activeConversation.value.draftScope;
+        return targetArticleId.value ? (space ?? '') + 'article-' + targetArticleId.value : space;
+    });
     const activeMessageDraft = computed(() => messageDrafts.get(messageKey.value));
     const messageDraft = computed({
         get: () => activeMessageDraft.value?.text ?? '',
@@ -175,28 +188,29 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
     const openPlanDocument = activeField('openPlanDocument');
     const workspace = activeField('workspace');
     const workspaceContext = activeField('context');
-    const workspaceArticleId = computed(() => session.value?.articleId
-        ?? (workspace.value.article?.moderationId ? null : workspace.value.article?.articleId) ?? null);
-    const workspaceArticleTitle = computed(() => workspace.value.article?.saved?.title ?? workspaceContext.value?.title
+    // A saved canvas can be open next to a chat without becoming its tool target.
+    const pendingArticleId = activeField('pendingArticleId');
+    const targetArticleId = computed(() => sessionId.value ? session.value?.articleId ?? null : pendingArticleId.value);
+    const targetArticleTitle = computed(() => workspace.value.article?.saved?.title ?? workspaceContext.value?.title
         ?? draft.value?.title ?? '');
 
     function applyContext(conversation, context) {
         conversation.context.value = context;
         if (context?.plan) conversation.openPlanDocument.value = { ...context.plan, sessionId: conversation.id };
-        if (context?.articleId && !workspaceThreads[context.articleId]) void loadWorkspaceSessions(context.articleId);
     }
 
     watch(messageKey, (key, previous) => {
-        if (previous === null && typeof key === 'string' && workspace.value.article?.saved && messageDrafts.has(null)) {
-            messageDrafts.set(key, messageDrafts.get(null));
-            messageDrafts.delete(null);
+        const initial = activeConversation.value.draftScope;
+        if (previous === initial && key && workspace.value.article?.saved && messageDrafts.has(initial)) {
+            messageDrafts.set(key, messageDrafts.get(initial));
+            messageDrafts.delete(initial);
         }
     });
 
     async function refreshWorkspaceContext() {
         const conversation = activeConversation.value;
         if (conversation.workspace.value.article?.moderationId) return;
-        const articleId = workspaceArticleId.value;
+        const articleId = targetArticleId.value;
         const serial = ++conversation.contextRequest;
         try {
             const context = await getWorkspaceContext(conversation.id, articleId);
@@ -208,13 +222,23 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         }
     }
 
-    async function bindSavedArticle(conversation, articleId) {
+    async function useCanvasArticle() {
+        const conversation = activeConversation.value;
+        const article = workspace.value.article;
+        const articleId = article?.articleId;
+        if (targetArticleId.value || !articleId || !article.saved || creatingSession.value || loadingSession.value
+            || article.moderationId || article.dirty || article.saving || isConversationRunning(conversation)) return false;
+        if (!conversation.id) {
+            await openWorkspace(activeWorkspaceId.value, articleId);
+            return targetArticleId.value === articleId;
+        }
+        if (!session.value) return false;
         if (conversation.binding) return conversation.binding;
         const epoch = historyEpoch;
         const serial = ++conversation.contextRequest;
         conversation.context.value = null;
-        conversation.binding = bindAgentWorkspace(conversation.id, articleId).then(context => {
-            if (context?.articleId !== articleId) throw new Error('工作区未关联');
+        conversation.binding = bindSessionArticle(conversation.id, articleId).then(context => {
+            if (context?.articleId !== articleId) throw new Error('文章未关联');
             if (epoch !== historyEpoch) return false;
             conversation.session.value.articleId = articleId;
             applyWritingNotebook({ ...conversation.writingNotebook.value, mode: 'WRITING' }, conversation);
@@ -222,48 +246,26 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             if (serial === conversation.contextRequest) applyContext(conversation, context);
             return true;
         }).catch(() => {
-            notifyActiveConversation(conversation, '文章已保存，对话尚未关联。请在回复结束后重试。');
+            notifyActiveConversation(conversation, '无法在当前对话中使用这篇文章，请稍后重试。');
+            if (activeConversation.value === conversation) void refreshWorkspaceContext();
             return false;
         }).finally(() => { conversation.binding = null; });
         return conversation.binding;
     }
 
-    // Wait for this specific reply even if the user switches threads before it ends.
-    function bindAfterReply(conversation, articleId) {
-        if (!isConversationRunning(conversation)) return bindSavedArticle(conversation, articleId);
-        conversation.stopWaitingForBind ??= watch(() => isConversationRunning(conversation), () => {
-            conversation.stopWaitingForBind = null;
-            if (conversations.get(conversation.id) === conversation && !conversation.session.value?.articleId) {
-                void bindSavedArticle(conversation, articleId);
-            }
-        }, { once: true });
-    }
-
-    // The current editor is shared across conversations in one article. Only a successful save
-    // may promote an independent chat. Opening, previewing or hiding a blank canvas does nothing.
+    // Autosave persists the manuscript only. It must never move a chat or grant a tool access.
     watch(() => workspace.value.article?.saved, async saved => {
         if (!saved) return;
         const conversation = activeConversation.value;
         const { articleId, moderationId } = workspace.value.article;
         if (!articleId || moderationId) return;
-        const status = Object.keys(ARTICLE_STATUS).find(key => ARTICLE_STATUS[key] === saved.status);
-        recordWorkspaceArticle({ articleId, title: saved.title, status });
-        const needsBinding = workspaceContext.value && !workspaceContext.value.versionNo && saved.versionNo;
         if (workspaceContext.value?.articleId === articleId) {
+            const status = Object.keys(ARTICLE_STATUS).find(key => ARTICLE_STATUS[key] === saved.status);
             Object.assign(workspaceContext.value, { title: saved.title, versionNo: saved.versionNo, status });
         }
-        if (conversation.id && session.value && !session.value.articleId) {
-            await bindAfterReply(conversation, articleId);
-        } else if (!conversation.id && !creatingSession.value && !saved.leaving) {
-            if (router.currentRoute?.value && Number(router.currentRoute.value.query.articleId) !== articleId) {
-                await router.replace({ name: 'AgentStudio', query: { articleId } });
-            }
-            if (conversation === activeConversation.value) void refreshWorkspaceContext();
-        } else if (session.value?.articleId === articleId) {
-            if (needsBinding) {
-                await bindSavedArticle(conversation, articleId);
-            } else void refreshWorkspaceContext();
-        }
+        if (!conversation.id && !creatingSession.value && !saved.leaving && router.currentRoute?.value.query.articleId === 'new') {
+            await router.replace({ name: 'AgentStudio', query: studioQuery(activeWorkspaceId.value, articleId) });
+        } else if (targetArticleId.value === articleId) void refreshWorkspaceContext();
     });
 
     function showArticle(conversation, articleId, { seed = null, refresh = false, moderationId = null, reveal = true } = {}) {
@@ -287,14 +289,14 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         panel.visible = true;
         panel.tab = 'article';
         if (!panel.article && !generatingDraft.value) {
-            showArticle(activeConversation.value, workspaceArticleId.value, { seed: draft.value });
+            showArticle(activeConversation.value, targetArticleId.value, { seed: draft.value });
         }
     }
 
     function openWorkspaceArticle(articleId, moderationId = null) {
         if (session.value && session.value.articleId !== articleId) return;
+        if (!sessionId.value) pendingArticleId.value = moderationId ? null : articleId;
         showArticle(activeConversation.value, articleId, { moderationId, refresh: !articleId });
-        if (articleId && !moderationId && !workspaceThreads[articleId]) void loadWorkspaceSessions(articleId);
     }
 
     const currentScene = activeField('currentScene');
@@ -304,8 +306,29 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
     const switchReason = activeField('switchReason');
 
     let historyEpoch = 0;
-    const { bindings: history, upsertSessionHistory, forgetSession, loadWorkspaces, clearHistory, recordWorkspaceArticle } = createAgentHistory();
-    const { refreshSessionHistory, loadWorkspaceSessions, workspaceThreads } = history;
+    const { bindings: history, upsertSessionHistory, forgetSession, clearHistory, recordWorkspace, forgetWorkspace } = createAgentHistory();
+    const { refreshSessionHistory, loadWorkspaceSessions, workspaceThreads, workspaces } = history;
+    const selectedWorkspace = ref(null);
+    const activeWorkspace = computed(() => workspaces.value.find(row => row.id === activeWorkspaceId.value)
+        ?? (selectedWorkspace.value?.id === activeWorkspaceId.value ? selectedWorkspace.value : null));
+
+    watch(activeWorkspaceId, async (id, previous, onCleanup) => {
+        selectedWorkspace.value = null;
+        if (!id) return;
+        if (!workspaceThreads[id]?.number && !workspaceThreads[id]?.loading) void loadWorkspaceSessions(id);
+        if (activeWorkspace.value) {
+            selectedWorkspace.value = activeWorkspace.value;
+            return;
+        }
+        let cancelled = false;
+        onCleanup(() => { cancelled = true; });
+        try {
+            const space = await getAgentWorkspace(id);
+            if (!cancelled && space?.id === id) selectedWorkspace.value = space;
+        } catch {
+            if (!cancelled) notify.error('无法打开工作区，请检查工作区是否还存在');
+        }
+    });
     const deletingSessionId = ref(null);
     
     // Draft states
@@ -540,6 +563,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             title: overrides.title ?? conversation.sessionTitle.value ?? conversation.session.value?.title ?? DEFAULT_SESSION_TITLE,
             sceneType: overrides.sceneType ?? conversation.currentScene.value ?? conversation.session.value?.sceneType,
             status: overrides.status ?? conversation.session.value?.status ?? 'ACTIVE',
+            workspaceId: conversation.session.value?.workspaceId ?? null,
             articleId: overrides.articleId ?? conversation.session.value?.articleId ?? null,
             createTime: overrides.createTime ?? conversation.session.value?.createTime ?? '',
             updateTime: overrides.updateTime ?? new Date().toISOString()
@@ -895,7 +919,6 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             if (generated.articleId) {
                 conversation.context.value = null;
                 if (conversation === activeConversation.value) void refreshWorkspaceContext();
-                void loadWorkspaces();
             }
             if (conversation.draft.value?.draftId) {
                 applyWritingNotebook({ ...conversation.writingNotebook.value, mode: 'WRITING' }, conversation);
@@ -1016,7 +1039,6 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         closingSocket = true;
         socketReadyPromise = null;
         for (const conversation of conversations.values()) {
-            conversation.stopWaitingForBind?.();
             clearStreamingState({ resetRuntime: true }, conversation);
             resetDraftStreamingState({}, conversation);
             conversation.draftApprovalId = null;
@@ -1048,8 +1070,8 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         if (conversation.id != null) conversations.set(conversation.id, conversation);
     };
 
-    const resetStudioState = (articleId = null) => {
-        const next = createConversation();
+    const resetStudioState = (articleId = null, workspaceId = null) => {
+        const next = createConversation(null, workspaceId);
         if (articleId && workspace.value.article?.articleId === articleId && !workspace.value.article.moderationId) {
             next.workspace.value.article = workspace.value.article;
         }
@@ -1070,7 +1092,8 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             messageDrafts.delete(targetSessionId);
             forgetSession(targetSessionId);
             if (Number(router.currentRoute.value.params.sessionId) === targetSessionId) {
-                const query = workspaceArticleId.value ? { articleId: workspaceArticleId.value } : {};
+                const articleId = workspaceContext.value?.status === 'UNAVAILABLE' ? null : targetArticleId.value;
+                const query = studioQuery(activeWorkspaceId.value, articleId);
                 await router.replace({ name: 'AgentStudio', query });
             }
             await refreshSessionHistory();
@@ -1100,29 +1123,66 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         });
     };
 
-    async function createWorkspaceArticle(title) {
+    function studioQuery(workspaceId, articleId) {
+        return { ...(workspaceId ? { workspaceId } : {}), ...(articleId ? { articleId } : {}) };
+    }
+
+    async function openWorkspace(workspaceId, articleId = null) {
+        if (creatingSession.value) return;
+        if (!sessionId.value && activeWorkspaceId.value === workspaceId && targetArticleId.value === articleId) {
+            if (articleId) openWritingWorkspace();
+            return;
+        }
+        await router.push({ name: 'AgentStudio', query: studioQuery(workspaceId, articleId) });
+    }
+
+    async function saveWorkspace(title, workspaceId = null) {
+        const epoch = historyEpoch;
+        const space = await saveAgentWorkspace(title, workspaceId);
+        if (epoch !== historyEpoch) return null;
+        if (!space?.id || (workspaceId && space.id !== workspaceId)) throw new Error('工作区保存失败');
+        recordWorkspace(space);
+        if (space.id === activeWorkspaceId.value) selectedWorkspace.value = space;
+        return space.id;
+    }
+
+    async function moveSession(item, workspaceId) {
+        const epoch = historyEpoch;
+        await moveAgentSession(item.id, workspaceId);
+        if (epoch !== historyEpoch) return;
+        const conversation = conversations.get(item.id);
+        if (conversation?.session.value) conversation.session.value.workspaceId = workspaceId;
+        upsertSessionHistory({ ...item, workspaceId });
+        await refreshSessionHistory();
+    }
+
+    async function deleteWorkspace(id) {
+        const epoch = historyEpoch;
+        await deleteAgentWorkspace(id);
+        if (epoch !== historyEpoch) return;
+        for (const conversation of conversations.values()) {
+            if (conversation.session.value?.workspaceId === id) conversation.session.value.workspaceId = null;
+        }
+        forgetWorkspace(id);
+        if (!sessionId.value && pendingWorkspaceId.value === id) {
+            pendingWorkspaceId.value = null;
+            const query = { ...router.currentRoute.value.query };
+            delete query.workspaceId;
+            await router.replace({ name: 'AgentStudio', query });
+        }
+        await refreshSessionHistory();
+    }
+
+    async function createArticle(title) {
         const result = await saveDraftArticle(buildArticlePayload({ title, html: '', publishForm: {} }));
         if (!Number.isSafeInteger(result?.articleId) || result.articleId <= 0 || result.status !== ARTICLE_STATUS.DRAFT) {
             throw new Error('未收到创建结果，请刷新文章列表');
         }
-        if (history.sessionHistoryKeyword.value) void refreshSessionHistory('');
-        recordWorkspaceArticle({ articleId: result.articleId, title, status: 'DRAFT' });
         return result.articleId;
     }
 
-    async function renameWorkspaceArticle(articleId, originalTitle, title) {
-        const result = await renameArticle({ articleId, originalTitle, title });
-        const status = result.status === ARTICLE_STATUS.UNPUBLISHED ? 'UNPUBLISHED' : 'DRAFT';
-        recordWorkspaceArticle({ articleId, title, status });
-    }
-
-    async function openArticleWorkspace(articleId) {
-        if (creatingSession.value || !Number.isSafeInteger(articleId) || articleId < 1) return;
-        if (!sessionId.value && articleId === workspaceArticleId.value) {
-            openWritingWorkspace();
-            return;
-        }
-        await router.push({ name: 'AgentStudio', query: { articleId } });
+    async function renameStudioArticle(articleId, originalTitle, title) {
+        await renameArticle({ articleId, originalTitle, title });
     }
 
     const branchSource = computed(() => activeConversation.value?.session.value?.branchSource ?? null);
@@ -1206,7 +1266,6 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
                 const current = workspace.value.article;
                 const changed = current?.versionNo && current.versionNo !== detail.workspace?.versionNo;
                 showArticle(conversation, articleId, { refresh: Boolean(changed), seed: draft.value });
-                if (!workspaceThreads[articleId]) void loadWorkspaceSessions(articleId);
             }
             clearStreamingState({ resetRuntime: true });
             resetDraftStreamingState();
@@ -1227,9 +1286,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
     const ensureSession = async (seedMessage = '') => {
         if (sessionId.value) {
             if (!session.value) return null;
-            if (!session.value.articleId && workspace.value.article?.saved) {
-                if (!await bindSavedArticle(activeConversation.value, workspace.value.article.articleId)) return null;
-            }
+            if (activeConversation.value.binding) return null;
             return sessionId.value;
         }
         if (creatingSession.value) return null;
@@ -1239,10 +1296,13 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         try {
             const seedTitle = Array.from(seedMessage.trim().replace(/\s+/g, ' ')).slice(0, 20).join('');
             const title = sessionHeading.value || seedTitle || DEFAULT_SESSION_TITLE;
-            const articleId = workspaceArticleId.value;
-            const response = await createAgentSession({ title, ...(articleId ? { articleId } : {}) });
+            const articleId = targetArticleId.value;
+            const workspaceId = activeWorkspaceId.value;
+            const response = await createAgentSession({ title, ...studioQuery(workspaceId, articleId) });
             if (request !== sessionRequest) return null;
-            if ((response.articleId ?? null) !== articleId) throw new Error('对话与文章工作区不一致');
+            if ((response.articleId ?? null) !== articleId || (response.workspaceId ?? null) !== workspaceId) {
+                throw new Error('会话归属或稿件不一致');
+            }
             const sceneType = articleId ? AGENT_SCENE_TYPE.EDIT : AGENT_SCENE_TYPE.DISCUSS;
             const now = new Date().toISOString();
             const newMessageDraft = messageDrafts.get(messageKey.value);
@@ -1260,6 +1320,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
                 title,
                 sceneType,
                 status: 'ACTIVE',
+                workspaceId,
                 articleId,
                 createTime: now,
                 updateTime: now
@@ -1289,9 +1350,6 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
                 name: 'AgentStudio',
                 params: { sessionId: response.sessionId }
             });
-            const article = conversation.workspace.value.article;
-            if (!conversation.session.value.articleId && article?.saved && !article.moderationId
-                && !await bindSavedArticle(conversation, article.articleId)) return null;
             return response.sessionId;
         } finally {
             creatingSession.value = false;
@@ -1303,7 +1361,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             notify.warning('正在创建会话，请稍后再新建');
             return;
         }
-        if (!sessionId.value && !router.currentRoute?.value.query.articleId) {
+        if (!sessionId.value && !activeWorkspaceId.value && !router.currentRoute?.value.query.articleId) {
             if (workspace.value.article?.dirty || workspace.value.article?.saving) {
                 return router.push({ name: 'AgentStudio', query: { focus: 'composer' } });
             }
@@ -1549,7 +1607,6 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             }
         }
         void refreshWorkspaceContext();
-        if (targetId) void loadWorkspaces();
         await sendMessage('', proposal.approvalId);
         return true;
     };
@@ -1661,12 +1718,18 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         openPlanDocument,
         workspace,
         workspaceContext,
-        workspaceArticleId,
-        workspaceArticleTitle,
+        targetArticleId,
+        targetArticleTitle,
         refreshWorkspaceContext,
-        createWorkspaceArticle,
-        renameWorkspaceArticle,
-        openArticleWorkspace,
+        activeWorkspaceId,
+        activeWorkspace,
+        openWorkspace,
+        saveWorkspace,
+        deleteWorkspace,
+        moveSession,
+        createArticle,
+        renameStudioArticle,
+        useCanvasArticle,
         openWritingWorkspace,
         openWorkspaceArticle,
         currentScene,

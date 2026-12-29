@@ -2,21 +2,30 @@
     <div class="workspace-layout" :class="{ 'is-split': panel.visible, 'is-full': full }"
         @keydown.esc="exitFullView">
         <Teleport to="#workspace-agent-sessions" defer>
-            <SessionSidebar @create-article="nameArticle()" @rename-article="nameArticle" />
+            <SessionSidebar @create-space="nameWorkspace()" @rename-space="nameWorkspace" @new-thread="startThread" />
         </Teleport>
-        <WorkspaceTitleDialog v-if="naming" :initial-title="naming.title" :renaming="!!naming.articleId"
-            :submit="saveArticleTitle" @close="naming = null" />
-        <ChatController class="studio-chat" @append="appendReply">
+        <StudioArticles v-if="choosingArticle" :workspace="store.activeWorkspace" @close="choosingArticle = false"
+            @create="nameArticle()" @rename="nameArticle" @open="openArticle"
+            @chat="id => startThread(store.activeWorkspaceId, id)" />
+        <WorkspaceTitleDialog v-if="naming" :initial-title="naming.title" :space="naming.space"
+            :renaming="!!(naming.workspaceId || naming.articleId)" :submit="saveTitle"
+            @remove="removeWorkspace" @close="naming = null" />
+        <ChatController ref="chat" class="studio-chat" @append="appendReply">
             <template #actions>
+                <button class="workspace-toggle article-picker" type="button" aria-label="选择文章"
+                    title="选择文章" aria-haspopup="dialog" :disabled="store.loadingSession || store.creatingSession"
+                    @click="choosingArticle = true">
+                    <FileText aria-hidden="true" /><span>文章</span>
+                </button>
                 <button v-if="!panel.visible" ref="opener" class="workspace-toggle" type="button"
-                    aria-label="展开写作工作区" title="展开写作工作区" aria-controls="writing-workspace"
+                    aria-label="展开写作画布" title="展开写作画布" aria-controls="writing-workspace"
                     aria-expanded="false" :disabled="store.loadingSession" @click="expand">
                     <PanelRight aria-hidden="true" />
                 </button>
             </template>
         </ChatController>
 
-        <aside v-show="panel.visible" id="writing-workspace" aria-label="写作工作区" class="writing-workspace">
+        <aside v-show="panel.visible" id="writing-workspace" aria-label="写作画布" class="writing-workspace">
             <header class="workspace-bar">
                 <div id="workspace-format-tools" v-show="showCanvas"></div>
                 <button v-if="planDocument" type="button" :aria-label="planLabel" :title="planLabel" @click="togglePlan">
@@ -27,12 +36,18 @@
                     @click="full = !full">
                     <component :is="full ? Minimize : Maximize" aria-hidden="true" />
                 </button>
-                <button ref="hideButton" type="button" aria-label="隐藏写作工作区" title="隐藏写作工作区"
+                <button ref="hideButton" type="button" aria-label="隐藏写作画布" title="隐藏写作画布"
                     aria-expanded="true" aria-controls="writing-workspace" @click="hide">
                     <PanelRight aria-hidden="true" />
                 </button>
             </header>
 
+            <div v-if="showCanvas && !store.targetArticleId && panel.article?.saved && !panel.article.moderationId && !panel.pending"
+                class="workspace-notice">
+                <span>这篇文章已独立保存</span>
+                <button type="button" :disabled="store.creatingSession || store.loadingSession || panel.article.saving || panel.article.dirty || store.isSessionRunning(store.sessionId)"
+                    @click="store.useCanvasArticle">在当前对话中使用</button>
+            </div>
             <div v-if="planDocument && panel.tab === 'plan'" class="document-view">
                 <h2>写作计划 <small v-if="planDocument.version">v{{ planDocument.version }}</small></h2>
                 <RichTextViewer :html="planHtml" variant="article" :theme="articleTheme" />
@@ -76,6 +91,8 @@ import { useAgentModelsStore } from '@/store/agentModels.js';
 import { useAgentStudioStore } from '@/store/agentStudio.js';
 import { useSiteTheme } from '@/composables/useSiteTheme.js';
 import { getWritingPlanMarkdown } from './_domain/agent.js';
+import { confirmAction, notify } from '@/utils/feedback.js';
+import StudioArticles from './components/agent/StudioArticles.vue';
 import SessionSidebar from './components/agent/SessionSidebar.vue';
 import WorkspaceTitleDialog from './components/agent/WorkspaceTitleDialog.vue';
 import ChatController from './components/agent/ChatController.vue';
@@ -91,9 +108,11 @@ const panel = computed(() => store.workspace);
 const showCanvas = computed(() => panel.value.tab === 'article' && !store.generatingDraft);
 const full = inject('fullWorkspace', ref(false));
 const fullLabel = computed(() => full.value ? '退出完整视图' : '进入完整视图');
+const chat = ref(null);
 const canvas = ref(null);
 const mobilePanel = inject('workspaceMobilePanel', null);
 const naming = ref(null);
+const choosingArticle = ref(false);
 const opener = ref(null);
 const hideButton = ref(null);
 const planDocument = computed(() => {
@@ -108,7 +127,38 @@ const planHtml = computed(() => buildRichTextHtml(planDocument.value?.markdown |
 const preview = computed(() => store.streamingDraftPreview);
 const previewHtml = computed(() => buildRichTextHtml(preview.value?.content || '', 'markdown'));
 
+async function startThread(workspaceId, articleId = null) {
+    choosingArticle.value = false;
+    await store.openWorkspace(workspaceId, articleId);
+    if (store.sessionId || store.activeWorkspaceId !== workspaceId || store.targetArticleId !== articleId) return;
+    panel.value.visible = false;
+    chat.value?.focusComposer();
+}
+
+function openArticle(id) {
+    choosingArticle.value = false;
+    return store.openWorkspace(store.activeWorkspaceId, id);
+}
+
+function nameWorkspace(space = {}) {
+    naming.value = { space: true, workspaceId: space.id, title: space.title ?? '' };
+}
+
+async function removeWorkspace() {
+    const { workspaceId, title } = naming.value;
+    naming.value = null;
+    try {
+        await confirmAction(`删除「${title}」后，对话会回到最近对话，文章仍在我的文章中。`, '删除工作区', {
+            confirmButtonText: '删除工作区', cancelButtonText: '取消', type: 'warning'
+        });
+        await store.deleteWorkspace(workspaceId);
+    } catch (error) {
+        if (error !== 'cancel' && error !== 'close') notify.error('删除工作区失败，请稍后重试');
+    }
+}
+
 function nameArticle(article = {}) {
+    choosingArticle.value = false;
     const current = article.articleId && article.articleId === panel.value.article?.articleId;
     naming.value = {
         articleId: article.articleId,
@@ -116,17 +166,22 @@ function nameArticle(article = {}) {
     };
 }
 
-async function saveArticleTitle(title) {
-    const { articleId, title: originalTitle } = naming.value;
-    if (!articleId) {
-        const id = await store.createWorkspaceArticle(title);
-        mobilePanel?.close();
-        void store.openArticleWorkspace(id);
+async function saveTitle(title) {
+    const { space, workspaceId, articleId, title: originalTitle } = naming.value;
+    if (space) {
+        const id = await store.saveWorkspace(title, workspaceId);
+        if (id && !workspaceId) {
+            mobilePanel?.close();
+            void startThread(id);
+        }
+    } else if (!articleId) {
+        const id = await store.createArticle(title);
+        void openArticle(id);
     } else if (articleId === panel.value.article?.articleId) {
         if (!canvas.value) throw new Error('正在加载文章，请稍后重试');
         await canvas.value.renameTitle(title);
     } else {
-        await store.renameWorkspaceArticle(articleId, originalTitle, title);
+        await store.renameStudioArticle(articleId, originalTitle, title);
     }
 }
 
@@ -175,21 +230,27 @@ const positiveId = value => {
     return Number.isSafeInteger(id) && id > 0 ? id : null;
 };
 
+// After deletion only the URL changes. Keep the current canvas and unsent message in place.
+const clearingDeletedWorkspace = (previous, next) =>
+    previous && !next && !store.sessionId && !store.activeWorkspaceId;
+
 // A new thread in the same article keeps the live editor. Session URLs never choose a tool target.
 onBeforeRouteLeave(() => canvas.value?.confirmNavigation());
 onBeforeRouteUpdate((to, from) => {
     if (!from.params.sessionId && store.sessionId && positiveId(to.params.sessionId) === store.sessionId) return;
     const nextId = positiveId(to.params.sessionId);
+    if (!nextId && clearingDeletedWorkspace(from.query.workspaceId, to.query.workspaceId)) return;
     const nextArticle = nextId ? store.articleOfSession(nextId) : positiveId(to.query.articleId);
     if (nextArticle && nextArticle === panel.value.article?.articleId
         && !panel.value.article.moderationId && !to.query.moderationId) return;
     if (to.params.sessionId !== from.params.sessionId || to.query.articleId !== from.query.articleId
-        || to.query.moderationId !== from.query.moderationId
+        || to.query.moderationId !== from.query.moderationId || to.query.workspaceId !== from.query.workspaceId
         || (!nextId && to.query.focus !== from.query.focus)) return canvas.value?.confirmNavigation();
 });
 
-watch([() => route.params.sessionId, () => route.query.articleId, () => route.query.moderationId, () => route.query.focus],
-    ([session, article, moderation]) => {
+watch([() => route.params.sessionId, () => route.query.articleId, () => route.query.moderationId,
+    () => route.query.workspaceId, () => route.query.focus],
+    ([session, article, moderation, workspace], [, , , previousWorkspace]) => {
         const id = positiveId(session);
         if (id) {
             if (id !== store.sessionId) {
@@ -198,11 +259,19 @@ watch([() => route.params.sessionId, () => route.query.articleId, () => route.qu
             }
             return;
         }
+        if (clearingDeletedWorkspace(previousWorkspace, workspace)) return;
         const articleId = positiveId(article);
+        const workspaceId = moderation ? null : positiveId(workspace);
         if (!store.sessionId && articleId && articleId === panel.value.article?.articleId
-            && !moderation && !panel.value.article.moderationId) return;
+            && store.activeWorkspaceId === workspaceId && !moderation && !panel.value.article.moderationId) {
+            if (articleId !== store.targetArticleId) {
+                store.openWorkspaceArticle(articleId);
+                void store.refreshWorkspaceContext();
+            }
+            return;
+        }
         full.value = false;
-        store.resetStudioState(moderation ? null : articleId);
+        store.resetStudioState(moderation ? null : articleId, workspaceId);
         if (articleId) store.openWorkspaceArticle(articleId, positiveId(moderation));
         else if (article === 'new') store.openWorkspaceArticle(null);
         if (!moderation) void store.refreshWorkspaceContext();
@@ -241,7 +310,7 @@ div.workspace-layout {
 .studio-chat, .writing-workspace { --workspace-edge: 12px; }
 .studio-chat :deep(.chat-toolbar) { padding-inline-end: var(--workspace-edge); }
 .is-split .studio-chat { --chat-gutter: clamp(12px, 2cqi, 26px); }
-.is-split .studio-chat :deep(.welcome-title) { font-size: clamp(23px, 2.4cqi, 34px); }
+.is-split .studio-chat :deep(.is-standalone-welcome .welcome-title) { font-size: clamp(23px, 2.4cqi, 34px); }
 .writing-workspace {
     flex: 0 0 58%;
     display: flex;
@@ -278,7 +347,10 @@ div.workspace-layout {
     font-size: 13px;
     cursor: pointer;
 }
-.workspace-toggle { margin-inline-start: auto; }
+.workspace-toggle:disabled, .workspace-notice button:disabled { opacity: .5; cursor: default; }
+@container (max-width: 420px) {
+    .article-picker span { display: none; }
+}
 .workspace-toggle svg, .workspace-bar svg { width: 17px; height: 17px; }
 .workspace-toggle:hover, .workspace-bar button:hover {
     color: var(--text-color-primary);

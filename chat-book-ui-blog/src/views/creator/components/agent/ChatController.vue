@@ -14,7 +14,7 @@
             </div>
         </div>
 
-        <div class="chat-main" :class="{ 'is-empty': showWelcome }">
+        <div class="chat-main" :class="{ 'is-standalone-welcome': standaloneWelcome, 'is-article-welcome': articleWelcome }">
             <div class="chat-body custom-scrollbar" ref="chatBodyRef" tabindex="0" aria-label="对话记录" @scroll="handleChatScroll">
                 <div v-if="store.loadingSession" class="chat-column chat-loading" role="status">
                     <p>{{ store.sessionStatusLabel }}</p>
@@ -22,10 +22,17 @@
                 </div>
 
                 <section v-else-if="showWelcome" class="chat-column chat-welcome" aria-labelledby="chat-welcome-title">
+                    <Sparkles v-if="articleWelcome" class="welcome-icon" aria-hidden="true" />
                     <component :is="store.sessionHeading ? 'h2' : 'h1'" id="chat-welcome-title" class="welcome-title">
-                        今天想写点什么？
+                        <template v-if="store.activeWorkspace && !store.targetArticleId">
+                            在 <span class="welcome-article">{{ store.activeWorkspace.title }}</span> 里聊点什么？
+                        </template>
+                        <template v-else-if="articleWelcome">
+                            你想在 <span class="welcome-article">{{ store.targetArticleTitle?.trim() || '未命名文章' }}</span> 中写些什么？
+                        </template>
+                        <template v-else>今天想写点什么？</template>
                     </component>
-                    <p>从一个主题、问题或观点开始，和 AI 一起梳理思路、找到值得写的方向。</p>
+                    <p v-if="standaloneWelcome">从一个主题、问题或观点开始，和 AI 一起梳理思路、找到值得写的方向。</p>
                 </section>
 
                 <div v-else ref="messageList" class="chat-column chat-list">
@@ -107,7 +114,7 @@
                         ref="messageComposer"
                         v-model="store.messageDraft"
                         :max-length="messageMaxLength"
-                        :min-rows="showWelcome ? 2 : 1"
+                        :min-rows="standaloneWelcome ? 2 : 1"
                         label="创作消息"
                         :placeholder="inputPlaceholder"
                         :disabled="inputDisabled"
@@ -202,7 +209,7 @@ import GitBranch from '@lucide/vue/dist/esm/icons/git-branch.mjs';
 import RotateCcw from '@lucide/vue/dist/esm/icons/rotate-ccw.mjs';
 import { notify } from '@/utils/feedback.js';
 import { AGENT_MESSAGE_TYPE } from '@/views/creator/_domain/agent-interaction.js';
-import { ArrowDown, Compass, List, Pencil, PenLine, Plus, Square, WandSparkles } from '@/components/ui/icons.js';
+import { ArrowDown, Compass, List, Pencil, PenLine, Plus, Sparkles, Square, WandSparkles } from '@/components/ui/icons.js';
 
 const emit = defineEmits(['append']);
 const store = useAgentStudioStore();
@@ -255,10 +262,12 @@ const writingStarters = [
     { label: '讨论结构', icon: List, tone: 'blue', instruction: '和我聊聊文章可以怎么展开。' }
 ];
 const showWelcome = computed(() => !store.hasMessages && !store.loadingSession);
+const articleWelcome = computed(() => showWelcome.value && Boolean(store.targetArticleId || store.activeWorkspace));
+const standaloneWelcome = computed(() => showWelcome.value && !articleWelcome.value);
 const toolContext = computed(() => {
     const context = store.workspaceContext;
     if (store.loadingSession || !context?.tools?.length) return null;
-    if ((context.articleId ?? null) !== (store.workspaceArticleId ?? null)) return null;
+    if ((context.articleId ?? null) !== (store.targetArticleId ?? null)) return null;
     return context;
 });
 const deletingActiveSession = computed(() => Boolean(store.deletingSessionId && store.deletingSessionId === store.sessionId));
@@ -285,8 +294,15 @@ const focusToolApproval = (approvalId) => {
 };
 const inputPlaceholder = computed(() => {
     if (store.hasPendingInteractiveForm) return '请先完成上方问题卡片';
+    if (articleWelcome.value && store.targetArticleId) return '写下你的想法或修改建议…';
     return showWelcome.value ? '写下你想探讨的主题或问题…' : '继续你的讨论…';
 });
+
+function focusComposer() {
+    const end = store.messageDraft.length;
+    messageComposer.value?.focusSelection(end, end);
+}
+defineExpose({ focusComposer });
 
 const composerStatus = computed(() => {
     if (store.chatPreviewSettled) return '正在同步回复';
@@ -476,7 +492,7 @@ onBeforeUnmount(cancelScheduledAutoScroll);
     flex-direction: column;
 }
 
-.chat-main.is-empty {
+.chat-main.is-standalone-welcome {
     overflow-y: auto;
 }
 
@@ -495,7 +511,7 @@ onBeforeUnmount(cancelScheduledAutoScroll);
     outline-offset: -2px;
 }
 
-.is-empty .chat-body {
+.is-standalone-welcome .chat-body {
     flex: none;
     overflow: visible;
     margin-top: auto;
@@ -527,6 +543,39 @@ onBeforeUnmount(cancelScheduledAutoScroll);
     font-size: 14px;
     line-height: 1.75;
     text-wrap: balance;
+}
+
+.is-article-welcome .chat-body {
+    display: flex;
+    flex-direction: column;
+    padding-block: 16px;
+}
+
+.is-article-welcome .chat-welcome {
+    container-type: inline-size;
+    flex: none;
+    margin-block: auto;
+}
+
+.welcome-icon {
+    display: block;
+    width: clamp(36px, 7cqi, 50px);
+    height: auto;
+    margin: 0 auto clamp(18px, 4cqi, 28px);
+    color: color-mix(in srgb, var(--text-color-primary) 30%, transparent);
+    stroke-width: 1.4;
+}
+
+.is-article-welcome .welcome-title {
+    font-size: clamp(18px, 3cqi + 9px, 30px);
+    font-weight: 400;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+
+.welcome-article {
+    text-decoration: underline dotted var(--text-color-placeholder) 1px;
+    text-underline-offset: 0.16em;
 }
 
 .chat-list {
@@ -636,7 +685,7 @@ onBeforeUnmount(cancelScheduledAutoScroll);
     padding: 8px calc(var(--chat-gutter) + var(--chat-scrollbar-inset)) 10px;
 }
 
-.is-empty .chat-footer {
+.is-standalone-welcome .chat-footer {
     margin-bottom: auto;
     padding-top: 24px;
     padding-bottom: clamp(36px, 9dvh, 100px);
@@ -833,8 +882,8 @@ onBeforeUnmount(cancelScheduledAutoScroll);
 }
 
 @media (max-height: 480px) {
-    .is-empty .chat-body,
-    .is-empty .chat-footer {
+    .is-standalone-welcome .chat-body,
+    .is-standalone-welcome .chat-footer {
         padding-block: 16px 12px;
     }
 }

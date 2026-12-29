@@ -108,22 +108,22 @@ const blockedReason = computed(() => {
     if (checkError.value) return checkError.value;
     const { article, draftVersion, planVersion, tool } = props.proposal;
     const context = store.workspaceContext;
-    const articleId = store.workspaceArticleId;
+    const articleId = store.targetArticleId;
     const canvas = store.workspace?.article;
     const planTool = ['save_writing_plan', 'update_writing_plan', 'read_writing_plan'].includes(tool);
     if (article || draftVersion || (!planTool && !isDraftGeneration.value)) {
         if (!article?.articleId || !context || !draftVersion) return '无法核对本次操作的文章或版本。';
         if (article.articleId !== articleId || context.articleId !== articleId
-            || (canvas && canvas.articleId !== articleId)) return '这项操作针对另一篇文章，请切回对应工作区。';
+            || (canvas && canvas.articleId !== articleId)) return '这项操作针对另一篇文章，请核对当前对话和画布。';
         if (context.versionNo !== draftVersion || (canvas?.versionNo && canvas.versionNo !== draftVersion)
             || (canvas?.saved?.versionNo && canvas.saved.versionNo !== draftVersion)) {
             return '文章版本已变化，请重新发起操作。';
         }
         if (canvas?.saving || canvas?.dirty) return '请先保存画布中的修改，再核对最新版本。';
     } else if (isDraftGeneration.value && articleId) {
-        return '当前工作区已有文章，无法继续生成首稿。';
+        return '当前对话已选用文章，无法继续生成首稿。';
     }
-    if (context && (context.articleId ?? null) !== (articleId ?? null)) return '工作区已切换，请刷新状态。';
+    if (context && (context.articleId ?? null) !== (articleId ?? null)) return '当前对话的稿件已变化，请刷新状态。';
     if (context && !context.tools?.some(item => item.id === tool)) return '当前状态下无法使用此工具。';
     if (!draftVersion && context && planVersion != null && planVersion !== (context.plan?.version ?? 0)) {
         return '写作计划已变化，请重新发起操作。';
@@ -156,7 +156,7 @@ async function refresh() {
         await store.refreshWorkspaceContext();
         if (!unmounted) await checkAvailability();
     } catch (failure) {
-        checkError.value = failure?.message || '无法刷新工作区状态';
+        checkError.value = failure?.message || '无法刷新稿件状态';
     } finally {
         busy.value = false;
     }
