@@ -14,7 +14,7 @@
             </div>
         </div>
 
-        <div class="chat-main" :class="{ 'is-standalone-welcome': standaloneWelcome, 'is-article-welcome': articleWelcome }">
+        <div class="chat-main" :class="{ 'is-standalone-welcome': showWelcome }">
             <div class="chat-body custom-scrollbar" ref="chatBodyRef" tabindex="0" aria-label="对话记录" @scroll="handleChatScroll">
                 <div v-if="store.loadingSession" class="chat-column chat-loading" role="status">
                     <p>{{ store.sessionStatusLabel }}</p>
@@ -22,7 +22,6 @@
                 </div>
 
                 <section v-else-if="showWelcome" class="chat-column chat-welcome" aria-labelledby="chat-welcome-title">
-                    <Sparkles v-if="articleWelcome" class="welcome-icon" aria-hidden="true" />
                     <component :is="store.sessionHeading ? 'h2' : 'h1'" id="chat-welcome-title" class="welcome-title">
                         <template v-if="store.activeWorkspace && !store.targetArticleId">
                             在 <span class="welcome-article">{{ store.activeWorkspace.title }}</span> 里聊点什么？
@@ -32,7 +31,7 @@
                         </template>
                         <template v-else>今天想写点什么？</template>
                     </component>
-                    <p v-if="standaloneWelcome">从一个主题、问题或观点开始，和 AI 一起梳理思路、找到值得写的方向。</p>
+                    <p v-if="!articleWelcome">从一个主题、问题或观点开始，和 AI 一起梳理思路、找到值得写的方向。</p>
                 </section>
 
                 <div v-else ref="messageList" class="chat-column chat-list">
@@ -55,24 +54,33 @@
                                 :content="msg.previewText || msg.content"
                                 :streaming="msg.streaming"
                             />
-                            <form v-else-if="editingMessageId && editingMessageId === msg.serverId && msg.role === 'user'"
-                                class="message-edit-form" @submit.prevent="resendEdit">
-                                <UiInput v-model="editingContent" type="textarea" :rows="3" :maxlength="messageMaxLength"
-                                    aria-label="编辑消息" />
+                            <form v-else-if="msg.role === 'user' && editing?.id === msg.id"
+                                class="message-edit-form" @submit.prevent="resendEdit" @keydown.esc="cancelEdit">
+                                <UiInput v-model="editing.content" type="textarea" :autosize="{ minRows: 3, maxRows: 7 }"
+                                    resize="none" :maxlength="messageMaxLength" :readonly="editing.sending"
+                                    aria-label="编辑消息" @keydown.enter="handleEditEnter" />
+                                <small v-if="!editing.replace">将作为新消息发送，保留原对话和操作记录。</small>
                                 <div class="message-edit-actions">
-                                    <UiButton type="default" size="small" @click="cancelEdit">取消</UiButton>
+                                    <UiButton size="small" :disabled="editing.sending" @click="cancelEdit">取消</UiButton>
                                     <UiButton type="primary" size="small" native-type="submit"
-                                        :disabled="!editingContent.trim() || store.chatting">重新发送</UiButton>
+                                        :loading="editing.sending" :disabled="!canResend">{{ editing.replace ? '重新发送' : '发送新消息' }}</UiButton>
                                 </div>
                             </form>
+                            <div v-else-if="msg.role === 'user'" class="question">{{ msg.content }}</div>
                             <RichTextViewer v-else :html="renderHtml(msg.content)" variant="chat" />
                         </div>
-                        <div v-if="msg.serverId && store.editableTail?.messageId === msg.serverId
-                            && editingMessageId !== msg.serverId" class="reply-actions user-actions">
-                            <button type="button" aria-label="编辑" title="编辑" @click="startEdit(msg)">
+                        <div v-if="msg.role === 'user' && msg.content && editing?.id !== msg.id" class="reply-actions user-actions">
+                            <time v-if="msg.createTime" :datetime="String(msg.createTime).replace(' ', 'T')">{{ messageTime(msg.createTime) }}</time>
+                            <button type="button" :aria-label="copiedMessageId === msg.id ? '已复制' : '复制消息'"
+                                title="复制消息" @click="copyMessage(msg)">
+                                <UiIcon aria-hidden="true"><component :is="copiedMessageId === msg.id ? Check : Copy" /></UiIcon>
+                            </button>
+                            <button v-if="msg.id === lastQuestion?.id && !store.chatting && !inputDisabled"
+                                type="button" class="edit-question" :aria-label="canReplace(msg) ? '编辑' : '编辑为新消息'"
+                                :title="canReplace(msg) ? '编辑消息' : '编辑为新消息'" @click="startEdit(msg)">
                                 <UiIcon><Pencil /></UiIcon>
                             </button>
-                            <button v-if="store.editableTail.canRestore" type="button" aria-label="恢复上一版"
+                            <button v-if="canReplace(msg) && store.editableTail.canRestore" type="button" aria-label="恢复上一版"
                                 title="恢复上一版" @click="store.restoreEditedTail()">
                                 <UiIcon><RotateCcw /></UiIcon>
                             </button>
@@ -81,14 +89,14 @@
                             class="reply-actions">
                             <button type="button" class="reply-copy"
                                 :aria-label="copiedMessageId === msg.id ? '已复制' : '复制回复'"
-                                :title="copiedMessageId === msg.id ? '已复制' : '复制回复'" @click="copyReply(msg)">
+                                :title="copiedMessageId === msg.id ? '已复制' : '复制回复'" @click="copyMessage(msg)">
                                 <UiIcon aria-hidden="true"><component :is="copiedMessageId === msg.id ? Check : Copy" /></UiIcon>
                             </button>
                             <button v-if="msg.serverId" type="button" class="reply-branch" aria-label="新建分支"
                                 title="新建分支" :disabled="!!store.branchingMessageId" @click="store.branchFromAnswer(msg)">
                                 <UiIcon><GitBranch /></UiIcon>
                             </button>
-                            <button v-if="msg.content" type="button" aria-label="追加到正文" title="追加到正文"
+                            <button v-if="!readOnlyArticle" type="button" aria-label="追加到正文" title="追加到正文"
                                 :disabled="store.generatingDraft" @click="emit('append', msg.content)">
                                 <UiIcon aria-hidden="true"><PenLine /></UiIcon>
                             </button>
@@ -108,13 +116,13 @@
                         @submit="store.submitInteractiveForm(pendingForm, $event)" />
                     <ToolApprovalPanel v-if="toolProposal"
                         :key="`${toolProposal.sessionId}:${toolProposal.approvalId}`"
-                        ref="toolApprovalPanel" :proposal="toolProposal" />
+                        ref="toolApprovalPanel" :proposal="toolProposal" @discuss="continueDiscussion" />
                     <MessageComposer
                         :key="store.sessionId"
                         ref="messageComposer"
                         v-model="store.messageDraft"
                         :max-length="messageMaxLength"
-                        :min-rows="standaloneWelcome ? 2 : 1"
+                        :min-rows="showWelcome ? 2 : 1"
                         label="创作消息"
                         :placeholder="inputPlaceholder"
                         :disabled="inputDisabled"
@@ -141,7 +149,6 @@
                                             :key="starter.label"
                                             class="writing-starter"
                                             role="menuitem"
-                                            :data-tone="starter.tone"
                                             :command="starter.instruction"
                                             :disabled="inputDisabled || buildStarterMessage(starter.instruction).length > messageMaxLength"
                                         >
@@ -180,6 +187,10 @@
                 </div>
             </footer>
         </div>
+        <UiOverlay v-if="manualCopy" v-model="manualCopy" :title="copyTitle" width="min(440px, 92vw)"
+            @opened="copyField?.select()">
+            <textarea ref="copyField" class="copy-field" :aria-label="copyTitle" readonly rows="6" :value="copyText"></textarea>
+        </UiOverlay>
     </div>
 </template>
 
@@ -189,6 +200,7 @@ import WorkspaceToolsMenu from './WorkspaceToolsMenu.vue';
 import UiButton from '@/components/ui/UiButton.vue';
 import UiDropdown from '@/components/ui/UiDropdown.vue';
 import UiInput from '@/components/ui/UiInput.vue';
+import UiOverlay from '@/components/ui/UiOverlay.vue';
 import UiDropdownItem from '@/components/ui/UiDropdownItem.vue';
 import { UiIcon, UiSkeleton } from '@/components/ui/primitives.js';
 import { computed, nextTick, ref, watch, onBeforeUnmount } from 'vue';
@@ -209,8 +221,10 @@ import GitBranch from '@lucide/vue/dist/esm/icons/git-branch.mjs';
 import RotateCcw from '@lucide/vue/dist/esm/icons/rotate-ccw.mjs';
 import { notify } from '@/utils/feedback.js';
 import { AGENT_MESSAGE_TYPE } from '@/views/creator/_domain/agent-interaction.js';
-import { ArrowDown, Compass, List, Pencil, PenLine, Plus, Sparkles, Square, WandSparkles } from '@/components/ui/icons.js';
+import { AGENT_MESSAGE_MAX_LENGTH as messageMaxLength } from '@/views/creator/_domain/agent-message.js';
+import { ArrowDown, Compass, List, Pencil, PenLine, Plus, Square, WandSparkles } from '@/components/ui/icons.js';
 
+defineProps({ readOnlyArticle: Boolean });
 const emit = defineEmits(['append']);
 const store = useAgentStudioStore();
 const route = useRoute();
@@ -234,36 +248,78 @@ const chatBodyRef = ref(null);
 const messageComposer = ref(null);
 const messageList = ref(null);
 const toolApprovalPanel = ref(null);
-const editingMessageId = ref(null);
-const editingContent = ref('');
-const startEdit = (message) => {
-    editingMessageId.value = message.serverId;
-    editingContent.value = message.content;
-};
-const cancelEdit = () => {
-    editingMessageId.value = null;
-    editingContent.value = '';
-};
-const resendEdit = async () => {
-    if (await store.editAndResend(editingMessageId.value, editingContent.value)) cancelEdit();
-};
-watch(() => store.sessionId, cancelEdit);
+const editing = ref(null);
+const lastQuestion = computed(() => store.visibleMessages.findLast(msg => msg.role === 'user' && msg.messageType === AGENT_MESSAGE_TYPE.TEXT));
+const canReplace = msg => !!msg.serverId && store.editableTail?.messageId === msg.serverId;
+const canResend = computed(() => editing.value?.content.trim() && editing.value.content.length <= messageMaxLength
+    && !editing.value.sending && !store.chatting && !inputDisabled.value
+    && (!editing.value.replace || editing.value.serverId === store.editableTail?.messageId));
+
+function messageTime(value) {
+    const date = new Date(String(value).replace(' ', 'T'));
+    return Number.isNaN(date.getTime()) ? '' : date.getHours() + ':' + String(date.getMinutes()).padStart(2, '0');
+}
+
+async function startEdit(message) {
+    editing.value = { id: message.id, serverId: message.serverId, content: message.content, replace: canReplace(message) };
+    await nextTick();
+    messageList.value?.querySelector('.message-edit-form textarea')?.focus();
+}
+
+async function cancelEdit(event) {
+    if (event?.isComposing || editing.value?.sending) return;
+    event?.preventDefault();
+    editing.value = null;
+    await nextTick();
+    messageList.value?.querySelector('.edit-question')?.focus({ preventScroll: true });
+}
+
+function handleEditEnter(event) {
+    if (event.isComposing || event.keyCode === 229 || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return;
+    event.preventDefault();
+    void resendEdit();
+}
+
+async function resendEdit() {
+    if (!canResend.value) return;
+    const current = editing.value;
+    current.sending = true;
+    try {
+        const sent = current.replace
+            ? await store.editAndResend(current.serverId, current.content)
+            : await store.sendMessage(current.content.trim());
+        if (!sent || current !== editing.value) return;
+        editing.value = null;
+        shouldAutoFollow.value = true;
+        scheduleAutoScroll();
+        focusComposer();
+    } finally {
+        current.sending = false;
+    }
+}
+watch(() => store.sessionId, () => { editing.value = null; });
+watch(() => lastQuestion.value?.id, () => {
+    if (!editing.value?.sending) editing.value = null;
+});
 const copiedMessageId = ref(null);
+const copyField = ref(null);
+const copyText = ref('');
+const copyTitle = ref('');
+const manualCopy = ref(false);
+let copiedTimer;
 const shouldAutoFollow = ref(true);
 const scrollbarInset = ref(0);
 let scheduledScrollFrame = null;
 let lastScrollTop = 0;
 const AUTO_SCROLL_THRESHOLD_PX = 40;
-const messageMaxLength = 1200;
 const starterTopic = '写作主题';
 const writingStarters = [
-    { label: '梳理思路', icon: WandSparkles, tone: 'violet', instruction: '帮我梳理值得展开的观点和需要补充的证据。' },
-    { label: '找切入点', icon: Compass, tone: 'teal', instruction: '给我几个适合开篇的切入点，帮我选一个值得写的角度。' },
-    { label: '讨论结构', icon: List, tone: 'blue', instruction: '和我聊聊文章可以怎么展开。' }
+    { label: '梳理思路', icon: WandSparkles, instruction: '帮我梳理值得展开的观点和需要补充的证据。' },
+    { label: '找切入点', icon: Compass, instruction: '给我几个适合开篇的切入点，帮我选一个值得写的角度。' },
+    { label: '讨论结构', icon: List, instruction: '和我聊聊文章可以怎么展开。' }
 ];
 const showWelcome = computed(() => !store.hasMessages && !store.loadingSession);
-const articleWelcome = computed(() => showWelcome.value && Boolean(store.targetArticleId || store.activeWorkspace));
-const standaloneWelcome = computed(() => showWelcome.value && !articleWelcome.value);
+const articleWelcome = computed(() => showWelcome.value && Boolean(store.targetArticleId));
 const toolContext = computed(() => {
     const context = store.workspaceContext;
     if (store.loadingSession || !context?.tools?.length) return null;
@@ -317,12 +373,24 @@ const handleSend = () => {
     return store.submitMessageDraft();
 };
 
-const copyReply = async (message) => {
+function continueDiscussion() {
+    if (!store.messageDraft.trim()) store.messageDraft = store.latestUserEditableMessage || '';
+    focusComposer();
+}
+
+const copyMessage = async (message) => {
+    const session = store.sessionId;
     try {
         await navigator.clipboard.writeText(message.content);
+        if (session !== store.sessionId) return;
         copiedMessageId.value = message.id;
+        clearTimeout(copiedTimer);
+        copiedTimer = setTimeout(() => { copiedMessageId.value = null; }, 1800);
     } catch {
-        notify.error('复制失败，请选中文字后手动复制');
+        if (session !== store.sessionId) return;
+        copyTitle.value = message.role === 'user' ? '复制消息' : '复制回复';
+        copyText.value = message.content;
+        manualCopy.value = true;
     }
 };
 
@@ -408,6 +476,7 @@ const scheduleAutoScroll = () => {
 watch(() => store.sessionId, () => {
     shouldAutoFollow.value = true;
     copiedMessageId.value = null;
+    manualCopy.value = false;
     scheduleAutoScroll();
 }, { flush: 'post' });
 
@@ -426,21 +495,23 @@ watch([messageList, chatBodyRef], ([list, body], _, onCleanup) => {
     onCleanup(() => observer.disconnect());
 }, { flush: 'post' });
 
-onBeforeUnmount(cancelScheduledAutoScroll);
+onBeforeUnmount(() => {
+    cancelScheduledAutoScroll();
+    clearTimeout(copiedTimer);
+});
 </script>
 
 <style scoped>
 .chat-controller {
-    --chat-column-width: 736px;
+    --chat-column-width: 704px;
     --chat-ui-font-size: 0.875rem;
     --chat-gutter: clamp(16px, 4vw, 44px);
-    --chat-accent: color-mix(in srgb, #37ab50 80%, var(--text-color-primary));
-    --chat-accent-surface: color-mix(in srgb, #37ab50 16%, var(--bg-color-white));
-    --chat-accent-border: color-mix(in srgb, var(--chat-accent) 55%, var(--border-color-base));
-    --chat-accent-text: color-mix(in srgb, var(--chat-accent) 66%, var(--text-color-primary));
-    --message-composer-font-size: 0.9375rem;
-    --message-composer-radius: 22px;
-    --message-composer-border: color-mix(in srgb, var(--text-color-primary) 9%, var(--bg-color-white));
+    --chat-accent-surface: color-mix(in srgb, var(--color-primary) 10%, var(--bg-color-white));
+    --chat-accent-border: color-mix(in srgb, var(--color-primary) 55%, var(--border-color-base));
+    --chat-accent-text: var(--color-primary-active);
+    --message-composer-font-size: var(--font-size-base);
+    --message-composer-radius: 19px;
+    --message-composer-border: var(--border-color-base);
     flex: 1;
     min-width: 0;
     min-height: 0;
@@ -530,9 +601,11 @@ onBeforeUnmount(cancelScheduledAutoScroll);
 
 .welcome-title {
     margin: 0;
-    font-size: clamp(24px, 6vw, 42px);
+    font-size: clamp(24px, 3.6cqi, 38px);
     font-weight: 700;
-    line-height: 1.2;
+    line-height: 1.4;
+    letter-spacing: -.035em;
+    overflow-wrap: anywhere;
     text-wrap: balance;
 }
 
@@ -545,38 +618,7 @@ onBeforeUnmount(cancelScheduledAutoScroll);
     text-wrap: balance;
 }
 
-.is-article-welcome .chat-body {
-    display: flex;
-    flex-direction: column;
-    padding-block: 16px;
-}
-
-.is-article-welcome .chat-welcome {
-    container-type: inline-size;
-    flex: none;
-    margin-block: auto;
-}
-
-.welcome-icon {
-    display: block;
-    width: clamp(36px, 7cqi, 50px);
-    height: auto;
-    margin: 0 auto clamp(18px, 4cqi, 28px);
-    color: color-mix(in srgb, var(--text-color-primary) 30%, transparent);
-    stroke-width: 1.4;
-}
-
-.is-article-welcome .welcome-title {
-    font-size: clamp(18px, 3cqi + 9px, 30px);
-    font-weight: 400;
-    line-height: 1.5;
-    overflow-wrap: anywhere;
-}
-
-.welcome-article {
-    text-decoration: underline dotted var(--text-color-placeholder) 1px;
-    text-underline-offset: 0.16em;
-}
+.welcome-article { color: var(--color-primary); }
 
 .chat-list {
     display: flex;
@@ -624,18 +666,32 @@ onBeforeUnmount(cancelScheduledAutoScroll);
 }
 
 .msg-user .msg-bubble {
-    max-width: 85%;
-    padding: 9px 16px;
-    border-radius: 22px;
+    max-width: 92%;
+    padding: 9px 15px;
+    border-radius: 20px;
     background: var(--chat-accent-surface);
 }
+.question { white-space: pre-wrap; }
 
 .msg-user .msg-bubble:has(.message-edit-form) {
-    width: min(100%, 34rem);
-    max-width: 100%;
+    width: min(92%, 36rem);
     padding: 12px;
     border-radius: 16px;
+    border: 1px solid var(--border-color-base);
     background: var(--bg-color-base);
+}
+.msg-user .msg-bubble:has(.message-edit-form:focus-within) { border-color: var(--chat-accent-border); }
+.message-edit-form :deep(.ui-textarea__inner) {
+    background: transparent;
+    border: 0;
+    padding: 2px 4px;
+    color: var(--text-color-primary);
+    box-shadow: none;
+}
+.message-edit-form small { color: var(--text-color-secondary); font-size: 12px; }
+.copy-field {
+    width: 100%; font: inherit; color: var(--text-color-primary); background: var(--bg-color-base);
+    border: 1px solid var(--border-color-base); border-radius: var(--border-radius-base); padding: 12px;
 }
 .chat-msg :deep(.rich-text-viewer__body > :first-child) {
     margin-top: 0;
@@ -695,18 +751,12 @@ onBeforeUnmount(cancelScheduledAutoScroll);
 
 .composer-column .message-composer {
     padding: 11px 12px 9px;
-    box-shadow: 0 2px 5px rgb(0 0 0 / 3%), 0 5px 32px rgb(0 0 0 / 5%);
+    box-shadow: var(--box-shadow-base), var(--box-shadow-glass);
 }
 .composer-column .message-composer:has(textarea:focus) {
     border-color: var(--chat-accent-border);
 }
 .composer-column :deep(.composer-end) { min-width: 0; gap: 10px; }
-.composer-column :deep(.send-btn:not(:disabled)) {
-    --control-bg: var(--chat-accent);
-    --control-border: transparent;
-    --control-hover-bg: var(--chat-accent-text);
-    --control-hover-border: transparent;
-}
 .composer-column :deep(.model-trigger) { max-width: min(100%, 18rem); color: var(--text-color-regular); }
 
 .writing-starters { flex: none; }
@@ -744,7 +794,6 @@ onBeforeUnmount(cancelScheduledAutoScroll);
 }
 
 .writing-starter {
-    --starter-accent: #6852b8;
     display: flex;
     align-items: center;
     gap: 8px;
@@ -754,9 +803,6 @@ onBeforeUnmount(cancelScheduledAutoScroll);
     font-size: 13px;
     cursor: pointer;
 }
-
-.writing-starter[data-tone='teal'] { --starter-accent: #168580; }
-.writing-starter[data-tone='blue'] { --starter-accent: #4470bf; }
 
 .writing-starter:disabled {
     opacity: 0.6;
@@ -769,8 +815,8 @@ onBeforeUnmount(cancelScheduledAutoScroll);
     height: 26px;
     place-items: center;
     border-radius: 7px;
-    background: color-mix(in srgb, var(--starter-accent) 13%, var(--bg-color-white));
-    color: color-mix(in srgb, var(--starter-accent) 76%, var(--text-color-primary));
+    background: var(--color-primary-light);
+    color: var(--color-primary-active);
     font-size: 15px;
 }
 
@@ -782,7 +828,8 @@ onBeforeUnmount(cancelScheduledAutoScroll);
 }
 
 .reply-actions { display: flex; align-items: center; gap: 2px; margin-inline-start: -6px; }
-.user-actions { margin-inline: 0 -4px; }
+.user-actions { margin-inline: 0; }
+.user-actions time { margin-inline-end: 6px; color: var(--text-color-secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
 .reply-actions button, .jump-to-latest {
     display: inline-flex;
     align-items: center;
@@ -803,8 +850,10 @@ onBeforeUnmount(cancelScheduledAutoScroll);
 .reply-actions button:disabled { opacity: .45; cursor: not-allowed; }
 
 @media (hover: hover) and (pointer: fine) {
-    .user-actions { opacity: 0; }
-    .msg-user:hover .user-actions, .msg-user:focus-within .user-actions { opacity: 1; }
+    .chat-msg:not(:hover, :focus-within) .reply-actions { opacity: 0; pointer-events: none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+    .reply-actions { transition: opacity .14s ease; }
 }
 .msg-user:has(.user-actions) + .chat-msg { margin-top: 8px; }
 .message-edit-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }

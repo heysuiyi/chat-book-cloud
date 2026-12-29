@@ -61,6 +61,24 @@ class ConversationTurnsTest {
     }
 
     @Test
+    void editedQuestionAllowsTwoThousandCharactersAndRejectsLongerInputBeforeArchiving() {
+        when(sessions.selectOne(any())).thenReturn(AgentSessionDO.builder().id(42).build());
+        var question = request();
+        question.setContent("文".repeat(2001));
+        assertThrows(IllegalArgumentException.class, () -> service.begin("8", question));
+        verifyNoInteractions(messages);
+
+        question.setContent("文".repeat(2000));
+        when(messages.selectRecentMessages(42, 2)).thenReturn(List.of(user(), reply("text")));
+        when(messages.archiveTail(42, "edit-1", 12, 13)).thenReturn(2);
+        when(messages.insert(any(AgentMessageDO.class))).thenAnswer(call -> {
+            call.getArgument(0, AgentMessageDO.class).setId(14);
+            return 1;
+        });
+        assertEquals(question.getContent(), service.begin("8", question).replacement().getContent());
+    }
+
+    @Test
     void activeOrRepeatedEditIsRejectedBeforeReadingTheTail() {
         when(sessions.selectOne(any())).thenReturn(AgentSessionDO.builder().id(42).build());
         when(turns.countConflictingTurns(42, true)).thenReturn(1, 0);

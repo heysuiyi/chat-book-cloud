@@ -648,16 +648,78 @@ describe('ChatController', () => {
 
     it('preserves the draft if the preference would exceed the message limit', () => {
         mockStore.sessionId = 12;
-        mockStore.messageDraft = '文'.repeat(1200);
+        mockStore.messageDraft = '文'.repeat(2000);
         const error = vi.spyOn(notify, 'error').mockImplementation(() => {});
         try {
             const wrapper = mount(ChatController);
             wrapper.getComponent(WritingMemoryPanel).vm.$emit('apply', '本次文章写作偏好：简洁叙述');
-            expect(mockStore.messageDraft).toBe('文'.repeat(1200));
-            expect(error).toHaveBeenCalledWith(expect.stringContaining('1200'));
+            expect(mockStore.messageDraft).toBe('文'.repeat(2000));
+            expect(error).toHaveBeenCalledWith(expect.stringContaining('2000'));
         } finally {
             error.mockRestore();
         }
+    });
+
+    it('copies the original question, shows its time and handles keyboard editing without submitting IME input', async () => {
+        const writeText = vi.fn().mockResolvedValue(undefined);
+        vi.stubGlobal('navigator', { clipboard: { writeText } });
+        mockStore.visibleMessages = [{ id: 1, serverId: 11, role: 'user', messageType: 'text',
+            content: '**原文**', createTime: '2026-12-01 09:08:00' }];
+        mockStore.editableTail = { messageId: 11 };
+        mockStore.editAndResend = vi.fn().mockResolvedValue(true);
+        const wrapper = mount(ChatController, { attachTo: document.body });
+        expect(wrapper.get('time').text()).toBe('9:08');
+        await wrapper.get('[aria-label="复制消息"]').trigger('click');
+        expect(writeText).toHaveBeenCalledWith('**原文**');
+        await wrapper.get('.edit-question').trigger('click');
+        const edit = wrapper.get('[aria-label="编辑消息"]');
+        expect(document.activeElement).toBe(edit.element);
+        await edit.setValue('新问题');
+        await edit.trigger('keydown', { key: 'Enter', isComposing: true });
+        await edit.trigger('keydown', { key: 'Enter', shiftKey: true });
+        expect(mockStore.editAndResend).not.toHaveBeenCalled();
+        await edit.trigger('keydown', { key: 'Escape' });
+        expect(document.activeElement).toBe(wrapper.get('.edit-question').element);
+        await wrapper.get('.edit-question').trigger('click');
+        const next = wrapper.get('[aria-label="编辑消息"]');
+        expect(next.element.value).toBe('**原文**');
+        await next.setValue('新问题');
+        await next.trigger('keydown', { key: 'Enter' });
+        await flushPromises();
+        expect(mockStore.editAndResend).toHaveBeenCalledExactlyOnceWith(11, '新问题');
+        expect(wrapper.find('.message-edit-form').exists()).toBe(false);
+    });
+
+    it('sends a revised question as a new turn when the previous answer is protected', async () => {
+        mockStore.visibleMessages = [{ id: 4, role: 'user', messageType: 'text', content: '问题' }];
+        mockStore.messageDraft = '下一轮的草稿';
+        mockStore.sendMessage = vi.fn().mockResolvedValue(true);
+        const wrapper = mount(ChatController);
+        await wrapper.get('[aria-label="编辑为新消息"]').trigger('click');
+        expect(wrapper.get('.message-edit-form').text()).toContain('保留原对话');
+        await wrapper.get('[aria-label="编辑消息"]').setValue('修改后的问题');
+        await wrapper.get('.message-edit-form').trigger('submit');
+        expect(mockStore.sendMessage).toHaveBeenCalledExactlyOnceWith('修改后的问题');
+        expect(mockStore.messageDraft).toBe('下一轮的草稿');
+    });
+
+    it.each(['', '尚未发送的补充'])('compares precise edits and preserves the composer on rejection (%s)', async draft => {
+        mockStore.sessionId = 11;
+        mockStore.messageDraft = draft;
+        mockStore.latestUserEditableMessage = '修改第一句';
+        const proposal = { ...selectArticle('precise_edit_draft', '精确修改'), sessionId: 11, approvalId: 'change',
+            preciseEdit: { originalText: '接口超时。', replacement: '查询接口超时了。' } };
+        mockStore.visibleMessages = [{ id: 12, role: 'assistant', messageType: 'tool_approval', payload: proposal }];
+        mockStore.decideWorkspaceTool.mockResolvedValue(true);
+        const wrapper = mount(ChatController, { attachTo: document.body });
+        await flushPromises();
+        expect(wrapper.findAll('.edit-comparison dd').map(field => field.text())).toEqual(['接口超时。', '查询接口超时了。']);
+        await wrapper.get('.approval-actions button:first-child').trigger('click');
+        await flushPromises();
+        expect(mockStore.decideWorkspaceTool).toHaveBeenCalledWith(proposal, false, undefined, false);
+        expect(wrapper.get('.message-composer textarea').element.value).toBe(draft || '修改第一句');
+        expect(document.activeElement).toBe(wrapper.get('.message-composer textarea').element);
+        expect(mockStore.submitMessageDraft).not.toHaveBeenCalled();
     });
 
     it('opens the writing menu from the keyboard and preserves draft text when applying a starter', async () => {

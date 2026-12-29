@@ -10,7 +10,7 @@
         <WorkspaceTitleDialog v-if="naming" :initial-title="naming.title" :space="naming.space"
             :renaming="!!(naming.workspaceId || naming.articleId)" :submit="saveTitle"
             @remove="removeWorkspace" @close="naming = null" />
-        <ChatController ref="chat" class="studio-chat" @append="appendReply">
+        <ChatController ref="chat" class="studio-chat" :read-only-article="canvas?.published || !!canvas?.loadError" @append="appendReply">
             <template #actions>
                 <button class="workspace-toggle article-picker" type="button" aria-label="选择文章"
                     title="选择文章" aria-haspopup="dialog" :disabled="store.loadingSession || store.creatingSession"

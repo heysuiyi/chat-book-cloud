@@ -40,6 +40,7 @@ import {
     isInteractionResponseMessage
 } from '@/views/creator/_domain/agent-interaction.js';
 import {
+    AGENT_MESSAGE_MAX_LENGTH,
     applyActivityChange,
     mergeMessageActivity,
     normalizeContextUsage,
@@ -1434,7 +1435,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         const tail = editableTail.value;
         const conversation = activeConversation.value;
         const text = String(content || '').trim();
-        if (!tail || tail.messageId !== messageId || !text || text.length > 1200) return false;
+        if (!tail || tail.messageId !== messageId || !text || text.length > AGENT_MESSAGE_MAX_LENGTH) return false;
         return sendConversationMessage(conversation, text, null,
             () => activeConversation.value === conversation, tail);
     };
@@ -1458,6 +1459,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
                     id: userMessageId,
                     role: 'USER',
                     messageType: AGENT_MESSAGE_TYPE.TEXT,
+                    createTime: new Date().toISOString(),
                     content
                 }));
             }

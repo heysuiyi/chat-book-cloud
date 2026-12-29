@@ -25,14 +25,10 @@
             </details>
             <p v-if="proposal.editMode">{{ proposal.editMode === 'POLISH' ? '润色' : '改写并校验' }}</p>
             <p v-if="requiresFiles">使用所选资料生成并保存候选版本。</p>
-            <p v-if="proposal.repair">将「{{ proposal.repair.target.claim }}」替换为「{{ proposal.repair.replacement }}」</p>
-            <template v-if="proposal.preciseEdit">
-                <p>原文</p>
-                <pre class="plan-preview">{{ proposal.preciseEdit.originalText }}</pre>
-                <p>修改后</p>
-                <pre v-if="proposal.preciseEdit.replacement" class="plan-preview">{{ proposal.preciseEdit.replacement }}</pre>
-                <p v-else>删除这段原文</p>
-            </template>
+            <dl v-if="change" class="edit-comparison">
+                <div><dt>原文</dt><dd>{{ change.originalText }}</dd></div>
+                <div class="replacement"><dt>修改后</dt><dd>{{ change.replacement || '删除这段原文' }}</dd></div>
+            </dl>
             <p v-if="proposal.review?.archiveForBook">审稿结果将归档到书稿。</p>
             <details v-if="proposal.review?.evidence?.length">
                 <summary>查看本次审稿引用的资料</summary>
@@ -89,6 +85,10 @@ import { useAgentStudioStore } from '@/store/agentStudio.js';
 import { getWritingPlanMarkdown, isAgentToolAvailable } from '@/views/creator/_domain/agent.js';
 
 const props = defineProps({ proposal: { type: Object, required: true } });
+const emit = defineEmits(['discuss']);
+const change = computed(() => props.proposal.preciseEdit ?? (props.proposal.repair && {
+    originalText: props.proposal.repair.target.claim, replacement: props.proposal.repair.replacement
+}));
 const store = useAgentStudioStore();
 const busy = ref(false);
 const panel = ref(null);
@@ -177,10 +177,12 @@ async function decide(approved) {
         }))) : undefined;
         if (unmounted || (approved && !canApprove.value)) return;
         const result = await store.decideWorkspaceTool(proposal, approved, sources, confirmDeletion.value);
+        if (unmounted) return;
         if (result?.requiresSecondConfirmation) {
             confirmDeletion.value = true;
         } else if (result && (!approved || proposal.tool !== 'start_article_draft')) {
             dismissed.value = true;
+            if (!approved) emit('discuss');
         }
     } catch (failure) {
         error.value = failure?.message || '无法处理本次工具授权，请重试';
@@ -194,21 +196,38 @@ async function decide(approved) {
 .tool-approval {
     display: grid;
     gap: 8px;
-    max-height: 36vh;
+    margin-bottom: 10px;
+    max-height: min(42dvh, 440px);
     grid-template-rows: auto minmax(0, 1fr) auto;
-    padding: 12px 16px;
+    padding: 14px 15px;
     border: 1px solid var(--border-color-base);
     border-radius: 14px;
     background: var(--bg-color-white);
     color: var(--text-color-primary);
+    font-size: 13px;
+    line-height: 1.65;
 }
 
 .tool-approval :is(h2, h3, p, ol, ul) { margin-block: 0; }
 .approval-header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
 .approval-target { display: flex; gap: 4px 8px; flex-wrap: wrap; align-items: baseline; }
-.approval-target span { font-size: 13px; color: var(--text-color-secondary); }
+.approval-target strong { color: var(--text-color-regular); font-weight: 550; }
+.approval-target span { font-size: 12px; color: var(--text-color-secondary); }
+.edit-comparison { margin: 0; display: grid; gap: 8px; }
+.edit-comparison div {
+    --change-color: var(--color-danger);
+    display: grid;
+    grid-template-columns: 3em minmax(0, 1fr);
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: var(--border-radius-base);
+    background: color-mix(in srgb, var(--change-color) 9%, var(--bg-color-white));
+}
+.edit-comparison .replacement { --change-color: var(--color-success); }
+.edit-comparison dt { font-size: 12px; font-weight: 600; color: color-mix(in srgb, var(--change-color) 55%, var(--text-color-primary)); }
+.edit-comparison dd { margin: 0; white-space: pre-wrap; }
 .approval-warning { color: var(--color-danger); font-size: 13px; }
-.plan-version { color: var(--text-color-secondary); font-size: 0.82rem; }
+.plan-version { margin-inline-start: auto; color: var(--text-color-secondary); font-size: 12px; }
 .approval-body {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -218,10 +237,15 @@ async function decide(approved) {
     overflow-wrap: anywhere;
 }
 .approval-body :deep(:is(ol, ul)) { padding-inline-start: 2em; }
-.draft-plan summary { width: fit-content; color: var(--color-primary); cursor: pointer; }
+.approval-body summary { width: fit-content; color: var(--color-primary-active); cursor: pointer; }
 .draft-plan[open] summary { margin-bottom: 8px; }
 .tool-approval h2 { font-size: 1rem; }
 .tool-approval h3 { font-size: 0.95rem; }
-.plan-preview { white-space: pre-wrap; overflow-wrap: anywhere; }
+.plan-preview { margin: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
 .approval-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.approval-actions .ui-button { font-size: 13px; min-height: 32px; }
+@container (max-width: 340px) {
+    .tool-approval { padding: 10px; }
+    .approval-actions .ui-button { padding-inline: 9px; }
+}
 </style>

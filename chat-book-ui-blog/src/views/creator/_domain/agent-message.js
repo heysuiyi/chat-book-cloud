@@ -5,6 +5,8 @@ import {
     parseAgentPayload
 } from '@/views/creator/_domain/agent-interaction.js';
 
+export const AGENT_MESSAGE_MAX_LENGTH = 2000;
+
 export function normalizeMessageRole(role) {
     const roleMap = {
         USER: 'user',

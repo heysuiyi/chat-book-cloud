@@ -95,7 +95,7 @@ public class ConversationTurns {
 
     private AgentMessageDO replaceTail(AgentSessionDO session, AgentChatRequest request, String requestId) {
         String content = request.getContent();
-        if (content == null || content.isBlank() || content.length() > 1200
+        if (content == null || content.isBlank() || content.length() > 2000
                 || request.getInteractionResponse() != null || request.getToolResultApprovalId() != null) {
             throw new IllegalArgumentException("请输入有效的文本消息");
         }

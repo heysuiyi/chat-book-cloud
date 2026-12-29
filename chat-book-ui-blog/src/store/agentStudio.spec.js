@@ -149,7 +149,8 @@ describe('Agent Studio conversation state', () => {
 
             expect(studioRouter.currentRoute.value.path).toBe('/creative/agent/13');
             expect(send).toHaveBeenCalledExactlyOnceWith('message.create', expect.objectContaining({ sessionId: 13, content: '第一条消息' }));
-            expect(wrapper.get('[aria-label="你的消息"]').text()).toBe('第一条消息');
+            expect(wrapper.get('[aria-label="你的消息"] .msg-bubble').text()).toBe('第一条消息');
+            expect(wrapper.get('[aria-label="你的消息"] time').text()).toMatch(/^\d{1,2}:\d{2}$/);
             expect(wrapper.find('.chat-welcome').exists()).toBe(false);
             expect(wrapper.get('.message-composer textarea').element.value).toBe('');
             expect(request.get).not.toHaveBeenCalledWith('/agent/session/detail', { params: { sessionId: 13 } });
