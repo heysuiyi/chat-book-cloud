@@ -16,7 +16,9 @@ import com.putl.agentservice.harness.ProjectResourceReader;
 import com.putl.agentservice.model.dto.ProjectFile;
 import com.putl.agentservice.model.dto.ReviewDraftRequest.Evidence;
 import com.putl.agentservice.model.vo.AiInvocationResult;
+import com.putl.agentservice.model.vo.ArticleDraftResult;
 import com.putl.agentservice.model.vo.DraftReviewReport.SupportStatus;
+import com.putl.agentservice.model.vo.ProjectReadTurn;
 import com.putl.agentservice.model.vo.ProjectReadTurn.Action;
 import com.putl.agentservice.model.vo.ProjectReadTurn.Decision;
 import com.putl.agentservice.model.vo.ProjectReadTurn.Selection;
@@ -36,6 +38,8 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -107,6 +111,36 @@ class ProjectArticleCandidateTest {
                     .andExpect(jsonPath("$.data.collection.observations").doesNotHaveJsonPath())
                     .andExpect(jsonPath("$.data.timings").doesNotHaveJsonPath());
         }
+    }
+
+    @Test
+    void readsThreeSourcesInOneDecisionAndKeepsTheSameExcerptsThroughGenerationAndReview() {
+        var files = List.of(new ProjectFile("a.md", "前言：甲"), new ProjectFile("b.md", "乙"),
+                new ProjectFile("c.md", "丙"), new ProjectFile("other.md", "未选取的内容"));
+        var plan = new WritingPlan("比较三处资料", null, null, null, null, null);
+        var selections = List.of(new Selection("c.md", null, null, null), new Selection("a.md", null, 3, 4),
+                new Selection("b.md", null, null, null));
+        when(engine.execute(eq(decision), any(ProjectReadTurn.class)))
+                .thenReturn(result(new Decision(Action.READ, null, selections)), result(new Decision(Action.FINISH, null)));
+        List<Evidence> sources = new ArrayList<>();
+        when(engine.execute(eq(generate), any(FirstDraftTask.FromEvidence.class))).thenAnswer(call -> {
+            sources.addAll(call.getArgument(1, FirstDraftTask.FromEvidence.class).evidence());
+            assertEquals(List.of("丙", "甲", "乙"), sources.stream().map(Evidence::excerpt).toList());
+            return result(new ArticleDraftResult("比较", null, "结论见前言。"));
+        });
+        when(engine.execute(eq(evidenceReview), any(), isNull(), any())).thenAnswer(call -> {
+            assertEquals(sources, call.getArgument(1, DraftEvidenceReviewTask.Input.class).evidence());
+            return result(new Assessment(List.of(new ClaimAssessment("结论见前言。", SupportStatus.SUPPORTED,
+                    "前言摘录", List.of(new Quote(sources.get(1).sourceId(), "甲"))))));
+        });
+
+        var preview = service.preview(new ProjectArticleCandidate.Request("demo", files, plan));
+
+        verify(engine, times(2)).execute(eq(decision), any(ProjectReadTurn.class));
+        assertEquals(sources, preview.evidence());
+        var reference = preview.review().findings().get(0).evidence().get(0);
+        assertEquals("a.md#utf16=3-4", reference.locator());
+        assertEquals(sources.get(1).version(), reference.version());
     }
 
     @Test

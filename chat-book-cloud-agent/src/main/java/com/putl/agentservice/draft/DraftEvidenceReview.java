@@ -20,8 +20,8 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Comparator;
-import java.util.HashMap;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -56,12 +56,12 @@ public class DraftEvidenceReview {
             throw new IllegalArgumentException("草稿正文为空，无法审稿");
         }
         Map<String, Evidence> sources = indexEvidence(evidence == null ? List.of() : evidence);
-        List<Evidence> ordered = sources.values().stream().sorted(Comparator.comparing(Evidence::sourceId)).toList();
-        String fingerprint = evidenceFingerprint(ordered);
+        // 评审沿用取证顺序。指纹仍按来源 ID 计算，兼容已经保存的审稿回执。
+        String fingerprint = evidenceFingerprint(sources.values().stream().sorted(Comparator.comparing(Evidence::sourceId)).toList());
         if (focus != null && !fingerprint.equals(expectedFingerprint)) {
             throw new IllegalArgumentException("审稿资料已变化，请重新审稿后再修复");
         }
-        var input = new DraftEvidenceReviewTask.Input(draft.getTitle(), draft.getSummary(), content, ordered,
+        var input = new DraftEvidenceReviewTask.Input(draft.getTitle(), draft.getSummary(), content, List.copyOf(sources.values()),
                 focus, null, chapterDependencyReview);
         control.throwIfCancelled();
         var result = engine.execute(task, input, null, control);
@@ -89,7 +89,7 @@ public class DraftEvidenceReview {
     }
 
     private Map<String, Evidence> indexEvidence(List<Evidence> entries) {
-        Map<String, Evidence> sources = new HashMap<>();
+        Map<String, Evidence> sources = new LinkedHashMap<>();
         for (Evidence item : entries) {
             if (item == null || !StringUtils.hasText(item.sourceId()) || !StringUtils.hasText(item.version())
                     || !StringUtils.hasText(item.excerpt())) {
