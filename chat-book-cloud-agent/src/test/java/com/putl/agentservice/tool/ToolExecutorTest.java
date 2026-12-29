@@ -1,13 +1,21 @@
 package com.putl.agentservice.tool;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.putl.agentservice.client.engine.ModelTaskExecutor;
+import com.putl.agentservice.client.engine.stream.StreamingControl;
+import com.putl.agentservice.client.task.DiscussionChatTask;
 import com.putl.agentservice.draft.FirstDraftAuthorization;
+import com.putl.agentservice.harness.ChatAgent;
 import com.putl.agentservice.mapper.entity.AgentSessionDO;
 import com.putl.agentservice.model.dto.GenerateDraftRequest;
+import com.putl.agentservice.model.vo.AgentAssistantMessage;
 import com.putl.agentservice.model.vo.AgentAssistantMessage.DraftToolCall;
+import com.putl.agentservice.model.vo.AiInvocationResult;
 import com.putl.agentservice.model.vo.WritingPlan;
 import com.putl.agentservice.notebook.PlanDocumentService;
 import com.putl.agentservice.notebook.WritingPlanService;
+import com.putl.agentservice.workspace.WritingResources;
+import com.putl.agentservice.workspace.WritingResources.DraftVersion;
 import com.putl.agentservice.workspace.WritingTool;
 import com.putl.articleservice.api.dto.DraftDetailDTO;
 import fun.amireux.chat.book.framework.common.utils.JsonUtil;
@@ -18,6 +26,9 @@ import org.junit.jupiter.params.provider.CsvSource;
 import java.util.List;
 import java.util.Map;
 
+import static com.putl.agentservice.constants.AgentMessageTypeConstants.READ_CURRENT_DRAFT;
+import static com.putl.agentservice.constants.AgentMessageTypeConstants.TEXT;
+import static com.putl.agentservice.constants.AgentMessageTypeConstants.TOOL_CALL;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -25,6 +36,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -43,7 +55,7 @@ class ToolExecutorTest {
 
     @Test
     void registersOnlyKnownActionsAndDoesNotWriteAPlanWhenProposed() {
-        assertThrows(IllegalArgumentException.class, () -> tools.propose(new DraftToolCall("publish_article", null), "8", 12, ignored -> {}));
+        assertThrows(IllegalArgumentException.class, () -> tools.propose(new DraftToolCall("publish_article", null), "8", 12, null, ignored -> {}));
         var document = new PlanDocumentService.Document(3, "# 文章主题\n\n## 从案例展开");
         var plan = PlanDocumentService.forWriting(document.markdown());
         when(approvals.request("8", DRAFT, 12, 3, JsonUtil.getObjectMapper().valueToTree(plan))).thenReturn("approval");
@@ -51,7 +63,7 @@ class ToolExecutorTest {
 
         when(plans.requireOwnedSession(12, "8")).thenReturn(
                 AgentSessionDO.builder().id(12).userId(8).build());
-        var proposal = tools.propose(new DraftToolCall(DRAFT, null), "8", 12, ignored -> {});
+        var proposal = tools.propose(new DraftToolCall(DRAFT, null), "8", 12, null, ignored -> {});
 
         verify(plans).requireOwnedSession(12, "8");
         org.mockito.Mockito.verifyNoMoreInteractions(plans);
@@ -67,8 +79,52 @@ class ToolExecutorTest {
                 AgentSessionDO.builder().id(12).userId(8).targetArticleId(42).build());
 
         assertThrows(IllegalArgumentException.class,
-                () -> tools.propose(new DraftToolCall(DRAFT, null), "8", 12, ignored -> {}));
+                () -> tools.propose(new DraftToolCall(DRAFT, null), "8", 12, null, ignored -> {}));
         assertThrows(IllegalArgumentException.class, () -> tools.decideDraft("8", 12, "old", true));
+        verifyNoInteractions(approvals);
+    }
+
+    @Test
+    void requiresTheSameDraftAndVersionBeforeFreezingAnApproval() {
+        var call = new DraftToolCall(WritingTool.PROJECT_REVISION.id(), "补充出处");
+        var args = ApprovalArguments.builder().draftId(24).draftVersion(5).planVersion(2).build();
+        when(workspace.bind(eq("8"), eq(12), eq(call), any())).thenReturn(args);
+
+        assertThrows(ApprovalConflict.class, () -> tools.propose(call, "8", 12, new DraftVersion(24, 4), ignored -> {}));
+        assertThrows(ApprovalConflict.class, () -> tools.propose(call, "8", 12, new DraftVersion(25, 5), ignored -> {}));
+        assertThrows(ApprovalConflict.class, () -> tools.propose(call, "8", 12, null, ignored -> {}));
+        verifyNoInteractions(approvals);
+
+        when(approvals.request("8", call.name(), 12, 2, JsonUtil.getObjectMapper().valueToTree(args))).thenReturn("ok");
+        var proposal = tools.propose(call, "8", 12, new DraftVersion(24, 5), ignored -> {});
+        assertEquals("ok", proposal.approvalId());
+        assertEquals(5, proposal.draftVersion());
+    }
+
+    @Test
+    void aNewVersionDuringChatStopsBeforeApprovalWithoutReplayingTheModel() {
+        var engine = mock(ModelTaskExecutor.class);
+        var discussion = mock(DiscussionChatTask.class);
+        var chat = new ChatAgent(engine, discussion, mock(WebSearch.class));
+        var snapshot = DraftDetailDTO.builder().draftId(24).currentVersionNo(4).status("DRAFT").content("原稿").build();
+        var call = new DraftToolCall(WritingTool.REVISE_DRAFT.id(), "修改开头");
+        var read = AgentAssistantMessage.builder().messageType(READ_CURRENT_DRAFT).build();
+        var edit = AgentAssistantMessage.builder().messageType(TOOL_CALL).toolCall(call).build();
+        when(engine.execute(eq(discussion), any(), any(), any()))
+                .thenReturn(new AiInvocationResult<>(read, 2, 3, 1, "test"), new AiInvocationResult<>(edit, 5, 7, 1, "test"));
+        when(workspace.bind(eq("8"), eq(12), eq(call), any()))
+                .thenReturn(ApprovalArguments.builder().draftId(24).draftVersion(5).build());
+        var actions = new ChatAgent.Actions(() -> 24, () -> snapshot, WritingResources.forDraft(snapshot, false),
+                call.instruction(), (operation, version) -> tools.propose(operation, "8", 12, version, ignored -> {}));
+
+        var turn = chat.respond(new ChatAgent.Request(List.of(), null, null), actions,
+                () -> ignored -> {}, StreamingControl.noop());
+
+        assertNull(turn.proposal());
+        assertEquals(TEXT, turn.reply().getData().getMessageType());
+        assertEquals("稿件或版本已变化，请重新读取后再发起操作。", turn.reply().getData().getContent());
+        assertEquals(10, turn.reply().getTokenOutput());
+        verify(engine, times(2)).execute(eq(discussion), any(), any(), any());
         verifyNoInteractions(approvals);
     }
 

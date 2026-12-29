@@ -64,7 +64,7 @@ class ChatAgentContractTest {
         var chat = new ChatAgent(engine, task, webSearch);
         var actions = new ChatAgent.Actions(() -> null, () -> fail("不应读稿"),
                 new WritingResources(false, WritingResources.DraftState.UNBOUND, false),
-                "聊一聊最近的城市绿道建设", call -> fail("检索不走审批"));
+                "聊一聊最近的城市绿道建设", (call, version) -> fail("检索不走审批"));
         var request = """
                 <agent_final>{"messageType":"tool_call","toolCall":{"name":"web_search","instruction":"城市绿道"}}</agent_final>
                 """;
@@ -412,7 +412,7 @@ class ChatAgentContractTest {
         evidence.clear();
         var approval = new DraftProposal("private-approval", review.name(), "审稿", 1, null);
         var actions = new ChatAgent.Actions(() -> 42, () -> draft,
-                new WritingResources(false, WritingResources.DraftState.UNAVAILABLE, false), review.instruction(), call -> {
+                new WritingResources(false, WritingResources.DraftState.UNAVAILABLE, false), review.instruction(), (call, version) -> {
                     assertSame(review, call);
                     assertEquals(64_000, call.evidence().get(0).excerpt().length());
                     return approval;
@@ -456,8 +456,9 @@ class ChatAgentContractTest {
         var approval = new DraftProposal("approval-id", edit.name(), "修改草稿", 1, null);
         var proposed = new AtomicInteger();
         var actions = new ChatAgent.Actions(() -> 42, () -> draft,
-                new WritingResources(true, WritingResources.DraftState.UNAVAILABLE, false), edit.instruction(), call -> {
+                new WritingResources(true, WritingResources.DraftState.UNAVAILABLE, false), edit.instruction(), (call, version) -> {
                     assertSame(edit, call);
+                    assertEquals(new WritingResources.DraftVersion(42, 3), version);
                     proposed.incrementAndGet();
                     return approval;
                 });
@@ -486,7 +487,7 @@ class ChatAgentContractTest {
     void doesNotDispatchAnApprovalIfTheBindingChangesDuringTheModelCall() {
         var session = AgentSessionDO.builder().targetDraftId(42).build();
         var actions = new ChatAgent.Actions(session::getTargetDraftId, () -> draft,
-                new WritingResources(false, WritingResources.DraftState.DRAFT, true), "修改", call -> fail("不应审批"));
+                new WritingResources(false, WritingResources.DraftState.DRAFT, true), "修改", (call, version) -> fail("不应审批"));
         when(engine.execute(eq(discussion), any(DiscussionChatTask.Input.class), any(), any())).thenAnswer(invocation -> {
             session.setTargetDraftId(43);
             return toolReply(new AgentAssistantMessage.DraftToolCall(WritingTool.REVISE_DRAFT.id(), "调整开头"));
@@ -501,7 +502,7 @@ class ChatAgentContractTest {
         var proposed = new AtomicInteger();
         var edit = new AgentAssistantMessage.DraftToolCall(WritingTool.REVISE_DRAFT.id(), "修改");
         var actions = new ChatAgent.Actions(() -> 42, () -> draft,
-                new WritingResources(false, WritingResources.DraftState.DRAFT, true), edit.instruction(), call -> {
+                new WritingResources(false, WritingResources.DraftState.DRAFT, true), edit.instruction(), (call, version) -> {
                     proposed.incrementAndGet();
                     when(control.isCancelled()).thenReturn(true);
                     return new DraftProposal("pending", call.name(), "修改草稿", 1, null);
@@ -517,7 +518,7 @@ class ChatAgentContractTest {
     @Test
     void reportsBusinessRejectionWithoutAnotherModelCallOrApproval() {
         var actions = new ChatAgent.Actions(() -> 42, () -> draft,
-                new WritingResources(false, WritingResources.DraftState.DRAFT, true), "修改", call -> {
+                new WritingResources(false, WritingResources.DraftState.DRAFT, true), "修改", (call, version) -> {
                     throw new IllegalArgumentException("草稿版本已变化");
                 });
         when(engine.execute(eq(discussion), any(DiscussionChatTask.Input.class), any(), any())).thenReturn(

@@ -5,6 +5,7 @@ import com.putl.agentservice.model.vo.AgentAssistantMessage;
 import com.putl.agentservice.model.vo.AgentAssistantMessage.DraftToolCall;
 import com.putl.agentservice.model.vo.DraftReadObservation;
 import com.putl.agentservice.model.vo.DraftReadObservation.Status;
+import com.putl.agentservice.tool.ApprovalConflict;
 import com.putl.agentservice.tool.WebSearch;
 import com.putl.agentservice.workspace.DraftProposal;
 import com.putl.agentservice.workspace.WritingResources;
@@ -218,7 +219,9 @@ final class WritingWorkspace implements Workspace {
 
     private Tool.Result requestApproval(DraftToolCall call) {
         try {
-            proposal = actions.propose().apply(call);
+            proposal = actions.propose().apply(call, resources.version());
+        } catch (ApprovalConflict conflict) {
+            return Tool.Result.conflict(conflict.getMessage());
         } catch (IllegalArgumentException invalid) {
             return Tool.Result.complete(rejection(Objects.requireNonNullElse(invalid.getMessage(), "工具请求缺少必要参数")));
         }

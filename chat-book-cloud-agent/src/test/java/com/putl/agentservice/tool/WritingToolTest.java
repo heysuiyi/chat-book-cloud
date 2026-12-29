@@ -97,7 +97,7 @@ class WritingToolTest {
         boolean linked = resources != null && resources.draftState() != DraftState.UNBOUND;
         var request = new ChatAgent.Request(List.of(), new NotebookSummary(), null);
         var actions = new ChatAgent.Actions(() -> linked ? 7 : null, () -> null, resources, "测试",
-                call -> { throw new AssertionError(); });
+                (call, version) -> { throw new AssertionError(); });
         new ChatAgent(engine, task, mock(WebSearch.class)).respond(request, actions, () -> ignored -> {}, StreamingControl.noop());
         var context = ArgumentCaptor.forClass(DiscussionChatTask.Input.class);
         verify(engine).execute(eq(task), context.capture(), any(), any());

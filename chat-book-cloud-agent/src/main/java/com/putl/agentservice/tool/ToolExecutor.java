@@ -12,6 +12,7 @@ import com.putl.agentservice.notebook.PlanDocumentService;
 import com.putl.agentservice.notebook.WritingPlanService;
 import com.putl.agentservice.workspace.DraftProposal;
 import com.putl.agentservice.workspace.WritingResources;
+import com.putl.agentservice.workspace.WritingResources.DraftVersion;
 import com.putl.agentservice.workspace.WritingTool;
 import com.putl.articleservice.api.dto.DraftDetailDTO;
 import fun.amireux.chat.book.framework.common.utils.JsonUtil;
@@ -32,7 +33,8 @@ public class ToolExecutor implements FirstDraftAuthorization {
     private final WorkspaceToolActions workspace;
     private final ToolActivityUpdates activity;
 
-    public DraftProposal propose(DraftToolCall call, String userId, Integer sessionId, LongConsumer elapsedNanos) {
+    public DraftProposal propose(DraftToolCall call, String userId, Integer sessionId, DraftVersion expected,
+                                 LongConsumer elapsedNanos) {
         var tool = WritingTool.require(call.name());
         if (tool == WritingTool.START_ARTICLE_DRAFT) {
             // 使用同一份文档快照冻结素材和来源版本。版本 0 表示直接使用对话里的素材。
@@ -42,6 +44,10 @@ public class ToolExecutor implements FirstDraftAuthorization {
             return proposeDraft(tool, userId, sessionId, document.version(), plan);
         }
         var args = workspace.bind(userId, sessionId, call, elapsedNanos);
+        if (tool.resource() != WritingTool.Resource.PLAN_DOCUMENT
+                && !new DraftVersion(args.draftId(), args.draftVersion()).equals(expected)) {
+            throw new ApprovalConflict("稿件或版本已变化，请重新读取后再发起操作。");
+        }
         String id = approvals.request(userId, tool.id(), sessionId, args.planVersion(),
                 JsonUtil.getObjectMapper().valueToTree(args));
         return args.proposal(id, tool, sessionId);

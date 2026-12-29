@@ -27,7 +27,7 @@ public class PlanTools {
         }
         // 绑定模型实际读取的版本，避免模型基于旧正文拟出的修改覆盖更新后的计划。
         if (tool == WritingTool.UPDATE_WRITING_PLAN && !Objects.equals(call.basePlanVersion(), document.version())) {
-            throw new IllegalArgumentException("请重新读取当前写作计划，再基于最新版本提出修改");
+            throw new ApprovalConflict("请重新读取当前写作计划，再基于最新版本提出修改");
         }
         String markdown = call.markdown();
         if (markdown == null || markdown.isBlank() || markdown.length() > 64000) {

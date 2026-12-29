@@ -69,7 +69,7 @@ public class ChatConversation {
         metrics.reusedReceipt = preflight.reusedToolResultDraft();
         var actions = new ChatAgent.Actions(session::getTargetDraftId, () -> read(session, preflight.draft(), metrics),
                 preflight.resources(), input.message().getContent(), request.getInteractionResponse() != null ? null
-                        : call -> tools.propose(call, user, id, metrics.proposal));
+                        : (call, version) -> tools.propose(call, user, id, version, metrics.proposal));
         var question = new ChatAgent.Request(input.history(), state.summary(), request.getModelSelection());
         var progress = new ChatProgress(control, events, metrics);
         ChatAgent.Turn turn;

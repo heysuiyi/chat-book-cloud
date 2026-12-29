@@ -15,6 +15,7 @@ import com.putl.agentservice.model.vo.NotebookSummary;
 import com.putl.agentservice.tool.WebSearch;
 import com.putl.agentservice.workspace.DraftProposal;
 import com.putl.agentservice.workspace.WritingResources;
+import com.putl.agentservice.workspace.WritingResources.DraftVersion;
 import com.putl.articleservice.api.dto.DraftDetailDTO;
 import lombok.RequiredArgsConstructor;
 import online.putl.harness.Harness;
@@ -23,12 +24,13 @@ import online.putl.harness.client.ModelRequest;
 import online.putl.harness.client.StreamingModelClient;
 import online.putl.harness.core.RunResult;
 import online.putl.harness.core.StreamDelta;
+import online.putl.harness.runtime.observation.Observation;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BiFunction;
 import java.util.function.Consumer;
-import java.util.function.Function;
 import java.util.function.Supplier;
 
 import static com.putl.agentservice.constants.AgentMessageTypeConstants.*;
@@ -43,7 +45,7 @@ public final class ChatAgent {
     public record Request(List<AgentMessageDO> messages, NotebookSummary notebook, AgentModelSelection selection) {}
 
     public record Actions(Supplier<Integer> target, Supplier<DraftDetailDTO> read, WritingResources resources,
-                          String instruction, Function<DraftToolCall, DraftProposal> propose) {}
+                          String instruction, BiFunction<DraftToolCall, DraftVersion, DraftProposal> propose) {}
 
     public interface Output {
         Consumer<String> startPreview();
@@ -76,7 +78,7 @@ public final class ChatAgent {
         Turn run() {
             control.throwIfCancelled();
             var builder = Harness.builder().workspace(workspace).model(this)
-                    .maxTurns(2).contextBudget(16_384).stopOnToolFailure();
+                    .maxTurns(2).maxConflictReplans(0).contextBudget(16_384).stopOnToolFailure();
             engine.budget(request.selection(), discussion.taskCode(), discussion.outputTokens())
                     .ifPresent(budget -> builder.requestBudget(budget.window(), budget.reservedOutput(), this::estimate));
             var result = HarnessRun.execute(builder.build(), "写作对话");
@@ -85,6 +87,9 @@ public final class ChatAgent {
             var reply = switch (result.status()) {
                 case COMPLETED -> result.value(AgentAssistantMessage.class).orElseThrow();
                 case NEEDS_INPUT -> waiting(result, total);
+                case CONFLICT -> AgentAssistantMessage.builder().messageType(TEXT)
+                        .content(result.observations().stream().filter(o -> o.status() == Observation.Status.CONFLICT)
+                                .map(Observation::text).findFirst().orElse("工作区已变化，请刷新后重试。")).build();
                 case DUPLICATE_CALL -> AgentAssistantMessage.builder().messageType(TEXT)
                         .content("这次无法继续读取稿件。你可以贴出希望讨论的段落。").build();
                 default -> throw new IllegalStateException("写作任务未正常完成：" + result.status());

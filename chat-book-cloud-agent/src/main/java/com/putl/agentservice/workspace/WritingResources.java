@@ -4,14 +4,22 @@ import com.putl.agentservice.notebook.PlanDocumentService;
 import com.putl.articleservice.api.dto.DraftDetailDTO;
 
 /** 创作会话在本轮拥有的资源。hasArticle 表示已解析到编辑器和发布接口使用的文章 ID。 */
-public record WritingResources(boolean hasPlan, DraftState draftState, boolean hasArticle) {
+public record WritingResources(boolean hasPlan, DraftState draftState, boolean hasArticle, DraftVersion version) {
+    public WritingResources(boolean hasPlan, DraftState draftState, boolean hasArticle) {
+        this(hasPlan, draftState, hasArticle, null);
+    }
+
+    /** 由服务端预检或本轮读稿确定，不接受模型提供的目标或版本。 */
+    public record DraftVersion(Integer draftId, Integer versionNo) {}
+
     public static WritingResources forPlan(PlanDocumentService.SessionPlan plan) {
         var state = plan.draftBound() ? DraftState.UNAVAILABLE : DraftState.UNBOUND;
         return new WritingResources(!plan.document().markdown().isBlank(), state, false);
     }
 
     public static WritingResources forDraft(DraftDetailDTO draft, boolean hasPlan) {
-        return new WritingResources(hasPlan, DraftState.fromArticleStatus(draft.getStatus()), draft.getArticleId() != null);
+        return new WritingResources(hasPlan, DraftState.fromArticleStatus(draft.getStatus()), draft.getArticleId() != null,
+                new DraftVersion(draft.getDraftId(), draft.getCurrentVersionNo()));
     }
 
     public WritingResources afterRead(DraftDetailDTO draft) {
