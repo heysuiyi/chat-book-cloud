@@ -567,6 +567,33 @@ describe('Agent Studio writing workspace', () => {
         expect(byLabel('文章标题').element.value).toBe('已有文章');
     });
 
+    it('presents publication choices and the review notice, then keeps the generated summary after cancel', async () => {
+        await openStudio('/creative/agent?articleId=42');
+        await waitForEditor();
+        await byLabel('发布文章').trigger('click');
+        await flushPromises();
+        const dialog = new DOMWrapper(document.querySelector('.publish-drawer[open]'));
+        const action = label => dialog.findAll('button').find(button => button.text() === label);
+        expect(dialog.text()).toContain('审核通过后公开');
+        await action('翻译').trigger('click');
+        await action('实战/项目').trigger('click');
+        expect(action('翻译').attributes('aria-pressed')).toBe('true');
+        expect(action('学习/教程').attributes('aria-pressed')).toBe('false');
+        expect(dialog.get('textarea[aria-label="文章摘要"]').attributes('maxlength')).toBe('255');
+        let finish;
+        request.post.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+        await action('AI 提取摘要').trigger('click');
+        expect(action('确定发布').element.disabled).toBe(true);
+        finish({ summary: '第一节简介' });
+        await flushPromises();
+        expect(dialog.get('textarea').element.value).toBe('第一节简介');
+        expect(action('确定发布').element.disabled).toBe(false);
+        await action('取消').trigger('click');
+        expect(request.post.mock.calls.map(([url]) => url)).toEqual(['/agent/draft/summary']);
+        await page.get('.canvas-meta button').trigger('click');
+        expect(page.get('.summary textarea').element.value).toBe('第一节简介');
+    });
+
     it('switches the editor into read-only preview and back without losing changes', async () => {
         await openStudio('/creative/agent?articleId=42');
         const body = await waitForEditor();

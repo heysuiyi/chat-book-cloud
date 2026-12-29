@@ -345,11 +345,21 @@ export function useEditorLogic(workspaceArticle) {
 
     const submitSaveDraft = (showMessage = false) => submitArticle(false, showMessage);
 
-    function confirmPublish() {
+    function readyToPublish() {
         if (!editable.value || revisionMode) return false;
-        if (isSaving.value) return notify.warning('草稿正在保存，请稍后发布');
-        if (!title.value.trim()) return notify.warning('请输入标题');
-        if (editor.value.isEmpty) return notify.warning('请输入正文');
+        const issue = isSaving.value ? '草稿正在保存，请稍后发布'
+            : !title.value.trim() ? '请输入标题'
+            : editor.value.isEmpty ? '请输入正文' : '';
+        if (issue) notify.warning(issue);
+        return !issue;
+    }
+
+    function openPublishDialog() {
+        if (readyToPublish()) publishDialogVisible.value = true;
+    }
+
+    function confirmPublish() {
+        if (!readyToPublish() || summaryGenerating.value) return false;
         if (!publishForm.value.authorTags.length) return notify.warning('请至少填写一个作者标签');
         if (!publishForm.value.articleType) return notify.warning('请选择文章类型');
         publishDialogVisible.value = false;
@@ -475,7 +485,7 @@ export function useEditorLogic(workspaceArticle) {
         articleLoading, articleLoadError, loadArticle, isSaving, hasUnsavedChanges, saveState, statusText,
         publishDialogVisible, publishForm, authorTagOptions, publishing, published, summaryGenerating,
         setAuthorTags, handleAuthorTagSearch, handleCoverUpload, beforeCoverUpload, handleExtractSummary,
-        submitSaveDraft, renameTitle, confirmPublish, unpublishForEditing, confirmNavigation,
+        submitSaveDraft, renameTitle, openPublishDialog, confirmPublish, unpublishForEditing, confirmNavigation,
         revisionLoading, revisionLoadError, revisionSubmitError, loadModerationRevision: loadArticle, sendModerationRevision
     };
 }

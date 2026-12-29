@@ -22,7 +22,7 @@
                         <UiButton aria-label="保存草稿" title="保存草稿 (Ctrl+S)" :loading="isSaving && !publishing"
                             :disabled="publishing" @click="save">保存</UiButton>
                         <UiButton type="primary" aria-label="发布文章" :loading="publishing" :disabled="isSaving"
-                            @click="publishDialogVisible = true">发布</UiButton>
+                            @click="openPublishDialog">发布</UiButton>
                     </template>
                 </template>
                 <template v-else-if="!loadError">
@@ -74,7 +74,7 @@
             v-model="publishDialogVisible" :publish-form="publishForm" :category-options="CATEGORY_NAMES"
             :author-tag-options="authorTagOptions" @change-author-tags="setAuthorTags"
             @search-author-tags="handleAuthorTagSearch" @extract-summary="handleExtractSummary"
-            :summary-generating="summaryGenerating" :handle-cover-upload="handleCoverUpload"
+            :summary-generating="summaryGenerating" :saving="isSaving" :handle-cover-upload="handleCoverUpload"
             :before-cover-upload="beforeCoverUpload" @confirm="confirmPublish" />
         <UiOverlay v-if="revisionMode" v-model="revisionDialogVisible" title="提交修订审核"
             width="min(32rem, calc(100vw - 2rem))" destroy-on-close :dismissible="!isSaving">
@@ -120,7 +120,8 @@ const {
     articleLoading, articleLoadError, loadArticle, summaryGenerating, saveState, statusText, editor, spellcheckEnabled,
     revisionLoading, revisionLoadError, revisionSubmitError, loadModerationRevision, sendModerationRevision,
     setAuthorTags, handleAuthorTagSearch, handleCoverUpload, beforeCoverUpload, handleExtractSummary,
-    toggleSpellcheck, submitSaveDraft, renameTitle, confirmPublish, confirmNavigation, articleStatus, currentVersionNo, unpublishForEditing
+    toggleSpellcheck, submitSaveDraft, renameTitle, openPublishDialog, confirmPublish, confirmNavigation,
+    articleStatus, currentVersionNo, unpublishForEditing
 } = useEditorLogic(article);
 const toc = ref(null);
 const loading = computed(() => articleLoading.value || revisionLoading.value);

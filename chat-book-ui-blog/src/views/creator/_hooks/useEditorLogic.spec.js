@@ -157,6 +157,23 @@ describe('useEditorLogic', () => {
         expect(article.dirty).toBe(false);
     });
 
+    it('checks the manuscript before opening publishing and rechecks it before submission', async () => {
+        await open();
+        canvas.openPublishDialog();
+        expect(notify.warning).toHaveBeenLastCalledWith('请输入标题');
+        canvas.title.value = '标题';
+        canvas.openPublishDialog();
+        expect(notify.warning).toHaveBeenLastCalledWith('请输入正文');
+        expect(canvas.publishDialogVisible.value).toBe(false);
+        canvas.editor.value.commands.insertContent('正文');
+        canvas.openPublishDialog();
+        expect(canvas.publishDialogVisible.value).toBe(true);
+        canvas.title.value = ' ';
+        expect(canvas.confirmPublish()).toBe(false);
+        expect(canvas.publishDialogVisible.value).toBe(true);
+        expect(publishArticle).not.toHaveBeenCalled();
+    });
+
     it('publishes once, cancels queued autosave and locks a pending article', async () => {
         await open({ articleId: 42 });
         publishArticle.mockResolvedValue({ articleId: 42, status: 1, currentVersionNo: 6 });
