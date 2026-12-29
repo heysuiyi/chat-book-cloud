@@ -65,6 +65,34 @@ export function getAgentWorkspaces(pageNo, pageSize, keyword) {
     return request.get('/agent/session/workspaces', { params: { pageNo, pageSize, keyword } });
 }
 
+export function getAgentWorkspace(workspaceId) {
+    return request.get('/agent/session/workspace', { params: { workspaceId } });
+}
+
+export function saveAgentWorkspace(title, workspaceId) {
+    return workspaceId
+        ? request.post('/agent/session/workspace/rename', { workspaceId, title })
+        : request.post('/agent/session/workspace/create', { title });
+}
+
+export function deleteAgentWorkspace(workspaceId) {
+    return request.delete('/agent/session/workspace', { params: { workspaceId } });
+}
+
+export function moveAgentSession(sessionId, workspaceId) {
+    return request.post('/agent/session/move', { sessionId, workspaceId });
+}
+
+export function getStudioArticles({ workspaceId, linkedOnly, keyword, pageNo }) {
+    return request.get('/agent/session/articles', {
+        params: { ...(workspaceId ? { workspaceId } : {}), linkedOnly, keyword, pageNo, pageSize: 12 }
+    });
+}
+
+export function setWorkspaceArticle(workspaceId, articleId, linked) {
+    return request.post('/agent/session/workspace/article', { workspaceId, articleId, linked });
+}
+
 export function getWorkspaceContext(sessionId, articleId) {
     return request.get('/agent/session/context', { params: sessionId ? { sessionId } : { articleId } });
 }
