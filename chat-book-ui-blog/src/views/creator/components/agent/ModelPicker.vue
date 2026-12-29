@@ -332,7 +332,11 @@ onBeforeUnmount(() => {
 }
 .model-heading-effort { font-size: 14px; line-height: 20px; font-weight: 550; }
 .model-status, .model-menu-title { color: var(--picker-muted); }
-.model-popover button:enabled:hover, .model-popover button[aria-pressed="true"] {
+.model-popover button:enabled:not([aria-pressed="true"]):hover {
+    background: color-mix(in srgb, var(--text-color-primary) 6%, var(--bg-color-white));
+    color: var(--text-color-primary);
+}
+.model-popover button[aria-pressed="true"] {
     background: var(--picker-hover); color: var(--color-primary-active);
 }
 .effort-slider {

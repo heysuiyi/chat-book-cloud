@@ -130,6 +130,7 @@ describe('Agent Studio writing workspace', () => {
     it('mounts one session sidebar after returning from model settings', async () => {
         await openStudio('/creative/agent/41');
         await waitForEditor();
+        await page.get('.message-composer textarea').setValue('帮我看看开头');
         await byLabel('模型设置').trigger('click');
         await vi.waitFor(() => expect(page.get('.return-link').attributes('href')).toBe('/creative/agent/41'));
         expect(page.find('.session-sidebar').exists()).toBe(false);
@@ -137,6 +138,20 @@ describe('Agent Studio writing workspace', () => {
         await waitForEditor();
         expect(page.findAll('#workspace-agent-sessions .session-sidebar')).toHaveLength(1);
         expect(byLabel('文章标题').element.value).toBe('已有文章');
+        expect(page.get('.message-composer textarea').element.value).toBe('帮我看看开头');
+    });
+
+    it('returns from model settings to the original workspace without putting unsent text in the URL', async () => {
+        await openStudio('/creative/agent?workspaceId=8');
+        await page.get('.message-composer textarea').setValue('还没发出的主题');
+        await byLabel('模型设置').trigger('click');
+        await vi.waitFor(() => expect(page.get('.return-link').attributes('href')).toBe('/creative/agent?workspaceId=8'));
+        expect(router.currentRoute.value.fullPath).toBe('/creative/models');
+        await page.get('.return-link').trigger('click');
+        await flushPromises();
+        expect(store.activeWorkspaceId).toBe(8);
+        expect(store.messageDraft).toBe('还没发出的主题');
+        expect(send).not.toHaveBeenCalled();
     });
 
     it('opens session history on the conversation on phones and keeps the manuscript ready to reveal', async () => {
@@ -519,6 +534,17 @@ describe('Agent Studio writing workspace', () => {
         expect(page.get('.ProseMirror').element).toBe(body.element);
         expect(request.post).toHaveBeenCalledTimes(1);
         expect(request.post).toHaveBeenCalledWith('/article/saveDraft', expect.objectContaining({ title: '只写作' }));
+    });
+
+    it('returns from settings to the article just saved on departure instead of another blank draft', async () => {
+        await openStudio('/creative/agent?articleId=new');
+        await waitForEditor();
+        await byLabel('文章标题').setValue('刚保存的文章');
+        vi.spyOn(feedback, 'confirmAction').mockResolvedValueOnce('confirm');
+        request.post.mockResolvedValueOnce({ articleId: 32, status: 0, currentVersionNo: 1 });
+        await byLabel('模型设置').trigger('click');
+        await vi.waitFor(() => expect(page.get('.return-link').attributes('href')).toBe('/creative/agent?articleId=32'));
+        expect(request.post).toHaveBeenCalledTimes(1);
     });
 
     it('continues to the selected chat after choosing save and leave for a new article', async () => {

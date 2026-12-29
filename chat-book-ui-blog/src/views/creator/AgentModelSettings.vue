@@ -1,6 +1,8 @@
 <template>
     <div class="model-settings">
-        <RouterLink class="return-link" :to="{ name: 'AgentStudio', params: { sessionId } }"><ArrowLeft aria-hidden="true" />返回 AI 共创</RouterLink>
+        <RouterLink class="return-link" :to="studioReturn?.path || { name: 'AgentStudio', params: { sessionId } }">
+            <ArrowLeft aria-hidden="true" />返回 AI 共创
+        </RouterLink>
         <h1>模型设置</h1>
         <label>厂商
             <select v-model="providerId" :disabled="store.loadingProviders || !store.providers.length">
@@ -37,12 +39,13 @@
 </template>
 
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, inject, onMounted, ref, watch } from 'vue';
 import { ArrowLeft } from '@/components/ui/icons.js';
 import UiButton from '@/components/ui/UiButton.vue';
 import { useAgentModelsStore } from '@/store/agentModels.js';
 
 const store = useAgentModelsStore();
+const studioReturn = inject('studioReturn', null);
 defineProps({ sessionId: { type: String, default: '' } });
 const providerId = ref('');
 const manual = ref('');

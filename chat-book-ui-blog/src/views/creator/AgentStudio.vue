@@ -74,7 +74,7 @@
 
 <script setup>
 import { computed, defineAsyncComponent, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute } from 'vue-router';
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router';
 import Maximize from '@lucide/vue/dist/esm/icons/maximize.mjs';
 import Minimize from '@lucide/vue/dist/esm/icons/minimize.mjs';
 import PanelRight from '@lucide/vue/dist/esm/icons/panel-right.mjs';
@@ -95,12 +95,14 @@ import { buildRichTextHtml } from '@/components/common/rich-text/content-pipelin
 
 const DraftCanvas = defineAsyncComponent(() => import('./components/agent/DraftCanvas.vue'));
 const route = useRoute();
+const router = useRouter();
 const store = useAgentStudioStore();
 const modelPreferences = useAgentModelsStore();
 const { articleTheme } = useSiteTheme();
 const panel = computed(() => store.workspace);
 const full = inject('fullWorkspace', ref(false));
 const canvasVisible = inject('agentCanvasVisible', ref(false));
+const studioReturn = inject('studioReturn', ref(null));
 const singlePane = window.matchMedia?.('(max-width: 699px)');
 const fullLabel = computed(() => full.value ? '退出完整视图' : '进入完整视图');
 const chat = ref(null);
@@ -268,7 +270,17 @@ const clearingDeletedWorkspace = (previous, next) =>
     previous && !next && !store.sessionId && !store.activeWorkspaceId;
 
 // A new thread in the same article keeps the live editor. Session URLs never choose a tool target.
-onBeforeRouteLeave(() => canvas.value?.confirmNavigation());
+onBeforeRouteLeave(async (to, from) => {
+    if (await canvas.value?.confirmNavigation() === false) return false;
+    // Keep the unsent request in this layout only, never in the settings URL or local storage.
+    if (to.name === 'AgentModels') {
+        const savedId = panel.value.article?.articleId;
+        const path = !from.params.sessionId && from.query.articleId === 'new' && savedId
+            ? router.resolve({ name: 'AgentStudio', query: { ...from.query, articleId: savedId } }).fullPath
+            : from.fullPath;
+        studioReturn.value = { path, text: store.messageDraft };
+    }
+});
 onBeforeRouteUpdate((to, from) => {
     if (!from.params.sessionId && store.sessionId && positiveId(to.params.sessionId) === store.sessionId) return;
     const nextId = positiveId(to.params.sessionId);
@@ -308,6 +320,9 @@ watch([() => route.params.sessionId, () => route.query.articleId, () => route.qu
     }, { immediate: true });
 
 onMounted(() => {
+    const previous = studioReturn.value;
+    studioReturn.value = null;
+    if (previous?.path === route.fullPath && !store.messageDraft) store.messageDraft = previous.text;
     // The section navigation and the route mount together. Wait for its target before teleporting.
     sidebarReady.value = true;
     modelPreferences.ensureProviders().then(() => {

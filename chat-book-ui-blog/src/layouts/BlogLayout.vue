@@ -14,7 +14,7 @@
 </template>
 
 <script setup>
-import { computed, provide, ref } from 'vue';
+import { computed, provide, ref, shallowRef, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import SiteFooter from '@/components/common/SiteFooter.vue';
 import WorkspaceNavigation from './WorkspaceNavigation.vue';
@@ -24,6 +24,11 @@ const navigation = ref(null);
 const mainContent = ref(null);
 const fullWorkspace = ref(false);
 const canvasVisible = ref(false);
+const studioReturn = shallowRef(null);
+provide('studioReturn', studioReturn);
+watch(() => route.meta.section, section => {
+    if (section !== 'agent') studioReturn.value = null;
+});
 provide('agentCanvasVisible', canvasVisible);
 provide('fullWorkspace', fullWorkspace);
 provide('workspaceMobilePanel', {
