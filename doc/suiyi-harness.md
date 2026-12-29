@@ -4,7 +4,7 @@
 
 [依赖管理](../chat-book-cloud-dependencies/pom.xml) 声明 `online.putl:suiyi-harness` 和版本号，只有 [Agent 服务](../chat-book-cloud-agent/pom.xml) 直接引入。服务启动无需额外的 Harness 进程。模型渠道、排队、计量、用户授权、持久化及 WebSocket 消息协议仍由 Chat Book 负责。
 
-当前依赖为正式版 `online.putl:suiyi-harness:0.2.1`，对应源码标签 `v0.2.1`（`8f3a992`）。补丁扩充了决策和运行结果，升级时需重新编译 Agent。已配置 Nexus 的环境可直接执行 `mvn -pl chat-book-cloud-agent -am clean verify`。同时开发两仓时使用下方校验脚本。
+当前依赖为正式版 `online.putl:suiyi-harness:0.3.1`，对应 [v0.3.1 发布说明](https://github.com/heysuiyi/suiyi-harness/blob/v0.3.1/docs/release-0.3.1.md) 和源码提交 `f845bfe`。已配置 Nexus 的环境可直接执行 `mvn -pl chat-book-cloud-agent -am clean verify`。同时开发两仓时使用下方校验脚本。
 
 ## 从请求到结果
 
@@ -40,8 +40,16 @@ flowchart TD
 | [首稿](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/draft/FirstDraftService.java) | 冻结已批准的素材或已确认的计划。[ManuscriptWriter](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/draft/ManuscriptWriter.java) 调用一次生成任务，[SectionalFirstDraft](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/draft/SectionalFirstDraft.java) 逐节生成和评审。[DraftDelivery](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/api/websocket/draft/DraftDelivery.java) 发布进度 | 保存前在会话锁内核对计划。已完成的小节可恢复，缺节或预览失败时不提交整篇 |
 | [改稿](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/draft/DraftRevisionService.java) | [DraftCandidates](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/draft/DraftCandidates.java) 选择单次润色或 [改写循环](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/draft/DraftRewriteLoop.java)。改写和按节生成共用 [DraftReviewStages](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/harness/DraftReviewStages.java) | 作者发布标题、摘要和正文，评审只读已发布副本。验收通过后用 `withValue` 交付候选稿。验收失败时带问题重试，最多两次，采用时由 Article 复核基准版本 |
 | [文章画布](../chat-book-ui-blog/src/views/creator/components/agent/DraftCanvas.vue) | 右侧编辑与对话共用文章工作区，通过对话提出 `precise_edit_draft` 等工具操作 | [稿件工具](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/tool/DraftTools.java) 核对已保存版本与原文，按批准的内容执行 |
-| [项目取证](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/harness/ProjectReadLoop.java) | [ProjectResourceReader](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/harness/ProjectResourceReader.java) 仅打开作者提交的快照。最多 4 次决策，每次读取最多 4,000 个 UTF-16 单元 | `ReadHistory` 核对角色、版本和范围，`CompletionChecks.shows` 要求完成时仍能看到证据。上传的规则文件只产生引用 |
+| [项目取证](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/harness/ProjectReadLoop.java) | [ProjectResourceReader](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/harness/ProjectResourceReader.java) 仅打开作者提交的快照。每轮可读取最多 3 处，每处最多 4,000 个 UTF-16 代码单元 | `ReadHistory` 核对角色、版本和范围，`CompletionChecks.shows` 要求完成时仍能看到证据。上传的规则文件只产生引用 |
 | [记事本摘要](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/client/task/NotebookSummaryTask.java)、[文章摘要](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/client/task/ArticleSummaryTask.java)、[证据审查](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/client/task/DraftEvidenceReviewTask.java)、[事实标注](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/client/task/DraftFactProposalTask.java)、[文章答疑](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/client/task/CommentReadingTask.java) | 各自构造专用输入，直接交给模型执行器 | 业务调用方校验结构化结果、出处和保存条件 |
+
+## 取证和审批的执行规则
+
+只有项目快照的 `read_project` 开启批量调用。一次任务最多 4 轮决策、4 次读取，同时最多执行 2 次读取。[取证任务](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/client/task/ProjectReadDecisionTask.java) 接受单个 `read` 或非空 `reads` 数组。多个选区通过 `Decision.Batch` 传入，各自的路径、版本和区间使用私有参数。下一轮按 `Observation.turn()` 和调用 ID 关联结果，保持请求顺序。需要新版本或游标的续读另起一轮。
+
+例如，比较三份已知资料时，第一轮可一次读取三处，第二轮核对证据后结束。重复选区和超额批次都不会派发。取证完成后，生成和审稿共用有序摘录。审稿指纹仍按来源 ID 排序计算。
+
+对话中的内部读稿、联网检索和审批仍各自独占一轮。稿件审批前，服务端将预检或读稿时的稿件 ID、版本号与最新绑定结果核对。更新计划时也要校验已读取的计划版本。确认尚未创建审批且版本不符时返回 `Tool.Result.conflict`，结束本次对话操作并提示作者重新读取。实际写入仍由业务服务校验版本，提交结果未知时沿用原有回执核对流程。
 
 ## 流式输出和异常
 
@@ -51,7 +59,7 @@ flowchart TD
 
 [ChatPreviewDecoder](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/client/engine/response/ChatPreviewDecoder.java) 为每次模型调用独立解码预览标签、顶层 `content` 或普通文本。工具参数和回执不进入正文增量。渠道报告截断、提前断流、取消或输出交付失败时，停止后续派发，禁止将部分预览写成完整回复或首稿。
 
-五项接入问题的原始场景保存在 suiyi-harness 仓库的 `docs/integration-feedback/chat-book-cloud.md`，补丁行为与验收用例见该仓库的 `docs/release-0.2.1.md`。
+批量取证、版本变化及审批流程的回归用例见 [ProjectReadLoopTest](../chat-book-cloud-agent/src/test/java/com/putl/agentservice/harness/ProjectReadLoopTest.java)、[ProjectArticleCandidateTest](../chat-book-cloud-agent/src/test/java/com/putl/agentservice/draft/ProjectArticleCandidateTest.java) 和 [ToolExecutorTest](../chat-book-cloud-agent/src/test/java/com/putl/agentservice/tool/ToolExecutorTest.java)。
 
 ## 在本机同时校验两个项目
 
@@ -73,6 +81,6 @@ Agent 模块在每次 `package` 时重新生成应用 JAR。源码联调和正�
 
 ## Nexus 与 CI
 
-1. 受信主机在 Maven `settings.xml` 中配置可读的 Nexus 聚合仓库 `maven-public` 或包含 0.2.1 的正式版仓库。局域网构建脚本读取构建机的 `cache/maven/lan-settings.xml`。凭证不进入 POM。
+1. 受信主机在 Maven `settings.xml` 中配置可读的 Nexus 聚合仓库 `maven-public` 或包含 0.3.1 的正式版仓库。局域网构建脚本读取构建机的 `cache/maven/lan-settings.xml`。凭证不进入 POM。
 2. 托管 CI 的仓库变量已从 `SUIYI_SNAPSHOT_URL` 改为 `SUIYI_RELEASE_URL`。将新变量设为运行器可访问且允许向 PR 提供制品的只读 HTTPS 地址。原地址若只提供快照，请换成正式版或聚合仓库地址。[CI 配置](../.github/suiyi-releases.xml) 仅解析正式版并严格验证文件摘要。未设置新变量时沿用原 Maven 配置，全新运行器仍需有可用的制品来源。
 3. 仅限内网访问的 Nexus 需要另行提供受信构建通道。不要在地址中放密钥，也不要把内网写权限、发布令牌或私有凭证传给不受信的 PR。
