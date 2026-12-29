@@ -10,6 +10,7 @@ const EFFORT_ALIASES = {
     medium: ['medium'],
     high: ['high', 'xhigh', 'max']
 };
+const AUTO_EFFORTS = ['low', 'medium', 'high'];
 
 function readPreference() {
     try {
@@ -31,7 +32,8 @@ export const useAgentModelsStore = defineStore('agentModels', () => {
     const selection = ref(saved.mode === 'AUTO' ? null : saved.selection || null);
     const canSelectAuto = computed(() => managedDirectory.value !== false);
     const auto = computed(() => !selection.value && canSelectAuto.value);
-    const effort = ref(Object.keys(EFFORT_ALIASES).find(level => EFFORT_ALIASES[level].includes(saved.effort)) || 'none');
+    const effort = ref(saved.effort === 'default' ? 'default'
+        : Object.keys(EFFORT_ALIASES).find(level => EFFORT_ALIASES[level].includes(saved.effort)) || 'medium');
     const loadingProviders = ref(false);
     const loadingCatalogs = ref({});
     let providerRequest;
@@ -125,13 +127,23 @@ export const useAgentModelsStore = defineStore('agentModels', () => {
         }
         return mapped;
     });
-    const supportedEfforts = computed(() => Object.keys(EFFORT_ALIASES).filter(level => effortForRequest.value[level]));
-    const activeEffort = computed(() => supportedEfforts.value.includes(effort.value) ? effort.value : 'none');
+    const supportedEfforts = computed(() => {
+        if (auto.value) return AUTO_EFFORTS;
+        const levels = Object.keys(EFFORT_ALIASES).filter(level => effortForRequest.value[level]);
+        // A single optional setting needs a way back to the provider default.
+        if (levels.length === 1) levels.unshift('default');
+        return levels;
+    });
+    const defaultEffort = computed(() => {
+        const levels = supportedEfforts.value;
+        return levels.includes('medium') ? 'medium' : levels[0];
+    });
+    const activeEffort = computed(() => supportedEfforts.value.includes(effort.value) ? effort.value : defaultEffort.value);
 
     /** 创作请求默认自动分流，固定模型时传厂商、模型和有效思考档位。 */
     const requestSelection = computed(() => {
-        if (auto.value) return { mode: 'AUTO' };
-        const requestedEffort = effortForRequest.value[activeEffort.value];
+        if (auto.value) return { mode: 'AUTO', effort: activeEffort.value };
+        const requestedEffort = effortForRequest.value[activeEffort.value] ?? null;
         if (selection.value) {
             return { providerId: selection.value.providerId, modelId: selection.value.modelId, effort: requestedEffort };
         }
@@ -145,7 +157,6 @@ export const useAgentModelsStore = defineStore('agentModels', () => {
 
     function select(providerId, modelId) {
         selection.value = providerId && modelId ? { providerId, modelId } : null;
-        effort.value = 'none';
         persist();
     }
 
@@ -154,7 +165,7 @@ export const useAgentModelsStore = defineStore('agentModels', () => {
     }
 
     function selectEffort(value) {
-        if (value !== 'none' && !supportedEfforts.value.includes(value)) return;
+        if (!supportedEfforts.value.includes(value)) return;
         effort.value = value;
         persist();
     }
@@ -174,6 +185,6 @@ export const useAgentModelsStore = defineStore('agentModels', () => {
     }
 
     return { providers, defaultProviderId, managedDirectory, catalogs, catalogError, manualModels, selection, canSelectAuto, auto, activeProvider, activeModel,
-        activeEffort, supportedEfforts, requestSelection, loadingProviders, loadingCatalogs, ensureProviders, loadCatalog,
+        activeEffort, defaultEffort, supportedEfforts, requestSelection, loadingProviders, loadingCatalogs, ensureProviders, loadCatalog,
         loadSelectableCatalogs, modelsFor, select, selectAuto, selectEffort, addManualModel, removeManualModel };
 });

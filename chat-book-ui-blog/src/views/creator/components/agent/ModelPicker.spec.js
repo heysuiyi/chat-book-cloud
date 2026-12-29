@@ -26,7 +26,7 @@ describe('Agent model and thinking control', () => {
         api.models.mockImplementation(id => Promise.resolve({ source: 'dynamic', models: [id === 'openai' ? alternate : model] }));
     });
 
-    it('starts the DeepSeek slider at off with four levels and maps them to vendor values', async () => {
+    it('maps the displayed levels to vendor values and keeps compatible preferences across models', async () => {
         const pinia = createPinia();
         const picker = mount(ModelPicker, { global: { plugins: [pinia], stubs: { Teleport: true } } });
         const store = useAgentModelsStore(pinia);
@@ -37,18 +37,20 @@ describe('Agent model and thinking control', () => {
         expect(picker.get('[role="dialog"]').attributes('aria-label')).toBe('思考强度');
         expect(picker.find('input[type="search"]').exists()).toBe(false);
         const slider = () => picker.get('input[type="range"]');
+        expect(slider().attributes('aria-valuetext')).toBe('中等');
+        await slider().setValue('0');
         expect(slider().attributes('aria-valuetext')).toBe('关闭');
         expect(store.requestSelection.effort).toBe('none');
         expect(slider().attributes('max')).toBe('3');
         expect(picker.findAll('.effort-ticks span')).toHaveLength(4);
         await slider().setValue('2');
-        expect(slider().attributes('aria-valuetext')).toBe('中');
+        expect(slider().attributes('aria-valuetext')).toBe('中等');
         expect(store.requestSelection.effort).toBe('high');
         await slider().setValue('3');
         expect(slider().attributes('aria-valuetext')).toBe('高');
         expect(store.requestSelection.effort).toBe('max');
         await slider().setValue('1');
-        expect(slider().attributes('aria-valuetext')).toBe('低');
+        expect(slider().attributes('aria-valuetext')).toBe('普通');
         expect(store.requestSelection.effort).toBe('low');
 
         await picker.get('.model-heading').trigger('click');
@@ -60,12 +62,12 @@ describe('Agent model and thinking control', () => {
 
         expect(picker.get('[role="dialog"]').attributes('aria-label')).toBe('思考强度');
         expect(picker.get('.model-heading').text()).toContain('GPT 5.4');
-        expect(store.requestSelection).toEqual({ providerId: 'openai', modelId: 'gpt-5.4', effort: null });
-        expect(slider().attributes('aria-valuetext')).toBe('关闭');
-        expect(slider().attributes('max')).toBe('3');
-        await slider().setValue('2');
+        expect(store.requestSelection).toEqual({ providerId: 'openai', modelId: 'gpt-5.4', effort: 'low' });
+        expect(slider().attributes('aria-valuetext')).toBe('普通');
+        expect(slider().attributes('max')).toBe('2');
+        await slider().setValue('1');
         expect(store.requestSelection.effort).toBe('medium');
-        expect(slider().attributes('aria-valuetext')).toBe('中');
+        expect(slider().attributes('aria-valuetext')).toBe('中等');
 
         await picker.get('.model-heading').trigger('click');
         await picker.get('[role="dialog"]').trigger('keydown', { key: 'Escape' });
@@ -91,10 +93,10 @@ describe('Agent model and thinking control', () => {
         await flushPromises();
         expect(picker.get('.model-trigger-label').text()).toBe('Claude Sonnet 4.6');
         expect(picker.get('.model-heading').text()).toContain('Claude Sonnet 4.6');
-        expect(picker.get('.model-trigger-effort').text()).toBe('关闭');
-        expect(picker.get('input[type="range"]').attributes('title')).toBe('此模型由厂商决定是否启用思考');
+        expect(picker.get('.model-trigger-effort').text()).toBe('默认');
+        expect(useAgentModelsStore(pinia).requestSelection).toBeUndefined();
         await picker.get('input[type="range"]').setValue('1');
-        expect(picker.get('.model-trigger-effort').text()).toBe('低');
+        expect(picker.get('.model-trigger-effort').text()).toBe('普通');
         expect(useAgentModelsStore(pinia).requestSelection.modelId).toBe('claude-sonnet-4-6');
     });
 
@@ -109,6 +111,7 @@ describe('Agent model and thinking control', () => {
         const dialog = new DOMWrapper(document.querySelector('.model-popover'));
         const track = dialog.get('.effort-slider');
         const slider = dialog.get('input[type="range"]');
+        await slider.setValue('0');
         slider.element.style.setProperty('--effort-thumb-size', '30px');
         vi.spyOn(slider.element, 'getBoundingClientRect').mockReturnValue({ left: 0, width: 230 });
         slider.element.setPointerCapture = vi.fn();
@@ -128,12 +131,14 @@ describe('Agent model and thinking control', () => {
 
         await sendPointer('pointerup', 115);
         expect(track.classes()).not.toContain('is-dragging');
-        expect(slider.attributes('aria-valuetext')).toBe('中');
+        expect(slider.attributes('aria-valuetext')).toBe('中等');
         expect(store.requestSelection.effort).toBe('high');
 
         await sendPointer('pointerdown', 148);
         await sendPointer('pointermove', 205);
+        expect(picker.get('.model-trigger-effort').text()).toBe('高');
         await sendPointer('pointercancel', 205);
+        expect(picker.get('.model-trigger-effort').text()).toBe('中等');
         expect(track.classes()).not.toContain('is-dragging');
         expect(store.requestSelection.effort).toBe('high');
         picker.unmount();
@@ -169,7 +174,7 @@ describe('Agent model and thinking control', () => {
 
     it('defaults to Auto with a flat picker and keeps a saved fixed model across reloads', async () => {
         const store = useAgentModelsStore(createPinia());
-        expect(store.requestSelection).toEqual({ mode: 'AUTO' });
+        expect(store.requestSelection).toEqual({ mode: 'AUTO', effort: 'medium' });
         const directory = await api.providers();
         api.providers.mockResolvedValue({ ...directory, managed: true });
         const pinia = createPinia();
@@ -181,6 +186,14 @@ describe('Agent model and thinking control', () => {
         const preferences = useAgentModelsStore(pinia);
         expect(picker.get('.model-trigger-label').text()).toBe('自动选择');
         await picker.get('.model-trigger').trigger('click');
+        expect(document.activeElement).toBe(dialog().get('input[type=range]').element);
+        expect(dialog().get('input[type=range]').attributes('max')).toBe('2');
+        await dialog().get('[aria-label="快速响应，切换到普通强度"]').trigger('click');
+        expect(preferences.requestSelection).toEqual({ mode: 'AUTO', effort: 'low' });
+        await dialog().get('[aria-label="重置为中等强度"]').trigger('click');
+        expect(preferences.requestSelection.effort).toBe('medium');
+        await dialog().get('input[type=range]').setValue('2');
+        expect(useAgentModelsStore(createPinia()).requestSelection).toEqual({ mode: 'AUTO', effort: 'high' });
         await dialog().get('.model-heading').trigger('click');
         await flushPromises();
 
@@ -190,24 +203,45 @@ describe('Agent model and thinking control', () => {
         expect(dialog().find('input[type="search"]').exists()).toBe(false);
         expect(dialog().text()).not.toContain('服务端默认');
         expect(dialog().find('.provider-label').exists()).toBe(false);
-        expect(document.activeElement).toBe(dialog().get('.model-back').element);
+        expect(document.activeElement).toBe(options[0].element);
+        await options[0].trigger('keydown', { key: 'ArrowUp' });
+        expect(document.activeElement).toBe(options[2].element);
 
         await options[2].trigger('click');
-        expect(useAgentModelsStore(createPinia()).requestSelection).toEqual({
-            providerId: 'openai', modelId: 'gpt-5.4', effort: null
+        const restored = useAgentModelsStore(createPinia());
+        expect(restored.requestSelection.effort).toBeNull();
+        await restored.ensureProviders();
+        expect(restored.requestSelection).toEqual({
+            providerId: 'openai', modelId: 'gpt-5.4', effort: 'high'
         });
         await dialog().get('.model-heading').trigger('click');
         await dialog().get('.model-item').trigger('click');
-        expect(preferences.requestSelection).toEqual({ mode: 'AUTO' });
-        expect(useAgentModelsStore(createPinia()).requestSelection).toEqual({ mode: 'AUTO' });
+        expect(preferences.requestSelection).toEqual({ mode: 'AUTO', effort: 'high' });
+        await dialog().get('input').trigger('keydown', { key: 'Escape' });
+        expect(document.activeElement).toBe(picker.get('.model-trigger').element);
         picker.unmount();
     });
 
-    it('sends off for the default model when the directory lacks Auto support', async () => {
+    it('keeps model switching available when a fixed model has no effort support', async () => {
+        const pinia = createPinia();
+        const store = useAgentModelsStore(pinia);
+        store.select('openai', 'basic');
+        const picker = mount(ModelPicker, { global: { plugins: [pinia], stubs: { Teleport: true } } });
+        await picker.get('.model-trigger').trigger('click');
+        await flushPromises();
+        expect(picker.find('input[type=range]').exists()).toBe(false);
+        expect(picker.get('.model-status').text()).toContain('不支持调整');
+        expect(store.requestSelection.effort).toBeNull();
+        await picker.get('.model-heading').trigger('click');
+        expect(picker.find('.model-list').exists()).toBe(true);
+        picker.unmount();
+    });
+
+    it('uses the default model when the directory lacks Auto support', async () => {
         const store = useAgentModelsStore(createPinia());
         await store.ensureProviders();
         expect(store.canSelectAuto).toBe(false);
-        expect(store.requestSelection).toEqual({ providerId: 'deepseek', modelId: 'deepseek-flash', effort: 'none' });
+        expect(store.requestSelection).toEqual({ providerId: 'deepseek', modelId: 'deepseek-flash', effort: 'high' });
     });
 
     it('normalizes a saved vendor-specific effort and picks an advertised value', async () => {

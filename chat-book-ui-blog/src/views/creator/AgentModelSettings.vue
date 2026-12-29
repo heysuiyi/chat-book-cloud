@@ -1,22 +1,27 @@
 <template>
     <div class="model-settings">
-        <RouterLink :to="{ name: 'AgentStudio' }">返回 Agent 工作台</RouterLink>
+        <RouterLink class="return-link" :to="{ name: 'AgentStudio' }"><ArrowLeft aria-hidden="true" />返回 Agent 工作台</RouterLink>
         <h1>模型设置</h1>
         <label>厂商
-            <select v-model="providerId" :disabled="store.loadingProviders">
+            <select v-model="providerId" :disabled="store.loadingProviders || !store.providers.length">
                 <option v-for="provider in store.providers" :key="provider.id" :value="provider.id">{{ provider.label }}</option>
             </select>
         </label>
-        <p v-if="provider && !provider.configured">服务端尚未配置该厂商的 API Key。</p>
+        <p v-if="store.loadingProviders" role="status">正在读取厂商…</p>
+        <p v-else-if="!provider && !store.catalogError" role="status">暂无可用厂商</p>
+        <p v-else-if="provider && !provider.configured">服务端尚未配置该厂商的 API Key。</p>
         <p v-if="store.loadingCatalogs[providerId]" role="status">正在读取模型目录…</p>
         <p v-else-if="source" class="source">{{ sourceLabel }}</p>
-        <p v-if="store.catalogError" role="status">{{ store.catalogError }}</p>
+        <p v-if="store.catalogError" role="alert">{{ store.catalogError }}
+            <UiButton size="small" text @click="reload">重试</UiButton>
+        </p>
         <ul v-if="models.length" class="settings-models">
             <li v-for="model in models" :key="model.id">
                 <div><strong>{{ model.label }}</strong><small v-if="model.label !== model.id">{{ model.id }}</small></div>
                 <div class="row-actions">
                     <UiButton v-if="model.manual" size="small" @click="store.removeManualModel(providerId, model.id)">移除</UiButton>
-                    <UiButton size="small" :disabled="!provider?.configured || isSelected(model.id)" @click="store.select(providerId, model.id)">
+                    <UiButton size="small" :class="{ selected: isSelected(model.id) }"
+                        :disabled="!provider?.configured || isSelected(model.id)" @click="store.select(providerId, model.id)">
                         {{ isSelected(model.id) ? '当前模型' : '使用' }}
                     </UiButton>
                 </div>
@@ -33,6 +38,7 @@
 
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue';
+import { ArrowLeft } from '@/components/ui/icons.js';
 import UiButton from '@/components/ui/UiButton.vue';
 import { useAgentModelsStore } from '@/store/agentModels.js';
 
@@ -48,12 +54,14 @@ const sourceLabel = computed(() => ({
     managed: '管理员已发布的模型'
 })[source.value]);
 
-onMounted(async () => {
+async function reload() {
+    if (provider.value) return store.loadCatalog(providerId.value, true);
     const providers = await store.ensureProviders(true);
     const savedProvider = store.selection?.providerId;
     providerId.value = providers.some(item => item.id === savedProvider)
         ? savedProvider : store.defaultProviderId || providers[0]?.id || '';
-});
+}
+onMounted(reload);
 
 watch(providerId, id => {
     manual.value = '';
@@ -77,19 +85,29 @@ function save() {
 </script>
 
 <style scoped>
-.model-settings { max-width: 44rem; margin: 0 auto; padding: 2rem 1rem 4rem; width: 100%; box-sizing: border-box; }
-h1 { margin: .8rem 0 1.25rem; }
-label { display: grid; gap: .35rem; }
+.model-settings {
+    width: 100%; max-width: 44rem; margin: 0 auto; padding: clamp(20px, 4vw, 48px) 1rem 4rem;
+    color: var(--text-color-primary); font-size: var(--font-size-base);
+}
+.return-link { display: flex; align-items: center; gap: 6px; width: fit-content; color: var(--color-primary-active); }
+.return-link svg { width: 16px; height: 16px; }
+h1 { margin: 1.25rem 0; font-size: 24px; }
+label { display: grid; gap: .5rem; }
 select, input {
-    color: inherit; background: var(--bg-color-white, white); font: inherit;
-    border: 1px solid var(--border-color, #d9dfe1); border-radius: .45rem; padding: .45rem .6rem; min-width: 0;
+    color: inherit; background: var(--bg-color-white); font: inherit;
+    border: 1px solid var(--border-color-base); border-radius: var(--border-radius-base); padding: .55rem .7rem; min-width: 0;
 }
 select { max-width: 18rem; }
-.settings-models { list-style: none; padding: 0; margin-block: 1rem; border-top: 1px solid var(--border-color, #d9dfe1); }
-li { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: .75rem 0; border-bottom: 1px solid var(--border-color, #d9dfe1); }
+.settings-models { list-style: none; padding: 0; margin-block: 1rem; background: var(--bg-color-white);
+    border: 1px solid var(--border-color-base); border-radius: var(--border-radius-large); }
+li { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 1rem; }
+li + li { border-top: 1px solid var(--border-color-base); }
 li div { min-width: 0; overflow-wrap: anywhere; }
 li small { display: block; margin-block-start: .2rem; }
 .row-actions, form { display: flex; gap: .5rem; align-items: end; }
+.row-actions { flex: none; }
+.row-actions .selected { background: var(--color-primary-light); color: var(--color-primary-active); border-color: transparent; }
 form label { flex: 1; }
-.source, small { color: var(--text-secondary, #65717a); }
+p, small { color: var(--text-color-secondary); font-size: 13px; }
+[role=alert] { color: var(--color-danger); }
 </style>
