@@ -8,7 +8,7 @@ import com.putl.articleservice.api.dto.DraftDetailDTO;
 import java.util.Arrays;
 import java.util.List;
 
-/** 文章与版本在工作区内共享，计划和工具授权以当前对话为准。 */
+/** 工具上下文只包含当前对话的目标文章、版本和计划，与工作区分组无关。 */
 public record WorkspaceContext(Integer articleId, String title, String status, Integer versionNo,
                                Document plan, List<Tool> tools) {
     public record Tool(String id, String title) {}

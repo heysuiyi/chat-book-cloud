@@ -98,7 +98,7 @@ class ModelResponseParserTest {
         var editor = parser.parseConversation(call);
         assertEquals(AgentMessageTypeConstants.TOOL_CALL, editor.getMessageType());
         assertEquals("open_draft_editor", editor.getToolCall().name());
-        assertEquals("在工作区打开文章", editor.getContent());
+        assertEquals("在画布中打开文章", editor.getContent());
         assertNull(parser.parseStructuredChat(call).getToolCall());
         assertNull(parser.parseConversation("例如\n" + call).getToolCall());
         assertNull(parser.parseConversation(call.replace("</｜｜DSML｜｜ calls>", "")).getToolCall());

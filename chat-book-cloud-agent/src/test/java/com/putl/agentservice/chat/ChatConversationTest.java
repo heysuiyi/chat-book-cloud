@@ -295,7 +295,7 @@ class ChatConversationTest {
         });
         var proposedCall = new AgentAssistantMessage.DraftToolCall("open_draft_editor", null);
         when(tools.propose(eq(proposedCall), eq("u-1"), eq(101), eq(new WritingResources.DraftVersion(24, 4)), any(LongConsumer.class))).thenReturn(
-                new DraftProposal("editor-approval", proposedCall.name(), "在工作区打开文章", 101, null));
+                new DraftProposal("editor-approval", proposedCall.name(), "在画布中打开文章", 101, null));
         var request = new AgentChatRequest();
         request.setSessionId(101);
         request.setContent("打开");

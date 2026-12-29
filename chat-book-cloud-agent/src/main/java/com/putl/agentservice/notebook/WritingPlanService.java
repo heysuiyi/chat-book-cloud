@@ -112,7 +112,7 @@ public class WritingPlanService {
         CreateDraftResponse draft = createDraft.get();
         if (draft == null || draft.getArticleId() == null || draft.getArticleId() <= 0
                 || draft.getDraftId() == null || draft.getDraftId() <= 0) {
-            throw new IllegalStateException("首稿缺少有效的文章工作区");
+            throw new IllegalStateException("首稿缺少有效的文章或工作稿标识");
         }
         int updated = sessions.updateById(AgentSessionDO.builder().id(session.getId()).targetDraftId(draft.getDraftId())
                 .targetArticleId(draft.getArticleId()).notebookMode(NotebookMode.WRITING).build());

@@ -34,7 +34,7 @@ import static com.putl.agentservice.constants.AgentMessageTypeConstants.READ_CUR
 import static com.putl.agentservice.constants.AgentMessageTypeConstants.TEXT;
 import static com.putl.agentservice.constants.AgentMessageTypeConstants.TOOL_CALL;
 
-/** 每条消息独享工作区。读稿或检索后续答，写入操作仍需审批。 */
+/** 每条消息使用独立的执行上下文。读稿或检索后续答，写入操作仍需审批。 */
 final class WritingWorkspace implements Workspace {
     private static final Tool.Spec READ = new Tool.Spec(READ_CURRENT_DRAFT, "读取当前会话的稿件", Map.of());
     private static final Tool.Call READ_ONCE = new Tool.Call(READ.name(), READ.name(), Map.of());
@@ -95,7 +95,7 @@ final class WritingWorkspace implements Workspace {
     private List<Block> facts(boolean linked) {
         var facts = new ArrayList<Block>();
         if (read == null) {
-            String state = linked ? "当前会话已关联文章。" : "当前会话尚未关联工作区稿件。";
+            String state = linked ? "当前会话已关联文章。" : "当前会话尚未关联文章。";
             facts.add(Block.data("draft-state", state, 0, true));
         }
         if (resources != null && resources.hasPlan()) {

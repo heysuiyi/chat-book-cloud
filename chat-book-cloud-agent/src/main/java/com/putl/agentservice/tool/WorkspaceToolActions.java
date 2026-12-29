@@ -90,7 +90,7 @@ public class WorkspaceToolActions {
 
         return switch (resource) {
             case DRAFT -> draftTools.execute(operation, sessionId, draft, args, files, approvalId, control);
-            case EDITOR -> new Result("已取得当前稿件 v" + draft.getCurrentVersionNo() + "，可在工作区打开文章。", draft);
+            case EDITOR -> new Result("已取得当前稿件 v" + draft.getCurrentVersionNo() + "，可在画布中打开文章。", draft);
             case ARTICLE -> articleTools.execute(operation, draft, approvalId);
             case PLAN_DOCUMENT -> throw new IllegalStateException("计划文档应由计划工具执行");
         };

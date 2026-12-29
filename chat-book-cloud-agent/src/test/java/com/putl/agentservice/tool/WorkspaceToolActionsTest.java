@@ -262,7 +262,7 @@ class WorkspaceToolActionsTest {
         var result = actions.execute(WritingTool.OPEN_DRAFT_EDITOR.id(), "8", 12, args, null, APPROVAL_ID);
 
         assertEquals(draft, result.editorDraft());
-        assertEquals("已取得当前稿件 v4，可在工作区打开文章。", result.modelResult());
+        assertEquals("已取得当前稿件 v4，可在画布中打开文章。", result.modelResult());
         verifyNoInteractions(drafts);
     }
 
