@@ -1,5 +1,8 @@
 package com.putl.agentservice.client.engine.response;
 
+import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.putl.agentservice.constants.AgentMessageTypeConstants;
 import com.putl.agentservice.model.vo.AgentAssistantMessage;
 import com.putl.agentservice.model.vo.AgentAssistantMessage.DraftToolCall;
@@ -39,6 +42,26 @@ public class ModelResponseParser {
             throw new IllegalStateException("Anthropic 返回的 JSON 无法解析为 " + targetType.getSimpleName());
         }
         return parsed;
+    }
+
+    /** 一次决策必须完整且唯一，不能把半个批次或多条动作中的第一条派发给工具。 */
+    public <T> T parseAction(String rawText, Class<T> targetType) {
+        String text = defaultText(rawText).strip();
+        if (text.startsWith(ChatResponseEnvelope.FINAL_OPEN_TAG) && text.endsWith(ChatResponseEnvelope.FINAL_CLOSE_TAG)) {
+            text = text.substring(ChatResponseEnvelope.FINAL_OPEN_TAG.length(),
+                    text.length() - ChatResponseEnvelope.FINAL_CLOSE_TAG.length()).strip();
+        }
+        if (text.startsWith("```") && text.endsWith("```")) text = stripCodeFence(text);
+        try {
+            return JsonUtil.getObjectMapper().readerFor(targetType)
+                    .with(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
+                    .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS, DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES,
+                            DeserializationFeature.FAIL_ON_NUMBERS_FOR_ENUMS)
+                    .without(DeserializationFeature.ACCEPT_FLOAT_AS_INT)
+                    .readValue(text);
+        } catch (JsonProcessingException invalid) {
+            throw new IllegalStateException("模型未返回单个完整的 JSON 动作", invalid);
+        }
     }
 
     /**

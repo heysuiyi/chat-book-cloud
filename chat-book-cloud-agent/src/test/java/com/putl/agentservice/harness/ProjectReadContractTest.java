@@ -123,12 +123,29 @@ class ProjectReadContractTest {
     }
 
     private static Stream<Arguments> invalidDecisions() {
+        var source = new Selection(PATH, null, null, null);
         return Stream.of(
                 Arguments.of(null, "模型未返回取证动作"),
                 Arguments.of(result(null), "模型未返回取证动作"),
                 Arguments.of(result(new Decision(null, null)), "模型未返回取证动作"),
                 Arguments.of(result(new Decision(Action.READ, null)), "模型未指定读取路径"),
+                Arguments.of(result(new Decision(Action.READ, null, List.of())), "请指定唯一的非空读取列表"),
+                Arguments.of(result(new Decision(Action.READ, source, List.of(source))), "请指定唯一的非空读取列表"),
+                Arguments.of(result(new Decision(Action.FINISH, null, List.of(source))), "结束取证时不能同时请求读取"),
+                Arguments.of(result(new Decision(Action.READ, null, List.of(source, new Selection("", null, null, null)))),
+                        "模型未指定读取路径"),
                 Arguments.of(result(new Decision(Action.READ, new Selection(" ", null, null, null))), "模型未指定读取路径"));
+    }
+
+    @Test
+    void failsTheCollectionIfAnIndependentReadHasAnInvalidRange() {
+        var valid = new Selection(PATH, null, 0, 1);
+        var invalid = new Selection(PATH, null, 2, 1);
+        when(engine.execute(eq(task), any(ProjectReadTurn.class)))
+                .thenReturn(result(new Decision(Action.READ, null, List.of(valid, invalid))));
+
+        assertThrows(IllegalArgumentException.class, () -> loop.collect(REQUEST));
+        verify(engine).execute(eq(task), any(ProjectReadTurn.class));
     }
 
     @Test
