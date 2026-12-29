@@ -166,6 +166,51 @@ class ModelTaskExecutorTest {
     }
 
     @Test
+    void resolvesAutoEffortAgainstTheChosenRouteAndKeepsDefaultsForUnsupportedModels() {
+        var target = new ModelTarget("openai", "writing");
+        when(directory.targets(any(), eq("number-test"))).thenReturn(List.of(target));
+        var task = numberTask(ModelRequest.builder().build());
+        var efforts = new ArrayList<String>();
+        when(openai.execute(any(), eq(settings))).thenAnswer(call -> {
+            ModelRequest sent = call.getArgument(0);
+            efforts.add(sent.getEffort());
+            assertEquals(sent.getEffort() == null ? null : "native", sent.getThinkingMode());
+            return new AiInvocationResult<>("42", 1, 1, 1, "writing");
+        });
+        for (List<String> levels : List.of(List.of("low", "medium", "high"), List.of("none", "low", "high", "max"),
+                List.of("minimal", "medium", "xhigh"), List.<String>of())) {
+            var model = new ModelCatalogService.Model("writing", "writing", levels, "native", null);
+            when(directory.resolveTarget(target)).thenReturn(new ManagedModelDirectory.ResolvedModel(
+                    "openai", "writing", model, settings, 12L));
+            for (String preference : List.of("low", "medium", "high")) {
+                var auto = new AgentModelSelection(null, null, preference, AgentModelSelection.Mode.AUTO);
+                assertEquals(42, engine.execute(task, new Input(null, auto, null)).getData());
+            }
+        }
+        var budget = new ModelCatalogService.Model("writing", "writing", List.of("medium"), "budget", 1024);
+        when(directory.resolveTarget(target)).thenReturn(new ManagedModelDirectory.ResolvedModel(
+                "openai", "writing", budget, settings, 12L));
+        var auto = new AgentModelSelection(null, null, "medium", AgentModelSelection.Mode.AUTO);
+        engine.execute(numberTask(ModelRequest.builder().maxOutputTokens(2000).build()), new Input(null, auto, null));
+        assertEquals(java.util.Arrays.asList("low", "medium", "high", "low", "high", "max",
+                "minimal", "medium", "xhigh", null, null, null, null), efforts);
+    }
+
+    @Test
+    void rejectsFixedIdentifiersAndVendorSpecificEffortsInAutoAndKeepsFixedValidationStrict() {
+        assertThrows(IllegalArgumentException.class,
+                () -> new AgentModelSelection(null, null, "max", AgentModelSelection.Mode.AUTO));
+        assertThrows(IllegalArgumentException.class,
+                () -> new AgentModelSelection("openai", "writing", "medium", AgentModelSelection.Mode.AUTO));
+        var fixed = new AgentModelSelection("openai", "writing", "high", AgentModelSelection.Mode.FIXED);
+        var target = configureRoute("openai", "writing");
+        when(directory.targets(fixed, "number-test")).thenReturn(List.of(target));
+        assertThrows(IllegalArgumentException.class, () -> engine.execute(numberTask(ModelRequest.builder().build()),
+                new Input(null, fixed, null)));
+        verifyNoInteractions(openai, usage);
+    }
+
+    @Test
     void automaticRoutingSkipsSmallWindowsBeforePinningAndRechecksThePinnedRouteOnContinuation() {
         var auto = new AgentModelSelection(null, null, null, AgentModelSelection.Mode.AUTO);
         var small = new ModelCatalogService.Model("small", "small", List.of(), null, 100, 1000);

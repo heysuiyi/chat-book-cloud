@@ -96,9 +96,7 @@ public class ModelTaskExecutor {
             if (ex.code() != ModelDispatchException.Code.MODEL_ROUTE_UNAVAILABLE) throw ex;
             throw new SkipRoute(target.providerId(), ex);
         }
-        var routed = selection == null || selection.automatic()
-                ? request.withModel(route.upstreamModelId(), request.getEffort(), request.getThinkingMode(), outputLimit(request, route.metadata()))
-                : applySelectedModel(request, selection, route.metadata(), route.upstreamModelId());
+        var routed = applySelectedModel(request, selection, route.metadata(), route.upstreamModelId());
         control.throwIfCancelled();
         if (route.metadata().contextWindowTokens() != null
                 && !RequestBudget.forModel(route.metadata(), routed.getMaxOutputTokens()).fits(routed)) {
@@ -156,11 +154,36 @@ public class ModelTaskExecutor {
 
     private ModelRequest applySelectedModel(ModelRequest request, AgentModelSelection selection,
                                             ModelCatalogService.Model model, String upstreamId) {
+        Integer limit = outputLimit(request, model);
+        if (selection == null || selection.automatic()) {
+            String preference = selection == null ? null : selection.effort();
+            String effort = automaticEffort(preference, model.efforts());
+            // 预算式思考至少需要 1024 个 token，另需给正文留出空间。
+            boolean insufficientBudget = "budget".equals(model.thinkingMode()) && limit != null && limit <= 1024;
+            if (effort == null || insufficientBudget) {
+                return request.withModel(upstreamId, request.getEffort(), request.getThinkingMode(), limit);
+            }
+            return request.withModel(upstreamId, effort, model.thinkingMode(), limit);
+        }
         String effort = StringUtils.hasText(selection.effort()) ? selection.effort() : null;
         if (effort != null && !model.efforts().contains(effort)) {
             throw new IllegalArgumentException("该模型不支持所选思考强度");
         }
-        return request.withModel(upstreamId, effort, model.thinkingMode(), outputLimit(request, model));
+        return request.withModel(upstreamId, effort, model.thinkingMode(), limit);
+    }
+
+    // 在调度确定实际渠道后匹配档位。能力缺失时沿用任务默认值，不影响路由和排队。
+    private static String automaticEffort(String preference, List<String> supported) {
+        if (!StringUtils.hasText(preference) || supported == null || supported.isEmpty()) return null;
+        String extended = supported.contains("xhigh") ? "xhigh" : supported.contains("max") ? "max" : null;
+        boolean shifted = extended != null && supported.contains("high") && !supported.contains("medium")
+                && (supported.contains("low") || supported.contains("minimal"));
+        return switch (preference) {
+            case "low" -> List.of("low", "minimal", "none").stream().filter(supported::contains).findFirst().orElse(null);
+            case "medium" -> shifted ? "high" : supported.contains("medium") ? "medium" : null;
+            case "high" -> shifted || !supported.contains("high") ? extended : "high";
+            default -> null;
+        };
     }
 
     private Integer outputLimit(ModelRequest request, ModelCatalogService.Model model) {
