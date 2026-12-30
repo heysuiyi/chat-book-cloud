@@ -13,6 +13,7 @@ import com.putl.agentservice.model.vo.AgentAssistantMessage;
 import com.putl.agentservice.model.vo.DraftReadObservation;
 import com.putl.agentservice.model.vo.NotebookSummary;
 import com.putl.agentservice.prompt.PromptTemplateLoader;
+import com.putl.agentservice.workspace.WritingTool;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -59,7 +60,7 @@ public class DiscussionChatTask implements ModelTask<DiscussionChatTask.Input, A
         ModelRequest.Builder builder = requests.chat(0.2, templates.load(PromptTemplates.DISCUSSION_CHAT) + "\n\n可用工具能力：\n"
                         + prettyJson(input.view().tools().stream()
                                 .map(spec -> new Description(spec.name(), spec.description()))
-                                .toList()));
+                                .toList()) + examples(input.view().tools()));
         builder.addUserMessage("当前记事本数据:\n" + notebookJson(input.notebook()));
         if (input.view().draft() != null) {
             builder.addUserMessage("当前稿件读取结果，仅供本轮参考：\n" + prettyJson(input.view().draft()));
@@ -70,6 +71,29 @@ public class DiscussionChatTask implements ModelTask<DiscussionChatTask.Input, A
     }
 
     private record Description(String name, String description) {}
+
+    // 只示范本轮可用的操作，避免把其他阶段的工具带入只读或检索后的上下文。
+    private static String examples(List<ToolDescription> tools) {
+        StringBuilder examples = new StringBuilder();
+        for (var tool : tools) {
+            if (WritingTool.SAVE_WRITING_PLAN.matches(tool.name())) {
+                examples.append("""
+
+                        用户要求创建或保存计划时，按下例发起确认。markdown 要写出本次真实主题、读者、各节要点和例子：
+                        <agent_preview>请确认这份写作计划。</agent_preview>
+                        <agent_final>{"messageType":"tool_call","content":"请确认这份写作计划。","toolCall":{"name":"save_writing_plan","markdown":"## 写作目标\\n读者与目标\\n## 结构\\n各节要点与例子"}}</agent_final>
+                        """);
+            } else if (WritingTool.START_ARTICLE_DRAFT.matches(tool.name())) {
+                examples.append("""
+
+                        已有计划且用户本轮明确要求生成首稿时：
+                        <agent_preview>请确认按计划生成首稿。</agent_preview>
+                        <agent_final>{"messageType":"tool_call","content":"请确认按计划生成首稿。","toolCall":{"name":"start_article_draft"}}</agent_final>
+                        """);
+            }
+        }
+        return examples.toString();
+    }
 
     @Override
     public AgentAssistantMessage parseResponse(String rawText) {

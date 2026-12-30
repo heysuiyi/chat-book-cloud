@@ -36,6 +36,22 @@ class WorkspacePromptTest {
         });
         assertThat(task.createRequest(new DiscussionChatTask.Input(List.of(), null, null, null,
                 new DiscussionChatTask.View(null, List.of(), List.of(), null))).getSystemPrompt())
-                .doesNotContain(WritingTool.UPDATE_WRITING_PLAN.id());
+                .doesNotContain(WritingTool.UPDATE_WRITING_PLAN.id(), WritingTool.SAVE_WRITING_PLAN.id(),
+                        WritingTool.START_ARTICLE_DRAFT.id());
+    }
+
+    @Test
+    void planExampleIsAnApprovalRequestForAnAvailableToolWithUsableMarkdown() {
+        var task = new DiscussionChatTask(new ModelRequestFactory(new AgentModelProperties()),
+                new ModelResponseParser(), prompts, new AgentMessageAssembler());
+        var save = WritingTool.SAVE_WRITING_PLAN;
+        var view = new DiscussionChatTask.View(null, List.of(), List.of(
+                new ToolDescription(save.id(), save.description(), Map.of())), null);
+        var prompt = task.createRequest(new DiscussionChatTask.Input(List.of(), null, null, null, view)).getSystemPrompt();
+        assertThat(prompt).contains("TOOL_RESULT").doesNotContain(WritingTool.START_ARTICLE_DRAFT.id());
+        var example = task.parseResponse(prompt.substring(prompt.lastIndexOf("<agent_preview>")));
+        assertThat(example.getToolCall().name()).isEqualTo(save.id());
+        assertThat(example.getToolCall().markdown()).contains("\n## 结构");
+        assertThat(example.getContent()).contains("确认");
     }
 }

@@ -98,8 +98,9 @@ final class WritingWorkspace implements Workspace {
             String state = linked ? "当前会话已关联文章。" : "当前会话尚未关联文章。";
             facts.add(Block.data("draft-state", state, 0, true));
         }
-        if (resources != null && resources.hasPlan()) {
-            facts.add(Block.data("plan-state", "当前会话已有写作计划，可在工具调用中沿用。", 0, true));
+        if (resources != null) {
+            String plan = resources.hasPlan() ? "当前会话已有写作计划，可在工具调用中沿用。" : "当前会话尚无已保存的写作计划。";
+            facts.add(Block.data("plan-state", plan, 0, true));
         }
         return facts;
     }
