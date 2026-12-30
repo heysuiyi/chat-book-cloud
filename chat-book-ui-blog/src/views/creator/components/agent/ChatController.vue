@@ -1,15 +1,8 @@
 <template>
     <div class="chat-controller" :style="{ '--chat-scrollbar-inset': `${scrollbarInset}px` }">
-        <div v-if="store.sessionHeading || toolContext || $slots.actions" class="chat-toolbar">
+        <div v-if="store.sessionHeading || $slots.actions" class="chat-toolbar">
             <h1 v-if="store.sessionHeading" class="chat-title" :title="store.sessionHeading">{{ store.sessionHeading }}</h1>
-            <RouterLink v-if="store.branchSource" class="source-link" :to="{
-                name: 'AgentStudio',
-                params: { sessionId: store.branchSource.sessionId },
-                query: { message: store.branchSource.messageId }
-            }">返回原回答</RouterLink>
-            <div class="chat-toolbar-actions">
-                <WorkspaceToolsMenu v-if="toolContext" :key="store.sessionId" :context="toolContext" :disabled="inputDisabled"
-                    @insert="(text, id) => appendToMessage(text, '工具请求', id)" />
+            <div v-if="$slots.actions" class="chat-toolbar-actions">
                 <slot name="actions" />
             </div>
         </div>
@@ -165,10 +158,7 @@
                                 </template>
                             </UiDropdown>
                             <WritingMemoryPanel v-if="store.sessionId" :session-id="store.sessionId"
-                                :disabled="inputDisabled" @apply="appendToMessage($event, '偏好')" />
-                            <p v-if="composerStatus" class="composer-status" role="status" :title="composerStatus">
-                                {{ composerStatus }}
-                            </p>
+                                :disabled="inputDisabled" @apply="appendWritingPreference" />
                         </template>
                         <template #trailing>
                             <div class="composer-model-controls">
@@ -202,7 +192,6 @@
 
 <script setup>
 import WritingMemoryPanel from './WritingMemoryPanel.vue';
-import WorkspaceToolsMenu from './WorkspaceToolsMenu.vue';
 import UiButton from '@/components/ui/UiButton.vue';
 import UiDropdown from '@/components/ui/UiDropdown.vue';
 import UiInput from '@/components/ui/UiInput.vue';
@@ -326,12 +315,6 @@ const writingStarters = [
 ];
 const showWelcome = computed(() => !store.hasMessages && !store.loadingSession);
 const articleWelcome = computed(() => showWelcome.value && Boolean(store.targetArticleId));
-const toolContext = computed(() => {
-    const context = store.workspaceContext;
-    if (store.loadingSession || !context?.tools?.length) return null;
-    if ((context.articleId ?? null) !== (store.targetArticleId ?? null)) return null;
-    return context;
-});
 const deletingActiveSession = computed(() => Boolean(store.deletingSessionId && store.deletingSessionId === store.sessionId));
 const inputDisabled = computed(() => (
     store.loadingSession || store.creatingSession || store.generatingDraft || store.hasPendingInteractiveForm
@@ -365,13 +348,6 @@ function focusComposer() {
     messageComposer.value?.focusSelection(end, end);
 }
 defineExpose({ focusComposer });
-
-const composerStatus = computed(() => {
-    if (store.chatPreviewSettled) return '正在同步回复';
-    if (store.chatting) return store.chatStreamingStatusText || '回复中';
-    if (store.generatingDraft) return store.draftStreamingStatusText || '正在生成文章草稿';
-    return '';
-});
 
 const handleSend = () => {
     shouldAutoFollow.value = true;
@@ -414,16 +390,15 @@ const applyWritingStarter = (instruction) => {
     messageComposer.value?.focusSelection(start, selectTopic ? start + starterTopic.length : start);
 };
 
-const appendToMessage = (text, label, toolId) => {
+const appendWritingPreference = (text) => {
     if (inputDisabled.value) return;
     const draft = store.messageDraft;
     const message = draft ? `${draft}\n${text}` : text;
     if (message.length > messageMaxLength) {
-        notify.error(`加入${label}后会超过 ${messageMaxLength} 字，请先精简消息。`);
+        notify.error(`加入偏好后会超过 ${messageMaxLength} 字，请先精简消息。`);
         return;
     }
-    if (toolId && !draft) store.stageToolRequest(message, toolId);
-    else store.messageDraft = message;
+    store.messageDraft = message;
     messageComposer.value?.focusSelection(message.length, message.length);
 };
 
@@ -864,8 +839,6 @@ onBeforeUnmount(() => {
 }
 .msg-user:has(.user-actions) + .chat-msg { margin-top: 8px; }
 .message-edit-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
-.source-link { font-size: 0.8rem; color: var(--text-color-secondary); white-space: nowrap; }
-.source-link:hover { color: var(--text-color-primary); }
 
 .jump-to-latest {
     gap: 6px;
@@ -894,16 +867,6 @@ onBeforeUnmount(() => {
     line-height: 1.5;
 }
 
-.composer-status {
-    margin: 0;
-    min-width: 0;
-    overflow: hidden;
-    color: var(--text-color-secondary);
-    font-size: 12px;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-}
-
 @container (max-width: 560px) {
     .composer-column :deep(.composer-actions) {
         display: grid;
@@ -911,7 +874,6 @@ onBeforeUnmount(() => {
         gap: 4px;
     }
     .composer-column :deep(.composer-end) { grid-column: 3; max-width: 100%; gap: 4px; }
-    .composer-status { grid-area: 1 / 1 / 2 / -1; padding-inline: 4px; }
 }
 @container (max-width: 400px) {
     .composer-column :deep(.model-trigger) { padding-inline: 4px; gap: 4px; font-size: 13px; }

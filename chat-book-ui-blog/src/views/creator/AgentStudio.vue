@@ -7,8 +7,8 @@
         <WorkspaceTitleDialog v-if="naming" :submit="createWorkspace" @close="naming = false" />
         <ChatController ref="chat" class="studio-chat" :read-only-article="canvas?.published || !!canvas?.loadError"
             :publication="canvas?.publication" @edit-publication="editPublication" @append="appendReply">
-            <template #actions>
-                <button v-if="!panel.visible" ref="opener" class="workspace-toggle" type="button"
+            <template v-if="!panel.visible" #actions>
+                <button ref="opener" class="workspace-toggle" type="button"
                     aria-label="展开写作画布" title="展开写作画布" aria-controls="writing-workspace"
                     aria-expanded="false" :disabled="store.loadingSession" @click="expand">
                     <PanelRight aria-hidden="true" />
@@ -16,7 +16,8 @@
             </template>
         </ChatController>
 
-        <aside v-show="panel.visible" id="writing-workspace" aria-label="写作画布" class="writing-workspace">
+        <ResizablePane v-show="panel.visible" id="writing-workspace" label="写作画布" class="writing-workspace"
+            :disabled="!panel.visible || full" proportional :min-width="360" :max-width="width => width - 288">
             <CanvasTabs ref="tabs" :tabs="panel.tabs" :active="panel.tab"
                 @add="openTab('new')" @select="selectTab" @close="closeTab">
                 <button type="button" :aria-label="fullLabel" :title="fullLabel" :aria-pressed="full"
@@ -62,7 +63,7 @@
                 <DraftCanvas v-if="panel.article" v-show="!store.generatingDraft"
                     :key="panel.article.key" ref="canvas" :article="panel.article" />
             </div>
-        </aside>
+        </ResizablePane>
     </div>
 </template>
 
@@ -80,6 +81,7 @@ import { getWritingPlanMarkdown } from './_domain/agent.js';
 import SessionSidebar from './components/agent/SessionSidebar.vue';
 import WorkspaceTitleDialog from './components/agent/WorkspaceTitleDialog.vue';
 import ChatController from './components/agent/ChatController.vue';
+import ResizablePane from './components/agent/ResizablePane.vue';
 import CanvasTabs from './components/agent/CanvasTabs.vue';
 import CanvasNavigator from './components/agent/CanvasNavigator.vue';
 import RichTextViewer from '@/components/common/rich-text/RichTextViewer.vue';
@@ -317,7 +319,8 @@ div.workspace-layout {
 .is-split .studio-chat { --chat-gutter: clamp(12px, 2cqi, 26px); }
 .is-split .studio-chat :deep(.is-standalone-welcome .welcome-title) { font-size: clamp(23px, 2.4cqi, 34px); }
 .writing-workspace {
-    flex: 0 0 58%;
+    position: relative;
+    flex: 0 0 var(--pane-width, 58%);
     display: flex;
     flex-direction: column;
     min-width: 0;
@@ -375,10 +378,11 @@ div.workspace-layout {
 }
 .writing-workspace :deep(.document-view > h2) { font-size: 22px; margin: 12px 0 24px; }
 @container studio (min-width: 970px) {
-    .is-split:not(.is-full) .writing-workspace:has(.outline-toggle[aria-expanded="true"]) { flex-basis: 61%; }
+    .is-split:not(.is-full) .writing-workspace:has(.outline-toggle[aria-expanded="true"]) { flex-basis: var(--pane-width, 61%); }
 }
-@container studio (max-width: 699px) {
+@container studio (width < 700px) {
     .is-split .studio-chat { display: none; }
+    .writing-workspace :deep(> .pane-splitter) { display: none; }
     .writing-workspace { flex-basis: 100%; border: 0; }
     .studio-chat, .writing-workspace { --workspace-edge: 7px; }
 }

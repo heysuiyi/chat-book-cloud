@@ -90,6 +90,7 @@ describe('ChatController', () => {
 
     beforeEach(() => {
         mockStore.sessionHeading = '';
+        mockStore.branchSource = null;
         mockStore.currentSceneLabel = '讨论共创';
         mockStore.nextSceneLabel = '首稿生成';
         mockStore.currentSceneSubtitle = '围绕主题逐步收敛';
@@ -112,6 +113,7 @@ describe('ChatController', () => {
         mockStore.creatingSession = false;
         mockStore.interruptingChat = false;
         mockStore.chatPreviewSettled = false;
+        mockStore.chatStreamingStatusText = '';
         mockStore.contextUsage = null;
         mockStore.latestUserEditableMessage = '';
         mockStore.visibleMessages = [];
@@ -190,28 +192,30 @@ describe('ChatController', () => {
         expect(wrapper.get('.message-composer textarea').element.disabled).toBe(false);
     });
 
-    it('offers only the available tools and inserts the intent without sending or approving it', async () => {
+    it('keeps the branch title and canvas action without a source link or tools menu', () => {
         selectArticle('review_draft', '审稿');
-        mockStore.messageDraft = '请重点检查引文。';
-        const wrapper = mount(ChatController, { attachTo: document.body });
-        const trigger = wrapper.get('[aria-label="工具"]');
-        await trigger.trigger('keydown', { key: 'ArrowDown' });
-        const menu = document.querySelector('.workspace-tools');
-        expect(menu.textContent).toContain('当前稿件');
-        expect(menu.textContent).toContain('v1');
-        expect(menu.querySelectorAll('[role="menuitem"]')).toHaveLength(1);
-        menu.querySelector('[role="menuitem"]').click();
-        await flushPromises();
-        expect(wrapper.get('textarea').element.value).toBe('请重点检查引文。\n请帮我审稿。');
-        expect(document.activeElement).toBe(wrapper.get('textarea').element);
-        expect(mockStore.submitMessageDraft).not.toHaveBeenCalled();
-        expect(mockStore.decideWorkspaceTool).not.toHaveBeenCalled();
+        mockStore.sessionHeading = '分支 · 城市骑行记录';
+        mockStore.branchSource = { sessionId: 11, messageId: 18 };
+        const wrapper = mount(ChatController, {
+            slots: { actions: '<button aria-label="展开写作画布" />' }
+        });
+        const toolbar = wrapper.get('.chat-toolbar');
+        expect(toolbar.get('h1').text()).toBe('分支 · 城市骑行记录');
+        expect(toolbar.text()).not.toContain('返回原回答');
+        expect(toolbar.find('[aria-label="展开写作画布"]').exists()).toBe(true);
+        expect(toolbar.find('[aria-label="工具"]').exists()).toBe(false);
+    });
 
-        await trigger.trigger('click');
-        mockStore.targetArticleId = 43;
-        await flushPromises();
-        expect(document.querySelector('.workspace-tools')).toBeNull();
-        expect(wrapper.find('[aria-label="工具"]').exists()).toBe(false);
+    it('keeps reply progress in the transcript and model controls in the composer', () => {
+        mockStore.chatting = true;
+        mockStore.chatStreamingStatusText = '正在调用 fixture-model…';
+        mockStore.visibleMessages = [{ id: 1, role: 'assistant', messageType: 'text', streaming: true, content: '' }];
+        const wrapper = mount(ChatController);
+        const composer = wrapper.get('.message-composer');
+        expect(composer.text()).not.toContain(mockStore.chatStreamingStatusText);
+        expect(composer.find('[aria-label="模型和思考强度"]').exists()).toBe(true);
+        expect(composer.find('[aria-label="打断回复"]').exists()).toBe(true);
+        expect(wrapper.get('.streaming-hint').text()).toContain('正在准备回复');
     });
 
     it('uses recorded approval status instead of premature success text from older conversations', async () => {
@@ -228,7 +232,7 @@ describe('ChatController', () => {
         expect(wrapper.get('.activity-summary').text()).toContain('生成文章草稿 · 已完成');
     });
 
-    it('shows the current plan for an unbound chat and allows plan approval', async () => {
+    it('allows plan approval in an unbound chat only while the plan version matches', async () => {
         mockStore.sessionId = 11;
         const tool = 'update_writing_plan';
         mockStore.workspaceContext = { articleId: null, status: 'UNBOUND', plan: { version: 2 },
@@ -237,8 +241,7 @@ describe('ChatController', () => {
         mockStore.visibleMessages = [{ id: 23, role: 'assistant', messageType: 'tool_approval', payload }];
         const wrapper = mount(ChatController);
         await flushPromises();
-        await wrapper.get('[aria-label="工具"]').trigger('click');
-        expect(document.querySelector('.workspace-tools').textContent).toContain('写作计划 v2');
+        expect(wrapper.find('.chat-toolbar').exists()).toBe(false);
         expect(wrapper.get('.approval-actions button:last-child').element.disabled).toBe(false);
         mockStore.workspaceContext.plan.version = 3;
         await flushPromises();
@@ -306,7 +309,7 @@ describe('ChatController', () => {
         mockStore.decideWorkspaceTool.mockResolvedValue(true);
         const wrapper = mount(ChatController);
         await flushPromises();
-        expect(wrapper.get('.chat-toolbar').text()).not.toContain('在编辑器中打开草稿');
+        expect(wrapper.find('.chat-toolbar').exists()).toBe(false);
         expect(mockStore.decideWorkspaceTool).not.toHaveBeenCalled();
         const button = wrapper.get('.tool-approval').findAll('button').find(item => item.text() === '允许本次操作');
         await button.trigger('click');

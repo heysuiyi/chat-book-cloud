@@ -57,10 +57,11 @@
                 </div>
                 <button v-if="showOutline && narrow" class="outline-shade" type="button" tabindex="-1"
                     aria-label="关闭大纲" @click="toggleOutline"></button>
-                <aside v-if="editor" v-show="showOutline" id="article-outline" aria-label="文章大纲" class="outline"
+                <ResizablePane v-if="editor" v-show="showOutline" id="article-outline" label="文章大纲" class="outline"
+                    :disabled="!showOutline || narrow" :min-width="146" :max-width="width => Math.min(width * 0.4, 400)"
                     @keydown.esc.stop="toggleOutline">
                     <ArticleToc ref="toc" :editor="editor" @navigate="closeCompactOutline" />
-                </aside>
+                </ResizablePane>
             </div>
         </template>
 
@@ -104,6 +105,7 @@ import { useEditorLogic } from '../../_hooks/useEditorLogic.js';
 import { ARTICLE_STATUS } from '../../_utils/constants.js';
 import TiptapToolbar from '../TiptapToolbar.vue';
 import PublishDialog from '../PublishDialog.vue';
+import ResizablePane from './ResizablePane.vue';
 
 const { article } = defineProps({ article: { type: Object, required: true } });
 const revisionMode = Boolean(article.moderationId);
@@ -302,7 +304,8 @@ watch([editor, loading, () => article.append], ([instance, pending, content]) =>
     resize: vertical;
 }
 .outline {
-    flex: 0 0 clamp(146px, 25%, 236px);
+    position: relative;
+    flex: 0 0 var(--pane-width, clamp(146px, 25%, 236px));
     min-width: 0;
     border-inline-start: 1px solid var(--border-color-light);
     background: var(--bg-color-white);
@@ -358,7 +361,7 @@ watch([editor, loading, () => article.append], ([instance, pending, content]) =>
 .revision-submit-form { display: grid; gap: 12px; }
 .revision-submit-form p { margin: 0; }
 .revision-submit-form > div { display: flex; flex-wrap: wrap; gap: 8px; }
-@container canvas (max-width: 559px) {
+@container canvas (width < 560px) {
     .canvas-titlebar .ui-button { padding-inline: 10px; }
     .outline-toggle { margin-inline-start: 0; }
     .outline-shade { position: absolute; inset: 0; border: 0; background: var(--backdrop-color); z-index: 1; }

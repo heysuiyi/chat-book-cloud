@@ -21,7 +21,7 @@
   .proto #cb-ai .cb-scenes button:enabled:hover{background:light-dark(#e9ebf5,#292c31)}
   @media(max-width:700px){body{padding:12px 7px}.proto-top{margin:4px 4px 16px;gap:6px}.proto-top strong{font-size:16px}.proto-top small{font-size:11px}}
 </style>
-<meta name="description" content="AI 共创、文章管理、模型设置、评论答疑与后台配置的交互原型。">
+<meta name="description" content="AI 共创、模型设置、评论答疑与后台配置的交互原型。">
 </head><body>
 <div class="proto">
 <header class="proto-top"><strong><span>ChatBook</span>　AI 模块产品原型</strong><small>示例数据　·　操作仅在本页生效</small></header>
@@ -29,7 +29,6 @@
   <nav class="cb-scenes" aria-label="原型场景">
     <select aria-label="切换原型场景" id="cb-roles">
       <option value="studio">作者 · AI 共创</option>
-      <option value="library">作者 · 文章管理</option>
       <option value="models">作者 · 模型设置</option>
       <option value="read">读者 · 评论 @AI</option>
       <option value="admin">后台 · 模型配置</option>
@@ -135,12 +134,25 @@
   & .bar button:not(.solid,.outline){padding-inline:5px}
   & .bar button svg{width:16px;height:16px}
   & .thread, & .compose-area, & .welcome {width:100%;max-width:704px;margin-inline:auto}
-  & .thread{display:flex;flex-direction:column;align-items:flex-start;gap:17px;padding:6px 0;flex:1;font-size:14px;line-height:1.82;color:var(--copy)}
-  & .bubble{max-width:92%;border-radius:20px;background:var(--mint);padding:9px 15px;align-self:flex-end;white-space:pre-wrap;color:var(--ink)}
+  & .thread{display:flex;flex-direction:column;align-items:flex-start;gap:5px;padding:6px 0;flex:1;font-size:14px;line-height:1.82;color:var(--copy)}
+  & .user-message{display:flex;flex-direction:column;align-items:flex-end;align-self:flex-end;max-width:92%}
+  & .bubble{max-width:100%;border-radius:20px;background:var(--mint);padding:9px 15px;white-space:pre-wrap;color:var(--ink)}
+  & .message-actions{display:flex;align-items:center;gap:1px;color:var(--quiet);user-select:none}
+  & .message-actions .icon{width:28px;min-height:28px;color:inherit}
+  & .message-actions .icon:enabled:hover{color:var(--ink)}
+  & .message-actions svg{width:15px;height:15px}
+  & .user-actions{padding:3px 3px 0 0;font-size:12px;line-height:1.4}
+  & .user-actions time{margin-right:7px;font-variant-numeric:tabular-nums}
+  & .reply-tools{margin:6px 0 0 -5px}
+  @media (hover:hover) and (pointer:fine){
+    & .thread > article:not(:hover,:has(:focus-visible)) .message-actions{opacity:0;pointer-events:none}
+    @media (prefers-reduced-motion:no-preference){
+      & .message-actions{transition:opacity 140ms ease}
+    }
+  }
+  & .question-edit{align-self:flex-end;width:92%;border:1px solid var(--line);border-radius:18px;padding:10px;background:var(--soft);margin-bottom:8px}
+  & .question-edit textarea{background:transparent;border:0;color:var(--ink);font:inherit;padding:2px 5px;field-sizing:content;min-height:3.6em;max-height:10em;margin-bottom:8px}
   & .reply{white-space:pre-line;color:var(--ink);max-width:100%}
-  & .reply-tools{display:flex;margin:6px 0 0 -5px;gap:1px}
-  & .reply-tools .icon{width:28px}
-  & .reply-tools svg{width:15px;height:15px}
   & .welcome{text-align:center;margin:auto auto 0;max-width:700px;padding:15px 0 12px}
   & .welcome h1{font-size:clamp(24px,3cqi,38px);line-height:1.4;font-weight:700;letter-spacing:-.04em}
   & .welcome p{color:var(--dim);font-size:14px;margin-top:10px;line-height:1.8}
@@ -149,18 +161,20 @@
   & .compose-area{display:grid;gap:7px}
   & .compose{border:1px solid var(--line);border-radius:19px;background:var(--paper);box-shadow:0 2px 4px var(--shadow),0 8px 30px var(--shadow);padding:11px 11px 8px}
   & .compose textarea{border:none;background:transparent;font-size:14px;line-height:1.6;field-sizing:content;min-height:32px;max-height:116px;width:100%;padding:1px 4px 7px}
-  & .compose textarea:focus{outline:none;box-shadow:none}
-  & .compose:focus-within{border-color:color-mix(in srgb,var(--brand) 60%,var(--line))}
+  & :is(.compose,.question-edit) textarea:focus{outline:none;box-shadow:none}
+  & :is(.compose,.question-edit):focus-within{border-color:color-mix(in srgb,var(--brand) 60%,var(--line))}
   @media (forced-colors:active){
-    & .compose:focus-within{outline:2px solid Highlight}
+    & :is(.compose,.question-edit):focus-within{outline:2px solid Highlight}
   }
   & .welcome+.compose-area textarea{min-height:56px}
-  & .compose .endrow{display:flex;gap:2px;align-items:center;flex-wrap:wrap}
+  & .compose .endrow{display:flex;gap:2px;align-items:center}
   & .compose .endrow button{font-size:12px;gap:4px;padding:4px}
   & .compose{container:cbcomposer / inline-size}
   & .compose .endrow [data-go="fly:pref"], & .effort-value{color:var(--quiet)}
   & .compose .endrow .pref-pen{display:none}
-  & .compose .endrow .model-trigger{gap:4px;border-radius:99px;white-space:nowrap;padding-inline:8px;min-height:28px}
+  & .compose .endrow .model-trigger{flex-shrink:1;gap:4px;border-radius:99px;white-space:nowrap;padding-inline:8px;min-height:28px;font-size:13px;line-height:18px}
+  & .model-trigger .model-label{overflow:hidden;text-overflow:ellipsis}
+  & .model-trigger .effort-value{flex:none}
   & .compose .endrow .model-trigger:is([aria-expanded=true],:hover){color:var(--ink);background:light-dark(#f1f1f1,#323236)}
   & .compose .endrow .icon{width:30px}
   & .compose button:not(.icon) svg{width:12px}
@@ -180,9 +194,61 @@
   & .change.add b{color:var(--green)}
   & .warn{color:var(--rust);font-size:12px}
   & .ok{color:var(--green);font-size:12px;font-weight:550}
-  & .editor{flex:0 0 57%;border-left:1px solid var(--line);display:flex;flex-direction:column;position:relative;background:var(--paper)}
-  & .editor>.bar{padding:5px 12px;gap:3px;min-height:46px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+  & .editor{flex:0 0 57%;border-left:1px solid var(--line);display:grid;grid-template: auto 1fr / minmax(0,1fr);position:relative;background:var(--paper)}
+  & .canvas-top{display:flex;align-items:center;gap:3px;padding:6px 9px;min-height:46px;border-bottom:1px solid var(--line);container:cbtabs / inline-size}
+  & .canvas-tabs{display:flex;align-items:center;gap:4px;min-width:0}
+  & .canvas-tab{display:flex;align-items:center;color:var(--dim);border-radius:9px;flex:none}
+  & .canvas-tab:hover{background:var(--pane);color:var(--ink)}
+  & .canvas-tab.active{background:light-dark(#f1f2f3,#343539);color:var(--ink);font-weight:550}
+  & .canvas-tab button{color:inherit;white-space:nowrap;border:0}
+  & .canvas-tab [role=tab]{flex:1 0 auto;justify-content:flex-start;padding-inline:10px 7px}
+  & .canvas-tab [role=tab]:enabled:hover{color:inherit;background:transparent}
+  & .canvas-tab [role=tab] svg{width:15px;height:15px}
+  & .canvas-tab .tab-close{width:23px;min-height:23px;margin-right:4px;border-radius:6px;color:var(--quiet)}
+  & .canvas-tab .tab-close svg{width:13px;height:13px}
+  & .canvas-tab .tab-close:enabled:hover{color:var(--ink);background:var(--picked)}
+  & .canvas-top>.icon{color:var(--copy)}
+  & .canvas-top>.icon:hover{color:var(--ink)}
+  & .canvas-top .tab-add svg{width:18px;height:18px}
+  & .canvas-tab:not(.active,:hover,:focus-within) .tab-close{visibility:hidden}
+  & .canvas-page{grid-area:2 / 1;display:flex;flex-direction:column}
+  & .canvas-page[inert]{visibility:hidden}
+  & .tab-start{align-items:center;justify-content:center;padding:28px clamp(20px,4cqi,60px) 76px}
+  & .tab-choices{width:min(100%,400px);display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+  & .tab-choices h2{grid-column:1/-1;font-size:14px;font-weight:500;color:var(--dim)}
+  & .tab-choices button{flex-direction:column;align-items:flex-start;gap:4px;padding:16px;background:var(--soft);border-radius:15px;font-size:15px;font-weight:550;text-align:left}
+  & .tab-choices button:hover{background:var(--picked);color:var(--ink)}
+  & .tab-choices svg{width:19px;height:19px;margin-bottom:13px}
+  & .tab-choices small{font-size:12px;font-weight:400}
+  & .outline-page{max-height:clamp(660px,50cqi,780px);overflow:auto;scrollbar-width:thin}
+  & .chapter-link{width:100%;border-radius:9px;gap:13px;text-align:left;justify-content:flex-start;padding:13px 10px;color:var(--ink)}
+  & .chapter-link .chapter-index{align-self:flex-start;font-variant-numeric:tabular-nums;color:var(--quiet);font-size:12px;line-height:22px}
+  & .chapter-link b{font-weight:600;font-size:15px}
+  & .chapter-link small{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin-top:5px;font-size:13px}
+  & .chapter-link svg{color:var(--quiet)}
+  & .chapter-link.subheading{padding-left:32px}
+  & .outline-page details{border-top:1px solid var(--line);padding-top:16px;margin-top:18px}
+  & .outline-page summary{color:var(--copy);font-weight:550}
+  & .outline-page details .paper{padding:18px 0}
+  & .editor .bar{padding:5px 12px;gap:3px;min-height:46px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+  & .editor .bar.format{min-height:38px;padding-block:3px}
+  & .format-tools{display:flex;align-items:center;flex-wrap:wrap;gap:inherit}
+  & .format .tool-group{display:contents}
   & .editor .format .icon{width:27px;color:var(--copy)}
+  & .editor [aria-controls="cb-outline"][aria-expanded=true]{background:var(--tint);color:var(--press)}
+  & .draft-layout{display:flex;flex:1;--reading-height:clamp(660px,50cqi,780px)}
+  & .draft-scroll{flex:1;max-height:var(--reading-height);overflow:auto;scroll-padding-block:16px;scrollbar-width:thin}
+  & .draft-scroll .paper{min-height:100%}
+  & .draft-layout:has(#cb-outline:not([hidden])) .paper{padding:clamp(16px,1.65cqi,28px);line-height:1.8}
+  & #cb-outline{flex:0 0 clamp(138px,12.8cqi,214px);border-left:1px solid var(--line);background:var(--paper);padding:0 7px}
+  & #cb-outline h2{padding:clamp(16px,1.65cqi,28px) 9px 11px;font-size:14px;line-height:1.8}
+  & #cb-outline nav{position:relative;display:grid;gap:3px;max-height:calc(var(--reading-height) - 68px);overflow:auto;scrollbar-width:thin;padding-bottom:12px}
+  & #cb-outline button{position:relative;justify-content:flex-start;text-align:left;font-size:clamp(12px,1cqi,14px);line-height:1.55;padding:7px 6px 7px 10px;color:var(--copy);border-radius:7px}
+  & #cb-outline .subheading{padding-left:22px}
+  & #cb-outline button[aria-current]{font-weight:600;background:var(--tint);color:var(--press)}
+  & #cb-outline button[aria-current]::before{content:"";position:absolute;left:0;width:3px;height:16px;border-radius:3px;background:var(--brand)}
+  & #cb-outline small{padding:0 9px}
+  & .wide #cb-outline{flex-basis:clamp(154px,21cqi,260px)}
   & .bar .rule{margin-inline:4px;display:block;height:17px;border-left:1px solid var(--line)}
   & .bar .title{padding:5px 3px;flex:1;background:transparent;border:none;font-size:clamp(15px,1.38cqi,20px);font-weight:650;color:var(--ink)}
   & .bar .title:focus{min-width:50%}
@@ -196,8 +262,10 @@
   & .paper ul, & .paper ol{padding-left:20px}
   & .paper .anchor{background:light-dark(#fff0ab,#61501e);border-radius:4px;color:var(--ink)}
   & .paper .done{background:var(--add);color:var(--green)}
-  & .meta{padding:7px 17px;border-top:1px solid var(--line);gap:12px;color:var(--dim);font-size:12px;min-height:38px}
-  & .meta button{font-size:12px;min-height:26px;padding:2px 5px}
+  & .meta{display:flex;align-items:center;flex:none;margin-left:auto;gap:10px;padding:3px 4px;color:var(--dim);font-size:12px;white-space:nowrap;font-variant-numeric:tabular-nums}
+  & .editor>.canvas-page>.meta{width:100%;justify-content:flex-end;padding:6px 16px;border-bottom:1px solid var(--line)}
+  & .bind-note{padding:7px 17px;border-top:1px solid var(--line);gap:12px;color:var(--dim);font-size:12px;min-height:38px}
+  & .bind-note button{font-size:12px;min-height:26px;padding:2px 5px}
   & .plan-title{font-size:22px;letter-spacing:-.03em;font-weight:700;margin-bottom:24px}
   & .plan-title small{font-weight:500;margin-left:6px}
   & .plan-list{display:grid;gap:14px}
@@ -229,33 +297,41 @@
   & .model-picker .model-list{max-height:248px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
   & .model-picker .model-option{display:flex;width:100%;min-height:31px;padding:6px 10px}
   & .model-picker .model-option svg{width:15px;height:15px;color:var(--copy)}
-  & .model-picker .model-option small{display:block;padding:1px 0 0;font-size:12px;color:var(--quiet)}
   & .model-list-heading{display:flex;align-items:center;min-height:28px;padding:0 10px;gap:5px;font-size:13px;color:var(--quiet)}
   & .model-list-heading .icon{width:26px;min-height:26px;margin-left:-7px;justify-content:center;color:inherit}
-  & .model-picker .model-settings-link{padding:7px 10px;margin-top:3px;font-size:12px;color:var(--dim)}
-  & .model-picker .model-settings-link svg{width:13px;height:13px}
   & .popup.effort-picker{padding:6px 12px 5px;gap:5px}
   & .effort-top{display:grid;grid-template-columns:auto 1fr auto;align-items:start;margin-inline:-6px}
   & .effort-top .icon{min-height:29px;width:28px;justify-content:center;color:var(--quiet)}
   & .effort-top .icon svg{width:15px;height:15px}
   & .effort-top .icon[aria-pressed=true]{color:light-dark(#0079df,#74bfff)}
-  & .model-picker .effort-title{display:flex;flex-flow:column;align-items:center;gap:1px;justify-content:center;text-align:center;padding:3px 0;min-height:43px}
-  & .effort-title .effort-value{font-weight:650;font-size:16px;line-height:1.35}
-  & .effort-title .model-name{display:flex;gap:2px;align-items:center;color:light-dark(#68696c,#c6c6cb);font-size:12px}
+  & .model-picker .effort-title{display:flex;flex-flow:column;align-items:center;justify-content:center;text-align:center;padding-top:4px;min-height:47px}
+  & .effort-title .effort-value{font-weight:500;font-size:14px;line-height:20px}
+  & .effort-title .model-name{gap:2px;justify-content:center;min-height:23px;padding:1px 8px;color:light-dark(#68696c,#c6c6cb);font-size:12px}
   & .effort-title .model-name svg{width:12px;height:12px;color:var(--quiet)}
+  & .effort-title .effort-status{padding:0 0 3px}
   & .effort-meter{--knob:28px;--active:light-dark(#0086ff,#1892ff);position:relative;height:36px;display:flex;align-items:center}
-  & .effort-rail{position:relative;width:100%;height:24px;border-radius:30px;background:light-dark(#e9e9ea,#4b4b50);box-shadow:inset 0 0 0 1px light-dark(#00000007,#ffffff0e);overflow:hidden}
+  & .effort-rail{position:relative;width:100%;height:24px;border-radius:30px;background:light-dark(#e9e9ea,#4b4b50);box-shadow:inset 0 0 0 1px light-dark(#00000007,#ffffff0e);pointer-events:none}
   & .effort-stops{position:absolute;inset:0 calc(var(--knob)/2)}
-  & .effort-stops:before{content:"";position:absolute;inset:0 auto 0 calc(var(--knob)/-2);width:calc(var(--progress) + var(--knob)/2);background:var(--active)}
+  & .effort-fill{position:absolute;inset:0 auto 0 0;width:var(--progress);transition:width 220ms cubic-bezier(.22,.8,.25,1)}
+  /* Extend the color to the rail cap only as the thumb leaves the first stop. */
+  & .effort-fill::before{content:"";position:absolute;inset:0 0 0 max(-100%,calc(var(--knob)/-2));border-radius:12px 0 0 12px;background:var(--active)}
+  & .effort-fill::after{content:"";position:absolute;z-index:1;right:0;top:50%;width:var(--knob);height:var(--knob);transform:translate(50%,-50%);border-radius:50%;background:#fff;border:1px solid #0000000c;box-shadow:0 1px 4px #0002;transition:transform 140ms ease}
+  & .effort-meter.dragging .effort-fill{transition-duration:0ms}
+  & .effort-meter.dragging .effort-fill::after{transform:translate(50%,-50%) scale(1.07)}
+  @media (prefers-reduced-motion:reduce){
+    & .effort-meter .effort-fill, & .effort-meter .effort-fill::after{transition:none}
+    & .effort-meter.dragging .effort-fill::after{transform:translate(50%,-50%)}
+  }
   & .effort-stops span{position:absolute;top:50%;transform:translate(-50%,-50%);width:4px;height:4px;border-radius:50%;background:light-dark(#b6b6b9,#b6b6be)}
   & .effort-stops span.past{background:#ffffff73}
-  & .effort-meter #cb-range{position:absolute;inset:0;appearance:none;-webkit-appearance:none;background:transparent;width:100%;height:100%;margin:0;padding:0;border:0;border-radius:24px;touch-action:pan-y}
-  & #cb-range::-webkit-slider-thumb{-webkit-appearance:none;width:var(--knob);height:var(--knob);background:#fff;border-radius:50%;border:1px solid #0000000c;box-shadow:0 1px 4px #0002}
-  & #cb-range::-moz-range-thumb{box-sizing:border-box;width:var(--knob);height:var(--knob);background:#fff;border-radius:50%;border:1px solid #0000000c;box-shadow:0 1px 4px #0002}
+  & .effort-meter #cb-range{position:absolute;z-index:2;inset:0;appearance:none;-webkit-appearance:none;background:transparent;width:100%;height:100%;margin:0;padding:0;border:0;border-radius:24px;touch-action:pan-y;user-select:none}
+  & .effort-meter.dragging #cb-range{cursor:grabbing}
+  & #cb-range::-webkit-slider-thumb{-webkit-appearance:none;width:var(--knob);height:var(--knob);opacity:0}
+  & #cb-range::-moz-range-thumb{width:var(--knob);height:var(--knob);opacity:0}
   & #cb-range::-moz-range-track{background:transparent}
   & #cb-range:focus-visible{outline:2px solid var(--active);outline-offset:1px}
   @media (pointer:coarse){
-    & .model-picker .model-option,& .model-picker .model-settings-link,& .model-picker .icon,& .effort-meter{min-height:44px}
+    & .model-picker .model-option,& .model-picker .model-name,& .model-picker .icon,& .effort-meter{min-height:44px}
     & .model-picker .icon{width:44px}
   }
   & .dialog h2{font-size:18px}
@@ -264,11 +340,6 @@
   & .dialog input[type=checkbox]{flex:none;width:15px;height:15px}
   & .dialog .check{white-space:nowrap}
   & .cb-window:has(.drawer) #cb-content{min-height:690px}
-  & .dialog.library{width:min(100%,540px);gap:12px}
-  & .bookrow{display:flex;align-items:center;padding:7px 0;border-bottom:1px solid var(--line);gap:5px}
-  & .bookrow .fill{justify-content:flex-start;text-align:left;flex:1;max-width:none}
-  & .bookrow:last-child{border-bottom:none}
-  & .empty{text-align:center;color:var(--dim);padding:20px 0}
   & .destinations{display:grid;gap:8px}
   & .destinations button{justify-content:flex-start}
   & .shade.right{align-items:stretch;justify-content:flex-end;padding:0}
@@ -328,10 +399,30 @@
   & .side .search input:focus{outline-offset:2px}
   & .wide .mobile-dock{display:none}
 }
+@container cbtabs (min-width:429px) {
+  #cb-ai .canvas-tab{min-width:clamp(104px,24cqi,152px)}
+}
+@container cbtabs (max-width:428px) {
+  #cb-ai {
+    & .canvas-tab:not(.active) .tab-close{display:none}
+    & .canvas-tab [role=tab]{justify-content:center;padding-inline:7px;gap:4px}
+    & .canvas-tabs{gap:2px}
+    & .canvas-tab .tab-close{margin-right:2px}
+  }
+}
+@container cbtabs (max-width:332px) {
+  #cb-ai {
+    & .canvas-tab [role=tab] svg{display:none}
+    & .canvas-tab [role=tab]{padding-inline:5px}
+    & .canvas-tab .tab-close{margin:0}
+  }
+}
+@container cbproto (min-width:700px) {
+  #cb-ai .split .editor:has(#cb-outline:not([hidden])){flex-basis:61%}
+}
 @container cbproto (max-width:1150px) {
   #cb-ai {
     & .split .chat{padding-inline:14px}
-    & .split .chat .bar button{gap:4px;padding:4px}
     & .split .editor{flex-basis:56%}
     & .split .chat .bar h2{font-size:13px}
     & .split .thread{font-size:13px}
@@ -352,7 +443,6 @@
     & .bar .title{font-size:14px}
     & .editor .bar:not(.format) {gap:2px}
     & .editor .bar .icon{width:26px}
-    & .split .chat .bar .article-label{display:none}
     & .split .editor{flex-basis:55%}
     & .wide .editor{flex-basis:100%}
     & .side + .split .chat{display:none}
@@ -362,6 +452,15 @@
     & .admin-box{padding:16px}
     & .arow{gap:12px;grid-template-columns:1fr 1.4fr 2fr}
     & .editor .paper{padding:20px}
+  }
+}
+@container cbproto (max-width:499px) {
+  #cb-ai {
+    & .editor #cb-outline{flex-basis:34%;padding:0 4px}
+    & #cb-outline button{padding-inline:7px 4px;text-wrap:balance}
+    & #cb-outline .subheading{padding-left:14px}
+    & .draft-layout{--reading-height:760px}
+    & .draft-layout:has(#cb-outline:not([hidden])) .paper{padding:16px 10px}
   }
 }
 @container cbproto (max-width:699.98px) {
@@ -403,17 +502,12 @@
     & .arow{grid-template-columns:1fr 1.5fr;gap:6px}
     & .arow .row{grid-column:1/-1}
     & .routes{gap:10px;font-size:12px;overflow-wrap:anywhere}
-    & .library-nav{gap:2px}
-    & .library-nav button{font-size:12px;padding-inline:4px;gap:3px}
     & .shade{padding:10px}
-    & .bookrow{gap:1px}
-    & .bookrow button{padding-inline:4px}
-    & .bookrow .icon{width:25px}
   }
 }
 @container cbproto (max-width:470px) {
   #cb-ai {
-    & #cb-steps>svg, & .article-label{display:none}
+    & #cb-steps>svg{display:none}
     & #cb-steps button{padding-inline:3px;font-size:12px}
     & .editor .bar .title{flex:0 0 100%}
     & .editor .bar:not(.format){justify-content:flex-end}
@@ -424,7 +518,6 @@
     & .cb-window:has(.drawer) #cb-content{min-height:760px}
     & .admin>header small{font-size:11px}
     & .admin h1, & .reading h1{font-size:20px}
-    & .library-nav .fill{display:none}
     & .chat .bar{gap:2px}
     & .arow .row{gap:4px}
     & .arow .row small{font-size:11px;overflow-wrap:anywhere}
@@ -448,10 +541,16 @@
 }
 @media (pointer:coarse) {
   #cb-ai {
+    & .canvas-tab:not(.active) .tab-close{display:none}
+    & .canvas-tab .tab-close{width:44px;min-height:44px;margin:0}
+    & .editor .bar.format{justify-content:space-evenly;gap:0;padding-inline:4px}
+    & .format-tools{flex:1 1 352px}
+    & .editor .bar.format .rule{display:none}
+    & .editor .bar.format .tool-group{display:flex;flex:1 0 176px;justify-content:space-around}
     & .compose .endrow .model-trigger{position:relative}
     & .compose .endrow .model-trigger::after{content:"";position:absolute;inset:-8px 0}
-    & .cb-scenes select, & input:not([type=checkbox]), & textarea, & .compose textarea, & select{font-size:16px}
-    & button, & .side .navrow .icon, & .editor .bar.format .icon, & .editor .bar .icon, & .compose .endrow button, & .bookrow .icon, & .compose .endrow .send, & .reply-tools .icon, & .comment button, & #cb-steps button{min-height:44px;min-width:44px}
+    & .cb-scenes select, & input:not([type=checkbox]), & textarea, & .compose textarea, & .question-edit textarea, & select{font-size:16px}
+    & button, & .side .navrow .icon, & .editor .bar.format .icon, & .editor .bar .icon, & .compose .endrow button, & .compose .endrow .send, & .message-actions .icon, & .comment button, & #cb-steps button{min-height:44px;min-width:44px}
     & .shade:not(.right){overflow:auto;align-items:safe center}
     & .side .navrow button:not(.icon){font-size:13px}
   }
@@ -604,10 +703,10 @@ SOFTWARE.
     {name:'给新同事的代码评审指南',group:-1}
   ]
   const books = [
-    {title:articleTitle, body:manuscript(), v:1, groups:[]},
-    {title:'幂等键的设计',body:'<h2>让服务端认出同一笔请求</h2><p>把订单号和操作类型组合成幂等键。同一笔请求再次到达时，服务端返回已有的处理结果。</p>',v:3,groups:[0]},
-    {title:'从日志定位慢查询',body:'<h2>沿着一次请求往下看</h2><p>先从接口日志中找到请求标识，按时间顺序排列各次调用，再查耗时最长的数据库查询。</p>',v:2,groups:[0]},
-    {title:'首屏加载优化',body:'<h2>先看关键资源</h2><p>打开浏览器性能面板，找出影响首屏渲染的请求，逐个验证优化前后的变化。</p>',v:1,groups:[1]}
+    {title:articleTitle, body:manuscript(), v:1},
+    {title:'幂等键的设计',body:'<h2>让服务端认出同一笔请求</h2><p>把订单号和操作类型组合成幂等键。同一笔请求再次到达时，服务端返回已有的处理结果。</p>',v:3},
+    {title:'从日志定位慢查询',body:'<h2>沿着一次请求往下看</h2><p>先从接口日志中找到请求标识，按时间顺序排列各次调用，再查耗时最长的数据库查询。</p>',v:2},
+    {title:'首屏加载优化',body:'<h2>先看关键资源</h2><p>打开浏览器性能面板，找出影响首屏渲染的请求，逐个验证优化前后的变化。</p>',v:1}
   ]
   const providers = {DeepSeek:['DeepSeek V3.2','DeepSeek R1'],OpenAI:['GPT-4.1','GPT-4o mini']}
   const tasks = ['聊天','笔记与计划','首稿生成','改写与审稿','评论 @AI']
@@ -615,31 +714,36 @@ SOFTWARE.
   const starters = ['梳理思路','找切入点','讨论结构']
   const requests = ['帮我梳理值得展开的观点和需要补充的证据。','给我几个适合开篇的切入点。','和我聊聊文章可以怎么展开。']
   const defaults = {DeepSeek:[0,0,1,1,-1],OpenAI:[1,0,0,0,-1]}
-  let role = 'studio', stage = 3, mode = 'edit', modal='', fly='', large=false, canvas=true, viewingPlan=false
+  let role = 'studio', stage = 3, mode = 'edit', modal='', fly='', large=false, canvas=true
+  const tabTypes={outline:['大纲','list-tree'],article:['文章','file-text'],new:['新页签','plus']}
+  let canvasTabs=[], activeTab=''
+  let outlineOpen=null, outline
   let group=0, thread=0, bookId=0, expanded=new Set([0]), hideGroups=false, hideRecent=false, historyFilter=''
-  let mobileMenu=false, sideMode=null, preview=false, dirty=false, pending=false, linkedOnly=false, dialogId=0
-  let input='', question=promptEdit, response='', changeFrom=before, changeTo=after, baseVersion=1, awaiting='edit', planSaved=true
+  let mobileMenu=false, sideMode=null, preview=false, dirty=false, pending=false, dialogId=0
+  let input='', question='', questionTime='', questionEdit=null, response='', changeFrom=before, changeTo=after, baseVersion=1, awaiting='edit', planSaved=true
   const modelOptions=['自动选择',...Object.values(providers).flat()]
   const defaultEffort=1
   let model=modelOptions[0],provider='DeepSeek',effort=defaultEffort,pref='',adminTab=2, assignments=[...defaults[provider]]
   let form={tags:'HTTP, 后端开发',type:'原创',format:'学习/教程',category:'后端',statement:['AI辅助创作'],summary:''}
   let mention=true, showAnswers=true, commentText='如果只剩 200 ms，还要再试一次吗？', addedComment='', replying=false
-  let stopGeneration, savedRange, scratch={title:'',body:'',v:0,groups:[]}
+  let stopGeneration, savedRange, scratch={title:'',body:'',v:0}
   const book = () => books[bookId] || scratch
   const split = () => canvas && role==='studio'
   const narrow = () => root.getBoundingClientRect().width < 700
+  const showOutline = () => outlineOpen??!narrow()
   const activeThread = () => history[thread]?.name || ''
-  const author = () => role==='studio' || role==='library'
+  const author = () => role==='studio'
   const listOptions = (items, cur) => items.map(s=>`<option ${s===cur?'selected':''}>${esc(s)}</option>`).join('')
   const currentAction = () => awaiting==='draft'?'确认生成':'允许本次操作'
   const stamp = () => pending?'待审核':dirty?'未保存':book().v?'已保存':'尚未保存'
   const effortLevels = ['普通','中等','高']
-  const supportsEffort = () => model==='DeepSeek R1'
+  const supportsEffort = () => model===modelOptions[0]||model==='DeepSeek R1'
   const modelPopupOpen = () => fly==='model'||fly==='model-list'
-  const modelTrigger = () => esc(model)+(supportsEffort()?`<span class="effort-value">${effortLevels[effort]}</span>`:'')
+  const modelTrigger = () => `<span class="model-label" data-tooltip="${esc(model)}">${esc(model)}</span>`+
+    (supportsEffort()?`<span class="effort-value">${effortLevels[effort]}</span>`:'')
   function showSteps() {
     scenes.value=role
-    steps.innerHTML=author()?story.map((label,i)=>btn('step:'+i,label,'',stage===i&&role==='studio'?'aria-current="step"':'')).join(icon('chevron-right')):
+    steps.innerHTML=author()?story.map((label,i)=>btn('step:'+i,label,'',stage===i?'aria-current="step"':'')).join(icon('chevron-right')):
       btn('return', icon('arrow-left')+'返回共创原型','plain')
   }
   function resetStage(next,fromJump=true) {
@@ -650,16 +754,17 @@ SOFTWARE.
       history[0].group=0
       expanded.add(0)
       historyFilter=''
-      scratch={title:'',body:'',v:0,groups:[]}
+      scratch={title:'',body:'',v:0}
       if(next>=3) Object.assign(books[0],{title:articleTitle,body:manuscript(next===4),v:next===4?2:1})
     }
     stage=next
     role='studio'; modal=next===4?'publish':''; fly=''; mobileMenu=false; large=false; preview=false; pending=false
-    dirty=false; canvas=next>=2; viewingPlan=next===2; planSaved=next>=2; bookId=next>=3?0:-1
+    dirty=false; canvas=next>=2; planSaved=next>=2; bookId=next>=3?0:-1
+    resetTabs(next>=3?'article':next===2?'outline':'new')
     if(narrow()&&next!==4) canvas=false
     mode=['new','plan','generate','edit','updated'][next]
     input=next===0?topic:''
-    question=[topic,topic,promptGenerate,promptEdit,promptEdit][next]
+    setQuestion([topic,topic,promptGenerate,promptEdit,promptEdit][next],'00:14')
     response=''
     awaiting=['','plan','draft','edit',''][next]
     changeFrom=before;changeTo=after;baseVersion=1
@@ -710,8 +815,10 @@ SOFTWARE.
     if (author()){
       content.innerHTML=rail()+(sideVisible()&&!narrow()?sidebar():'')+`<main class="studio ${split()?'split':''}">${chat()}${split()?editor():''}</main>`+dock()
     } else content.innerHTML=role==='admin'?admin():rail()+(role==='models'?modelSettings():reader())
+    if(split())refreshTabs()
     drawLayer()
     updateMeta()
+    outline=bindOutline()
     icons()
   }
   function replyContent(){
@@ -752,50 +859,211 @@ SOFTWARE.
         ${tool('fly:starter','plus','写作起点')}
         ${isWelcome()?'':btn('fly:pref',pref?`<span class="pref-pen">${icon('pen-line')}</span><span class="pref-name">${esc(pref)}</span>`:'写作偏好',pref?'pref-chosen':'',pref?`aria-label="写作偏好，${esc(pref)}" data-tooltip="${esc(pref)}"`:'')}
         <div class="fill"></div>
-        ${btn('fly:model',modelTrigger(),'model-trigger','aria-label="模型与思考强度" aria-haspopup="dialog" aria-expanded="false"')}
+        ${btn('fly:model',modelTrigger(),'model-trigger','aria-label="思考强度与模型" aria-haspopup="dialog" aria-expanded="false"')}
         ${busy?tool('stop','square','停止生成','send'):btn('send',icon('arrow-up'),'send icon',`aria-label="发送" data-tooltip="发送" ${input.trim()?'':'disabled'}`)}
       </div></div>
       <p class="caution">AI 也可能出错，请核查重要信息</p></footer>`
+  }
+  function setQuestion(text,time=new Date().toTimeString().slice(0,5)){
+    question=text
+    questionTime=time
+    questionEdit=null
+  }
+  function userMessage(){
+    if(questionEdit!==null)return `<div class="question-edit">
+      <textarea id="cb-question-edit" aria-label="编辑消息" maxlength="2000">${esc(questionEdit)}</textarea>
+      <div class="row end">${btn('cancel-edit','取消','outline')}${btn('resend','重新发送','solid',questionEdit.trim()?'':'disabled')}</div></div>`
+    return `<article class="user-message" aria-label="你的消息">
+      <p class="bubble">${esc(question)}</p>
+      <div class="message-actions user-actions">
+        <time datetime="${questionTime}">${questionTime.replace(/^0/,'')}</time>
+        ${tool('copy-question','copy','复制消息')}${mode==='generating'?'':tool('edit-question','pencil','编辑消息')}
+      </div></article>`
+  }
+  async function copyQuestion(){
+    try{
+      await navigator.clipboard.writeText(question)
+      toast('已复制消息')
+    }catch{
+      modal='copy-question'
+      drawLayer()
+    }
   }
   function chat(){
     const title=mode==='article'?`你想在 <span class="plain">${esc(book().title)}</span> 中写些什么？`:
       group!==-1?`在 <span class="plain">${esc(groups[group])}</span> 里聊点什么？`:'今天想写点什么？'
     const welcome=`<section class="welcome"><h1>${title}</h1>${mode==='article'?'':'<p>从一个主题、问题或观点开始，和 AI 一起梳理思路、找到值得写的方向。</p>'}</section>`
-    const discussion=`<section class="thread" aria-label="对话记录"><p class="bubble">${esc(question)}</p>
-      <article><div class="reply">${esc(replyContent())}</div>
+    const discussion=`<section class="thread" aria-label="对话记录">${userMessage()}
+      <article aria-label="AI 回复"><div class="reply">${esc(replyContent())}</div>
         ${mode==='plan'?`<ol class="plan-list">${plan.map(([h,p])=>`<li><b>${h}</b><p>${p}</p></li>`).join('')}</ol>`:''}
-        ${mode==='generating'?'':`<div class="reply-tools">${tool('copy','copy','复制回复')}${tool('branch','git-branch','新建分支')}${!pending?tool('append','pen-line','追加到正文'):''}</div>`}
+        ${mode==='generating'?'':`<div class="message-actions reply-tools">${tool('copy','copy','复制回复')}${tool('branch','git-branch','新建分支')}${!pending?tool('append','pen-line','追加到正文'):''}</div>`}
       </article></section>`
     return `<section class="chat" aria-label="创作对话">
       <header class="bar"><h2>${isWelcome()?'':esc(activeThread())}</h2>
-        ${btn('articles',icon('file-text')+'<span class="article-label">文章</span>','','aria-label="选择文章"')}
         ${split()?'':tool('canvas','panel-right','展开写作画布')}</header>
       ${isWelcome()?welcome:discussion}${composer()}</section>`
   }
-  function planPage(){
-    return `<article class="paper"><h1 class="plan-title">写作计划 <small>v1</small></h1>
+  function planPage(embedded=false){
+    return `<article class="paper">${embedded?'':'<h1 class="plan-title">写作计划 <small>v1</small></h1>'}
       <h2>${articleTitle}</h2><p>写给第一次为接口配置重试的后端开发者。用一笔订单讲清楚重复请求的风险和时间上限。</p>
       <h2>文章结构</h2><ol class="plan-list">${plan.map(([h,p])=>`<li><b>${h}</b><p>${p}</p></li>`).join('')}</ol>
       <h2>写作要求</h2><p>先举例再解释。把 800 ms 的分配过程写完整，并标明这是示例预算。</p></article>`
   }
+  function resetTabs(first){
+    canvasTabs=first==='article'?['outline','article']:[first]
+    activeTab=first
+  }
+  function openTab(key){
+    if(key!=='new')canvasTabs=canvasTabs.filter(t=>t!=='new')
+    if(!canvasTabs.includes(key))canvasTabs.push(key)
+    activeTab=key
+  }
+  function closeTab(key){
+    const pos=canvasTabs.indexOf(key)
+    if(pos<0)return
+    canvasTabs.splice(pos,1)
+    if(!canvasTabs.length){
+      resetTabs('new')
+      if(key==='new')return action('canvas')
+    }else if(activeTab===key)activeTab=canvasTabs[Math.min(pos,canvasTabs.length-1)]
+    refreshTabs(true)
+  }
+  function tabButton(key){
+    const [label,symbol]=tabTypes[key],selected=activeTab===key
+    return `<div class="canvas-tab ${selected?'active':''}" role="presentation">
+      ${btn('tab:'+key,icon(symbol)+label,'',`role="tab" id="cb-tab-${key}" aria-selected="${selected}" aria-controls="cb-page-${key}"`)}
+      ${tool('close-tab:'+key,'x',key==='new'?'关闭新页签':'关闭'+label+'页签','tab-close')}
+    </div>`
+  }
+  function startPage(headings){
+    const count=plainText(book().body).replace(/\s/g,'').length
+    const choice=(key,detail)=>btn('open-tab:'+key,icon(tabTypes[key][1])+tabTypes[key][0]+'<small>'+detail+'</small>')
+    return `<div class="tab-choices"><h2>打开</h2>
+      ${choice('outline',headings.length?headings.length+' 个章节':planSaved?'写作计划 v1':'暂无章节')}
+      ${choice('article',mode==='generating'?'正在生成':count?count+' 字':'空白文章')}
+    </div>`
+  }
+  function outlinePage(headings){
+    if(!headings.length&&planSaved&&!plainText(book().body))return planPage()
+    const links=headings.map((h,i)=>{
+      const next=h.nextElementSibling
+      const sample=next&&!next.matches('h2,h3')?next.textContent.trim():''
+      const name=h.textContent.trim()||'未命名章节'
+      return btn('chapter:'+i,`<span class="chapter-index">${String(i+1).padStart(2,'0')}</span>
+        <span class="fill"><b>${esc(name)}</b>${sample?`<small>${esc(sample)}</small>`:''}</span>${icon('chevron-right')}`,
+        'chapter-link'+(h.tagName==='H3'?' subheading':''),`aria-label="跳转到${esc(name)}"`)
+    }).join('')
+    return `<article class="paper">
+      <h1 class="plan-title">${esc(book().title.trim()||'未命名文章')}</h1>
+      ${links||`<p class="sub">正文中的标题会显示在这里。</p>${btn('open-tab:article','打开文章'+icon('arrow-right'),'plain')}`}
+      ${planSaved?`<details><summary class="cursor-interaction">写作计划 <small>v1</small></summary>${planPage(true)}</details>`:''}
+    </article>`
+  }
+  // Keep the article mounted when changing tabs so edits, scroll and native undo survive.
+  function refreshTabs(focus=false){
+    const list=find('.canvas-tabs')
+    if(!list)return
+    list.innerHTML=canvasTabs.map(tabButton).join('')
+    find('.tab-add').hidden=canvasTabs.includes('new')
+    for(const key of Object.keys(tabTypes)){
+      const page=find('#cb-page-'+key)
+      if(key==='article'){page.inert=key!==activeTab;continue}
+      page.hidden=key!==activeTab
+      if(page.hidden){page.replaceChildren();continue}
+      const headings=[...root.querySelectorAll('#cb-paper :is(h2,h3)')]
+      page.innerHTML=key==='new'?startPage(headings):outlinePage(headings)
+    }
+    if(focus){
+      icons()
+      find('#cb-tab-'+activeTab).focus({preventScroll:true})
+    }
+  }
   function editor() {
     const locked=pending||preview||mode==='generating'
-    const header=`<header class="bar format">
-      ${viewingPlan?btn('plan',icon('arrow-left')+'返回文章'):locked?'':[
-        tool('format:undo','undo-2','撤销'),tool('format:redo','redo-2','重做'),'<i class="rule"></i>',
-        tool('format:heading','heading-2','二级标题'),btn('format:bold','<strong style="font-size:16px">B</strong>','icon','aria-label="加粗" data-tooltip="加粗"'),tool('format:italic','italic','斜体'),
-        tool('format:underline','underline','下划线'),'<i class="rule"></i>',tool('format:insertUnorderedList','list','无序列表'),tool('format:quote','quote','引用')
-      ].join('')}<span class="fill"></span>
-      ${planSaved&&!viewingPlan?tool('plan','file-text','查看写作计划'):''}
+    const header=`<header class="canvas-top">
+      <div class="canvas-tabs" role="tablist" aria-label="画布页签"></div>
+      ${tool('open-tab:new','plus','新建页签','tab-add')}<span class="fill"></span>
       ${tool('maximize',large?'minimize':'maximize',large?'退出完整视图':'进入完整视图')}${tool('canvas','panel-right','隐藏写作画布')}</header>`
+    const meta=`<div class="meta" role="group" aria-label="文章状态"><span id="cb-saved">${stamp()}</span>${book().v?`<span>v${book().v}</span>`:''}<span id="cb-count"></span></div>`
+    const format=locked?meta:`<div class="bar format"><div class="format-tools" role="group" aria-label="正文格式">
+      <span class="tool-group">${[
+        tool('format:undo','undo-2','撤销'),tool('format:redo','redo-2','重做'),'<i class="rule"></i>',
+        tool('format:heading','heading-2','二级标题'),btn('format:bold','<strong style="font-size:16px">B</strong>','icon','aria-label="加粗" data-tooltip="加粗"')
+      ].join('')}</span><span class="tool-group">${[
+        tool('format:italic','italic','斜体'),
+        tool('format:underline','underline','下划线'),'<i class="rule"></i>',tool('format:insertUnorderedList','list','无序列表'),tool('format:quote','quote','引用')
+      ].join('')}</span></div>${meta}</div>`
     const titlebar=`<header class="bar"><input class="title" id="cb-title" aria-label="文章标题" maxlength="48" placeholder="输入文章标题" value="${esc(book().title)}" ${locked?'readonly':''}>
         ${pending?'<strong class="ok">待审核</strong>':tool('preview',preview?'pen-line':'eye',preview?'返回编辑':'预览文章')+btn('save','保存','outline')+btn('publish','发布','solid')}
-        ${tool('fly:outline','list-tree','文章大纲')}</header>`
+        ${btn('outline',icon('list-tree'),'icon',`aria-label="文章大纲" data-tooltip="文章大纲" aria-controls="cb-outline" aria-expanded="${showOutline()}"`)}</header>`
     const body=`<article class="paper" id="cb-paper" aria-label="稿件正文" ${locked?'':'contenteditable="true" role="textbox" aria-multiline="true"'}>${book().body}</article>`
-    const meta=`<footer class="row meta"><span id="cb-saved">${stamp()}</span><span>${book().v?'v'+book().v:''}</span><span id="cb-count"></span>${pending?'':btn('summary','摘要','plain')}</footer>`
+    const draft=`<div class="draft-layout">
+      <div class="draft-scroll">${body}</div>
+      <aside id="cb-outline" aria-labelledby="cb-outline-title" ${showOutline()?'':'hidden'}>
+        <h2 id="cb-outline-title">大纲</h2><nav aria-label="文章章节"></nav>
+      </aside></div>`
     const generation=`<div class="paper">${row('<small>正在生成文章草稿…</small>',btn('stop','停止生成','outline'))}<h1 class="plan-title">${articleTitle}</h1><h2>先判断能不能重试</h2><p>${before} 查询订单只读取状态，重复查询通常不会产生新订单。</p></div>`
-    const bind=bookId<0&&scratch.v&&!pending?row('<small>这篇文章已独立保存</small>',btn('bind','在当前对话中使用','plain',dirty?'disabled':''),'meta'):''
-    return `<section class="editor" aria-label="写作画布">${header}${viewingPlan?planPage():mode==='generating'?generation:bind+titlebar+body+meta}</section>`
+    const bind=bookId<0&&scratch.v&&!pending?row('<small>这篇文章已独立保存</small>',btn('bind','在当前对话中使用','plain',dirty?'disabled':''),'bind-note'):''
+    return `<section class="editor" aria-label="写作画布">${header}
+      <div id="cb-page-article" class="canvas-page" role="tabpanel" aria-labelledby="cb-tab-article">${mode==='generating'?generation:bind+titlebar+format+draft}</div>
+      <div id="cb-page-outline" class="canvas-page outline-page" role="tabpanel" aria-labelledby="cb-tab-outline" hidden></div>
+      <div id="cb-page-new" class="canvas-page tab-start" role="tabpanel" aria-labelledby="cb-tab-new" hidden></div>
+    </section>`
+  }
+  function bindOutline(){
+    const panel=find('#cb-outline')
+    if(!panel)return
+    const nav=panel.querySelector('nav'), scroll=find('.draft-scroll')
+    let headings, previous, jumpTop
+    function select(i){
+      const item=nav.children[i]
+      if(!headings[i]||item.hasAttribute('aria-current'))return
+      nav.querySelector('[aria-current]')?.removeAttribute('aria-current')
+      item.setAttribute('aria-current','location')
+      const bottom=item.offsetTop+item.offsetHeight
+      if(item.offsetTop<nav.scrollTop)nav.scrollTop=item.offsetTop
+      else if(bottom>nav.scrollTop+nav.clientHeight)nav.scrollTop=bottom-nav.clientHeight
+    }
+    function follow(){
+      if(panel.hidden||scroll.scrollTop===jumpTop)return
+      jumpTop=null
+      const atEnd=scroll.scrollTop>0&&scroll.scrollTop+scroll.clientHeight>=scroll.scrollHeight-1
+      const top=scroll.getBoundingClientRect().top+36
+      select(atEnd?headings.length-1:Math.max(0,headings.findLastIndex(h=>h.getBoundingClientRect().top<=top)))
+    }
+    function sync(){
+      headings=[...scroll.querySelectorAll('h2,h3')]
+      const entries=headings.map((h,i)=>btn('heading:'+i,esc(h.textContent.trim()||'未命名章节'),h.tagName==='H3'?'subheading':'')).join('')
+      if(previous===entries)return
+      previous=entries
+      nav.innerHTML=entries||'<small>添加标题后显示大纲</small>'
+      jumpTop=null
+      const caret=window.getSelection()?.anchorNode
+      const edited=headings.findIndex(h=>h.contains(caret))
+      if(edited>=0)select(edited)
+      else follow()
+    }
+    sync()
+    scroll.addEventListener('input',sync)
+    scroll.addEventListener('scroll',follow)
+    return {
+      toggle(){
+        outlineOpen=panel.hidden
+        panel.hidden=!outlineOpen
+        find('[aria-controls="cb-outline"]').setAttribute('aria-expanded',String(outlineOpen))
+        follow()
+      },
+      jump(i){
+        const h=headings[i]
+        if(!h)return
+        scroll.scrollTop+=h.getBoundingClientRect().top-scroll.getBoundingClientRect().top-16
+        h.scrollIntoView({block:'nearest'})
+        // Keep the chosen chapter active when the last few headings share a scroll position.
+        jumpTop=scroll.scrollTop
+        select(i)
+        if(!matchMedia('(prefers-reduced-motion: reduce)').matches)h.animate([{background:'var(--tint)'},{background:'transparent'}],1250)
+      }
+    }
   }
   function updateMeta() {
     const paper=find('#cb-paper')
@@ -808,41 +1076,99 @@ SOFTWARE.
     }
   }
   function modelList(){
-    const back=supportsEffort()?tool('fly:model','chevron-left','返回思考强度'):''
+    const back=tool('fly:model','chevron-left','返回思考强度')
     const buttons=modelOptions.map((name,i)=>{
       const selected=name===model
-      const caption=i===0?'<small>按任务自动匹配可用模型</small>':''
-      return btn('model:'+i,`<span>${esc(name)}${caption}</span>${selected?icon('check'):''}`,'model-option',`aria-pressed="${selected}"`)
+      return btn('model:'+i,esc(name)+(selected?icon('check'):''),'model-option',`aria-pressed="${selected}"`)
     })
     return `<div class="model-list-heading">${back}选择模型</div>
-      <div class="model-list" role="group" aria-label="可选模型">${buttons.join('')}</div>
-      ${btn('models','模型设置'+icon('chevron-right'),'model-settings-link')}`
+      <div class="model-list" role="group" aria-label="可选模型">${buttons.join('')}</div>`
   }
   function effortPanel(){
+    const changeModel=btn('fly:model-list',esc(model)+icon('chevron-right'),'model-name','aria-label="切换模型，当前为 '+esc(model)+'"')
+    if(!supportsEffort())return `<div class="effort-title"><small class="effort-status">当前模型不支持调整思考强度</small>${changeModel}</div>`
     const max=effortLevels.length-1
     return `<div class="effort-top">
         ${tool('quick-effort','zap','快速响应，切换到普通强度')}
-        ${btn('fly:model-list',`<span id="cb-effort" class="effort-value" aria-live="polite"></span><span class="model-name">${esc(model)}${icon('chevron-right')}</span>`,'effort-title','aria-label="选择模型，当前为 '+esc(model)+'"')}
+        <div class="effort-title"><span id="cb-effort" class="effort-value" aria-live="polite"></span>${changeModel}</div>
         ${tool('reset-effort','rotate-ccw','重置为中等强度')}
       </div>
       <div class="effort-meter">
         <div class="effort-rail" aria-hidden="true"><div class="effort-stops">
+          <div class="effort-fill"></div>
           ${effortLevels.map((_,i)=>`<span style="left:${i/max*100}%"></span>`).join('')}
         </div></div>
         <input class="cursor-interaction" id="cb-range" type="range" min="0" max="${max}" step="1" value="${effort}" aria-label="思考强度">
       </div>`
   }
-  function setEffort(level){
+  function displayEffort(level,position=level){
     const slider=find('#cb-range')
-    if(!slider||!effortLevels[level])return
-    effort=level
+    const meter=slider.parentElement
+    const progress=position/(effortLevels.length-1)
+    meter.style.setProperty('--progress',100*progress+'%')
+    meter.querySelectorAll('.effort-stops span').forEach((dot,i)=>dot.classList.toggle('past',i<=position))
+    if(slider.getAttribute('aria-valuetext')===effortLevels[level])return
     slider.value=String(level)
     slider.setAttribute('aria-valuetext',effortLevels[level])
-    find('.effort-meter').style.setProperty('--progress',100*level/(effortLevels.length-1)+'%')
-    root.querySelectorAll('.effort-stops span').forEach((dot,i)=>dot.classList.toggle('past',i<=level))
     find('[data-go="quick-effort"]').setAttribute('aria-pressed',String(level===0))
     find('#cb-effort').textContent=effortLevels[level]
     find('.model-trigger .effort-value').textContent=effortLevels[level]
+  }
+  function setEffort(level){
+    if(!effortLevels[level])return
+    effort=level
+    displayEffort(level)
+  }
+  // A small detent at each stop blends back into one-to-one motion outside its radius.
+  function magneticPosition(position,stepWidth){
+    const stop=Math.round(position)
+    const delta=position-stop
+    const radius=Math.min(20,stepWidth*.24)
+    const t=Math.min(1,Math.max(0,(Math.abs(delta)*stepWidth/radius-.22)/.78))
+    return stop+delta*t*t*(3-2*t)
+  }
+  function bindEffortSlider(){
+    const slider=find('#cb-range')
+    const meter=slider.parentElement
+    const stops=meter.querySelector('.effort-stops')
+    const fill=meter.querySelector('.effort-fill')
+    const max=effortLevels.length-1
+    let drag=null
+    displayEffort(effort)
+    slider.addEventListener('pointerdown',event=>{
+      if(!event.isPrimary||event.button!==0||drag)return
+      event.preventDefault()
+      slider.focus({preventScroll:true})
+      const rect=stops.getBoundingClientRect()
+      const offset=event.clientX-fill.getBoundingClientRect().right
+      const onThumb=Math.abs(offset)<=parseFloat(getComputedStyle(meter).getPropertyValue('--knob'))/2
+      drag={id:event.pointerId,x:event.clientX,start:rect.left,step:rect.width/max,offset:onThumb?offset:0,onThumb,moved:false}
+      slider.setPointerCapture(event.pointerId)
+    })
+    const position=x=>Math.max(0,Math.min(max,(x-drag.start-drag.offset)/drag.step))
+    slider.addEventListener('pointermove',event=>{
+      if(event.pointerId!==drag?.id)return
+      if(!drag.moved){
+        if(Math.abs(event.clientX-drag.x)<2)return
+        drag.moved=true
+        meter.classList.add('dragging')
+      }
+      const value=position(event.clientX)
+      displayEffort(Math.round(value),magneticPosition(value,drag.step))
+    })
+    function finish(event){
+      if(event.pointerId!==drag?.id)return
+      const commit=event.type==='pointerup'&&(drag.moved||!drag.onThumb)
+      const next=commit?Math.round(position(event.clientX)):effort
+      drag=null
+      meter.classList.remove('dragging')
+      const changed=next!==effort
+      setEffort(next)
+      if(changed)slider.dispatchEvent(new Event('change',{bubbles:true}))
+    }
+    slider.addEventListener('pointerup',finish)
+    slider.addEventListener('pointercancel',finish)
+    slider.addEventListener('lostpointercapture',finish)
   }
   function popup(){
     const menu=(items,action,selected='')=>items.map((s,i)=>btn(action+':'+i,esc(s)+(s===selected?icon('check'):''),s===selected?'lit':'')).join('')
@@ -850,8 +1176,7 @@ SOFTWARE.
       starter:menu(starters,'starter'),
       pref:'<b>写作偏好</b>'+menu(choices,'pref',pref)+btn('clear-pref','清除偏好','plain'),
       model:fly==='model'?effortPanel():'',
-      'model-list':fly==='model-list'?modelList():'',
-      outline:'<b>大纲</b>'+menu([...root.querySelectorAll('#cb-paper h2')].map(h=>h.textContent),'heading')
+      'model-list':fly==='model-list'?modelList():''
     }
     const picker=modelPopupOpen()
     const anchor=picker?find('.model-trigger'):find(`[data-go="fly:${fly}"]`)
@@ -859,7 +1184,7 @@ SOFTWARE.
     const name=fly==='model'?'思考强度':fly==='model-list'?'选择模型':'选项'
     const cls=picker?' model-picker'+(fly==='model'?' effort-picker':''):''
     overlays.innerHTML=`<div class="fly-bg" data-go="close"><aside class="popup${cls}" role="dialog" aria-label="${name}">${menuContent[fly]}</aside></div>`
-    if(fly==='model')setEffort(effort)
+    if(fly==='model'&&supportsEffort())bindEffortSlider()
     icons()
     const panel=find('.popup'), r=anchor.getBoundingClientRect(), bounds=find('.cb-window').getBoundingClientRect()
     const above=r.top-bounds.top-15,below=bounds.bottom-r.bottom-15
@@ -870,17 +1195,10 @@ SOFTWARE.
     panel.style.left=Math.max(8,Math.min(bounds.width-panel.offsetWidth-10,r.left-bounds.left+(fly==='starter'||fly==='pref'?0:r.width-panel.offsetWidth)))+'px'
     panel.style.top=Math.max(8,Math.min(bounds.height-panel.offsetHeight-10,above>=panel.offsetHeight||above>=below?r.top-bounds.top-panel.offsetHeight-7:r.bottom-bounds.top+6))+'px'
     if(picker){
-      const current=find('.effort-title')||find('.model-option[aria-pressed=true]')
+      const current=find('#cb-range')||find('.model-name')||find('.model-option[aria-pressed=true]')
       current.focus({preventScroll:true})
       if(fly==='model-list')find('.model-list').scrollTop=Math.max(0,current.offsetTop-current.parentElement.offsetTop-current.parentElement.clientHeight+current.offsetHeight)
     }
-  }
-  function results(key=''){
-    return books.map((b,i)=>{
-      const linked=b.groups.includes(group)
-      if(!b.title.toLowerCase().includes(key.toLowerCase().trim())||(linkedOnly&&group>=0&&!linked))return ''
-      return `<div class="bookrow">${btn('book:'+i,icon('file-text')+esc(b.title),'fill')}${tool('rename:'+i,'pencil','重命名文章 '+b.title)}${tool('article-chat:'+i,'square-pen','围绕文章新建对话 '+b.title)}${group>=0?btn('link:'+i,linked?'移除':'添加','plain'):''}</div>`
-    }).join('') || (linkedOnly&&!key?`<div class="empty">这个工作区还没有文章<br>${btn('mine','从我的文章中添加','plain')}</div>`:'<div class="empty">没有匹配的文章</div>')
   }
   function publishForm() {
     return `<div class="fields">
@@ -906,28 +1224,19 @@ SOFTWARE.
     }
     const footer=(go,label='保存')=>`<footer class="row end">${btn('close','取消','outline')}${btn(go,label,'solid')}</footer>`
     let title='',body='',cls=''
-    if(modal==='articles') {
-      title=group>=0?groups[group]+' · 文章':'我的文章'
-      cls='library'
-      const tabs=group<0?'':btn('linked','工作区文章',linkedOnly?'picked':'')+btn('mine','我的文章',!linkedOnly?'picked':'')
-      body=`<div class="row library-nav">${tabs}<div class="fill"></div>${btn('add-book',icon('plus')+'新建文章','plain')}</div>
-        <input type="search" id="cb-book-search" placeholder="搜索文章标题" aria-label="搜索文章标题"><div id="cb-result">${results()}</div>`
-    }else if(modal==='move'){
+    if(modal==='move'){
       title='移动对话'
       body=`<p class="sub">${esc(history[dialogId].name)}</p><div class="destinations">${history[dialogId].group>=0?btn('destination:-1',icon('message-circle')+'移出工作区，放回最近对话'):''}${groups.map((g,i)=>btn('destination:'+i,icon('folder')+esc(g)+(i===history[dialogId].group?' · 当前':''),'',i===history[dialogId].group?'disabled':'')).join('')}</div>`
     }else if(modal==='publish'){
       title='发布文章';cls='drawer'
       body=publishForm()+footer('publish-now','确定发布')
-    }else if(modal==='summary'){
-      title='文章摘要'
-      body=`<textarea id="cb-abstract" aria-label="文章摘要" rows="4" maxlength="255">${esc(form.summary)}</textarea>${btn('extract',icon('sparkles')+'AI 提取摘要','plain')}${footer('close')}`
-    }else if(modal==='show-copy'){
-      title='复制回复'
-      body=`<textarea id="cb-copy" aria-label="复制回复" rows="5" readonly>${esc(replyContent())}</textarea>`
-    }else {
-      const space=modal==='add-space',rename=modal==='rename'
-      title=space?'新建工作区':rename?'重命名文章':'新建文章'
-      body=`<input id="cb-name" placeholder="输入${space?'工作区名称':'文章标题'}" aria-label="${space?'工作区名称':'文章标题'}" maxlength="48" value="${rename?esc(books[dialogId].title):''}">${footer('create',rename?'保存':'创建')}`
+    }else if(modal==='show-copy'||modal==='copy-question'){
+      const own=modal==='copy-question'
+      title=own?'复制消息':'复制回复'
+      body=`<textarea id="cb-copy" aria-label="${title}" rows="5" readonly>${esc(own?question:replyContent())}</textarea>`
+    }else if(modal==='add-space'){
+      title='新建工作区'
+      body=`<input id="cb-name" placeholder="输入工作区名称" aria-label="工作区名称" maxlength="48">${footer('create','创建')}`
     }
     overlays.innerHTML=`<div class="shade ${cls==='drawer'?'right':''}" data-go="close">
     <section role="dialog" aria-modal="true" aria-labelledby="cb-dialog-title" class="dialog ${cls}">${row(`<h2 id="cb-dialog-title">${esc(title)}</h2>`,tool('close','x','关闭'))}${body}</section></div>`
@@ -1014,25 +1323,21 @@ SOFTWARE.
     dirty=false
     return true
   }
-  function beginThread(space,id=-1,open=false){
+  function beginThread(space,id=-1){
     const keep=bookId===id&&id>=0
     if(!keep)dirty=false
-    if(id<0)scratch={title:'',body:'',v:0,groups:[]}
+    if(id<0)scratch={title:'',body:'',v:0}
     group=space; thread=-1; mode=id<0?'new':'article'; bookId=id
-    stage=id<0?0:3; canvas=open; planSaved=false; viewingPlan=false; pending=false
+    stage=id<0?0:3; canvas=false; planSaved=false; pending=false
+    resetTabs(id<0?'new':'article')
     input=''; response=''; awaiting=''; modal=''; fly=''; role='studio'; preview=false;large=false;mobileMenu=false
     clearTimeout(stopGeneration)
     if(space>=0)expanded.add(space)
     render()
-    if(!open)find('#cb-message')?.focus({preventScroll:true})
+    find('#cb-message')?.focus({preventScroll:true})
   }
   function goRole(next){
-    if(next!=='library')modal=''
-    role=next;fly='';mobileMenu=false;large=false
-    if(next==='library'){
-      modal='articles';linkedOnly=false
-      if(group<0)group=0
-    }
+    role=next;modal='';fly='';mobileMenu=false;large=false
     if(next==='admin')assignments=[...defaults[provider]]
     render()
   }
@@ -1047,17 +1352,20 @@ SOFTWARE.
     area.setSelectionRange(input.length,input.length)
     if(find('[data-go=send]'))find('[data-go=send]').disabled=!input.trim()
   }
-  function send(){
-    if(!input.trim()||mode==='generating')return
+  function send(editedText){
+    const message=(editedText??input).trim()
+    if(!message||mode==='generating')return
     if(thread<0){
       if(bookId<0&&group===history[0].group)thread=0
       else {thread=history.length;history.push({name:bookId>=0?book().title:'HTTP 重试预算',group})}
     }
-    question=input.trim();input='';response='';awaiting=''
+    setQuestion(message)
+    if(editedText===undefined)input=''
+    response='';awaiting=''
     if(pending||question.includes('查看当前草稿')){
-      mode='read';response='当前稿件《'+book().title+'》为 v'+book().v+'，'+stamp()+'。';canvas=true;viewingPlan=false
+      mode='read';response='当前稿件《'+book().title+'》为 v'+book().v+'，'+stamp()+'。';canvas=true;openTab('article')
     }else if(bookId>=0){
-      stage=3;mode='edit';baseVersion=book().v;viewingPlan=false
+      stage=3;mode='edit';baseVersion=book().v;openTab('article')
       if(!narrow())canvas=true
       if(question.includes('审稿')){
         mode='review';awaiting='review'
@@ -1078,9 +1386,10 @@ SOFTWARE.
         }
       }
     }else if(planSaved&&question.includes('查看写作计划')){
-      mode='saved';stage=2;canvas=true;viewingPlan=true
+      mode='saved';stage=2;canvas=true;openTab('outline')
     }else if(/生成.*(草稿|首稿)|写.*首稿/.test(question)) {
-      mode='generate';stage=2;awaiting='draft';canvas=planSaved&&!narrow();viewingPlan=planSaved
+      mode='generate';stage=2;awaiting='draft';canvas=planSaved&&!narrow()
+      if(planSaved)openTab('outline')
     }else{
       mode='plan';stage=1;awaiting='plan';canvas=false
     }
@@ -1088,7 +1397,7 @@ SOFTWARE.
   }
   function finishDraft(){
     Object.assign(books[0],{title:articleTitle,body:manuscript(),v:1})
-    stage=3;mode='draft';canvas=true;viewingPlan=false;pending=false;dirty=false
+    stage=3;mode='draft';canvas=true;openTab('article');pending=false;dirty=false
     bookId=0;response='';input=promptEdit;awaiting='';large=false;preview=false
     render()
   }
@@ -1097,9 +1406,9 @@ SOFTWARE.
     const op=awaiting
     awaiting='';response=''
     if(op==='plan'){
-      mode='saved';planSaved=true;canvas=!narrow();viewingPlan=true;input=promptGenerate
+      mode='saved';planSaved=true;canvas=!narrow();openTab('outline');input=promptGenerate
     }else if(op==='draft'){
-      mode='generating';canvas=true;viewingPlan=false
+      mode='generating';canvas=true;openTab('article')
       clearTimeout(stopGeneration)
       stopGeneration=setTimeout(finishDraft,1350)
     }else if(op==='edit'){
@@ -1118,7 +1427,7 @@ SOFTWARE.
         if(next>start&&offset<end)n.data=n.data.slice(0,Math.max(start-offset,0))+(offset<=start?changeTo:'')+n.data.slice(Math.max(end-offset,0))
         offset=next
       }
-      book().body=holder.innerHTML;book().v++;mode='updated';canvas=true;viewingPlan=false;preview=false
+      book().body=holder.innerHTML;book().v++;mode='updated';canvas=true;openTab('article');preview=false
       input='';toast('已保存为 v'+book().v)
     }else if(op==='review'){
       mode='free';response=bookId===0?'预算相加为 800 ms。建议保留“假设”一词，避免把示例数值当成所有接口的通用设置。':'这份稿件可以再补充一个具体例子，解释读者该在什么情况下采用文中的建议。'
@@ -1127,7 +1436,6 @@ SOFTWARE.
   }
   function close(){
     const restoreModelFocus=modelPopupOpen()
-    if(role==='library')role='studio'
     if(modal==='publish'&&!pending)stage=3
     modal='';fly='';mobileMenu=false
     showSteps();drawLayer();icons()
@@ -1151,14 +1459,12 @@ SOFTWARE.
       case 'step':sideMode=null;return resetStage(n)
       case 'return':return goRole('studio')
       case 'close':return close()
-      case 'fly':fly=arg==='model'&&!supportsEffort()?'model-list':arg;return drawLayer()
+      case 'fly':fly=arg;return drawLayer()
       case 'quick-effort':return setEffort(0)
       case 'reset-effort':return setEffort(defaultEffort)
-      case 'models':if(model!=='自动选择')provider=Object.keys(providers).find(k=>providers[k].includes(model));return goRole('models')
       case 'model':
         model=modelOptions[n]
         find('.model-trigger').innerHTML=modelTrigger()
-        if(!supportsEffort())return close()
         fly='model';return drawLayer()
       case 'choose':model=providers[provider][n];toast('已选择 '+model);break
       case 'starter':return fill((input?input+' ':'')+requests[n])
@@ -1179,64 +1485,70 @@ SOFTWARE.
       case 'thread':
         if(n===thread){mobileMenu=false;break}
         if(n===0){group=history[0].group;thread=0;return resetStage(3,false)}
-        beginThread(history[n].group,[1,2,4].includes(n)?({1:1,2:3,4:2})[n]:-1,false)
+        beginThread(history[n].group,[1,2,4].includes(n)?({1:1,2:3,4:2})[n]:-1)
         thread=n;mode='free'
-        question='聊聊「'+history[n].name+'」可以从哪里入手？'
+        setQuestion('聊聊「'+history[n].name+'」可以从哪里入手？','10:25')
         response=bookId>=0?plainText(book().body):'可以从一个真实问题切入，先写下遇到困难的场景，再按解决步骤整理要点。'
         break
-      case 'articles':modal='articles';linkedOnly=group>=0;return drawLayer()
-      case 'linked':case 'mine':linkedOnly=op==='linked';return drawLayer()
-      case 'link':{
-        const b=books[n]
-        if(b.groups.includes(group))b.groups=b.groups.filter(g=>g!==group)
-        else b.groups.push(group)
-        find('#cb-result').innerHTML=results(find('#cb-book-search').value);icons();return
-      }
-      case 'move':case 'rename':dialogId=n;modal=op;mobileMenu=false;return drawLayer()
+      case 'move':dialogId=n;modal=op;mobileMenu=false;return drawLayer()
       case 'destination':
         history[dialogId].group=n
         if(dialogId===thread)group=n
         expanded.add(n);modal='';toast(n<0?'已移到最近对话':'已移到「'+groups[n]+'」');break
-      case 'book':case 'article-chat':return beginThread(group,n,op==='book')
-      case 'add-space':case 'add-book':modal=op;mobileMenu=false;return drawLayer()
+      case 'add-space':modal=op;mobileMenu=false;return drawLayer()
       case 'create':{
         const name=find('#cb-name')?.value.trim()
         if(!name){toast('请先输入名称');return}
-        if(modal==='add-space'){groups.push(name);hideGroups=false;return beginThread(groups.length-1)}
-        if(modal==='rename'){books[dialogId].title=name;modal='articles';break}
-        books.push({title:name,body:'',v:1,groups:[]});return beginThread(group,books.length-1,true)
+        groups.push(name);hideGroups=false;return beginThread(groups.length-1)
       }
       case 'send':return send()
       case 'accept':return approve()
       case 'reject':
         input=question;mode='free';response='已取消这次操作。可以补充要求，再决定下一步。';awaiting='';break
       case 'stop':
-        clearTimeout(stopGeneration);mode='saved';response='已停止生成，尚未创建文章。';viewingPlan=planSaved;canvas=planSaved&&!narrow();input=promptGenerate;break
+        clearTimeout(stopGeneration);mode='saved';response='已停止生成，尚未创建文章。';openTab(planSaved?'outline':'article');canvas=planSaved&&!narrow();input=promptGenerate;break
+      case 'copy-question':return copyQuestion()
+      case 'edit-question':
+        questionEdit=question
+        render()
+        find('#cb-question-edit').focus()
+        return
+      case 'cancel-edit':
+        questionEdit=null
+        render()
+        find('[data-go="edit-question"]')?.focus({preventScroll:true})
+        return
+      case 'resend':return send(questionEdit)
       case 'copy':modal='show-copy';return drawLayer()
       case 'branch':{
         const label=activeThread()+' · 分支'
         const msg=replyContent()
         history.push({name:label,group});thread=history.length-1
-        awaiting='';response=msg;mode='free';planSaved=false;viewingPlan=false;canvas=bookId>=0
+        awaiting='';response=msg;mode='free';planSaved=false;canvas=bookId>=0;resetTabs(canvas?'article':'new')
         toast('已从这条回答新建分支');break
       }
       case 'append':
-        book().body+='<p>'+esc(replyContent())+'</p>';dirty=true;canvas=true;preview=false;viewingPlan=false;break
+        book().body+='<p>'+esc(replyContent())+'</p>';dirty=true;canvas=true;preview=false;openTab('article');break
       case 'canvas':canvas=!canvas;large=false;break
       case 'maximize':large=!large;break
-      case 'plan':viewingPlan=!viewingPlan;break
+      case 'tab':
+        if(activeTab===arg)return
+        activeTab=arg
+        return refreshTabs(true)
+      case 'open-tab':openTab(arg);return refreshTabs(true)
+      case 'close-tab':return closeTab(arg)
+      case 'chapter':
+        openTab('article')
+        refreshTabs(true)
+        return outline.jump(n)
       case 'preview':preview=!preview;break
       case 'format':return editCommand(arg)
-      case 'heading':{
-        close();const h=root.querySelectorAll('#cb-paper h2')[n]
-        if(h){h.scrollIntoView({block:'nearest'});h.animate([{background:'var(--tint)'},{background:'transparent'}],1250)}
-        return
-      }
+      case 'outline':return outline.toggle()
+      case 'heading':return outline.jump(n)
       case 'save':
         if(!save())return
         toast('已保存为 v'+book().v);break
       case 'bind':bookId=books.indexOf(scratch);mode='article';stage=3;awaiting='';planSaved=false;break
-      case 'summary':modal='summary';return drawLayer()
       case 'publish':
         if(!save())return
         stage=4;modal='publish';break
@@ -1248,7 +1560,7 @@ SOFTWARE.
       case 'publish-now':{
         const tags=form.tags.split(/[,，]/).filter(t=>t.trim())
         if(!tags.length||tags.length>5){toast('请填写 1 到 5 个作者标签');return}
-        pending=true;modal='';mode='pending';response='';question='把《'+book().title+'》提交审核。';awaiting='';stage=4;input='';preview=false;canvas=true;viewingPlan=false;toast('已提交审核');break
+        pending=true;modal='';mode='pending';response='';setQuestion('把《'+book().title+'》提交审核。');awaiting='';stage=4;input='';preview=false;canvas=true;openTab('article');toast('已提交审核');break
       }
       case 'answers':showAnswers=!showAnswers;break
       case 'reply':replying=!replying;break
@@ -1285,13 +1597,16 @@ SOFTWARE.
         input=field.value
         find('[data-go=send]').disabled=!input.trim()
         break
+      case 'cb-question-edit':
+        questionEdit=field.value
+        find('[data-go=resend]').disabled=!questionEdit.trim()
+        break
       case 'cb-paper':syncPaper();break
       case 'cb-title':book().title=field.value;dirty=true;updateMeta();break
       case 'cb-abstract':form.summary=field.value;break
       case 'cb-tags':form.tags=field.value;break
       case 'cb-range':setEffort(field.valueAsNumber);break
       case 'cb-comment':commentText=field.value;find('#cb-mention').hidden=mention||!/[@＠](ai?)?$/i.test(commentText);break
-      case 'cb-book-search':find('#cb-result').innerHTML=results(field.value);icons();break
       case 'cb-search':historyFilter=field.value;find('#cb-history').innerHTML=sideList();icons();break
     }
   })
@@ -1305,6 +1620,13 @@ SOFTWARE.
   })
   root.addEventListener('keydown',e=>{
     if(e.isComposing)return
+    if(e.target.matches('.canvas-tabs [role=tab]')&&['ArrowLeft','ArrowRight','Home','End','Delete'].includes(e.key)){
+      e.preventDefault()
+      const key=e.target.dataset.go.split(':')[1],i=canvasTabs.indexOf(key),count=canvasTabs.length
+      const next=e.key==='Home'?0:e.key==='End'?count-1:(i+(e.key==='ArrowLeft'?-1:1)+count)%count
+      action(e.key==='Delete'?'close-tab:'+key:'tab:'+canvasTabs[next])
+      return
+    }
     if(fly==='model-list'&&e.target.matches('.model-option')&&['ArrowUp','ArrowDown','Home','End'].includes(e.key)){
       e.preventDefault()
       const options=[...root.querySelectorAll('.model-option')],i=options.indexOf(e.target)
@@ -1313,14 +1635,15 @@ SOFTWARE.
       return
     }
     if(e.key==='Escape'){
-      if(fly==='model-list'&&supportsEffort()){fly='model';drawLayer()}
+      if(fly==='model-list'){fly='model';drawLayer()}
       else if(mobileMenu||modal||fly)close()
+      else if(e.target.closest('.question-edit'))action('cancel-edit')
       else if(large){large=false;render()}
     }
-    if(e.key==='Enter'&&!e.shiftKey&&['cb-message','cb-name'].includes(e.target.id)){
-      e.preventDefault();action(e.target.id==='cb-name'?'create':'send')
+    if(e.key==='Enter'&&!e.shiftKey&&['cb-message','cb-name','cb-question-edit'].includes(e.target.id)){
+      e.preventDefault();action(e.target.id==='cb-name'?'create':e.target.id==='cb-question-edit'?'resend':'send')
     }
-    if(e.key.toLowerCase()==='s'&&(e.ctrlKey||e.metaKey)&&split()&&!viewingPlan&&!pending){
+    if(e.key.toLowerCase()==='s'&&(e.ctrlKey||e.metaKey)&&split()&&activeTab==='article'&&!pending&&mode!=='generating'){
       e.preventDefault();action('save')
     }
   })
