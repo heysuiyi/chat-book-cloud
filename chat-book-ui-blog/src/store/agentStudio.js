@@ -173,7 +173,10 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         get: () => activeMessageDraft.value?.text ?? '',
         set(text) {
             const draft = activeMessageDraft.value;
-            if (draft) draft.text = text;
+            if (draft) {
+                draft.text = text;
+                draft.suggested = false;
+            }
             else if (text) messageDrafts.set(messageKey.value, { text, sending: false });
         }
     });
@@ -184,6 +187,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         const panel = conversation.workspace.value;
         if (panel.pending || panel.article?.dirty || panel.article?.saving) return;
         messageDraft.value = text;
+        activeMessageDraft.value.suggested = true;
     }
     const sessionTitle = activeField('sessionTitle');
     const sessionHeading = computed(() => {
@@ -1585,6 +1589,9 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             if (!socket.send(AGENT_RUNTIME_COMMAND.ARTIFACT_GENERATE, { ...request, requestId, modelSelection })) {
                 throw new Error('生成通道未连接，请重试');
             }
+            // 停止后可直接从原确认卡重试，只消费本会话未编辑的重试建议。
+            const draft = messageDrafts.get(targetSessionId);
+            if (draft?.suggested && draft.text === draftPrompt && !draft.sending) messageDrafts.delete(targetSessionId);
             revealArticle(conversation.workspace.value);
             return true;
         } catch (error) {

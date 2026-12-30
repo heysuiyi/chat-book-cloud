@@ -294,6 +294,28 @@ describe('Agent Studio conversation state', () => {
         expect(store.generatingDraft).toBe(false);
         expect(store.workspace.tab).toBe('outline');
         expect(store.messageDraft).toContain('生成首稿');
+
+        request.post.mockResolvedValueOnce({ sessionId: 11, approvalId: 'write' });
+        await store.decideWorkspaceTool({ sessionId: 11, approvalId: 'write', tool: 'start_article_draft' }, true);
+        expect(store.messageDraft).toBe('');
+        socketEvents.get('artifact.completed')({
+            sessionId: 11, requestId: send.mock.lastCall[1].requestId,
+            finalArtifact: { articleId: 27, draftId: 92, versionNo: 1, title: '首稿', markdown: '正文' }
+        });
+        expect(store.messageDraft).toContain('检查首稿');
+    });
+
+    it('preserves text the author edited before retrying from the draft card', async () => {
+        await store.hydrateSession(11);
+        store.openPlanDocument = { version: 1, markdown: '# 计划' };
+        send.mockReturnValue(true);
+        const proposal = { sessionId: 11, approvalId: 'write', tool: 'start_article_draft' };
+        request.post.mockResolvedValue({ sessionId: 11, approvalId: 'write' });
+        await store.decideWorkspaceTool(proposal, true);
+        socketEvents.get('artifact.stopped')({ sessionId: 11, requestId: send.mock.lastCall[1].requestId });
+        store.messageDraft += '另外请帮我复核例子。';
+        await store.decideWorkspaceTool(proposal, true);
+        expect(store.messageDraft).toContain('复核例子');
     });
 
     it('keeps the workspace hidden on completion and offers the new article without discarding edits', async () => {
