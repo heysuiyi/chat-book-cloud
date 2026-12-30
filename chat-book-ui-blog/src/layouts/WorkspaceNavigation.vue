@@ -1,5 +1,5 @@
 <template>
-    <div class="workspace-navigation" @keydown.esc="closeMobilePanel">
+    <div class="workspace-navigation" :class="{ 'studio-navigation': studio }" @keydown.esc="closeMobilePanel">
         <div class="workspace-rail">
             <RouterLink class="rail-brand" :to="{ name: 'Home' }" aria-label="ChatBook 首页">
                 <img :src="logoUrl" alt="" />
@@ -398,8 +398,8 @@ async function accountAction(command) {
 }
 
 .section-nav { padding: 24px 14px; }
-.section-nav:has(#workspace-agent-sessions) { padding-top: 7px; }
-.section-nav:has(#workspace-agent-sessions) .section-heading { margin-bottom: 8px; }
+.studio-navigation .section-nav { padding: 19px 12px 18px 8px; }
+.studio-navigation .section-heading { margin-bottom: 14px; }
 .section-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 8px 15px; }
 .section-title { margin: 0; color: var(--text-color-regular); font-size: 15px; font-weight: 700; }
 .section-heading__action {
@@ -524,6 +524,28 @@ async function accountAction(command) {
     }
 
     .rail-brand { display: none; }
+    .studio-navigation {
+        padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+        padding-block-end: env(safe-area-inset-bottom);
+        border-top: 1px solid var(--border-color-light);
+        background: var(--workspace-panel-surface);
+    }
+    .studio-navigation .workspace-rail {
+        max-width: none;
+        border: 0;
+        border-radius: 0;
+        box-shadow: none;
+        background: transparent;
+    }
+    .studio-navigation :is(.rail-link, .rail-panel-toggle) { border-radius: 8px; }
+    .studio-navigation .rail-link.is-selected {
+        background: transparent;
+        color: var(--color-primary-active);
+        font-weight: 600;
+    }
+    .studio-navigation .section-nav {
+        padding: 14px max(14px, env(safe-area-inset-right)) 12px max(14px, env(safe-area-inset-left));
+    }
     .rail-links {
         flex: 3 1 0;
         grid-template-columns: repeat(3, minmax(0, 1fr));

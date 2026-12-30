@@ -121,6 +121,13 @@ provide('updateWorkspaceAccountProfile', profile => {
 @media (max-width: 820px) and (display-mode: standalone), (max-width: 820px) and (display-mode: fullscreen) {
     .app-layout { --workspace-dock-bottom: calc(env(safe-area-inset-bottom) + 14px); }
 }
+@media (max-width: 820px) {
+    .app-layout.agent-layout {
+        --workspace-dock-bottom: 0px;
+        --workspace-dock-height: calc(58px + env(safe-area-inset-bottom));
+        --workspace-bottom-inset: var(--workspace-dock-height);
+    }
+}
 .app-layout.full-workspace {
     --workspace-bottom-inset: 0px;
     padding-bottom: 0;
