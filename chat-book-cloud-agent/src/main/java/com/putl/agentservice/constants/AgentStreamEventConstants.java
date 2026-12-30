@@ -5,6 +5,8 @@ public final class AgentStreamEventConstants {
     private AgentStreamEventConstants() {
     }
 
+    public static final String RUN_RESUME = "run.resume";
+    public static final String RUN_STATE = "run.state";
     public static final String MESSAGE_CREATE = "message.create";
     public static final String MESSAGE_STOP = "message.stop";
     public static final String MESSAGE_STARTED = "message.started";

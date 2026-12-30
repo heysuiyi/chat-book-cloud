@@ -32,7 +32,9 @@ public class ActiveStreams {
     public static final class Handle extends AgentRunControl {
         private final Key key;
         private final boolean editing;
-        private final SocketPeer recipient;
+        private volatile SocketPeer recipient;
+        private boolean resumed;
+        private boolean finished;
 
         private Handle(Key key, SocketPeer peer, String requestId, boolean editing) {
             super(key.user(), key.session(), requestId);
@@ -44,6 +46,25 @@ public class ActiveStreams {
         public SocketPeer recipient() {
             return recipient;
         }
+
+        private synchronized boolean resume(SocketPeer peer) {
+            if (finished || isCancelled()) return false;
+            recipient = peer;
+            resumed = true;
+            return true;
+        }
+
+        /** 与重连互斥。终帧开始构建后，迟到的重连应从持久化记录恢复。 */
+        public synchronized boolean finishDelivery() {
+            finished = true;
+            return resumed;
+        }
+    }
+
+    public boolean resume(Kind kind, SocketPeer peer, Integer session, String request) {
+        if (request == null || request.isBlank()) return false;
+        var handle = active.get(new Key(kind, peer.userId(), session));
+        return handle != null && handle.matches(request) && handle.resume(peer) && isCurrent(handle);
     }
 
     Handle chat(SocketPeer peer, Integer session, String request, boolean editing) {

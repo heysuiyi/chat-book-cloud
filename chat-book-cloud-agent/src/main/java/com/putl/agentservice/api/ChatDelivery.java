@@ -97,6 +97,7 @@ public class ChatDelivery {
             stream(request, run, (event, data) -> sendActive(run, event, data));
         } catch (StreamingCancelledException cancelled) {
             if (run.getRequestId() == null || streams.isCurrent(run)) {
+                run.finishDelivery();
                 stopped(run.recipient(), request);
             }
         } catch (Exception failure) {
@@ -117,7 +118,8 @@ public class ChatDelivery {
                     change -> send.accept(MESSAGE_ACTIVITY, payload(request, "change", change)));
             var result = conversation.respond(run.getUserId(), request, run, events);
             run.throwIfCancelled();
-            send.accept(MESSAGE_COMPLETED, completed(request, result));
+            boolean resumed = run instanceof Handle handle && handle.finishDelivery();
+            send.accept(MESSAGE_COMPLETED, completed(request, result, resumed));
         }
     }
 
@@ -133,6 +135,7 @@ public class ChatDelivery {
     }
 
     private void sendActive(Handle run, String type, Map<String, Object> payload) {
+        if (MESSAGE_FAILED.equals(type)) run.finishDelivery();
         if (!run.isCancelled() && streams.isCurrent(run)) send(run.recipient(), type, payload);
     }
 
@@ -154,7 +157,7 @@ public class ChatDelivery {
         return data;
     }
 
-    private static Map<String, Object> completed(AgentChatRequest request, ChatConversation.Result result) {
+    private static Map<String, Object> completed(AgentChatRequest request, ChatConversation.Result result, boolean resumed) {
         var data = payload(request, "directReply", result.direct());
         var assistant = result.assistant();
         var user = result.user();
@@ -167,7 +170,9 @@ public class ChatDelivery {
             if (request.getExpectedReplyId() != null) data.put("replacedReplyId", request.getExpectedReplyId());
             data.put("userMessage", PublicChatMessages.toResponse(user));
         }
-        if (edited || result.direct() || !TEXT.equals(assistant.getMessageType()) || result.mismatch()) {
+        // 重新连接后可能缺失部分增量，以已保存的完整回答为准。
+        if (resumed) data.put("resumed", true);
+        if (resumed || edited || result.direct() || !TEXT.equals(assistant.getMessageType()) || result.mismatch()) {
             data.put("finalMessage", PublicChatMessages.toResponse(assistant));
         }
         var scene = result.scene();

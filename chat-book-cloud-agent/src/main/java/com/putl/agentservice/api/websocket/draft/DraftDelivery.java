@@ -109,6 +109,7 @@ public class DraftDelivery {
         Thread.interrupted();
         tools.updateDraftActivity(handle.getUserId(), request, "stopped", null);
         if (handle.getRequestId() != null && streams.isCurrent(handle)) {
+            handle.finishDelivery();
             sendStopped(handle.recipient(), handle.getSessionId(), handle.getRequestId());
         }
     }
@@ -135,6 +136,7 @@ public class DraftDelivery {
 
     private void sendIfActive(Handle handle, String type, Map<String, Object> payload) {
         if (handle.isCancelled() || !streams.isCurrent(handle)) return;
+        if (ARTIFACT_COMPLETED.equals(type) || ARTIFACT_FAILED.equals(type)) handle.finishDelivery();
         send(handle.recipient(), type, ModelDispatchPayloads.correlate(payload, handle.getRequestId()));
     }
 

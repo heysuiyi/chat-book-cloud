@@ -1,6 +1,7 @@
 package com.putl.agentservice.api;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.putl.agentservice.api.websocket.RunResumeHandler;
 import com.putl.agentservice.api.websocket.chat.ChatCreateHandler;
 import com.putl.agentservice.api.websocket.chat.ChatStopHandler;
 import com.putl.agentservice.api.websocket.draft.DraftDelivery;
@@ -22,6 +23,7 @@ import fun.amireux.chat.book.framework.websocket.server.WebSocketPublisherImpl;
 import fun.amireux.chat.book.framework.websocket.server.WebSocketSessionManagerImpl;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
 
@@ -40,6 +42,9 @@ class AgentSocketFlowTest {
     private static final String CREATE = """
             {"type":"message.create","data":{"sessionId":37,"requestId":"req-1","content":"hi"}}
             """;
+    private static final String RESUME = """
+            {"type":"run.resume","data":{"sessionId":37,"requestId":"req-1","kind":"chat"}}
+            """;
 
     AgentSocketFlowTest() {
         var sessions = new WebSocketSessionManagerImpl();
@@ -49,7 +54,7 @@ class AgentSocketFlowTest {
         var draft = new DraftDelivery(mock(FirstDraftService.class), mock(FirstDraftAuthorization.class), publisher, runs);
         var router = new DefaultMessageRouter(List.of(new ChatCreateHandler(delivery, publisher),
                 new ChatStopHandler(delivery, publisher), new DraftGenerateHandler(draft, publisher),
-                new DraftStopHandler(draft, publisher),
+                new DraftStopHandler(draft, publisher), new RunResumeHandler(runs, publisher),
                 new PingMessageHandler(publisher)));
         ReflectionTestUtils.setField(sockets, "sessionManager", sessions);
         ReflectionTestUtils.setField(sockets, "messageRouter", router);
@@ -116,5 +121,75 @@ class AgentSocketFlowTest {
                 "PONG", "message.stopped", "message.failed");
         assertThat(first.lastData().path("requestId").asText()).isEqualTo("req-1");
         assertThat(second.frames).hasSize(1);
+    }
+
+    @Test
+    void transportFailureClosesTheBrokenSocketAndPreservesTheRunForReconnection() throws Exception {
+        var original = new Tab("7", "broken");
+        var other = new Tab("7", "other");
+        when(chat.respond(any(), any(), any(), any())).thenReturn(result());
+        original.send(CREATE);
+        sockets.handleTransportError(original.socket, new java.io.IOException("connection reset"));
+        verify(original.socket).close(CloseStatus.SERVER_ERROR);
+        verify(other.socket, never()).close(any());
+        var replacement = new Tab("7", "new");
+        replacement.send(RESUME);
+        sockets.afterConnectionClosed(original.socket, CloseStatus.SERVER_ERROR);
+        queue.remove().run();
+        assertThat(original.frames).isEmpty();
+        assertThat(other.frames).isEmpty();
+        assertThat(replacement.types()).containsExactly("run.state", "message.started", "message.completed");
+        assertThat(replacement.lastData().path("finalMessage").path("content").asText()).isEqualTo("完整回答");
+    }
+
+    @Test
+    void resumesOnlyTheExactRunAndDeliversFullTextEvenWhenDeltasWereLost() throws Exception {
+        var original = new Tab("7", "old");
+        var other = new Tab("7", "other");
+        var stranger = new Tab("8", "stranger");
+        var reconnected = new Tab("7", "reconnected");
+        when(chat.respond(any(), any(), any(), any())).thenAnswer(call -> {
+            var events = call.getArgument(3, ChatConversation.Events.class);
+            sockets.afterConnectionClosed(original.socket, CloseStatus.NO_STATUS_CODE);
+            events.delta().accept("完整");
+            stranger.send(RESUME);
+            other.send(RESUME.replace("req-1", "stale"));
+            other.send(RESUME.replace("37", "38"));
+            other.send(RESUME.replace("chat", "draft"));
+            reconnected.send(RESUME);
+            events.delta().accept("回答");
+            return result();
+        });
+        original.send(CREATE);
+        queue.remove().run();
+        assertThat(original.types()).containsExactly("message.started");
+        assertThat(stranger.lastData().path("active").asBoolean()).isFalse();
+        assertThat(other.types()).containsExactly("run.state", "run.state", "run.state");
+        assertThat(other.frames).allSatisfy(frame -> assertThat(frame).contains("\"active\":false"));
+        assertThat(reconnected.types()).containsExactly("run.state", "message.delta", "message.completed");
+        assertThat(reconnected.frames.get(0)).contains("\"active\":true");
+        assertThat(reconnected.lastData().path("finalMessage").path("content").asText()).isEqualTo("完整回答");
+        reconnected.send(RESUME);
+        assertThat(reconnected.lastData().path("active").asBoolean()).isFalse();
+        verify(chat, times(1)).respond(any(), any(), any(), any());
+    }
+
+    @Test
+    void resumesAndStopsADraftWithoutDeliveringToTheNewestTab() throws Exception {
+        var first = new Tab("7", "first");
+        var resumed = new Tab("7", "second");
+        var newest = new Tab("7", "third");
+        first.send("""
+                {"type":"artifact.generate","data":{"sessionId":37,"requestId":"req-1","approvalId":"approved"}}
+                """);
+        resumed.send(RESUME.replace("chat", "draft"));
+        assertThat(resumed.lastData().path("active").asBoolean()).isTrue();
+        resumed.send("""
+                {"type":"artifact.stop","data":{"sessionId":37,"requestId":"req-1"}}
+                """);
+        queue.remove().run();
+        assertThat(resumed.types()).containsExactly("run.state", "artifact.stopped");
+        assertThat(first.frames).isEmpty();
+        assertThat(newest.frames).isEmpty();
     }
 }
