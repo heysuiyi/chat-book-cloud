@@ -522,6 +522,54 @@ describe('Agent Studio writing workspace', () => {
         expect(request.post.mock.calls.filter(([url]) => url === '/agent/session/bind')).toHaveLength(1);
     });
 
+    it.each(['ctrlKey', 'metaKey'])('saves the visible article from chat with %s+S only when editing is available', async modifier => {
+        await openStudio('/creative/agent/11');
+        await openBlankArticle();
+        await waitForEditor();
+        await byLabel('文章标题').setValue('键盘保存');
+        const composer = byLabel('创作消息');
+        await composer.setValue('保留我还没发的问题');
+        const pressSave = (extra = {}) => composer.element.dispatchEvent(new KeyboardEvent('keydown', {
+            key: 's', [modifier]: true, bubbles: true, cancelable: true, ...extra
+        }));
+        expect(pressSave({ isComposing: true })).toBe(true);
+        await byLabel('新建页签').trigger('click');
+        await byLabel('打开大纲').trigger('click');
+        expect(pressSave()).toBe(true);
+        await tab('article').trigger('click');
+        await byLabel('隐藏写作画布').trigger('click');
+        expect(pressSave()).toBe(true);
+        expect(request.post).not.toHaveBeenCalled();
+        await byLabel('展开写作画布').trigger('click');
+        request.post.mockResolvedValueOnce({ articleId: 32, status: 0, currentVersionNo: 1 });
+        expect(pressSave()).toBe(false);
+        await flushPromises();
+        expect(request.post).toHaveBeenCalledExactlyOnceWith('/article/saveDraft', expect.objectContaining({ title: '键盘保存' }));
+        expect(composer.element.value).toBe('保留我还没发的问题');
+        expect(send).not.toHaveBeenCalled();
+
+        request.post.mockClear().mockResolvedValueOnce({ articleId: 32, status: 0, currentVersionNo: 2 });
+        await byLabel('文章标题').setValue('编辑器内保存');
+        await byLabel('文章标题').trigger('keydown', { key: 's', [modifier]: true });
+        await flushPromises();
+        expect(request.post).toHaveBeenCalledExactlyOnceWith('/article/saveDraft', expect.objectContaining({ title: '编辑器内保存' }));
+    });
+
+    it('leaves the save shortcut alone for an article pending review', async () => {
+        const get = request.get.getMockImplementation();
+        request.get.mockImplementation(async (url, config) => {
+            const result = await get(url, config);
+            if (url === '/article/query') result.status = 1;
+            return result;
+        });
+        await openStudio('/creative/agent/41');
+        await waitForEditor();
+        expect(page.get('.submitted').text()).toContain('待审核');
+        const save = new KeyboardEvent('keydown', { key: 's', ctrlKey: true, bubbles: true, cancelable: true });
+        expect(byLabel('创作消息').element.dispatchEvent(save)).toBe(true);
+        expect(request.post).not.toHaveBeenCalled();
+    });
+
     it('saves a new article without fabricating a conversation and updates the refresh URL', async () => {
         await openStudio('/creative/agent?articleId=new');
         const body = await waitForEditor();

@@ -1,5 +1,5 @@
 <template>
-    <section ref="root" class="draft-canvas" aria-label="文章画布" @keydown.ctrl.s.prevent="save" @keydown.meta.s.prevent="save">
+    <section ref="root" class="draft-canvas" aria-label="文章画布">
         <UiRequestState v-if="loading" state="loading" message="正在读取稿件…" />
         <UiRequestState v-else-if="loadError && !article.seed?.content" state="error" :message="loadError"
             @retry="revisionMode ? loadModerationRevision() : loadArticle()" />
@@ -133,11 +133,12 @@ const publication = computed(() => {
         articleId: article.articleId, version: currentVersionNo.value
     };
 });
-defineExpose({ confirmNavigation, title, renameTitle, toc, wordCount, loading, loadError, published,
-    publication, openPublishDialog });
 const previewing = ref(false);
 const previewLabel = computed(() => previewing.value ? '继续编辑' : '预览文章');
 const readOnly = computed(() => published.value || publishing.value || !!loadError.value || (revisionMode && isSaving.value));
+const canSave = computed(() => !revisionMode && !readOnly.value && !loading.value);
+defineExpose({ confirmNavigation, title, renameTitle, toc, wordCount, loading, loadError, published,
+    publication, openPublishDialog, canSave, save });
 const locked = computed(() => readOnly.value || previewing.value);
 const summaryOpen = ref(revisionMode);
 const revisionReason = ref('');
@@ -169,7 +170,7 @@ function closeCompactOutline() {
 }
 
 function save() {
-    if (!revisionMode && !readOnly.value && !loading.value) return submitSaveDraft(true);
+    if (canSave.value) return submitSaveDraft(true);
 }
 function openRevisionSubmission() {
     revisionSubmitError.value = '';

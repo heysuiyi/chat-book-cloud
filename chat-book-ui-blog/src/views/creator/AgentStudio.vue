@@ -1,6 +1,6 @@
 <template>
     <div class="workspace-layout" :class="{ 'is-split': panel.visible, 'is-full': full }"
-        @keydown.esc="exitFullView">
+        @keydown.esc="exitFullView" @keydown.s="saveShortcut">
         <Teleport v-if="sidebarReady" to="#workspace-agent-sessions">
             <SessionSidebar @create-space="nameWorkspace()" @rename-space="nameWorkspace" @new-thread="startThread"
                 @choose-article="choosingArticle = true" />
@@ -221,6 +221,15 @@ function hide() {
 
 function exitFullView(event) {
     if (full.value && !event.defaultPrevented && !event.target.closest('dialog')) full.value = false;
+}
+
+function saveShortcut(event) {
+    if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.isComposing
+        || event.defaultPrevented || event.target.closest('dialog, [role="dialog"]')) return;
+    if (!panel.value.visible || panel.value.tab !== 'article' || store.generatingDraft
+        || store.loadingSession || !canvas.value?.canSave) return;
+    event.preventDefault();
+    canvas.value.save();
 }
 
 function appendReply(content) {
