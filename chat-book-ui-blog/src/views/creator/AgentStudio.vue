@@ -2,15 +2,9 @@
     <div class="workspace-layout" :class="{ 'is-split': panel.visible, 'is-full': full }"
         @keydown.esc="exitFullView" @keydown.s="saveShortcut">
         <Teleport v-if="sidebarReady" to="#workspace-agent-sessions">
-            <SessionSidebar @create-space="nameWorkspace()" @rename-space="nameWorkspace" @new-thread="startThread"
-                @choose-article="choosingArticle = true" />
+            <SessionSidebar @create-space="naming = true" @new-thread="startThread" />
         </Teleport>
-        <StudioArticles v-if="choosingArticle" :workspace="store.activeWorkspace" @close="choosingArticle = false"
-            @create="nameArticle()" @rename="nameArticle" @open="openArticle"
-            @chat="id => startThread(store.activeWorkspaceId, id)" />
-        <WorkspaceTitleDialog v-if="naming" :initial-title="naming.title" :space="naming.space"
-            :renaming="!!(naming.workspaceId || naming.articleId)" :submit="saveTitle"
-            @remove="removeWorkspace" @close="naming = null" />
+        <WorkspaceTitleDialog v-if="naming" :submit="createWorkspace" @close="naming = false" />
         <ChatController ref="chat" class="studio-chat" :read-only-article="canvas?.published || !!canvas?.loadError"
             :publication="canvas?.publication" @edit-publication="editPublication" @append="appendReply">
             <template #actions>
@@ -83,8 +77,6 @@ import { useAgentModelsStore } from '@/store/agentModels.js';
 import { useAgentStudioStore } from '@/store/agentStudio.js';
 import { useSiteTheme } from '@/composables/useSiteTheme.js';
 import { getWritingPlanMarkdown } from './_domain/agent.js';
-import { confirmAction, notify } from '@/utils/feedback.js';
-import StudioArticles from './components/agent/StudioArticles.vue';
 import SessionSidebar from './components/agent/SessionSidebar.vue';
 import WorkspaceTitleDialog from './components/agent/WorkspaceTitleDialog.vue';
 import ChatController from './components/agent/ChatController.vue';
@@ -109,8 +101,7 @@ const chat = ref(null);
 const canvas = ref(null);
 const mobilePanel = inject('workspaceMobilePanel', null);
 const sidebarReady = ref(false);
-const naming = ref(null);
-const choosingArticle = ref(false);
+const naming = ref(false);
 const opener = ref(null);
 const tabs = ref(null);
 const planDocument = computed(() => {
@@ -123,61 +114,18 @@ const planDocument = computed(() => {
 const preview = computed(() => store.streamingDraftPreview);
 const previewHtml = computed(() => buildRichTextHtml(preview.value?.content || '', 'markdown'));
 
-async function startThread(workspaceId, articleId = null) {
-    choosingArticle.value = false;
-    await store.openWorkspace(workspaceId, articleId);
-    if (store.sessionId || store.activeWorkspaceId !== workspaceId || store.targetArticleId !== articleId) return;
+async function startThread(workspaceId) {
+    await store.openWorkspace(workspaceId);
+    if (store.sessionId || store.activeWorkspaceId !== workspaceId || store.targetArticleId) return;
     panel.value.visible = false;
     chat.value?.focusComposer();
 }
 
-function openArticle(id) {
-    choosingArticle.value = false;
-    return store.openWorkspace(store.activeWorkspaceId, id);
-}
-
-function nameWorkspace(space = {}) {
-    naming.value = { space: true, workspaceId: space.id, title: space.title ?? '' };
-}
-
-async function removeWorkspace() {
-    const { workspaceId, title } = naming.value;
-    naming.value = null;
-    try {
-        await confirmAction(`删除「${title}」后，对话会回到最近对话，文章仍在我的文章中。`, '删除工作区', {
-            confirmButtonText: '删除工作区', cancelButtonText: '取消', type: 'warning'
-        });
-        await store.deleteWorkspace(workspaceId);
-    } catch (error) {
-        if (error !== 'cancel' && error !== 'close') notify.error('删除工作区失败，请稍后重试');
-    }
-}
-
-function nameArticle(article = {}) {
-    choosingArticle.value = false;
-    const current = article.articleId && article.articleId === panel.value.article?.articleId;
-    naming.value = {
-        articleId: article.articleId,
-        title: (current ? canvas.value?.title : null) ?? article.title ?? ''
-    };
-}
-
-async function saveTitle(title) {
-    const { space, workspaceId, articleId, title: originalTitle } = naming.value;
-    if (space) {
-        const id = await store.saveWorkspace(title, workspaceId);
-        if (id && !workspaceId) {
-            mobilePanel?.close();
-            void startThread(id);
-        }
-    } else if (!articleId) {
-        const id = await store.createArticle(title);
-        void openArticle(id);
-    } else if (articleId === panel.value.article?.articleId) {
-        if (!canvas.value) throw new Error('正在加载文章，请稍后重试');
-        await canvas.value.renameTitle(title);
-    } else {
-        await store.renameStudioArticle(articleId, originalTitle, title);
+async function createWorkspace(title) {
+    const id = await store.saveWorkspace(title);
+    if (id) {
+        mobilePanel?.close();
+        await startThread(id);
     }
 }
 

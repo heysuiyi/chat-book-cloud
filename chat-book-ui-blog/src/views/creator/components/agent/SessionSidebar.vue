@@ -1,16 +1,9 @@
 <template>
     <div class="session-sidebar">
         <div class="sidebar-actions">
-            <div class="sidebar-shortcuts">
-                <button type="button" class="sidebar-link" @click="newChat">
-                    <SquarePen aria-hidden="true" />新聊天
-                </button>
-                <button class="sidebar-link" type="button" aria-label="选择文章" title="选择文章"
-                    aria-haspopup="dialog" :disabled="store.loadingSession || store.creatingSession"
-                    @click="chooseArticle">
-                    <FileText aria-hidden="true" />文章
-                </button>
-            </div>
+            <button type="button" class="sidebar-link new-chat" @click="newChat">
+                <SquarePen aria-hidden="true" />新聊天
+            </button>
             <UiInput v-model="searchKeyword" class="search-input" size="small" clearable
                 aria-label="搜索工作区和对话" placeholder="搜索工作区和对话"
                 @input="scheduleSearch" @clear="search" @keydown.enter.prevent="search">
@@ -47,12 +40,7 @@
                             <component :is="expanded.has(space.id) ? FolderOpen : Folder" aria-hidden="true" />
                             <span class="row-name">{{ space.title }}</span>
                         </button>
-                        <button type="button" class="workspace-action rename-action"
-                            :aria-label="`重命名工作区 ${space.title}`" title="重命名工作区" aria-haspopup="dialog"
-                            @click="emit('rename-space', space)">
-                            <TextCursorInput aria-hidden="true" />
-                        </button>
-                        <button type="button" class="workspace-action new-thread"
+                        <button v-if="space.id === store.activeWorkspaceId" type="button" class="workspace-action new-thread"
                             :aria-label="`新对话 ${space.title}`" title="新对话"
                             :disabled="store.creatingSession" @click="openWorkspace(space.id)">
                             <SquarePen aria-hidden="true" />
@@ -69,16 +57,11 @@
                                     <span v-if="item.id !== store.sessionId && store.isSessionRunning(item.id)"
                                         class="ui-spinner session-spinner" role="img" aria-label="任务进行中"></span>
                                 </button>
-                                <button type="button" class="workspace-action move-session" title="移动对话"
+                                <button v-if="item.id === store.sessionId" type="button"
+                                    class="workspace-action move-session" title="移动对话"
                                     :aria-label="`移动对话 ${item.title}`" aria-haspopup="dialog"
                                     :disabled="store.loadingSession || Boolean(store.deletingSessionId)"
                                     @click="moving = item"><FolderInput aria-hidden="true" /></button>
-                                <button type="button" class="delete-session-btn"
-                                    :aria-label="`删除会话 ${item.title}`" title="删除会话"
-                                    :disabled="store.loadingSession || Boolean(store.deletingSessionId) || store.isSessionRunning(item.id)"
-                                    @click="deleteSession(item)">
-                                    <Trash aria-hidden="true" />
-                                </button>
                             </li>
                         </ul>
                         <p v-if="threads.loading" role="status" class="hint">正在加载…</p>
@@ -110,15 +93,13 @@ import MoveSessionDialog from './MoveSessionDialog.vue';
 import FolderInput from '@lucide/vue/dist/esm/icons/folder-input.mjs';
 import FolderOpen from '@lucide/vue/dist/esm/icons/folder-open.mjs';
 import SquarePen from '@lucide/vue/dist/esm/icons/square-pen.mjs';
-import TextCursorInput from '@lucide/vue/dist/esm/icons/text-cursor-input.mjs';
-import { FileText, Folder, Plus, Search, Trash } from '@/components/ui/icons.js';
+import { Folder, Plus, Search } from '@/components/ui/icons.js';
 import UiButton from '@/components/ui/UiButton.vue';
 import UiInput from '@/components/ui/UiInput.vue';
 import { UiIcon } from '@/components/ui/primitives.js';
 import { useAgentStudioStore } from '@/store/agentStudio.js';
-import { confirmAction } from '@/utils/feedback.js';
 
-const emit = defineEmits(['create-space', 'rename-space', 'new-thread', 'choose-article']);
+const emit = defineEmits(['create-space', 'new-thread']);
 const store = useAgentStudioStore();
 const mobilePanel = inject('workspaceMobilePanel', null);
 const searchKeyword = ref('');
@@ -182,11 +163,6 @@ function newChat() {
     store.openFreshSession();
 }
 
-function chooseArticle() {
-    mobilePanel?.close();
-    emit('choose-article');
-}
-
 function openWorkspace(workspaceId) {
     expanded.add(workspaceId);
     mobilePanel?.close();
@@ -209,18 +185,6 @@ function selectSession(item) {
     mobilePanel?.close();
     store.openSessionHistory(item);
 }
-
-async function deleteSession(item) {
-    try {
-        await confirmAction(`确定删除「${item.title}」吗？`, '删除会话', {
-            confirmButtonText: '删除', cancelButtonText: '取消', type: 'warning'
-        });
-        await store.removeSession(item.id);
-    } catch (error) {
-        if (error === 'cancel' || error === 'close') return;
-        console.error('Failed to delete agent session:', error);
-    }
-}
 </script>
 
 <style scoped>
@@ -231,7 +195,7 @@ async function deleteSession(item) {
     padding: 0;
     list-style: none;
 }
-.sidebar-link, .group-heading, .delete-session-btn, .folder-toggle, .workspace-action {
+.sidebar-link, .group-heading, .folder-toggle, .workspace-action {
     display: flex;
     align-items: center;
     gap: 9px;
@@ -248,14 +212,8 @@ async function deleteSession(item) {
     font-size: 14px;
     cursor: pointer;
 }
-.sidebar-shortcuts { display: flex; justify-content: space-between; }
-.sidebar-shortcuts .sidebar-link {
-    width: auto;
-    min-height: 36px;
-    font-weight: 500;
-}
-.sidebar-shortcuts .sidebar-link:disabled { opacity: .5; cursor: default; }
-.sidebar-link svg, .delete-session-btn svg, .group-heading svg, .workspace-action svg {
+.new-chat { min-height: 36px; font-weight: 500; }
+.sidebar-link svg, .group-heading svg, .workspace-action svg {
     flex: none;
     width: 16px;
     height: 16px;
@@ -320,36 +278,21 @@ async function deleteSession(item) {
 .session-row.is-active .session-item, .workspace-row.is-current .workspace-link { color: inherit; }
 .session-item { flex: 1; }
 .row-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sidebar-link:focus-visible, .group-heading:focus-visible, .delete-session-btn:focus-visible,
+.sidebar-link:focus-visible, .group-heading:focus-visible,
 .folder-toggle:focus-visible, .workspace-action:focus-visible {
     outline: 2px solid var(--color-primary);
     outline-offset: -2px;
 }
-.delete-session-btn, .workspace-action {
+.workspace-action {
     flex: 0 0 28px;
     min-height: 28px;
     justify-content: center;
     padding: 0;
-    opacity: 0;
-    pointer-events: none;
     color: var(--text-color-secondary);
 }
-.group-header .workspace-action,
-.session-row:is(:hover, :focus-within, .is-active) .move-session,
-.session-row:is(:hover, :focus-within) .delete-session-btn,
-.workspace-row.is-current .new-thread,
-.workspace-row:is(:hover, :focus-within) .workspace-action { opacity: 1; pointer-events: auto; }
 .workspace-action { margin-inline-end: 3px; transition-property: background-color, color; }
 .workspace-action:hover { background: var(--workspace-selection); color: var(--text-color-primary); }
 .workspace-action:disabled { cursor: not-allowed; }
-.delete-session-btn:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--color-danger) 12%, transparent);
-    color: var(--color-danger);
-}
-.session-row:is(:hover, :focus-within) .delete-session-btn:disabled {
-    opacity: 0.4;
-    cursor: not-allowed;
-}
 .hint, .load-more {
     margin: 0;
     padding: 6px 8px;
@@ -357,22 +300,10 @@ async function deleteSession(item) {
     font-size: 13px;
 }
 .load-more:hover { color: var(--color-primary); }
-@media (hover: hover) and (pointer: fine) {
-    .session-row:not(:hover, :focus-within, .is-active) .move-session,
-    .session-row:not(:hover, :focus-within) .delete-session-btn,
-    .workspace-row:not(:hover, :focus-within) .rename-action,
-    .workspace-row:not(:hover, :focus-within, .is-current) .new-thread {
-        flex-basis: 0;
-        margin: 0;
-        overflow: hidden;
-    }
-}
 @media (hover: none), (pointer: coarse) {
     .folder-toggle { flex-basis: 36px; min-height: 40px; }
     .workspace-threads { margin-inline-start: 43px; }
-    .delete-session-btn, .workspace-action { flex-basis: 38px; min-height: 38px; opacity: 1; pointer-events: auto; }
-    .delete-session-btn:disabled { opacity: 0.4; }
-    .session-row .move-session { opacity: 1; pointer-events: auto; }
+    .workspace-action { flex-basis: 38px; min-height: 38px; }
     .sidebar-link, .workspace-threads .sidebar-link, .group-heading { min-height: 40px; }
 }
 </style>

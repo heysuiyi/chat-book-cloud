@@ -1,14 +1,12 @@
 // @vitest-environment jsdom
 
-import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
+import { enableAutoUnmount, mount } from '@vue/test-utils';
 import { nextTick, reactive } from 'vue';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { confirmAction } from '@/utils/feedback.js';
 import SessionSidebar from './SessionSidebar.vue';
 
 let store;
 vi.mock('@/store/agentStudio.js', () => ({ useAgentStudioStore: () => store }));
-vi.mock('@/utils/feedback.js', () => ({ confirmAction: vi.fn() }));
 
 enableAutoUnmount(afterEach);
 
@@ -27,7 +25,7 @@ describe('SessionSidebar', () => {
             hasMoreSessionHistory: true, hasMoreWorkspaces: true,
             openSessionHistory: vi.fn(), openFreshSession: vi.fn(),
             loadMoreWorkspaces: vi.fn(), loadWorkspaceSessions: vi.fn(), loadMoreSessionHistory: vi.fn(),
-            refreshSessionHistory: vi.fn(), isSessionRunning: vi.fn(), removeSession: vi.fn()
+            refreshSessionHistory: vi.fn(), isSessionRunning: vi.fn()
         });
     });
 
@@ -60,21 +58,19 @@ describe('SessionSidebar', () => {
     it('starts a thread in an empty workspace even when no article exists', async () => {
         store.workspaces.push({ id: 7, title: '新选题' });
         const sidebar = render();
-        const action = sidebar.get('[aria-label="新对话 新选题"]');
-        expect(action.attributes('title')).toBe('新对话');
-        expect(sidebar.find('[aria-label="重命名文章 新选题"]').exists()).toBe(false);
-        await action.trigger('click');
+        expect(sidebar.find('[aria-label="新对话 新选题"]').exists()).toBe(false);
+        await button(sidebar, '新选题').trigger('click');
         expect(sidebar.emitted('new-thread')).toEqual([[7]]);
         expect(sidebar.get('[aria-label="收起工作区 新选题"]').attributes('aria-expanded')).toBe('true');
         expect(close).toHaveBeenCalledOnce();
         expect(store.openFreshSession).not.toHaveBeenCalled();
     });
 
-    it('keeps workspace naming independent from articles and navigation', async () => {
+    it('shows only the active workspace shortcut, even with the sidebar expanded', async () => {
         const sidebar = render();
-        expect(sidebar.findAll('.rename-action')).toHaveLength(2);
-        await sidebar.get('[aria-label="重命名工作区 春天"]').trigger('click');
-        expect(sidebar.emitted('rename-space')[0][0]).toMatchObject({ id: 6, title: '春天' });
+        expect(sidebar.findAll('.new-thread')).toHaveLength(1);
+        expect(sidebar.findAll('.sidebar-actions button').map(item => item.text())).toEqual(['新聊天']);
+        expect(sidebar.find('[aria-label^="重命名"]').exists()).toBe(false);
         expect(sidebar.emitted('new-thread')).toBeUndefined();
         expect(store.loadWorkspaceSessions).not.toHaveBeenCalled();
         await button(sidebar, '工作区').trigger('click');
@@ -134,18 +130,16 @@ describe('SessionSidebar', () => {
         expect(store.refreshSessionHistory.mock.calls).toEqual([['春天'], ['']]);
     });
 
-    it('prevents deletion while a session runs and deletes only the confirmed conversation', async () => {
+    it('only offers moving the active thread and keeps other running threads visible', async () => {
         store.isSessionRunning.mockImplementation(id => id === 1);
         const sidebar = render();
-        expect(sidebar.get('[aria-label="删除会话 日常聊天"]').element.disabled).toBe(true);
         expect(sidebar.get('[aria-label="最近对话"] [aria-label="任务进行中"]').exists()).toBe(true);
-        const remove = sidebar.get('[aria-label="删除会话 修改开头"]');
-        confirmAction.mockRejectedValueOnce('cancel').mockResolvedValueOnce('confirm');
-        await remove.trigger('click');
-        await flushPromises();
-        expect(store.removeSession).not.toHaveBeenCalled();
-        await remove.trigger('click');
-        await flushPromises();
-        expect(store.removeSession).toHaveBeenCalledExactlyOnceWith(51);
+        expect(sidebar.find('[aria-label^="删除会话"]').exists()).toBe(false);
+        expect(sidebar.findAll('.move-session')).toHaveLength(1);
+        expect(sidebar.get('.move-session').attributes('aria-label')).toBe('移动对话 修改开头');
+        store.sessionId = 1;
+        await nextTick();
+        expect(sidebar.findAll('.move-session')).toHaveLength(1);
+        expect(sidebar.get('.move-session').attributes('aria-label')).toBe('移动对话 日常聊天');
     });
 });

@@ -3,8 +3,6 @@ import { createAgentHistory } from './agentHistory.js';
 import { defineStore } from 'pinia';
 import { computed, reactive, ref, shallowReactive, shallowRef, watch } from 'vue';
 import { notify } from '@/utils/feedback.js';
-import { renameArticle, saveDraftArticle } from '@/views/article/_domain/article.js';
-import { buildArticlePayload } from '@/views/creator/_domain/editor.js';
 import { ARTICLE_STATUS } from '@/views/creator/_utils/constants.js';
 
 import { API_CONFIG } from '@/config/index.js';
@@ -1219,18 +1217,6 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         await refreshSessionHistory();
     }
 
-    async function createArticle(title) {
-        const result = await saveDraftArticle(buildArticlePayload({ title, html: '', publishForm: {} }));
-        if (!Number.isSafeInteger(result?.articleId) || result.articleId <= 0 || result.status !== ARTICLE_STATUS.DRAFT) {
-            throw new Error('未收到创建结果，请刷新文章列表');
-        }
-        return result.articleId;
-    }
-
-    async function renameStudioArticle(articleId, originalTitle, title) {
-        await renameArticle({ articleId, originalTitle, title });
-    }
-
     const branchSource = computed(() => activeConversation.value?.session.value?.branchSource ?? null);
     const branchingMessageId = ref(null);
     let branchRequest = null;
@@ -1782,8 +1768,6 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         saveWorkspace,
         deleteWorkspace,
         moveSession,
-        createArticle,
-        renameStudioArticle,
         useCanvasArticle,
         openWritingWorkspace,
         closeWorkspaceTab,
