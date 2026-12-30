@@ -19,7 +19,7 @@ vi.mock('@/utils/websocket.js', () => ({
     formatWsUrl: () => 'ws://localhost',
     default: class {
         on(event, callback) { socketEvents.set(event, callback); }
-        onOpen() {}
+        onOpen(callback) { socketEvents.set('open', callback); }
         onClose(callback) { socketEvents.set('close', callback); }
         onError() {}
         connect() {}
@@ -150,6 +150,11 @@ describe('Agent Studio conversation state', () => {
         const retry = send.mock.lastCall[1];
         socketEvents.get('message.delta')({ ...retry, delta: '不完整的回答' });
         socketEvents.get(event)(retry);
+        if (event === 'close') {
+            socketEvents.get('open')();
+            socketEvents.get('run.state')({ ...retry, kind: 'chat', active: false });
+            await flushPromises();
+        }
         expect(store.visibleMessages.map(m => m.content)).toEqual(['原问题', '原回答']);
         expect(store.messageDraft).toBe('另写的下一条');
         expect(store.editableTail.messageId).toBe(10);
@@ -691,20 +696,237 @@ describe('Agent Studio conversation state', () => {
         expect(store.visibleMessages.at(-1).content).toBe('A 的首稿已完成');
     });
 
-    it('clears interrupted runs for both the visible and background sessions when the socket closes', async () => {
+    it('reconnects both sessions by request id without resubmitting and restores a saved answer in the background', async () => {
         send.mockReturnValue(true);
         await store.hydrateSession(11);
         await store.sendMessage('问题 A');
+        const first = { sessionId: 11, requestId: send.mock.lastCall[1].requestId, kind: 'chat' };
         await store.hydrateSession(12);
         await store.sendMessage('问题 B');
-
+        const second = { sessionId: 12, requestId: send.mock.lastCall[1].requestId, kind: 'chat' };
+        socketEvents.get('message.delta')({ ...second, delta: '断线前' });
         socketEvents.get('close')();
-
+        expect(store.chatConnectionNotice).toContain('正在重连');
+        expect(store.visibleMessages.at(-1).content).toContain('断');
+        socketEvents.get('open')();
+        expect(send.mock.calls.slice(2)).toEqual([['run.resume', first], ['run.resume', second]]);
+        socketEvents.get('run.state')({ ...second, active: true });
+        request.get.mockResolvedValueOnce({ session: { id: 11 }, recoveredMessageId: 11, messages: [
+            { id: 10, role: 'USER', content: '问题 A' }, { id: 11, role: 'ASSISTANT', content: '离线时已生成' }
+        ] });
+        socketEvents.get('run.state')({ ...first, active: false });
+        await flushPromises();
+        expect(request.get).toHaveBeenLastCalledWith('/agent/session/detail', {
+            params: { sessionId: 11, requestId: first.requestId }
+        });
         expect(store.isSessionRunning(11)).toBe(false);
-        expect(store.isSessionRunning(12)).toBe(false);
+        expect(store.isSessionRunning(12)).toBe(true);
+        expect(store.chatConnectionNotice).toBe('');
+        socketEvents.get('message.completed')({ ...second, resumed: true,
+            telemetry: { previewFallbackApplied: true }, finalMessage: { id: 12, role: 'ASSISTANT', content: '完整的回答 B' } });
+        await vi.waitFor(() => expect(store.chatting).toBe(false));
+        expect(store.visibleMessages.at(-1).content).toBe('完整的回答 B');
         await store.hydrateSession(11);
+        expect(store.visibleMessages.map(item => item.content)).toEqual(['问题 A', '离线时已生成']);
+        expect(send).toHaveBeenCalledTimes(4);
+    });
+
+    it('keeps an answer saved offline when stop is clicked before the resume result arrives', async () => {
+        send.mockReturnValue(true);
+        await store.hydrateSession(11);
+        await store.sendMessage('hi');
+        socketEvents.get('close')();
+        socketEvents.get('open')();
+        const [, run] = send.mock.lastCall;
+        const stopping = store.interruptChat();
+        await flushPromises();
+        expect(send).toHaveBeenLastCalledWith('run.resume', run);
+        request.get.mockResolvedValueOnce({ session: { id: 11 }, recoveredMessageId: 23, messages: [
+            { id: 22, role: 'USER', content: 'hi' },
+            { id: 23, role: 'ASSISTANT', content: '离线期间已完成' }
+        ] });
+        socketEvents.get('run.state')({ ...run, active: false });
+        expect(await stopping).toBe(false);
+        await flushPromises();
+        expect(store.visibleMessages.at(-1).content).toBe('离线期间已完成');
         expect(store.chatting).toBe(false);
-        expect(store.chatStreamingStatusText).toContain('连接已断开');
-        expect(store.visibleMessages.at(-1).content).toBe('问题 A');
+        expect(store.interruptingChat).toBe(false);
+        expect(send).toHaveBeenCalledTimes(2);
+    });
+
+    it('sends a pending stop exactly once after a resumed request is confirmed active', async () => {
+        send.mockReturnValue(true);
+        await store.hydrateSession(11);
+        await store.sendMessage('hi');
+        socketEvents.get('close')();
+        socketEvents.get('open')();
+        const [, run] = send.mock.lastCall;
+        const stopping = store.interruptChat();
+        await flushPromises();
+        expect(send).toHaveBeenCalledTimes(2);
+        expect(await store.interruptChat()).toBe(false);
+        socketEvents.get('run.state')({ ...run, active: true });
+        expect(await stopping).toBe(true);
+        expect(store.interruptingChat).toBe(true);
+        expect(send).toHaveBeenLastCalledWith('message.stop', { sessionId: 11, requestId: run.requestId });
+        expect(send).toHaveBeenCalledTimes(3);
+        socketEvents.get('message.stopped')(run);
+        expect(store.messageDraft).toBe('hi');
+        expect(notify.error).not.toHaveBeenCalled();
+    });
+
+    it('checks a missing start and reconciles a lost stop receipt with the saved reply', async () => {
+        vi.useFakeTimers();
+        send.mockReturnValue(true);
+        await store.hydrateSession(11);
+        await store.sendMessage('hi');
+        const run = { sessionId: 11, requestId: send.mock.lastCall[1].requestId, kind: 'chat' };
+        socketEvents.get('message.completed')({ sessionId: 11 });
+        await vi.advanceTimersByTimeAsync(12000);
+        expect(send).toHaveBeenLastCalledWith('run.resume', run);
+        socketEvents.get('run.state')({ ...run, active: true });
+        await store.interruptChat();
+        store.messageDraft = '下一句';
+        await vi.advanceTimersByTimeAsync(7000);
+        socketEvents.get('message.status')({ ...run, phase: 'QUEUED' });
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(send).toHaveBeenLastCalledWith('run.resume', run);
+        request.get.mockResolvedValueOnce({ session: { id: 11 }, recoveredMessageId: 23, messages: [
+            { id: 22, role: 'USER', content: 'hi' },
+            { id: 23, role: 'ASSISTANT', content: '已经保存的回答' }
+        ] });
+        socketEvents.get('run.state')({ ...run, active: false });
+        await vi.advanceTimersByTimeAsync(0);
+        expect(store.visibleMessages.at(-1).content).toBe('已经保存的回答');
+        expect(store.messageDraft).toBe('下一句');
+        expect(store.chatting).toBe(false);
+        expect(store.interruptingChat).toBe(false);
+        expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('allows stopping again after a lost stop request and a positive status check', async () => {
+        vi.useFakeTimers();
+        send.mockReturnValue(true);
+        await store.hydrateSession(11);
+        await store.sendMessage('hi');
+        const run = { sessionId: 11, requestId: send.mock.lastCall[1].requestId };
+        await store.interruptChat();
+        await vi.advanceTimersByTimeAsync(8000);
+        socketEvents.get('run.state')({ ...run, kind: 'chat', active: true });
+        expect(store.interruptingChat).toBe(false);
+        expect(store.chatting).toBe(true);
+        await store.interruptChat();
+        expect(send).toHaveBeenLastCalledWith('message.stop', run);
+        socketEvents.get('message.stopped')(run);
+        expect(store.messageDraft).toBe('hi');
+        expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('bounds a silent socket and a stalled history request, ignoring late results after a new send', async () => {
+        vi.useFakeTimers();
+        send.mockReturnValue(true);
+        await store.hydrateSession(11);
+        await store.sendMessage('旧问题');
+        const old = send.mock.lastCall[1];
+        const pending = Promise.withResolvers();
+        request.get.mockReturnValueOnce(pending.promise);
+        await vi.advanceTimersByTimeAsync(30000);
+        expect(store.chatting).toBe(false);
+        expect(store.messageDraft).toBe('旧问题');
+        expect(notify.error).toHaveBeenCalledWith(expect.stringContaining('未能确认'));
+        await store.sendMessage('新问题');
+        pending.resolve({ session: { id: 11 }, messages: [{ id: 99, role: 'ASSISTANT', content: '旧回复' }] });
+        socketEvents.get('message.completed')(old);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(store.chatting).toBe(true);
+        expect(store.visibleMessages.at(-2).content).toBe('新问题');
+        store.disconnectWebSocket();
+        expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('prefers a terminal event to a pending history sync even when a stop was in flight', async () => {
+        vi.useFakeTimers();
+        send.mockReturnValue(true);
+        await store.hydrateSession(11);
+        await store.sendMessage('hi');
+        const run = send.mock.lastCall[1];
+        await store.interruptChat();
+        const pending = Promise.withResolvers();
+        request.get.mockReturnValueOnce(pending.promise);
+        await vi.advanceTimersByTimeAsync(16000);
+        socketEvents.get('message.completed')({ ...run, finalMessage: { id: 31, role: 'ASSISTANT', content: '完成' } });
+        pending.resolve({ session: { id: 11 }, messages: [] });
+        await vi.advanceTimersByTimeAsync(12000);
+        expect(store.chatting).toBe(false);
+        expect(store.interruptingChat).toBe(false);
+        expect(store.visibleMessages.at(-1).content).toBe('完成');
+        expect(notify.error).not.toHaveBeenCalled();
+    });
+
+    it('bounds a confirmed but silent run and keeps its saved question editable without duplicating it', async () => {
+        vi.useFakeTimers();
+        send.mockReturnValue(true);
+        await store.hydrateSession(11);
+        await store.sendMessage('hi');
+        const run = send.mock.lastCall[1];
+        socketEvents.get('message.started')(run);
+        request.get.mockResolvedValueOnce({ session: { id: 11 }, recoveredMessageId: 41,
+            messages: [{ id: 41, role: 'USER', content: 'hi' }] });
+        for (let i = 0; i < 7; i++) {
+            await vi.advanceTimersByTimeAsync(45000);
+            expect(send).toHaveBeenLastCalledWith('run.resume',
+                { kind: 'chat', sessionId: 11, requestId: run.requestId });
+            socketEvents.get('run.state')({ ...run, kind: 'chat', active: true });
+        }
+        await vi.advanceTimersByTimeAsync(15000);
+        expect(store.chatting).toBe(false);
+        expect(store.messageDraft).toBe('hi');
+        await store.submitMessageDraft();
+        expect(send.mock.lastCall[1].replaceMessageId).toBe(41);
+        expect(store.visibleMessages.map(item => item.content)).toEqual(['hi', '']);
+    });
+
+    it('does not treat another tab’s newer exchange as the missing reply or prolong a failed handshake', async () => {
+        vi.useFakeTimers();
+        send.mockReturnValue(true);
+        await store.hydrateSession(11);
+        await store.sendMessage('hi');
+        store.messageDraft = '下一句';
+        socketEvents.get('close')();
+        request.get.mockResolvedValueOnce({ session: { id: 11 }, messages: [
+            { id: 22, role: 'USER', content: 'hi' },
+            { id: 23, role: 'ASSISTANT', content: '另一个页面的回答' }
+        ] });
+        await vi.advanceTimersByTimeAsync(15000);
+        socketEvents.get('close')();
+        await vi.advanceTimersByTimeAsync(5000);
+        expect(store.chatting).toBe(false);
+        expect(store.visibleMessages.at(-1).content).toBe('hi');
+        expect(store.messageDraft).toBe('下一句');
+        expect(send).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps an unsaved canvas when the finished draft is recovered after disconnect', async () => {
+        vi.useFakeTimers();
+        send.mockReturnValue(true);
+        await store.hydrateSession(11);
+        store.openWritingWorkspace();
+        const original = store.workspace.article;
+        original.dirty = true;
+        request.post.mockResolvedValueOnce({ sessionId: 11, approvalId: 'write' });
+        await store.decideWorkspaceTool({ sessionId: 11, approvalId: 'write', tool: 'start_article_draft' }, true);
+        const run = { sessionId: 11, requestId: send.mock.lastCall[1].requestId, kind: 'draft' };
+        socketEvents.get('close')();
+        socketEvents.get('open')();
+        expect(send).toHaveBeenLastCalledWith('run.resume', run);
+        request.get.mockResolvedValueOnce({ session: { id: 11, articleId: 50 },
+            draft: { draftId: 20, articleId: 50, content: '首稿' } });
+        socketEvents.get('run.state')({ ...run, active: false });
+        await vi.advanceTimersByTimeAsync(0);
+        expect(store.generatingDraft).toBe(false);
+        expect(store.workspace.article).toBe(original);
+        expect(store.workspace.pending.seed.content).toBe('首稿');
+        expect(send).toHaveBeenCalledTimes(2);
+        expect(request.post).toHaveBeenCalledTimes(1);
     });
 });

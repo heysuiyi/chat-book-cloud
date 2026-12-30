@@ -1,5 +1,6 @@
 import { useAgentModelsStore } from '@/store/agentModels.js';
 import { createAgentHistory } from './agentHistory.js';
+import { watchAgentRun } from './agentRunWatch.js';
 import { defineStore } from 'pinia';
 import { computed, reactive, ref, shallowReactive, shallowRef, watch } from 'vue';
 import { notify } from '@/utils/feedback.js';
@@ -78,6 +79,10 @@ import router from '@/router/index.js';
 
 const DEFAULT_SESSION_TITLE = '新的 AI 创作会话';
 const CHAT_PREVIEW_SETTLE_DELAY_MS = 360;
+const RUN_PROGRESS_EVENTS = new Set([
+    AGENT_RUNTIME_EVENT.MESSAGE_STARTED, AGENT_RUNTIME_EVENT.MESSAGE_STATUS, AGENT_RUNTIME_EVENT.MESSAGE_DELTA,
+    AGENT_RUNTIME_EVENT.ARTIFACT_STARTED, AGENT_RUNTIME_EVENT.ARTIFACT_STATUS, AGENT_RUNTIME_EVENT.ARTIFACT_DELTA
+]);
 
 function createRequestId() {
     return globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -124,6 +129,10 @@ function createConversation(id = null, workspaceId = null) {
         contextUsage: ref(null),
         draftRun: ref(createRunRuntime({ runKind: AGENT_RUN_KIND.DRAFT })),
         chatPreviewSettled: ref(false),
+        chatWatch: null,
+        draftWatch: null,
+        chatConnectionNotice: ref(''),
+        draftConnectionNotice: ref(''),
         interruptingChat: ref(false),
         interruptingDraft: ref(false),
         openPlanDocument: ref(null),
@@ -381,8 +390,6 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
 
     // WebSocket Internals (not reactive)
     let socketService = null;
-    let socketReadyPromise = null;
-    let closingSocket = false;
 
     // Computed
     const interactionResponseMap = computed(() => {
@@ -461,8 +468,9 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
     const chatting = computed(() => isActiveRun(chatRun.value));
     const generatingDraft = computed(() => isActiveRun(draftRun.value));
     const interruptingDraft = activeField('interruptingDraft');
-    const chatStreamingStatusText = computed(() => chatRun.value.statusText || '');
-    const draftStreamingStatusText = computed(() => draftRun.value.statusText || '');
+    const chatConnectionNotice = activeField('chatConnectionNotice');
+    const chatStreamingStatusText = computed(() => chatConnectionNotice.value || chatRun.value.statusText || '');
+    const draftStreamingStatusText = computed(() => activeConversation.value.draftConnectionNotice.value || draftRun.value.statusText || '');
 
     const sessionStatusLabel = computed(() => {
         if (loadingSession.value) return '正在恢复';
@@ -590,6 +598,9 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
     };
 
     const clearStreamingState = ({ resetRuntime = false } = {}, conversation = activeConversation.value) => {
+        conversation.chatWatch?.dispose();
+        conversation.chatWatch = null;
+        conversation.interruptingChat.value = false;
         resetPreviewPlayback(conversation);
         conversation.pendingEdit = null;
         conversation.chatPreviewSettled.value = false;
@@ -659,6 +670,9 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
     };
 
     const resetDraftStreamingState = ({ resetRuntime = true } = {}, conversation = activeConversation.value) => {
+        conversation.draftWatch?.dispose();
+        conversation.draftWatch = null;
+        conversation.interruptingDraft.value = false;
         if (resetRuntime) {
             conversation.draftRun.value = resetRunRuntime(conversation.draftRun.value);
             return;
@@ -815,36 +829,137 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
 
 
     const resolveAgentSocketUrl = () => {
-        const wsUrl = formatWsUrl(API_CONFIG.baseURL);
+        const wsUrl = formatWsUrl(API_CONFIG.baseURL || '/');
         return `${wsUrl}/api/agent/ws`;
     };
 
     const conversationForEvent = (event, kind) => {
-        const matches = (conversation) => {
-            const run = kind === AGENT_RUN_KIND.CHAT ? conversation.chatRun.value : conversation.draftRun.value;
-            return isActiveRun(run) && matchesRunRequest(run, event);
-        };
-        if (event.sessionId != null) {
-            const conversation = conversations.get(Number(event.sessionId));
-            return conversation && matches(conversation) ? conversation : null;
-        }
-        const candidates = [...conversations.values()].filter(matches);
-        return candidates.length === 1 ? candidates[0] : null;
+        const conversation = conversations.get(Number(event?.sessionId));
+        if (!conversation) return null;
+        const run = kind === AGENT_RUN_KIND.CHAT ? conversation.chatRun.value : conversation.draftRun.value;
+        return isActiveRun(run) && matchesRunRequest(run, event) ? conversation : null;
     };
 
     const notifyActiveConversation = (conversation, message) => {
         if (conversation === activeConversation.value) notify.error(message);
     };
 
+    function restoreMessages(conversation, rows) {
+        const known = new Map(conversation.messages.value.map(message => [message.serverId, message.activity]));
+        conversation.messages.value = rows.map(raw => {
+            const message = normalizeMessage(raw);
+            message.activity = mergeMessageActivity(
+                mergeMessageActivity(message.activity, known.get(message.serverId)),
+                conversation.pendingActivities.get(message.serverId)
+            );
+            return message;
+        });
+        conversation.contextUsage.value = conversation.messages.value.findLast(message => message.role === 'assistant')?.contextUsage ?? null;
+        conversation.pendingActivities.clear();
+    }
+
+    function reconcileChat(conversation, detail) {
+        // 即使两个页面发送相同的问题，也只接受服务端按本次 requestId 匹配的结果。
+        const saved = detail?.recoveredMessageId
+            ? detail.messages?.find(item => item.id === detail.recoveredMessageId) : null;
+        const question = conversation.messages.value.at(-2);
+        const plainQuestion = question?.role === 'user' && !extractInteractionResponse(question);
+        if (saved?.role === 'ASSISTANT') {
+            restoreMessages(conversation, detail.messages);
+            applyWritingNotebook(detail.writingNotebook, conversation);
+            applyScenePayload({ currentScene: detail.session.sceneType }, null, conversation);
+            conversation.chatRun.value = completeMessageRun(conversation.chatRun.value, { statusText: '回复已同步' });
+            clearStreamingState({}, conversation);
+            syncSessionHistory(conversation);
+            void continueAfterDraft(conversation);
+            return;
+        }
+        const reason = '未能确认回复结果，请检查对话记录后重试';
+        const persisted = plainQuestion && saved?.role === 'USER' && saved === detail.messages.at(-1);
+        if (plainQuestion && !messageDrafts.get(conversation.id)?.text?.trim()) {
+            messageDrafts.set(conversation.id, {
+                text: question.content, sending: false,
+                edit: persisted ? { messageId: saved.id } : null
+            });
+        }
+        discardStreamingMessage(reason, conversation);
+        if (persisted) restoreMessages(conversation, detail.messages);
+        conversation.continuations.length = 0;
+        notifyActiveConversation(conversation, reason);
+    }
+
+    function reconcileDraft(conversation, detail) {
+        conversation.draftApprovalId = null;
+        // 只更新已落库的审批状态，不覆盖并行中的聊天。
+        const messagesById = new Map(conversation.messages.value.map(message => [message.serverId, message]));
+        for (const row of detail?.messages ?? []) {
+            const message = messagesById.get(row.id);
+            if (message?.activity) message.activity = mergeMessageActivity(message.activity, normalizeMessage(row).activity);
+        }
+        if (detail?.draft?.articleId && detail.draft.articleId === detail.session.articleId) {
+            const saved = normalizeAgentDraft(detail.draft);
+            conversation.draft.value = saved;
+            conversation.session.value.articleId = saved.articleId;
+            applyWritingNotebook(detail.writingNotebook, conversation);
+            applyContext(conversation, detail.workspace);
+            showArticle(conversation, saved.articleId, { seed: saved, refresh: true, reveal: false });
+            conversation.draftRun.value = completeArtifactRun(conversation.draftRun.value, {
+                finalArtifact: saved, statusText: '首稿已同步'
+            });
+            syncSessionHistory(conversation);
+        } else {
+            const reason = '未能确认首稿生成结果，请检查工作区后重试';
+            conversation.draftRun.value = failArtifactRun(conversation.draftRun.value, reason);
+            notifyActiveConversation(conversation, reason);
+        }
+        resetDraftStreamingState({ resetRuntime: false }, conversation);
+    }
+
+    function monitorRun(conversation, kind) {
+        const isChat = kind === AGENT_RUN_KIND.CHAT;
+        const run = isChat ? conversation.chatRun : conversation.draftRun;
+        const interrupting = isChat ? conversation.interruptingChat : conversation.interruptingDraft;
+        const notice = isChat ? conversation.chatConnectionNotice : conversation.draftConnectionNotice;
+        const key = isChat ? 'chatWatch' : 'draftWatch';
+        const sessionId = conversation.id;
+        const requestId = run.value.runId;
+        conversation[key]?.dispose();
+        conversation[key] = watchAgentRun({
+            probe: () => socketService?.send(AGENT_RUNTIME_COMMAND.RUN_RESUME, { kind, sessionId, requestId }),
+            readHistory: () => getAgentSessionDetail(sessionId, isChat ? requestId : undefined),
+            setNotice: text => { notice.value = text; },
+            releaseStop() {
+                if (!interrupting.value) return;
+                interrupting.value = false;
+                notifyActiveConversation(conversation, '尚未确认停止，任务仍在运行，请再次点击停止');
+            },
+            reconcile(detail) {
+                if (conversations.get(sessionId) !== conversation || run.value.runId !== requestId || !isActiveRun(run.value)) return;
+                const saved = detail?.session?.id === sessionId ? detail : null;
+                if (isChat) reconcileChat(conversation, saved);
+                else reconcileDraft(conversation, saved);
+            }
+        });
+    }
+
     const connectWebSocket = () => {
         if (socketService) return socketService;
 
-        closingSocket = false;
-        socketService = new SocketService(resolveAgentSocketUrl(), getAccessToken());
+        const socket = new SocketService(resolveAgentSocketUrl(), getAccessToken);
+        socketService = socket;
+        const runWatch = (conversation, kind) => kind === AGENT_RUN_KIND.CHAT ? conversation.chatWatch : conversation.draftWatch;
+        socket.on(AGENT_RUNTIME_EVENT.RUN_STATE, payload => {
+            if (socketService !== socket || typeof payload?.active !== 'boolean'
+                || ![AGENT_RUN_KIND.CHAT, AGENT_RUN_KIND.DRAFT].includes(payload.kind)) return;
+            const conversation = conversationForEvent(payload, payload.kind);
+            if (conversation) runWatch(conversation, payload.kind)?.state(payload.active);
+        });
         const onRunEvent = (event, kind, apply) => {
-            socketService.on(event, (payload = {}) => {
+            socket.on(event, (payload = {}) => {
+                if (socketService !== socket) return;
                 const conversation = conversationForEvent(payload, kind);
                 if (!conversation || (kind === AGENT_RUN_KIND.CHAT && conversation.pendingCompletionPayload)) return;
+                if (RUN_PROGRESS_EVENTS.has(event)) runWatch(conversation, kind)?.progress();
                 apply(payload, conversation);
             });
         };
@@ -865,7 +980,8 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             conversation.chatRun.value = applyModelDispatch(conversation.chatRun.value, payload, providerLabel(payload));
         });
 
-        socketService.on(AGENT_RUNTIME_EVENT.MESSAGE_ACTIVITY, (payload = {}) => {
+        socket.on(AGENT_RUNTIME_EVENT.MESSAGE_ACTIVITY, (payload = {}) => {
+            if (socketService !== socket || !payload) return;
             if (payload.messageId != null && payload.activity) {
                 const conversation = conversations.get(Number(payload.sessionId));
                 if (!conversation) return;
@@ -882,6 +998,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             }
             const conversation = conversationForEvent(payload, AGENT_RUN_KIND.CHAT);
             if (!conversation) return;
+            conversation.chatWatch?.progress();
             const index = findMessageIndex(getStreamingAssistantMessageId(conversation), conversation);
             const message = conversation.messages.value[index];
             if (message) message.activity = applyActivityChange(message.activity, payload.change);
@@ -897,6 +1014,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         });
 
         onRunEvent(AGENT_RUNTIME_EVENT.MESSAGE_COMPLETED, AGENT_RUN_KIND.CHAT, (payload, conversation) => {
+            conversation.chatWatch?.dispose();
             conversation.interruptingChat.value = false;
             conversation.contextUsage.value = normalizeContextUsage(payload.contextUsage);
             applyWritingNotebook(payload.writingNotebook, conversation);
@@ -930,6 +1048,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
 
         onRunEvent(AGENT_RUNTIME_EVENT.MESSAGE_STOP_FAILED, AGENT_RUN_KIND.CHAT, (payload, conversation) => {
             conversation.interruptingChat.value = false;
+            conversation.chatWatch?.stopFailed();
             notifyActiveConversation(conversation, payload.message || '暂时无法确认停止回复，请重试');
         });
 
@@ -1043,75 +1162,41 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
 
         onRunEvent(AGENT_RUNTIME_EVENT.ARTIFACT_STOP_FAILED, AGENT_RUN_KIND.DRAFT, (payload, conversation) => {
             conversation.interruptingDraft.value = false;
+            conversation.draftWatch?.stopFailed();
             notifyActiveConversation(conversation, payload.message || '暂时无法确认停止生成，请重试');
         });
 
-        socketService.onClose(() => {
-            if (closingSocket) return;
+        socket.onClose(() => {
+            if (socketService !== socket) return;
             for (const conversation of conversations.values()) {
-                conversation.interruptingChat.value = false;
-                conversation.interruptingDraft.value = false;
-                conversation.continuations.length = 0;
-                if (isActiveRun(conversation.chatRun.value) && !finishPendingPlayback(conversation)) {
-                    discardStreamingMessage('Agent 连接已断开，请重试', conversation);
-                    notifyActiveConversation(conversation, 'Agent 连接已断开，请重试');
-                }
-                if (isActiveRun(conversation.draftRun.value)) {
-                    conversation.draftRun.value = failArtifactRun(conversation.draftRun.value, 'Agent 连接已断开，首稿生成已中断');
-                    resetDraftStreamingState({ resetRuntime: false }, conversation);
-                    conversation.draftApprovalId = null;
-                    notifyActiveConversation(conversation, 'Agent 连接已断开，首稿生成已中断');
-                }
+                if (!finishPendingPlayback(conversation)) conversation.chatWatch?.offline();
+                conversation.draftWatch?.offline();
             }
         });
 
-        socketService.onError((error) => {
-            console.error('Agent WebSocket error:', error);
+        socket.onOpen(() => {
+            if (socketService !== socket) return;
+            for (const conversation of conversations.values()) {
+                conversation.chatWatch?.connected();
+                conversation.draftWatch?.connected();
+            }
         });
 
-        socketService.connect();
-        return socketService;
+        socket.connect();
+        return socket;
     };
 
-    const ensureSocketReady = async (timeoutMs = 5000) => {
+    const ensureSocketReady = async () => {
         const service = connectWebSocket();
-        if (service.isConnected()) return service;
-        if (socketReadyPromise) return socketReadyPromise;
-
-        socketReadyPromise = new Promise((resolve, reject) => {
-            const startedAt = Date.now();
-            const timer = setInterval(() => {
-                if (service.isConnected()) {
-                    clearInterval(timer);
-                    socketReadyPromise = null;
-                    resolve(service);
-                    return;
-                }
-
-                const readyState = service?.socket?.readyState;
-                if (readyState === WebSocket.CLOSING || readyState === WebSocket.CLOSED) {
-                    clearInterval(timer);
-                    socketReadyPromise = null;
-                    reject(new Error('Agent WebSocket handshake failed'));
-                    return;
-                }
-
-                if (Date.now() - startedAt >= timeoutMs) {
-                    clearInterval(timer);
-                    socketReadyPromise = null;
-                    reject(new Error('Agent WebSocket connect timeout'));
-                }
-            }, 100);
-        });
-        return socketReadyPromise;
+        if (!service.isConnected()) await service.whenOpen();
+        if (service !== socketService || !service.isConnected()) throw new Error('Agent WebSocket 未连接');
+        return service;
     };
 
     const disconnectWebSocket = () => {
         historyEpoch++;
         clearHistory();
         messageDrafts.clear();
-        closingSocket = true;
-        socketReadyPromise = null;
         for (const conversation of conversations.values()) {
             clearStreamingState({ resetRuntime: true }, conversation);
             resetDraftStreamingState({}, conversation);
@@ -1305,19 +1390,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             if (request !== sessionRequest) return;
             session.value = detail.session ? { ...detail.session, branchSource: detail.branchSource ?? null } : null;
             sessionTitle.value = detail.session?.title || DEFAULT_SESSION_TITLE;
-            const knownActivities = new Map(messages.value.map(message => [message.serverId, message.activity]));
-            messages.value = Array.isArray(detail.messages)
-                ? detail.messages.map(raw => {
-                    const message = normalizeMessage(raw);
-                    message.activity = mergeMessageActivity(
-                        mergeMessageActivity(message.activity, knownActivities.get(message.serverId)),
-                        conversation.pendingActivities.get(message.serverId)
-                    );
-                    return message;
-                })
-                : [];
-            conversation.contextUsage.value = messages.value.findLast(message => message.role === 'assistant')?.contextUsage ?? null;
-            conversation.pendingActivities.clear();
+            restoreMessages(conversation, Array.isArray(detail.messages) ? detail.messages : []);
             notebook.value = null;
             writingNotebook.value = detail.writingNotebook ?? null;
             draft.value = detail.draft ? normalizeAgentDraft(detail.draft) : null;
@@ -1531,6 +1604,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             if (!sent) {
                 throw new Error('Agent WebSocket 未连接');
             }
+            monitorRun(conversation, AGENT_RUN_KIND.CHAT);
             const draft = messageDrafts.get(id);
             if (edit && draft?.edit) {
                 if (draft.suggested && !draft.sending) messageDrafts.delete(id);
@@ -1593,9 +1667,14 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         if (!conversation.id || !isActiveRun(run.value) || interrupting.value) return false;
         if (isChat && finishPendingPlayback(conversation)) return true;
         const requestId = run.value.runId;
+        const watch = isChat ? conversation.chatWatch : conversation.draftWatch;
         interrupting.value = true;
         try {
             const socket = await ensureSocketReady();
+            if (!await watch?.canStop()) {
+                if (run.value.runId === requestId) interrupting.value = false;
+                return false;
+            }
             if (!isActiveRun(run.value) || run.value.runId !== requestId
                 || conversations.get(conversation.id) !== conversation) return false;
             const sent = socket.send(isChat ? AGENT_RUNTIME_COMMAND.MESSAGE_STOP : AGENT_RUNTIME_COMMAND.ARTIFACT_STOP, {
@@ -1605,6 +1684,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             if (!sent) {
                 throw new Error('Agent WebSocket 未连接');
             }
+            watch.stopping();
             return true;
         } catch (error) {
             if (run.value.runId === requestId) interrupting.value = false;
@@ -1635,6 +1715,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             if (!socket.send(AGENT_RUNTIME_COMMAND.ARTIFACT_GENERATE, { ...request, requestId, modelSelection })) {
                 throw new Error('生成通道未连接，请重试');
             }
+            monitorRun(conversation, AGENT_RUN_KIND.DRAFT);
             // 停止后可直接从原确认卡重试，只消费本会话未编辑的重试建议。
             const draft = messageDrafts.get(targetSessionId);
             if (draft?.suggested && draft.text === draftPrompt && !draft.sending) messageDrafts.delete(targetSessionId);
@@ -1643,7 +1724,6 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         } catch (error) {
             if (conversations.get(targetSessionId) === conversation && conversation.draftRun.value.runId === requestId) {
                 conversation.draftRun.value = failArtifactRun(conversation.draftRun.value, error.message || '首稿生成启动失败');
-            conversation.interruptingDraft.value = false;
                 conversation.draftApprovalId = null;
                 resetDraftStreamingState({ resetRuntime: false }, conversation);
             }
@@ -1772,6 +1852,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             if (!sent) {
                 throw new Error('Agent WebSocket 未连接');
             }
+            monitorRun(conversation, AGENT_RUN_KIND.CHAT);
         } catch (error) {
             if (request !== sessionRequest) return;
             console.error('[Agent Studio] Failed to submit interactive form:', error);
@@ -1793,6 +1874,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         interruptDraft,
         interruptingDraft,
         chatStreamingStatusText,
+        chatConnectionNotice,
         contextUsage,
         generatingDraft,
         session,

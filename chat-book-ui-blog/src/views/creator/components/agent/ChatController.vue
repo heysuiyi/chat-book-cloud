@@ -53,11 +53,13 @@
                         <div v-else class="msg-bubble">
                             <AgentMessageActivity v-if="msg.activity" :activity="msg.activity" :streaming="msg.streaming"
                                 :actionable-approval-id="toolProposal?.approvalId" @open-approval="focusToolApproval" />
-                            <p v-if="msg.streaming && !msg.content" v-show="!msg.activity" class="streaming-hint" role="status">
-                                <span class="typing-dot"></span> 正在准备回复...
+                            <p v-if="msg.streaming && (store.chatConnectionNotice || store.interruptingChat || (!msg.content && !msg.activity))"
+                                class="streaming-hint" role="status">
+                                <span class="typing-dot"></span>
+                                {{ store.chatConnectionNotice || (store.interruptingChat ? '正在停止回复…' : store.chatStreamingStatusText || '正在准备回复...') }}
                             </p>
                             <StreamingMessageRenderer
-                                v-else-if="msg.role === 'assistant' && msg.messageType === 'text'"
+                                v-if="msg.role === 'assistant' && msg.messageType === 'text' && (!msg.streaming || msg.content)"
                                 :content="msg.previewText || msg.content"
                                 :streaming="msg.streaming"
                             />
@@ -67,7 +69,7 @@
                                     提议{{ msg.payload.title }}。
                                 </p>
                             </template>
-                            <RichTextViewer v-else :html="renderHtml(msg.content)" variant="chat" />
+                            <RichTextViewer v-else-if="!msg.streaming" :html="renderHtml(msg.content)" variant="chat" />
                         </div>
                         <div v-if="msg.role === 'user' && msg.content && editing?.id !== msg.id" class="reply-actions user-actions">
                             <time v-if="msg.createTime" :datetime="String(msg.createTime).replace(' ', 'T')">{{ messageTime(msg.createTime) }}</time>

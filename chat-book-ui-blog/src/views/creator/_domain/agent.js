@@ -49,9 +49,9 @@ export function deleteAgentSession(sessionId) {
     return request.delete('/agent/session/delete', { params: { sessionId } });
 }
 
-export function getAgentSessionDetail(sessionId) {
+export function getAgentSessionDetail(sessionId, requestId) {
     return request.get('/agent/session/detail', {
-        params: { sessionId }
+        params: requestId ? { sessionId, requestId } : { sessionId }
     });
 }
 

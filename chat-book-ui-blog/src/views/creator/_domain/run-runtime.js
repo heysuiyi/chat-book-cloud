@@ -13,6 +13,7 @@ export const AGENT_RUN_STATUS = Object.freeze({
 });
 
 export const AGENT_RUNTIME_EVENT = Object.freeze({
+    RUN_STATE: 'run.state',
     MESSAGE_STARTED: 'message.started',
     MESSAGE_STATUS: 'message.status',
     MESSAGE_DELTA: 'message.delta',
@@ -83,7 +84,7 @@ export function isActiveRun(run) {
 }
 
 export function matchesRunRequest(run, event) {
-    return event.requestId == null || event.requestId === run.runId;
+    return event.requestId != null && event.requestId === run.runId;
 }
 
 export function applyModelDispatch(run, event, providerLabel) {

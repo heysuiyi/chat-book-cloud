@@ -114,6 +114,7 @@ describe('ChatController', () => {
         mockStore.interruptingChat = false;
         mockStore.chatPreviewSettled = false;
         mockStore.chatStreamingStatusText = '';
+        mockStore.chatConnectionNotice = '';
         mockStore.contextUsage = null;
         mockStore.latestUserEditableMessage = '';
         mockStore.visibleMessages = [];
@@ -206,7 +207,7 @@ describe('ChatController', () => {
         expect(toolbar.find('[aria-label="工具"]').exists()).toBe(false);
     });
 
-    it('keeps reply progress in the transcript and model controls in the composer', () => {
+    it('shows model, stop and reconnect progress without hiding partial text', async () => {
         mockStore.chatting = true;
         mockStore.chatStreamingStatusText = '正在调用 fixture-model…';
         mockStore.visibleMessages = [{ id: 1, role: 'assistant', messageType: 'text', streaming: true, content: '' }];
@@ -215,7 +216,15 @@ describe('ChatController', () => {
         expect(composer.text()).not.toContain(mockStore.chatStreamingStatusText);
         expect(composer.find('[aria-label="模型和思考强度"]').exists()).toBe(true);
         expect(composer.find('[aria-label="打断回复"]').exists()).toBe(true);
-        expect(wrapper.get('.streaming-hint').text()).toContain('正在准备回复');
+        expect(wrapper.get('.streaming-hint').text()).toContain(mockStore.chatStreamingStatusText);
+        mockStore.interruptingChat = true;
+        await wrapper.vm.$nextTick();
+        expect(wrapper.get('.streaming-hint').text()).toContain('正在停止回复');
+        mockStore.visibleMessages[0].content = '已经收到的内容';
+        mockStore.chatConnectionNotice = '连接已断开，正在重连…';
+        await wrapper.vm.$nextTick();
+        expect(wrapper.get('.streaming-hint').text()).toContain('正在重连');
+        expect(wrapper.get('.streaming-renderer').text()).toBe('已经收到的内容');
     });
 
     it('uses recorded approval status instead of premature success text from older conversations', async () => {

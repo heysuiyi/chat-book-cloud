@@ -55,7 +55,7 @@ export function resolveCompletedStreamingMessage(current = {}, completionPayload
             role: completionPayload.finalMessage.role ?? 'ASSISTANT'
         });
         const shouldUsePreviewFallback = normalized.messageType === AGENT_MESSAGE_TYPE.TEXT
-            && (!normalized.content || completionPayload?.telemetry?.previewFallbackApplied);
+            && (!normalized.content || (!completionPayload.resumed && completionPayload.telemetry?.previewFallbackApplied));
         if (shouldUsePreviewFallback && resolvedPreviewText) {
             return {
                 ...normalized,
