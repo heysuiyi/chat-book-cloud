@@ -8,29 +8,31 @@
         :close-on-click-modal="true">
         <div class="publish-form-content">
             <div class="form-item">
-                <div class="form-label">作者标签 *</div>
-                <UiSelect :model-value="publishForm.authorTags" :options="tagChoices" class="modern-select"
+                <div class="form-label">
+                    作者标签
+                    <span class="tag-count" role="status" :aria-label="`已选 ${tagCount} 个标签，需选 1 到 5 个`">{{ tagCount }}/5</span>
+                </div>
+                <UiSelect :model-value="publishForm.authorTags" :options="tagChoices"
                     aria-label="作者标签" multiple searchable allow-create :multiple-limit="5"
-                    placeholder="填写 1 到 5 个标签"
+                    :placeholder="tagCount ? '' : '至少 1 个，回车添加'"
                     @update:model-value="handleAuthorTagsChange" @search="handleTagKeywordInput"
                     @visible-change="handleTagDropdownVisible" />
-                <div class="field-caption">系统标签会根据后台映射自动生成。</div>
             </div>
 
             <div class="form-item">
-                <div class="form-label">文章类型 *</div>
-                <div class="segmented-control" role="group" aria-label="文章类型">
-                    <button v-for="option in articleTypeOptions" :key="option.value" class="segment-item" type="button"
-                        :aria-pressed="publishForm.articleType === option.value" @click="publishForm.articleType = option.value">
+                <div class="form-label">文章类型</div>
+                <div class="publish-options" role="radiogroup" aria-label="文章类型">
+                    <label v-for="option in articleTypeOptions" :key="option.value">
+                        <input v-model="publishForm.articleType" type="radio" name="article-type" :value="option.value" />
                         {{ option.label }}
-                    </button>
+                    </label>
                 </div>
             </div>
 
             <div class="form-item">
                 <div class="form-label">创作声明</div>
-                <div class="modern-check-group ui-check-group" role="group" aria-label="创作声明">
-                    <label v-for="option in creationStatementOptions" :key="option.value" class="ui-check">
+                <div class="publish-options" role="group" aria-label="创作声明">
+                    <label v-for="option in creationStatementOptions" :key="option.value">
                         <input v-model="publishForm.creationStatements" type="checkbox" :value="option.value" />
                         {{ option.label }}
                     </label>
@@ -38,38 +40,38 @@
             </div>
 
             <div class="form-item">
-                <div class="form-label">栏目分类 <span class="label-hint">选填</span></div>
+                <div class="form-label">栏目分类</div>
                 <UiSelect v-model="publishForm.category" :options="normalizedCategoryOptions"
-                    aria-label="栏目分类" placeholder="可选分类" clearable class="modern-select" />
+                    aria-label="栏目分类" placeholder="未选择" clearable />
             </div>
 
             <div class="form-item">
-                <div class="form-label">内容类型 <span v-if="contentType === 2" class="label-hint">未分类</span></div>
-                <div class="segmented-control" role="group" aria-label="内容类型">
-                    <button type="button" class="segment-item" :aria-pressed="contentType === 0" @click="contentType = 0">学习/教程</button>
-                    <button type="button" class="segment-item" :aria-pressed="contentType === 1" @click="contentType = 1">实战/项目</button>
+                <div class="form-label">内容类型</div>
+                <div class="publish-options" role="radiogroup" aria-label="内容类型">
+                    <label><input v-model="publishForm.contentType" type="radio" name="content-type" :value="0" />学习/教程</label>
+                    <label><input v-model="publishForm.contentType" type="radio" name="content-type" :value="1" />实战/项目</label>
                 </div>
             </div>
 
             <div class="form-item">
-                <div class="form-label summary-label">
+                <div class="form-label">
                     文章摘要
-                    <UiButton text type="primary" size="small" :loading="summaryGenerating" @click="$emit('extract-summary')">
-                        <Sparkles v-if="!summaryGenerating" :size="15" aria-hidden="true" />
-                        {{ summaryGenerating ? '正在提取…' : 'AI 提取摘要' }}
+                    <UiButton text class="extract-summary" size="small" aria-label="AI 提取摘要"
+                        :loading="summaryGenerating" @click="$emit('extract-summary')">
+                        <Sparkles v-if="!summaryGenerating" :size="14" aria-hidden="true" />
+                        {{ summaryGenerating ? '提取中' : 'AI 提取' }}
                     </UiButton>
                 </div>
                 <UiInput v-model="publishForm.abstractText" type="textarea" aria-label="文章摘要" maxlength="255"
-                    :rows="3" placeholder="一句话描述你的文章，或使用 AI 自动提取…"
-                    class="modern-textarea" resize="none" />
+                    :rows="4" placeholder="简要介绍文章内容" resize="vertical" />
             </div>
         </div>
 
         <template #footer>
-            <p class="review-note">修改会随草稿自动保存。确认后提交审核，审核通过后公开。</p>
             <div class="drawer-footer">
-                <UiButton @click="visible = false">返回画布</UiButton>
-                <UiButton type="primary" :disabled="summaryGenerating || saving" @click="$emit('confirm')">确定发布</UiButton>
+                <UiButton text @click="visible = false">返回画布</UiButton>
+                <UiButton type="primary" :disabled="summaryGenerating || saving || !tagCount || !publishForm.articleType"
+                    @click="$emit('confirm')">提交审核</UiButton>
             </div>
         </template>
     </UiOverlay>
@@ -141,12 +143,7 @@ const creationStatementOptions = computed(() => (
     }))
 ));
 
-const contentType = computed({
-    get: () => props.publishForm.contentType || 0,
-    set: (value) => {
-        props.publishForm.contentType = value;
-    }
-});
+const tagCount = computed(() => props.publishForm.authorTags?.length ?? 0);
 
 const handleAuthorTagsChange = (values = []) => {
     const normalized = [...new Set((Array.isArray(values) ? values : [])

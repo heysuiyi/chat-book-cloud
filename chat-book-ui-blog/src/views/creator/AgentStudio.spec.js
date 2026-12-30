@@ -663,28 +663,39 @@ describe('Agent Studio writing workspace', () => {
         expect(request.post).not.toHaveBeenCalled();
     });
 
-    it('presents publication choices and the review notice, then keeps the generated summary after cancel', async () => {
+    it('keeps a single review action and preserves the selected types, tags and summary on return', async () => {
         await openStudio('/creative/agent?articleId=42');
         await waitForEditor();
         await byLabel('发布文章').trigger('click');
         await flushPromises();
         const dialog = new DOMWrapper(document.querySelector('.publish-drawer[open]'));
         const action = label => dialog.findAll('button').find(button => button.text() === label);
-        expect(dialog.text()).toContain('审核通过后公开');
-        await action('翻译').trigger('click');
-        await action('实战/项目').trigger('click');
-        expect(action('翻译').attributes('aria-pressed')).toBe('true');
-        expect(action('学习/教程').attributes('aria-pressed')).toBe('false');
+        const choice = label => dialog.findAll('.publish-options label').find(item => item.text() === label).get('input');
+        expect(dialog.text()).not.toMatch(/后台映射|自动保存|审核通过后公开|选填/);
+        expect(dialog.get('.tag-count').text()).toBe('0/5');
+        expect(action('提交审核').element.disabled).toBe(true);
+        const tag = dialog.get('[aria-label="作者标签"]');
+        await tag.setValue('HTTP');
+        await tag.trigger('keydown', { key: 'Enter' });
+        await flushPromises();
+        expect(dialog.get('.tag-count').text()).toBe('1/5');
+        expect(tag.attributes('placeholder')).toBe('');
+        await choice('翻译').setValue(true);
+        await choice('实战/项目').setValue(true);
+        await choice('个人观点').setValue(true);
+        expect(choice('翻译').element.checked).toBe(true);
+        expect(choice('学习/教程').element.checked).toBe(false);
+        expect(dialog.findAll('button.is-primary')).toHaveLength(1);
         expect(dialog.get('textarea[aria-label="文章摘要"]').attributes('maxlength')).toBe('255');
         let finish;
         request.post.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
-        await action('AI 提取摘要').trigger('click');
-        expect(action('确定发布').element.disabled).toBe(true);
+        await dialog.get('[aria-label="AI 提取摘要"]').trigger('click');
+        expect(action('提交审核').element.disabled).toBe(true);
         finish({ summary: '第一节简介' });
         await flushPromises();
         expect(dialog.get('textarea').element.value).toBe('第一节简介');
-        expect(action('确定发布').element.disabled).toBe(false);
-        expect(dialog.text()).toContain('自动保存');
+        expect(action('提交审核').element.disabled).toBe(false);
+        expect(dialog.get('.ui-select__chip').text()).toContain('HTTP');
         await action('返回画布').trigger('click');
         expect(request.post.mock.calls.map(([url]) => url)).toEqual(['/agent/draft/summary']);
         expect(page.find('.canvas-meta button').exists()).toBe(false);
@@ -693,10 +704,19 @@ describe('Agent Studio writing workspace', () => {
         await flushPromises();
         const reopened = new DOMWrapper(document.querySelector('.publish-drawer[open]'));
         expect(reopened.get('[aria-label="文章摘要"]').element.value).toBe('第一节简介');
+        expect(reopened.get('input[value="TRANSLATION"]').element.checked).toBe(true);
+        expect(reopened.get('input[name="content-type"][value="1"]').element.checked).toBe(true);
+        expect(reopened.get('.tag-count').text()).toBe('1/5');
         expect(reopened.find('input[type="file"]').exists()).toBe(false);
         expect(reopened.text()).not.toContain('封面');
-        await reopened.get('[aria-label="关闭"]').trigger('click');
+        request.post.mockClear().mockResolvedValueOnce({ articleId: 42, status: 1, currentVersionNo: 4 });
+        await reopened.get('.drawer-footer .is-primary').trigger('click');
         await flushPromises();
+        expect(request.post).toHaveBeenCalledExactlyOnceWith('/article/publish', expect.objectContaining({
+            id: 42, currentVersionNo: 3, articleType: 'TRANSLATION', contentType: 1,
+            authorTags: ['HTTP'], creationStatements: ['PERSONAL_VIEW'], abstractText: '第一节简介'
+        }));
+        expect(page.get('.submitted').text()).toContain('待审核');
     });
 
     it('applies each canvas format to the selection and keeps a working undo/redo history', async () => {
