@@ -19,6 +19,9 @@ public class AgentChatRequest {
     @Schema(description = "消息内容")
     private String content;
 
+    @Schema(description = "作者在菜单中明确选择的无参操作，仅申请确认，不能直接执行")
+    private String requestedTool;
+
     @Schema(description = "交互式表单回答")
     private InteractionResponseRequest interactionResponse;
 

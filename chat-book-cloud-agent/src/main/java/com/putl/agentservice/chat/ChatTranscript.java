@@ -53,10 +53,11 @@ public class ChatTranscript {
         return append(row.build(), history);
     }
 
-    Entry confirm(int session, Entry input, String confirmation, StreamingControl control) {
+    Entry recordAction(int session, Entry input, String type, String content, Object payload, StreamingControl control) {
         control.throwIfCancelled();
         return append(AgentMessageDO.builder().sessionId(session).role(AgentMessageRole.ASSISTANT)
-                .messageType(TEXT).content(confirmation).tokenInput(0).tokenOutput(0).latencyMs(0).build(), input.history());
+                .messageType(type).content(content).payload(payload == null ? null : JsonUtil.toJsonString(payload))
+                .tokenInput(0).tokenOutput(0).latencyMs(0).build(), input.history());
     }
 
     Entry finish(int session, Entry input, ChatProgress.Answer answer, AiInvocationResult<?> usage,

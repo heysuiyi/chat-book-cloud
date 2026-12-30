@@ -9,7 +9,7 @@
             }">返回原回答</RouterLink>
             <div class="chat-toolbar-actions">
                 <WorkspaceToolsMenu v-if="toolContext" :key="store.sessionId" :context="toolContext" :disabled="inputDisabled"
-                    @insert="appendToMessage($event, '工具请求')" />
+                    @insert="(text, id) => appendToMessage(text, '工具请求', id)" />
                 <slot name="actions" />
             </div>
         </div>
@@ -414,7 +414,7 @@ const applyWritingStarter = (instruction) => {
     messageComposer.value?.focusSelection(start, selectTopic ? start + starterTopic.length : start);
 };
 
-const appendToMessage = (text, label) => {
+const appendToMessage = (text, label, toolId) => {
     if (inputDisabled.value) return;
     const draft = store.messageDraft;
     const message = draft ? `${draft}\n${text}` : text;
@@ -422,7 +422,8 @@ const appendToMessage = (text, label) => {
         notify.error(`加入${label}后会超过 ${messageMaxLength} 字，请先精简消息。`);
         return;
     }
-    store.messageDraft = message;
+    if (toolId && !draft) store.stageToolRequest(message, toolId);
+    else store.messageDraft = message;
     messageComposer.value?.focusSelection(message.length, message.length);
 };
 

@@ -7,6 +7,7 @@ import com.putl.agentservice.enums.NotebookMode;
 import com.putl.agentservice.harness.ChatAgent;
 import com.putl.agentservice.model.vo.AgentAssistantMessage;
 import com.putl.agentservice.model.vo.AiInvocationResult;
+import com.putl.agentservice.workspace.DraftProposal;
 import fun.amireux.chat.book.framework.common.utils.JsonUtil;
 import org.springframework.util.CollectionUtils;
 
@@ -69,21 +70,25 @@ final class ChatProgress implements ChatAgent.Output, AutoCloseable {
 
     record Answer(String type, String content, Object payload, boolean direct, boolean mismatch, boolean fallback) {}
 
+    Answer approval(DraftProposal proposal, AiInvocationResult.ContextUsage usage) {
+        // 提案尚未执行，模型的预览可能已把它描述为成功。历史记录只保存真实动作。
+        String text = "提议" + proposal.title() + "。";
+        activity.update(new ChatActivity.Item(proposal.approvalId(), "tool", proposal.title(),
+                "awaiting_approval", null, proposal.approvalId()));
+        var payload = activity.attachTo(proposal, metrics.elapsedMillis());
+        return new Answer(TOOL_APPROVAL, text, withUsage(payload, usage), false,
+                !preview.isEmpty() && !text.equals(preview.toString().trim()), false);
+    }
+
     Answer resolve(ChatAgent.Turn turn, NotebookMode mode, boolean updateNotebook, Integer replyTo) {
         activity.finishThinking();
         var raw = turn.reply().getData();
-        var proposal = turn.proposal();
+        metrics.previewMode = turn.previewMode();
+        if (turn.proposal() != null) return approval(turn.proposal(), turn.reply().getContextUsage());
         String type = TEXT;
         String text = Objects.toString(raw.getContent(), "").trim();
         Object payload = null;
-        if (proposal != null) {
-            type = TOOL_APPROVAL;
-            // 提案尚未执行，模型的预览可能已把它描述为成功。历史记录只保存真实动作。
-            text = "提议" + proposal.title() + "。";
-            payload = proposal;
-            activity.update(new ChatActivity.Item(proposal.approvalId(), "tool", proposal.title(),
-                    "awaiting_approval", null, proposal.approvalId()));
-        } else if (INTERACTIVE_FORM.equalsIgnoreCase(Objects.toString(raw.getMessageType(), "").trim())) {
+        if (INTERACTIVE_FORM.equalsIgnoreCase(Objects.toString(raw.getMessageType(), "").trim())) {
             if (mode == NotebookMode.CHAT) text = inlineQuestion(text, raw);
             else {
                 type = INTERACTIVE_FORM;
@@ -93,9 +98,8 @@ final class ChatProgress implements ChatAgent.Output, AutoCloseable {
 
         String visible = preview.toString().trim();
         boolean mismatch = !visible.isBlank() && !visible.equals(text);
-        boolean fallback = proposal == null && mismatch && (text.isBlank() || visible.startsWith(text));
+        boolean fallback = mismatch && (text.isBlank() || visible.startsWith(text));
         if (fallback) text = visible;
-        metrics.previewMode = turn.previewMode();
         if (preview.isEmpty() && TEXT.equals(type) && !text.isBlank()) {
             metrics.previewMode = "completion_fallback";
             emit(text);

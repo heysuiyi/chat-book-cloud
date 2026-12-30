@@ -8,11 +8,13 @@ import com.putl.agentservice.harness.ChatAgent;
 import com.putl.agentservice.mapper.entity.AgentMessageDO;
 import com.putl.agentservice.mapper.entity.AgentSessionDO;
 import com.putl.agentservice.model.dto.AgentChatRequest;
+import com.putl.agentservice.model.vo.AgentAssistantMessage.DraftToolCall;
 import com.putl.agentservice.model.vo.AiInvocationResult;
 import com.putl.agentservice.model.vo.SceneDecision;
 import com.putl.agentservice.model.vo.WritingNotebook;
 import com.putl.agentservice.notebook.WritingPlanService;
 import com.putl.agentservice.tool.ToolExecutor;
+import com.putl.agentservice.workspace.WritingTool;
 import com.putl.articleservice.api.ArticleClient;
 import com.putl.articleservice.api.dto.DraftDetailDTO;
 import lombok.RequiredArgsConstructor;
@@ -21,6 +23,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
 import java.util.function.Consumer;
+
+import static com.putl.agentservice.constants.AgentMessageTypeConstants.TEXT;
 
 @Slf4j
 @Service
@@ -43,6 +47,7 @@ public class ChatConversation {
 
     public Result respond(String user, AgentChatRequest request, StreamingControl control, Events events) {
         control.throwIfCancelled();
+        if (request.getRequestedTool() != null) validateMenuSelection(request);
         var turn = turns.begin(user, request);
         boolean completed = false;
         try {
@@ -66,12 +71,25 @@ public class ChatConversation {
         var state = notebooks.load(session);
         var input = transcript.begin(request, replacement, receipt == null ? null : receipt.content(), control);
         if (receipt != null && receipt.confirmation() != null) {
-            var saved = transcript.confirm(id, input, receipt.confirmation(), control);
+            var saved = transcript.recordAction(id, input, TEXT, receipt.confirmation(), null, control);
             events.delta().accept(receipt.confirmation());
             return new Result(input.message(), saved.message(), state.scene(), writing, null, false, false, false);
         }
         var preflight = tools.preflight(user, session, receipt == null ? null : receipt.draft(), metrics.preflight);
         metrics.reusedReceipt = preflight.reusedToolResultDraft();
+        if (request.getRequestedTool() != null) {
+            // 菜单选择只确定工具名称。文章、版本、可用性和确认参数全部由服务端重新绑定。
+            var tool = WritingTool.require(request.getRequestedTool());
+            tool.requireAvailable(preflight.resources());
+            control.throwIfCancelled();
+            var proposal = tools.propose(new DraftToolCall(tool.id(), null), user, id,
+                    preflight.resources().version(), metrics.proposal);
+            try (var progress = new ChatProgress(control, events, metrics)) {
+                var answer = progress.approval(proposal, null);
+                var saved = transcript.recordAction(id, input, answer.type(), answer.content(), answer.payload(), control);
+                return new Result(input.message(), saved.message(), state.scene(), writing, null, false, false, false);
+            }
+        }
         var actions = new ChatAgent.Actions(session::getTargetDraftId, () -> read(session, preflight.draft(), metrics),
                 preflight.resources(), input.message().getContent(), request.getInteractionResponse() != null ? null
                         : (call, version) -> tools.propose(call, user, id, version, metrics.proposal));
@@ -95,6 +113,17 @@ public class ChatConversation {
         metrics.completed(id, answer, turn.reply(), update);
         return new Result(input.message(), saved.message(), scene, latest, turn.reply().getContextUsage(),
                 answer.direct(), answer.mismatch(), answer.fallback());
+    }
+
+    private static void validateMenuSelection(AgentChatRequest request) {
+        if (request.getToolResultApprovalId() != null || request.getInteractionResponse() != null
+                || request.getReplaceMessageId() != null || !StringUtils.hasText(request.getContent())) {
+            throw new IllegalArgumentException("请单独发送所选工具请求");
+        }
+        switch (WritingTool.require(request.getRequestedTool())) {
+            case READ_WRITING_PLAN, READ_DRAFT, REVIEW_DRAFT, OPEN_DRAFT_EDITOR, PUBLISH_DRAFT -> { }
+            default -> throw new IllegalArgumentException("请通过对话说明本次操作的要求");
+        }
     }
 
     private DraftDetailDTO read(AgentSessionDO session, DraftDetailDTO preflight, ChatMetrics metrics) {

@@ -263,6 +263,23 @@ describe('Agent Studio conversation state', () => {
         expect(store.visibleMessages.at(-1).activity).toEqual(completed);
     });
 
+    it('only sends a tool selection for an unedited, parameterless menu request', async () => {
+        await store.hydrateSession(11);
+        send.mockReturnValue(true);
+        store.stageToolRequest('请帮我审稿。', 'review_draft');
+        expect(send).not.toHaveBeenCalled();
+        await store.submitMessageDraft();
+        expect(send).toHaveBeenLastCalledWith('message.create', expect.objectContaining({
+            sessionId: 11, content: '请帮我审稿。', requestedTool: 'review_draft'
+        }));
+        await store.hydrateSession(12);
+        store.stageToolRequest('请帮我提交发布。', 'publish_article_draft');
+        store.messageDraft = '请帮我提交发布。但先解释送审规则，不要操作。';
+        await store.submitMessageDraft();
+        expect(send.mock.lastCall[1].sessionId).toBe(12);
+        expect(send.mock.lastCall[1]).not.toHaveProperty('requestedTool');
+    });
+
     it('keeps unsent input when a plan is approved and does not prefill on viewing a plan', async () => {
         await store.hydrateSession(11);
         store.messageDraft = '我想先调整读者定位';

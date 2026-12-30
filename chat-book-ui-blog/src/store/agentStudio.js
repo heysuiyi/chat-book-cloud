@@ -176,11 +176,18 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             if (draft) {
                 draft.text = text;
                 draft.suggested = false;
+                draft.requestedTool = null;
             }
             else if (text) messageDrafts.set(messageKey.value, { text, sending: false });
         }
     });
     const sendingMessageDraft = computed(() => activeMessageDraft.value?.sending ?? false);
+    function stageToolRequest(text, toolId) {
+        messageDraft.value = text;
+        if (text && ['read_writing_plan', 'read_article_draft', 'review_draft', 'open_draft_editor', 'publish_article_draft'].includes(toolId)) {
+            activeMessageDraft.value.requestedTool = toolId;
+        }
+    }
     const draftPrompt = '请按刚才确认的写作计划生成首稿。';
     function suggestNextMessage(conversation, text) {
         if (conversation !== activeConversation.value || messageDraft.value || sendingMessageDraft.value) return;
@@ -1411,7 +1418,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         await router.push({ name: 'AgentStudio' });
     };
 
-    const sendMessage = async (content, toolResultApprovalId) => {
+    const sendMessage = async (content, toolResultApprovalId, requestedTool) => {
         if (loadingSession.value || (!content && !toolResultApprovalId)
             || (deletingSessionId.value && deletingSessionId.value === sessionId.value)) return false;
         if (!toolResultApprovalId && hasPendingInteractiveForm.value) {
@@ -1424,7 +1431,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             const id = await ensureSession(content);
             if (!id || request !== sessionRequest) return false;
             return sendConversationMessage(activeConversation.value, content, toolResultApprovalId,
-                () => request === sessionRequest);
+                () => request === sessionRequest, null, requestedTool);
         } catch (error) {
             if (request === sessionRequest) notify.error('发送失败，请稍后重试');
             return false;
@@ -1453,7 +1460,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             () => activeConversation.value === conversation, tail);
     };
 
-    const sendConversationMessage = async (conversation, content, toolResultApprovalId, canSend = () => true, edit = null) => {
+    const sendConversationMessage = async (conversation, content, toolResultApprovalId, canSend = () => true, edit = null, requestedTool = null) => {
         const id = conversation.id;
         let userMessageId;
         let assistantMessageId;
@@ -1491,6 +1498,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
                 requestId: assistantMessageId,
                 modelSelection: modelPreferences.requestSelection,
                 ...(toolResultApprovalId ? { toolResultApprovalId } : { content }),
+                ...(requestedTool ? { requestedTool } : {}),
                 ...(edit ? { replaceMessageId: edit.messageId, expectedReplyId: edit.replyId } : {})
             });
             if (!sent) {
@@ -1534,8 +1542,11 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
 
         draft.sending = true;
         try {
-            const sent = await sendMessage(content);
-            if (sent && draft.text === content) draft.text = '';
+            const sent = await sendMessage(content, null, draft.requestedTool);
+            if (sent && draft.text === content) {
+                draft.text = '';
+                draft.requestedTool = null;
+            }
         } finally {
             draft.sending = false;
         }
@@ -1815,6 +1826,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         openFreshSession,
         sendMessage,
         submitMessageDraft,
+        stageToolRequest,
         interruptChat,
         submitInteractiveForm,
         decideWorkspaceTool

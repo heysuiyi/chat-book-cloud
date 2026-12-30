@@ -31,7 +31,7 @@ const emit = defineEmits(['insert']);
 
 function insert(id) {
     const tool = props.context.tools.find(item => item.id === id);
-    if (tool && !props.disabled) emit('insert', `请帮我${tool.title}。`);
+    if (tool && !props.disabled) emit('insert', `请帮我${tool.title}。`, tool.id);
 }
 </script>
 

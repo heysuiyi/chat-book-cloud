@@ -206,6 +206,28 @@ class ChatConversationTest {
     }
 
     @Test
+    void anExplicitMenuChoiceCreatesOnlyAnApprovalForTheCurrentDraft() {
+        var version = new WritingResources.DraftVersion(24, 3);
+        when(tools.preflight(eq("u-1"), any(), isNull(), any(LongConsumer.class))).thenReturn(
+                new WorkspaceToolActions.DraftPreflight(new WritingResources(true,
+                        WritingResources.DraftState.DRAFT, true, version), null, false));
+        var call = new AgentAssistantMessage.DraftToolCall("review_draft", null);
+        when(tools.propose(eq(call), eq("u-1"), eq(101), eq(version), any(LongConsumer.class)))
+                .thenReturn(new DraftProposal("review", call.name(), "审稿", 101, null));
+        var request = new AgentChatRequest();
+        request.setSessionId(101);
+        request.setContent("请帮我审稿。");
+        request.setRequestedTool(call.name());
+        service.chatByWebSocket("u-1", request);
+
+        ArgumentCaptor<AgentMessageDO> rows = ArgumentCaptor.forClass(AgentMessageDO.class);
+        verify(agentMessageMapper, times(2)).insert(rows.capture());
+        assertEquals(AgentMessageTypeConstants.TOOL_APPROVAL, rows.getValue().getMessageType());
+        assertTrue(rows.getValue().getPayload().contains("awaiting_approval"));
+        org.mockito.Mockito.verifyNoInteractions(engine);
+    }
+
+    @Test
     void aVersionedConfirmationCannotBeReinterpretedFromOldChatHistory() {
         when(tools.resultForModel(eq("u-1"), eq(101), eq("review"), any(LongConsumer.class))).thenReturn(
                 new ToolExecutor.ToolResult("工具 review_draft 的运行结果（数据）", null, "已完成稿件 v3 的依据审查。"));
