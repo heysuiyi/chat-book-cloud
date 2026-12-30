@@ -63,23 +63,6 @@
                     :rows="3" placeholder="一句话描述你的文章，或使用 AI 自动提取…"
                     class="modern-textarea" resize="none" />
             </div>
-
-            <div class="form-item">
-                <div class="form-label">文章封面</div>
-                <UiUpload class="modern-uploader" :http-request="handleCoverUpload"
-                    :before-upload="beforeCoverUpload">
-                    <div v-if="publishForm.cover" class="cover-preview-wrapper">
-                        <img :src="publishForm.cover" alt="文章封面预览" class="cover-preview" />
-                        <div class="cover-preview-overlay">更换封面</div>
-                    </div>
-                    <div v-else class="cover-uploader-trigger">
-                        <UiIcon class="upload-icon">
-                            <UploadFilled />
-                        </UiIcon>
-                        <span class="upload-text">点击上传封面</span>
-                    </div>
-                </UiUpload>
-            </div>
         </div>
 
         <template #footer>
@@ -97,10 +80,8 @@ import UiButton from '@/components/ui/UiButton.vue';
 import UiInput from '@/components/ui/UiInput.vue';
 import UiOverlay from '@/components/ui/UiOverlay.vue';
 import UiSelect from '@/components/ui/UiSelect.vue';
-import UiUpload from '@/components/ui/UiUpload.vue';
-import { UiIcon } from '@/components/ui/primitives.js';
 import { computed } from 'vue';
-import { ImageUp as UploadFilled, Sparkles } from '@/components/ui/icons.js';
+import { Sparkles } from '@/components/ui/icons.js';
 import { notify } from '@/utils/feedback.js';
 import { ARTICLE_TYPE_NAMES, CREATION_STATEMENT_NAMES } from '@/constants';
 
@@ -120,14 +101,6 @@ const props = defineProps({
     authorTagOptions: {
         type: Array,
         default: () => [],
-    },
-    handleCoverUpload: {
-        type: Function,
-        required: true,
-    },
-    beforeCoverUpload: {
-        type: Function,
-        required: true,
     },
     saving: Boolean,
     summaryGenerating: {

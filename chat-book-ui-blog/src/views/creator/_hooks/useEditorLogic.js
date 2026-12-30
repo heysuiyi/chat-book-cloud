@@ -30,7 +30,7 @@ export function useEditorLogic(workspaceArticle) {
     const userId = computed(() => unref(account)?.userId ?? unref(account)?.id);
     const {
         publishDialogVisible, publishForm, authorTagOptions, setAuthorTags, setAuthorTagOptions,
-        mergeAuthorTagOptions, handleCoverUpload, beforeCoverUpload
+        mergeAuthorTagOptions
     } = useEditorForm();
 
     const article = reactive(workspaceArticle);
@@ -484,7 +484,7 @@ export function useEditorLogic(workspaceArticle) {
         title, html, wordCount, editor, spellcheckEnabled, toggleSpellcheck, articleId, articleStatus, currentVersionNo,
         articleLoading, articleLoadError, loadArticle, isSaving, hasUnsavedChanges, saveState, statusText,
         publishDialogVisible, publishForm, authorTagOptions, publishing, published, summaryGenerating,
-        setAuthorTags, handleAuthorTagSearch, handleCoverUpload, beforeCoverUpload, handleExtractSummary,
+        setAuthorTags, handleAuthorTagSearch, handleExtractSummary,
         submitSaveDraft, renameTitle, openPublishDialog, confirmPublish, unpublishForEditing, confirmNavigation,
         revisionLoading, revisionLoadError, revisionSubmitError, loadModerationRevision: loadArticle, sendModerationRevision
     };

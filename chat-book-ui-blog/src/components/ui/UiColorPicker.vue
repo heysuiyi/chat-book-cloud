@@ -1,7 +1,8 @@
 <template>
     <UiDropdown>
-        <button type="button" class="toolbar-btn" :aria-label="label" @click="focusColorInput">
-            <span class="color-swatch" :style="{ backgroundColor: model || hex }" aria-hidden="true"></span>
+        <button type="button" class="toolbar-btn" :aria-label="label" :title="label" @click="focusColorInput">
+            <slot />
+            <span class="color-swatch" :class="{ 'has-icon': $slots.default }" :style="{ backgroundColor: model || hex }" aria-hidden="true"></span>
         </button>
         <template #dropdown>
             <div class="color-panel">
@@ -44,6 +45,14 @@ function setColor(color, alpha) {
 }
 </script>
 <style scoped>
+.toolbar-btn { position: relative; }
+.color-swatch.has-icon {
+    position: absolute;
+    inset-block-end: 3px;
+    width: 16px;
+    height: 4px;
+    border-radius: 2px;
+}
 .color-swatch {
     width: 16px;
     height: 16px;

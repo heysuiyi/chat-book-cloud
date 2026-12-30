@@ -638,12 +638,16 @@ describe('Agent Studio writing workspace', () => {
         expect(send).not.toHaveBeenCalled();
     });
 
-    it('appends a selected reply to the hidden draft without replacing its existing text', async () => {
+    function mockEditorRanges() {
         // ProseMirror scrolls to the inserted text. jsdom has no layout for DOM ranges.
         const createRange = document.createRange.bind(document);
         vi.spyOn(document, 'createRange').mockImplementation(() => Object.assign(createRange(), {
             getClientRects: () => [], getBoundingClientRect: () => new DOMRect()
         }));
+    }
+
+    it('appends a selected reply to the hidden draft without replacing its existing text', async () => {
+        mockEditorRanges();
         await openStudio('/creative/agent/41?articleId=99');
         const body = await waitForEditor();
         await byLabel('隐藏写作画布').trigger('click');
@@ -737,8 +741,48 @@ describe('Agent Studio writing workspace', () => {
         expect(dialog.text()).toContain('自动保存');
         await action('返回画布').trigger('click');
         expect(request.post.mock.calls.map(([url]) => url)).toEqual(['/agent/draft/summary']);
-        await page.get('.canvas-meta button').trigger('click');
-        expect(page.get('.summary textarea').element.value).toBe('第一节简介');
+        expect(page.find('.canvas-meta button').exists()).toBe(false);
+        expect(page.find('.summary textarea').exists()).toBe(false);
+        await byLabel('发布文章').trigger('click');
+        await flushPromises();
+        const reopened = new DOMWrapper(document.querySelector('.publish-drawer[open]'));
+        expect(reopened.get('[aria-label="文章摘要"]').element.value).toBe('第一节简介');
+        expect(reopened.find('input[type="file"]').exists()).toBe(false);
+        expect(reopened.text()).not.toContain('封面');
+        await reopened.get('[aria-label="关闭"]').trigger('click');
+        await flushPromises();
+    });
+
+    it('applies each canvas format to the selection and keeps a working undo/redo history', async () => {
+        mockEditorRanges();
+        await openStudio('/creative/agent?articleId=42');
+        const body = await waitForEditor();
+        const editor = page.getComponent(RichTextEditor).props('editor');
+        const click = async label => {
+            const button = byLabel(label);
+            await vi.waitFor(() => expect(button.element.disabled, label).toBe(false));
+            await button.trigger('mousedown');
+            await button.trigger('click');
+        };
+        for (const [label, selector] of [['加粗', 'strong'], ['斜体', 'em'],
+            ['下划线', 'u'], ['删除线', 's'], ['无序列表', 'ul'], ['有序列表', 'ol'], ['引用', 'blockquote']]) {
+            selectBodyText();
+            await click(label);
+            expect(body.findAll(selector).some(node => node.text() === '正文内容'), label).toBe(true);
+            await click(label);
+            expect(body.findAll(selector).some(node => node.text() === '正文内容'), label).toBe(false);
+        }
+        selectBodyText();
+        await click('加粗');
+        await click('撤销');
+        expect(body.find('strong').exists()).toBe(false);
+        await click('重做');
+        expect(body.get('strong').text()).toBe('正文内容');
+        function selectBodyText() {
+            editor.state.doc.descendants((node, pos) => {
+                if (node.isText && node.text === '正文内容') editor.commands.setTextSelection({ from: pos, to: pos + node.nodeSize });
+            });
+        }
     });
 
     it('switches the editor into read-only preview and back without losing changes', async () => {
@@ -746,10 +790,11 @@ describe('Agent Studio writing workspace', () => {
         const body = await waitForEditor();
         page.getComponent(RichTextEditor).props('editor').commands.insertContent('尚未保存');
         await byLabel('预览文章').trigger('click');
+        expect(page.find('[aria-label="正文格式"]').exists()).toBe(false);
         expect(body.attributes('contenteditable')).toBe('false');
         expect(body.text()).toContain('尚未保存');
 
-        await byLabel('继续编辑').trigger('click');
+        await byLabel('返回编辑').trigger('click');
         expect(body.attributes('contenteditable')).toBe('true');
         expect(body.text()).toContain('尚未保存');
     });

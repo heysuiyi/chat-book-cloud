@@ -42,17 +42,14 @@
                     <span v-if="!published && !loadError" role="status" :class="{ 'save-error': saveState === 'error' }">{{ statusText }}</span>
                     <span v-if="currentVersionNo" title="文章版本">v{{ currentVersionNo }}</span>
                     <span>{{ wordCount }} 字</span>
-                    <button v-if="!locked" type="button" :aria-expanded="summaryOpen" @click="summaryOpen = !summaryOpen">
-                        {{ summaryOpen ? '收起摘要' : '摘要' }}
-                    </button>
                 </div>
             </div>
             <div class="canvas-body">
                 <div class="writing-surface">
                     <div class="scroll-area custom-scrollbar">
                         <div class="paper">
-                            <p v-if="locked && publishForm.abstractText" class="summary">{{ publishForm.abstractText }}</p>
-                            <label v-else-if="summaryOpen && !locked" class="summary">
+                            <p v-if="revisionMode && locked && publishForm.abstractText" class="summary">{{ publishForm.abstractText }}</p>
+                            <label v-else-if="revisionMode && !locked" class="summary">
                                 文章摘要
                                 <textarea v-model="publishForm.abstractText" rows="3" maxlength="255"
                                     placeholder="简要介绍文章内容" :readonly="locked"></textarea>
@@ -74,8 +71,7 @@
             v-model="publishDialogVisible" :publish-form="publishForm" :category-options="CATEGORY_NAMES"
             :author-tag-options="authorTagOptions" @change-author-tags="setAuthorTags"
             @search-author-tags="handleAuthorTagSearch" @extract-summary="handleExtractSummary"
-            :summary-generating="summaryGenerating" :saving="isSaving" :handle-cover-upload="handleCoverUpload"
-            :before-cover-upload="beforeCoverUpload" @confirm="confirmPublish" />
+            :summary-generating="summaryGenerating" :saving="isSaving" @confirm="confirmPublish" />
         <UiOverlay v-if="revisionMode" v-model="revisionDialogVisible" title="提交修订审核"
             width="min(32rem, calc(100vw - 2rem))" destroy-on-close :dismissible="!isSaving">
             <form class="revision-submit-form" @submit.prevent="submitRevision">
@@ -119,7 +115,7 @@ const {
     title, wordCount, publishDialogVisible, publishForm, authorTagOptions, isSaving, publishing, published,
     articleLoading, articleLoadError, loadArticle, summaryGenerating, saveState, statusText, editor, spellcheckEnabled,
     revisionLoading, revisionLoadError, revisionSubmitError, loadModerationRevision, sendModerationRevision,
-    setAuthorTags, handleAuthorTagSearch, handleCoverUpload, beforeCoverUpload, handleExtractSummary,
+    setAuthorTags, handleAuthorTagSearch, handleExtractSummary,
     toggleSpellcheck, submitSaveDraft, renameTitle, openPublishDialog, confirmPublish, confirmNavigation,
     articleStatus, currentVersionNo, unpublishForEditing
 } = useEditorLogic(article);
@@ -134,13 +130,12 @@ const publication = computed(() => {
     };
 });
 const previewing = ref(false);
-const previewLabel = computed(() => previewing.value ? '继续编辑' : '预览文章');
+const previewLabel = computed(() => previewing.value ? '返回编辑' : '预览文章');
 const readOnly = computed(() => published.value || publishing.value || !!loadError.value || (revisionMode && isSaving.value));
 const canSave = computed(() => !revisionMode && !readOnly.value && !loading.value);
 defineExpose({ confirmNavigation, title, renameTitle, toc, wordCount, loading, loadError, published,
     publication, openPublishDialog, canSave, save });
 const locked = computed(() => readOnly.value || previewing.value);
-const summaryOpen = ref(revisionMode);
 const revisionReason = ref('');
 const revisionDialogVisible = ref(false);
 const root = ref(null);
@@ -201,7 +196,14 @@ watch([editor, loading, () => article.append], ([instance, pending, content]) =>
     min-height: 0;
     min-width: 0;
 }
-.draft-canvas { container: canvas / inline-size; --writing-inset: clamp(12px, 2cqi, 18px); }
+.draft-canvas {
+    container: canvas / inline-size;
+    --writing-inset: clamp(12px, 2cqi, 18px);
+    --canvas-action-size: 32px;
+}
+@media (pointer: coarse) {
+    .draft-canvas { --canvas-action-size: 40px; }
+}
 .canvas-titlebar, .format-row {
     display: flex;
     flex-wrap: wrap;
@@ -230,7 +232,7 @@ watch([editor, loading, () => article.append], ([instance, pending, content]) =>
 }
 .title-input:focus-visible { box-shadow: inset 0 -1px var(--color-primary); }
 .title-input::placeholder { color: var(--text-color-placeholder); }
-.canvas-titlebar .ui-button { flex: none; min-height: 32px; padding-inline: 14px; border-radius: 8px; }
+.canvas-titlebar .ui-button { flex: none; min-height: var(--canvas-action-size); padding-inline: 14px; border-radius: 8px; }
 .load-warning { background: var(--bg-color-base); font-size: 13px; padding: 10px 16px; }
 .load-warning button { color: var(--color-primary); background: transparent; border: none; cursor: pointer; }
 .canvas-body {
@@ -304,7 +306,7 @@ watch([editor, loading, () => article.append], ([instance, pending, content]) =>
     font-variant-numeric: tabular-nums;
 }
 .canvas-meta .save-error { color: var(--color-danger); }
-.canvas-meta button, .canvas-action {
+.canvas-action {
     display: inline-flex;
     justify-content: center;
     align-items: center;
@@ -314,20 +316,19 @@ watch([editor, loading, () => article.append], ([instance, pending, content]) =>
     padding: 0 4px;
     color: var(--text-color-secondary);
     background: transparent;
-    border-radius: 6px;
+    border-radius: 7px;
     font: inherit;
     cursor: pointer;
 }
-.canvas-meta button:first-of-type { margin-inline-start: auto; }
-.canvas-action { flex: none; width: 32px; height: 32px; }
+.canvas-action { flex: none; width: var(--canvas-action-size); height: var(--canvas-action-size); }
 .canvas-action svg { width: 17px; height: 17px; }
-.canvas-meta button:hover, .canvas-action:hover, .canvas-action[aria-pressed="true"] {
+.canvas-action:hover, .canvas-action[aria-pressed="true"] {
     background: var(--workspace-hover); color: var(--text-color-primary);
 }
 .outline-toggle { margin-inline-start: 2px; }
 .outline-toggle[aria-expanded="true"] {
-    background: color-mix(in srgb, var(--color-primary) 9%, var(--bg-color-white));
-    color: var(--color-primary);
+    background: var(--workspace-selection);
+    color: var(--color-primary-active);
 }
 .revision-submit-form { display: grid; gap: 12px; }
 .revision-submit-form p { margin: 0; }
