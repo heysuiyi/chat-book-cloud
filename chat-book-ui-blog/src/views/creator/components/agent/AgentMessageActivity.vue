@@ -58,8 +58,10 @@ const heading = computed(() => {
     if (running) return running.kind === 'reasoning' ? '正在生成思考摘要…' : `正在${running.title}…`;
     const approved = items.value.findLast(item => item.status === 'approved');
     if (approved) return `已批准 · ${approved.title}`;
-    const issue = items.value.findLast(item => item.status === 'failed' || item.status === 'stopped');
+    const issue = items.value.findLast(item => ['failed', 'stopped', 'rejected'].includes(item.status));
     if (issue) return `${issue.title} · ${statuses[issue.status]}`;
+    const completed = items.value.findLast(item => item.approvalId && item.status === 'completed');
+    if (completed) return `${completed.title} · 已完成`;
     if (items.value.length > 0 && items.value.every(item => item.kind === 'thinking' && item.status === 'completed')) {
         return '已完成思考';
     }

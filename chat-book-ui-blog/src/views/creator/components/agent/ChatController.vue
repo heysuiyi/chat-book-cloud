@@ -67,6 +67,11 @@
                                 </div>
                             </form>
                             <div v-else-if="msg.role === 'user'" class="question">{{ msg.content }}</div>
+                            <template v-else-if="msg.messageType === AGENT_MESSAGE_TYPE.TOOL_APPROVAL && msg.payload?.title">
+                                <p v-if="!msg.activity?.items?.some(item => item.approvalId === msg.payload.approvalId)">
+                                    提议{{ msg.payload.title }}。
+                                </p>
+                            </template>
                             <RichTextViewer v-else :html="renderHtml(msg.content)" variant="chat" />
                         </div>
                         <div v-if="msg.role === 'user' && msg.content && editing?.id !== msg.id" class="reply-actions user-actions">

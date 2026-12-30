@@ -78,6 +78,8 @@ final class ChatProgress implements ChatAgent.Output, AutoCloseable {
         Object payload = null;
         if (proposal != null) {
             type = TOOL_APPROVAL;
+            // 提案尚未执行，模型的预览可能已把它描述为成功。历史记录只保存真实动作。
+            text = "提议" + proposal.title() + "。";
             payload = proposal;
             activity.update(new ChatActivity.Item(proposal.approvalId(), "tool", proposal.title(),
                     "awaiting_approval", null, proposal.approvalId()));
@@ -91,7 +93,7 @@ final class ChatProgress implements ChatAgent.Output, AutoCloseable {
 
         String visible = preview.toString().trim();
         boolean mismatch = !visible.isBlank() && !visible.equals(text);
-        boolean fallback = mismatch && (text.isBlank() || visible.startsWith(text));
+        boolean fallback = proposal == null && mismatch && (text.isBlank() || visible.startsWith(text));
         if (fallback) text = visible;
         metrics.previewMode = turn.previewMode();
         if (preview.isEmpty() && TEXT.equals(type) && !text.isBlank()) {

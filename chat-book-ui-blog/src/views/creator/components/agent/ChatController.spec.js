@@ -213,6 +213,20 @@ describe('ChatController', () => {
         expect(wrapper.find('[aria-label="工具"]').exists()).toBe(false);
     });
 
+    it('uses recorded approval status instead of premature success text from older conversations', async () => {
+        const payload = { tool: 'start_article_draft', title: '生成文章草稿', approvalId: 'draft', sessionId: 11 };
+        mockStore.visibleMessages = [{
+            id: 22, role: 'assistant', messageType: 'tool_approval', payload, content: '已生成首稿。',
+            activity: { items: [{ id: 'draft', approvalId: 'draft', kind: 'tool', title: payload.title, status: 'stopped' }] }
+        }, { id: 23, role: 'user', messageType: 'text', content: '下一轮' }];
+        const wrapper = mount(ChatController);
+        expect(wrapper.get('.activity-summary').text()).toContain('生成文章草稿 · 已停止');
+        expect(wrapper.text()).not.toContain('已生成首稿。');
+        mockStore.visibleMessages[0].activity.items[0].status = 'completed';
+        await flushPromises();
+        expect(wrapper.get('.activity-summary').text()).toContain('生成文章草稿 · 已完成');
+    });
+
     it('shows the current plan for an unbound chat and allows plan approval', async () => {
         mockStore.sessionId = 11;
         const tool = 'update_writing_plan';

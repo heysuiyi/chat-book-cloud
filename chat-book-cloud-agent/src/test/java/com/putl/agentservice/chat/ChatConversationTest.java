@@ -258,8 +258,8 @@ class ChatConversationTest {
         var plan = new WritingPlan("城市骑行", "", List.of("路线选择"), null, null, null);
         when(writingPlans.snapshot(any(AgentSessionDO.class))).thenReturn(new WritingNotebook(NotebookMode.CHAT, 4, plan));
         String reply = """
-                <agent_preview>可以开始创作。</agent_preview>
-                <agent_final>{"messageType":"tool_call","content":"可以开始创作。",
+                <agent_preview>已生成首稿。</agent_preview>
+                <agent_final>{"messageType":"tool_call","content":"已生成首稿。",
                 "toolCall":{"name":"start_article_draft"}}</agent_final>
                 """;
         when(engine.execute(eq(discussion), any(DiscussionChatTask.Input.class), any(), any(StreamingControl.class)))
@@ -277,6 +277,8 @@ class ChatConversationTest {
         String completed = String.valueOf(events.getValue());
         assertTrue(completed.contains("\"tool_approval\""));
         assertTrue(completed.contains("\"approvalId\":\"server-approval\""));
+        assertTrue(completed.contains("提议生成文章草稿。"));
+        assertFalse(completed.contains("已生成首稿。"));
         assertTrue(completed.contains("\"status\":\"awaiting_approval\""));
         verify(notebookSummaryStore, never()).saveNotebook(anyInt(), any());
     }
