@@ -2,6 +2,7 @@ package com.putl.agentservice.configuration.channel;
 
 import com.putl.agentservice.client.engine.catalog.ModelCatalogService;
 import com.putl.agentservice.client.engine.dispatch.ModelCallScheduler;
+import com.putl.agentservice.client.engine.dispatch.ModelDispatchException;
 import com.putl.agentservice.client.engine.provider.ModelProviderRegistry;
 import com.putl.agentservice.client.engine.request.ModelRequest;
 import com.putl.agentservice.client.engine.stream.StreamingControl;
@@ -80,6 +81,9 @@ public class ChannelVerification {
                 control.throwIfCancelled();
                 providers.resolve(provider.adapterCode()).verify(request, settings);
                 return null;
+            } catch (ModelDispatchException ex) {
+                control.throwIfCancelled();
+                throw ex;
             } catch (RuntimeException ex) {
                 control.throwIfCancelled();
                 throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "模型调用验证失败，请检查凭证、渠道和模型 ID");

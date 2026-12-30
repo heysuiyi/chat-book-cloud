@@ -1,5 +1,6 @@
 package com.putl.agentservice.client.engine.provider;
 
+import com.putl.agentservice.client.engine.dispatch.ModelDispatchException;
 import com.putl.agentservice.client.engine.request.ModelRequest;
 import com.putl.agentservice.client.engine.stream.StreamingCancelledException;
 import com.putl.agentservice.client.engine.stream.StreamingControl;
@@ -13,6 +14,12 @@ import java.util.function.Consumer;
  * 调用方负责选择任务、解析文章数据以及处理业务写入。
  */
 public interface ModelProvider {
+
+    /** 只映射上游状态码，避免把厂商响应正文或账号信息传递给作者。 */
+    static IllegalStateException httpError(String vendor, int status) {
+        if (status == 402) return new ModelDispatchException(ModelDispatchException.Code.MODEL_PAYMENT_REQUIRED);
+        return new IllegalStateException(vendor + " 请求失败（HTTP " + status + "）");
+    }
 
     /**
      * 返回适配器在配置中使用的唯一标识。

@@ -7,6 +7,7 @@ import com.putl.agentservice.client.engine.ModelTaskExecutor;
 import com.putl.agentservice.client.engine.catalog.ModelCatalogService;
 import com.putl.agentservice.client.engine.dispatch.InMemoryProviderPermits;
 import com.putl.agentservice.client.engine.dispatch.ModelCallScheduler;
+import com.putl.agentservice.client.engine.dispatch.ModelDispatchException;
 import com.putl.agentservice.client.engine.dispatch.ModelTarget;
 import com.putl.agentservice.client.engine.request.ModelRequest;
 import com.putl.agentservice.client.engine.stream.AgentRunControl;
@@ -68,6 +69,29 @@ class ModelProviderContractTest {
     @AfterEach
     void stopFixtures() {
         server.stop(0);
+    }
+
+    @Test
+    void exposesPaymentFailureWithoutUpstreamDetailsForVerificationAndChat() {
+        server.createContext("/unfunded", exchange -> {
+            byte[] body = "private-upstream-details".getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(402, body.length);
+            try (var output = exchange.getResponseBody()) {
+                output.write(body);
+            }
+        });
+        var settings = properties.settings("deepseek");
+        settings.setBaseUrl(base + "/unfunded");
+        var provider = new DeepSeekModelProvider(properties, json);
+        var request = ModelRequest.builder().model("fixture-model").maxOutputTokens(64).addUserMessage("write").build();
+        var verification = assertThrows(ModelDispatchException.class, () -> provider.verify(request, settings));
+        var chat = assertThrows(ModelDispatchException.class,
+                () -> provider.executeStream(request, ignored -> {}, StreamingControl.noop(), settings));
+        for (var error : List.of(verification, chat)) {
+            assertEquals(ModelDispatchException.Code.MODEL_PAYMENT_REQUIRED, error.code());
+            assertTrue(error.getMessage().contains("额度"));
+            assertFalse(error.getMessage().contains("private-upstream-details"));
+        }
     }
 
     @Test

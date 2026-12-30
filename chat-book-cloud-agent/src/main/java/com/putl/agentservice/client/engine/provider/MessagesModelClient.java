@@ -260,7 +260,7 @@ abstract class MessagesModelClient implements AutoCloseable {
     }
 
     private IllegalStateException providerError(AnthropicServiceException ex) {
-        return new IllegalStateException(vendor.displayName() + " 请求失败（HTTP " + ex.statusCode() + "）");
+        return ModelProvider.httpError(vendor.displayName(), ex.statusCode());
     }
 
     /**

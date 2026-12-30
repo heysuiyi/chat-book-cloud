@@ -179,7 +179,7 @@ public class DeepSeekModelProvider implements ModelProvider {
     }
 
     private void requireSuccess(int status) {
-        if (status < 200 || status >= 300) throw new IllegalStateException("DeepSeek 请求失败（HTTP " + status + "）");
+        if (status < 200 || status >= 300) throw ModelProvider.httpError("DeepSeek", status);
     }
 
     private void close(InputStream stream) {

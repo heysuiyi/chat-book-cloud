@@ -289,7 +289,7 @@ public class OpenAiModelProvider implements ModelProvider {
 
     private void ensureSuccess(int statusCode) {
         if (statusCode >= 400) {
-            throw new IllegalStateException("OpenAI 请求失败（HTTP " + statusCode + "）");
+            throw ModelProvider.httpError("OpenAI", statusCode);
         }
     }
 

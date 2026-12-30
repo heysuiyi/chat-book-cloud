@@ -139,7 +139,7 @@ public class GeminiModelProvider implements ModelProvider {
     }
 
     private void requireSuccess(int status) {
-        if (status < 200 || status >= 300) throw new IllegalStateException("Gemini 请求失败（HTTP " + status + "）");
+        if (status < 200 || status >= 300) throw ModelProvider.httpError("Gemini", status);
     }
 
     private void close(InputStream stream) {
