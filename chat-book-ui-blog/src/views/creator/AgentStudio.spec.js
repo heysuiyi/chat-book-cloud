@@ -501,16 +501,21 @@ describe('Agent Studio writing workspace', () => {
         expect(request.post).toHaveBeenCalledExactlyOnceWith('/article/saveDraft', expect.objectContaining({ title: '编辑器内保存' }));
     });
 
-    it('leaves the save shortcut alone for an article pending review', async () => {
+    it.each([[1, '待审核'], [2, '已发布']])('keeps article status %i in the title bar without an empty toolbar', async (status, label) => {
         const get = request.get.getMockImplementation();
         request.get.mockImplementation(async (url, config) => {
             const result = await get(url, config);
-            if (url === '/article/query') result.status = 1;
+            if (url === '/article/query') result.status = status;
             return result;
         });
         await openStudio('/creative/agent/41');
         await waitForEditor();
-        expect(page.get('.submitted').text()).toContain('待审核');
+        expect(page.find('.format-row').exists()).toBe(false);
+        const meta = page.get('.canvas-titlebar [aria-label="文章状态"]');
+        expect(meta.get('[role="status"]').text()).toBe(label);
+        expect(meta.text()).toContain('v3');
+        expect(meta.text()).toContain('7 字');
+        expect(page.get('.canvas-titlebar').text().includes('撤回并编辑')).toBe(status === 2);
         const save = new KeyboardEvent('keydown', { key: 's', ctrlKey: true, bubbles: true, cancelable: true });
         expect(byLabel('创作消息').element.dispatchEvent(save)).toBe(true);
         expect(request.post).not.toHaveBeenCalled();
@@ -716,7 +721,9 @@ describe('Agent Studio writing workspace', () => {
             id: 42, currentVersionNo: 3, articleType: 'TRANSLATION', contentType: 1,
             authorTags: ['HTTP'], creationStatements: ['PERSONAL_VIEW'], abstractText: '第一节简介'
         }));
-        expect(page.get('.submitted').text()).toContain('待审核');
+        expect(page.get('.canvas-titlebar .submitted').text()).toContain('待审核');
+        expect(page.get('.canvas-titlebar .canvas-meta').text()).toContain('v4');
+        expect(page.find('.format-row').exists()).toBe(false);
     });
 
     it('applies each canvas format to the selection and keeps a working undo/redo history', async () => {
@@ -756,11 +763,14 @@ describe('Agent Studio writing workspace', () => {
         const body = await waitForEditor();
         page.getComponent(RichTextEditor).props('editor').commands.insertContent('尚未保存');
         await byLabel('预览文章').trigger('click');
-        expect(page.find('[aria-label="正文格式"]').exists()).toBe(false);
+        expect(page.find('.format-row').exists()).toBe(false);
+        expect(page.get('.canvas-titlebar .canvas-meta').text()).toContain('11 字');
         expect(body.attributes('contenteditable')).toBe('false');
         expect(body.text()).toContain('尚未保存');
 
         await byLabel('返回编辑').trigger('click');
+        expect(page.get('.format-row [aria-label="正文格式"]').isVisible()).toBe(true);
+        expect(page.findAll('[aria-label="文章状态"]')).toHaveLength(1);
         expect(body.attributes('contenteditable')).toBe('true');
         expect(body.text()).toContain('尚未保存');
     });

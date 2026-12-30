@@ -11,6 +11,11 @@
             <header class="canvas-titlebar">
                 <input v-model="title" type="text" class="title-input" aria-label="文章标题"
                     placeholder="输入文章标题" maxlength="48" :readonly="locked" />
+                <div class="canvas-meta" role="group" aria-label="文章状态">
+                    <span v-if="!loadError" role="status" :class="{ submitted: published, 'save-error': saveState === 'error' }">{{ statusText }}</span>
+                    <span v-if="currentVersionNo" title="文章版本">v{{ currentVersionNo }}</span>
+                    <span>{{ wordCount }} 字</span>
+                </div>
                 <template v-if="!published && !loadError">
                     <button type="button" class="canvas-action" :aria-label="previewLabel" :title="previewLabel"
                         :aria-pressed="previewing" @click="previewing = !previewing">
@@ -25,24 +30,16 @@
                             @click="openPublishDialog">发布</UiButton>
                     </template>
                 </template>
-                <template v-else-if="!loadError">
-                    <span class="submitted" role="status">{{ statusText }}</span>
-                    <UiButton v-if="articleStatus === ARTICLE_STATUS.PUBLISHED && !revisionMode" :loading="isSaving"
-                        @click="unpublishForEditing">撤回并编辑</UiButton>
-                </template>
+                <UiButton v-else-if="!loadError && articleStatus === ARTICLE_STATUS.PUBLISHED && !revisionMode"
+                    :loading="isSaving" @click="unpublishForEditing">撤回并编辑</UiButton>
                 <button type="button" class="canvas-action outline-toggle" :aria-label="outlineLabel" :title="outlineLabel"
                     :aria-expanded="showOutline" aria-controls="article-outline" @click="toggleOutline">
                     <ListTree aria-hidden="true" />
                 </button>
             </header>
-            <div class="format-row">
-                <TiptapToolbar v-if="editor && !locked" :editor="editor" :spellcheck-enabled="spellcheckEnabled"
+            <div v-if="editor && !locked" class="format-row">
+                <TiptapToolbar :editor="editor" :spellcheck-enabled="spellcheckEnabled"
                     @toggle-spellcheck="toggleSpellcheck" />
-                <div class="canvas-meta" role="group" aria-label="文章状态">
-                    <span v-if="!published && !loadError" role="status" :class="{ 'save-error': saveState === 'error' }">{{ statusText }}</span>
-                    <span v-if="currentVersionNo" title="文章版本">v{{ currentVersionNo }}</span>
-                    <span>{{ wordCount }} 字</span>
-                </div>
             </div>
             <div class="canvas-body">
                 <div class="writing-surface">
@@ -205,19 +202,16 @@ watch([editor, loading, () => article.append], ([instance, pending, content]) =>
     .draft-canvas { --canvas-action-size: 40px; }
 }
 .canvas-titlebar, .format-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: flex-end;
-    gap: 6px;
     padding: 5px var(--workspace-edge) 5px var(--writing-inset);
     border-bottom: 1px solid var(--border-color-base);
 }
-.format-row { padding-block: 2px; gap: 2px 12px; }
-.format-row .format-strip { min-width: 0; flex: 1 1 246px; }
-@container canvas (max-width: 510px) {
-    .format-row .format-strip { flex-basis: 100%; }
+.canvas-titlebar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
 }
+.format-row { padding-block: 2px; }
 .title-input {
     flex: 1;
     min-width: 0;
@@ -321,17 +315,22 @@ watch([editor, loading, () => article.append], ([instance, pending, content]) =>
 .outline :deep(.toc-item:is(.level-3,.level-4,.level-5,.level-6)) { padding-inline-start: 21px; }
 .outline :deep(.toc-item.active) { background: var(--workspace-selection); color: var(--color-primary-active); font-weight: 600; }
 .outline :deep(.empty-toc) { padding: 6px 0 0 16px; color: var(--text-color-secondary); font-size: 12px; line-height: 1.8; }
-.canvas-meta, .submitted { font-size: 12px; color: var(--text-color-secondary); }
 .canvas-meta {
-    flex: none;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 10px;
-    padding-block: 2px;
-    margin-inline-start: auto;
+    gap: 0 10px;
+    color: var(--text-color-secondary);
+    font-size: 12px;
+    line-height: 1.5;
     font-variant-numeric: tabular-nums;
 }
+.canvas-meta span { white-space: nowrap; }
 .canvas-meta .save-error { color: var(--color-danger); }
+@container canvas (max-width: 520px) {
+    .canvas-titlebar:has(.ui-button) .title-input { flex-basis: 100%; }
+    .canvas-titlebar:has(.ui-button) .canvas-meta { flex: 1; min-width: 0; }
+}
 .canvas-action {
     display: inline-flex;
     justify-content: center;
@@ -359,9 +358,6 @@ watch([editor, loading, () => article.append], ([instance, pending, content]) =>
 .revision-submit-form { display: grid; gap: 12px; }
 .revision-submit-form p { margin: 0; }
 .revision-submit-form > div { display: flex; flex-wrap: wrap; gap: 8px; }
-@container canvas (max-width: 375px) {
-    .title-input { flex: 0 0 100%; }
-}
 @container canvas (max-width: 559px) {
     .canvas-titlebar .ui-button { padding-inline: 10px; }
     .outline-toggle { margin-inline-start: 0; }
