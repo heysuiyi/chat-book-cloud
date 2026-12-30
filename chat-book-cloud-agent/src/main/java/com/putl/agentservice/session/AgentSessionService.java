@@ -248,6 +248,10 @@ public class AgentSessionService {
     }
 
     public AgentSessionDetailResponse getSessionDetail(Integer sessionId) {
+        return getSessionDetail(sessionId, null);
+    }
+
+    public AgentSessionDetailResponse getSessionDetail(Integer sessionId, String requestId) {
         AgentSessionDO session = requireOwnedSession(sessionId);
         NotebookSummary notebook = notebookSummaryStore.getNotebook(sessionId);
         AgentSessionListItemResponse sessionInfo = toSessionListItem(session);
@@ -261,9 +265,7 @@ public class AgentSessionService {
                 .isNull(AgentMessageDO::getArchivedBy)
                 .in(AgentMessageDO::getRole, AgentMessageRole.USER, AgentMessageRole.ASSISTANT)
                 .orderByAsc(AgentMessageDO::getId)).stream()
-                .filter(PublicChatMessages::isPublic)
-                .map(PublicChatMessages::toResponse)
-                .toList();
+                .filter(PublicChatMessages::isPublic).toList();
         AgentSessionDetailResponse.Draft draft = null;
         var data = readBoundArticle(session);
         if (data != null && data.getDraftId() != null) {
@@ -275,11 +277,22 @@ public class AgentSessionService {
                 .branchSource(source == null ? null : new AgentSessionDetailResponse.BranchSource(
                         source.sourceSessionId(), source.anchorMessageId()))
                 .session(sessionInfo)
-                .messages(messages)
+                .recoveredMessageId(recoveredMessageId(messages, requestId))
+                .messages(messages.stream().map(PublicChatMessages::toResponse).toList())
                 .draft(draft)
                 .workspace(workspace(session, data))
                 .writingNotebook(writingPlans.snapshot(session))
                 .build();
+    }
+
+    private static Integer recoveredMessageId(List<AgentMessageDO> messages, String requestId) {
+        if (!StringUtils.hasText(requestId)) return null;
+        for (int index = messages.size() - 1; index >= 0; index--) {
+            var row = messages.get(index);
+            var payload = JsonUtil.parseTree(row.getPayload());
+            if (payload != null && requestId.equals(payload.path("requestId").textValue())) return row.getId();
+        }
+        return null;
     }
 
     public AgentSessionPageResponse getSessionPage(Integer pageNo, Integer pageSize, String keyword,

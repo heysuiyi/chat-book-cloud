@@ -761,6 +761,7 @@ class ChatConversationTest {
     void chatByWebSocketShouldPublishRuntimeEvents() {
         AgentChatRequest request = new AgentChatRequest();
         request.setSessionId(101);
+        request.setRequestId("recover-answer");
         request.setContent("帮我整理一个选题");
 
         doAnswer(invocation -> {
@@ -801,6 +802,11 @@ class ChatConversationTest {
         Assertions.assertTrue(payloads.get(4).contains(AgentStreamEventConstants.MESSAGE_COMPLETED));
         Assertions.assertFalse(payloads.get(4).contains("\"finalMessage\""));
         Assertions.assertFalse(payloads.get(4).contains("\"previewText\""));
+        var rows = ArgumentCaptor.forClass(AgentMessageDO.class);
+        verify(agentMessageMapper, times(2)).insert(rows.capture());
+        assertEquals(AgentMessageRole.ASSISTANT, rows.getValue().getRole());
+        assertEquals("recover-answer", JsonUtil.parseTree(rows.getValue().getPayload()).path("requestId").asText());
+        assertFalse(JsonUtil.toJsonString(PublicChatMessages.toResponse(rows.getValue())).contains("recover-answer"));
     }
 
     @Test

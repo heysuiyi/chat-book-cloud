@@ -78,8 +78,9 @@ public class AgentSessionController {
 
     @Operation(summary = "获取会话详情")
     @GetMapping("/detail")
-    public CommonResult<AgentSessionDetailResponse> detail(@RequestParam("sessionId") Integer sessionId) {
-        return CommonResult.success(agentSessionService.getSessionDetail(sessionId));
+    public CommonResult<AgentSessionDetailResponse> detail(@RequestParam("sessionId") Integer sessionId,
+                                                          @RequestParam(value = "requestId", required = false) String requestId) {
+        return CommonResult.success(agentSessionService.getSessionDetail(sessionId, requestId));
     }
 
     @Operation(summary = "删除会话")

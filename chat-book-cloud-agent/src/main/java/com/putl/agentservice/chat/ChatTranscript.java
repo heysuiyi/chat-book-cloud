@@ -1,5 +1,7 @@
 package com.putl.agentservice.chat;
 
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.putl.agentservice.client.engine.stream.AgentRunControl;
 import com.putl.agentservice.client.engine.stream.StreamingControl;
 import com.putl.agentservice.enums.AgentMessageRole;
 import com.putl.agentservice.mapper.AgentMessageMapper;
@@ -60,20 +62,31 @@ public class ChatTranscript {
     Entry recordAction(int session, Entry input, String type, String content, Object payload, StreamingControl control) {
         control.throwIfCancelled();
         return append(AgentMessageDO.builder().sessionId(session).role(AgentMessageRole.ASSISTANT)
-                .messageType(type).content(content).payload(payload == null ? null : JsonUtil.toJsonString(payload))
+                .messageType(type).content(content).payload(replyPayload(payload, control))
                 .tokenInput(0).tokenOutput(0).latencyMs(0).build(), input.history());
     }
 
     Entry finish(int session, Entry input, ChatProgress.Answer answer, AiInvocationResult<?> usage,
                  StreamingControl control) {
         var message = AgentMessageDO.builder().sessionId(session).role(AgentMessageRole.ASSISTANT)
-                .messageType(answer.type()).content(answer.content()).payload(JsonUtil.toJsonString(answer.payload()))
+                .messageType(answer.type()).content(answer.content()).payload(replyPayload(answer.payload(), control))
                 .tokenInput(usage.getTokenInput()).tokenOutput(usage.getTokenOutput()).latencyMs(usage.getLatencyMs())
                 .build();
         control.throwIfCancelled();
         var entry = append(message, input.history());
         if (StringUtils.hasText(usage.getModel())) sessions.recordReplyModel(session, usage.getModel());
         return entry;
+    }
+
+    // 请求编号仅供服务端恢复时比对，PublicChatMessages 不公开该字段。
+    private static String replyPayload(Object payload, StreamingControl control) {
+        if (control instanceof AgentRunControl run && StringUtils.hasText(run.getRequestId())) {
+            var mapper = JsonUtil.getObjectMapper();
+            ObjectNode data = payload == null ? mapper.createObjectNode() : mapper.valueToTree(payload);
+            data.put("requestId", run.getRequestId());
+            return data.toString();
+        }
+        return payload == null ? null : JsonUtil.toJsonString(payload);
     }
 
     private Entry append(AgentMessageDO message, List<AgentMessageDO> history) {

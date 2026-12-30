@@ -1,5 +1,6 @@
 package com.putl.agentservice.model.vo;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -20,6 +21,10 @@ public class AgentSessionDetailResponse {
 
     @Schema(description = "消息列表")
     private List<AgentChatMessageVO> messages;
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @Schema(description = "恢复请求在当前会话中最后一条已保存的公开消息 ID")
+    private Integer recoveredMessageId;
 
     @Schema(description = "当前草稿")
     private Draft draft;

@@ -442,6 +442,25 @@ class AgentSessionServiceTest {
     }
 
     @Test
+    void recoveryMatchesOnlyTheRequestedTurnAndDoesNotExposePrivateIds() {
+        when(agentSessionMapper.selectOne(any())).thenReturn(AgentSessionDO.builder().id(102).userId(7).build());
+        when(notebookSummaryStore.getNotebook(102)).thenReturn(NotebookSummary.builder().build());
+        when(agentMessageMapper.selectList(any())).thenReturn(List.of(
+                AgentMessageDO.builder().id(21).role(AgentMessageRole.USER).content("hi")
+                        .payload("{\"requestId\":\"first\"}").build(),
+                AgentMessageDO.builder().id(22).role(AgentMessageRole.ASSISTANT).content("你好")
+                        .payload("{\"directReply\":true,\"requestId\":\"first\"}").build(),
+                AgentMessageDO.builder().id(23).role(AgentMessageRole.USER).content("hi")
+                        .payload("{\"requestId\":\"second\"}").build()));
+        var completed = service.getSessionDetail(102, "first");
+        assertEquals(22, completed.getRecoveredMessageId());
+        assertEquals(23, service.getSessionDetail(102, "second").getRecoveredMessageId());
+        assertNull(service.getSessionDetail(102, "different").getRecoveredMessageId());
+        assertNull(service.getSessionDetail(102).getRecoveredMessageId());
+        assertFalse(JsonUtil.toJsonString(completed).contains("requestId"));
+    }
+
+    @Test
     void getSessionDetailShouldNotReturnDraftFromAnotherAccount() {
         AgentSessionDO session = AgentSessionDO.builder().id(102).userId(7).targetArticleId(88).targetDraftId(9).build();
         when(agentSessionMapper.selectOne(any())).thenReturn(session);
