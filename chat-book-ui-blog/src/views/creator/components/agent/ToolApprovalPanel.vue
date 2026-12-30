@@ -13,10 +13,12 @@
             </p>
             <div v-if="blockedReason" class="approval-warning" role="alert">
                 {{ blockedReason }}
-                <UiButton text size="small" :disabled="busy" @click="refresh">刷新状态</UiButton>
+                <UiButton v-if="newerPublication" text size="small" :disabled="busy || store.chatting"
+                    @click="requestLatest">重新核对 v{{ newerPublication }}</UiButton>
+                <UiButton v-else text size="small" :disabled="busy" @click="refresh">刷新状态</UiButton>
             </div>
             <p v-if="confirmDeletion">删除后，这篇文章将从草稿箱移除。</p>
-            <p v-if="publishing">请先核对已保存版本的发布信息。</p>
+            <p v-if="publishing && !blockedReason">请先核对已保存版本的发布信息。</p>
             <p v-if="proposal.candidateVersionNo">拟采用 v{{ proposal.candidateVersionNo }}</p>
             <p v-if="!isDraftGeneration && proposal.planVersion && !proposal.draftVersion">写作计划 v{{ proposal.planVersion }}</p>
             <p v-if="proposal.instruction">{{ proposal.instruction }}</p>
@@ -88,7 +90,7 @@
                     <dt>创作声明</dt>
                     <dd>{{ publication.creationStatements.map(key => CREATION_STATEMENT_NAMES[key]).join('、') || '无' }}</dd>
                     <dt>栏目分类</dt><dd>{{ CATEGORY_NAMES[publication.category] || '未选择' }}</dd>
-                    <dt>内容类型</dt><dd>{{ publication.contentType === 1 ? '实战/项目' : '学习/教程' }}</dd>
+                    <dt>内容类型</dt><dd>{{ ['学习/教程', '实战/项目'][publication.contentType] || '未分类' }}</dd>
                     <dt>文章摘要</dt><dd>{{ publication.abstractText || '未填写' }}</dd>
                     <template v-if="publication.cover">
                         <dt>文章封面</dt><dd><img :src="publication.cover" alt="文章封面预览" /></dd>
@@ -134,6 +136,17 @@ const checkError = ref('');
 const error = ref('');
 const confirmDeletion = ref(false);
 const publishing = computed(() => props.proposal.tool === 'publish_article_draft');
+const newerPublication = computed(() => {
+    const context = store.workspaceContext;
+    const current = props.publication;
+    const canvas = store.workspace?.article;
+    if (!publishing.value || checkError.value || !current || canvas?.dirty || canvas?.saving
+        || !current.articleId || current.articleId !== props.proposal.article?.articleId
+        || current.articleId !== store.targetArticleId || context?.articleId !== current.articleId
+        || context.versionNo !== current.version || !(current.version > props.proposal.draftVersion)
+        || !context.tools?.some(item => item.id === props.proposal.tool)) return null;
+    return current.version;
+});
 const reviewing = ref(false);
 const files = ref([]);
 let unmounted = false;
@@ -210,6 +223,25 @@ onBeforeUnmount(() => { unmounted = true; });
 function editPublication() {
     reviewing.value = false;
     emit('edit-publication');
+}
+
+async function requestLatest() {
+    const version = newerPublication.value;
+    const proposal = props.proposal;
+    if (!version || busy.value || store.chatting) return;
+    busy.value = true;
+    error.value = '';
+    try {
+        // 旧确认不会迁移到新版。先撤销旧请求，再为同一对话发起独立的核对请求。
+        if (!await store.decideWorkspaceTool(proposal, false) || store.sessionId !== proposal.sessionId
+            || store.targetArticleId !== proposal.article.articleId) return;
+        dismissed.value = true;
+        await store.sendMessage(`请重新核对稿件 v${version} 的发布信息。`, null, proposal.tool);
+    } catch (failure) {
+        error.value = failure?.message || '无法重新核对发布信息，请重试';
+    } finally {
+        busy.value = false;
+    }
 }
 
 async function decide(approved) {

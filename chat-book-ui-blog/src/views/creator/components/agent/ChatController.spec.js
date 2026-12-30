@@ -35,6 +35,7 @@ const mockStore = reactive({
     visibleMessages: [],
     messageDraft: '',
     submitMessageDraft: vi.fn(),
+    sendMessage: vi.fn(),
     interruptChat: vi.fn(),
     submitInteractiveForm: vi.fn(),
     decideWorkspaceTool: vi.fn(),
@@ -372,6 +373,23 @@ describe('ChatController', () => {
 
         expect(mockStore.decideWorkspaceTool.mock.calls[1]).toEqual([proposal, true, undefined, true]);
         expect(wrapper.find('.tool-approval').exists()).toBe(false);
+    });
+
+    it('requests a fresh publication review for a newer saved version without approving either version', async () => {
+        mockStore.sessionId = 11;
+        const payload = { ...selectArticle('publish_article_draft', '提交发布'), approvalId: 'old', sessionId: 11 };
+        mockStore.visibleMessages = [{ id: 12, role: 'assistant', messageType: 'tool_approval', payload }];
+        mockStore.workspaceContext.versionNo = 2;
+        mockStore.decideWorkspaceTool.mockResolvedValueOnce(true);
+        const wrapper = mount(ChatController, { props: { publication: { articleId: 42, version: 2 } } });
+        await flushPromises();
+        const retry = wrapper.get('.approval-warning button');
+        expect(retry.text()).toBe('重新核对 v2');
+        expect(wrapper.get('.approval-actions button:last-child').element.disabled).toBe(true);
+        await retry.trigger('click');
+        await flushPromises();
+        expect(mockStore.decideWorkspaceTool).toHaveBeenCalledExactlyOnceWith(payload, false);
+        expect(mockStore.sendMessage).toHaveBeenCalledExactlyOnceWith('请重新核对稿件 v2 的发布信息。', null, payload.tool);
     });
 
     it('identifies the target and blocks stale approval until the workspace can be verified', async () => {

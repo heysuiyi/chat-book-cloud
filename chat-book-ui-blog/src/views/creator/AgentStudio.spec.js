@@ -620,7 +620,7 @@ describe('Agent Studio writing workspace', () => {
                 result.workspace.tools = [{ id: proposal.tool, title: proposal.title }];
                 result.messages = [{ id: 2, role: 'ASSISTANT', messageType: 'tool_approval', payload: proposal }];
             }
-            if (url === '/article/query') Object.assign(result, { authorTags, abstractText: '摘要示例' });
+            if (url === '/article/query') Object.assign(result, { authorTags, contentType: 2, abstractText: '摘要示例' });
             return result;
         });
         await openStudio('/creative/agent/41');
@@ -636,6 +636,7 @@ describe('Agent Studio writing workspace', () => {
         expect(review.text()).toContain('已有文章 · v3');
         expect(review.text()).toContain('数据库');
         expect(review.text()).toContain('摘要示例');
+        expect(review.text()).toContain('未分类');
         expect(request.post).not.toHaveBeenCalled();
         const submit = review.get('.drawer-footer .is-primary');
         store.workspaceContext.versionNo = 4;
@@ -685,7 +686,8 @@ describe('Agent Studio writing workspace', () => {
         await flushPromises();
         expect(dialog.get('textarea').element.value).toBe('第一节简介');
         expect(action('确定发布').element.disabled).toBe(false);
-        await action('取消').trigger('click');
+        expect(dialog.text()).toContain('自动保存');
+        await action('返回画布').trigger('click');
         expect(request.post.mock.calls.map(([url]) => url)).toEqual(['/agent/draft/summary']);
         await page.get('.canvas-meta button').trigger('click');
         expect(page.get('.summary textarea').element.value).toBe('第一节简介');

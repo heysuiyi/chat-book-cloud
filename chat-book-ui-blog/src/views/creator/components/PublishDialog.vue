@@ -44,7 +44,7 @@
             </div>
 
             <div class="form-item">
-                <div class="form-label">内容类型</div>
+                <div class="form-label">内容类型 <span v-if="contentType === 2" class="label-hint">未分类</span></div>
                 <div class="segmented-control" role="group" aria-label="内容类型">
                     <button type="button" class="segment-item" :aria-pressed="contentType === 0" @click="contentType = 0">学习/教程</button>
                     <button type="button" class="segment-item" :aria-pressed="contentType === 1" @click="contentType = 1">实战/项目</button>
@@ -83,9 +83,9 @@
         </div>
 
         <template #footer>
-            <p class="review-note">确认后将提交审核，审核通过后公开。</p>
+            <p class="review-note">修改会随草稿自动保存。确认后提交审核，审核通过后公开。</p>
             <div class="drawer-footer">
-                <UiButton @click="visible = false">取消</UiButton>
+                <UiButton @click="visible = false">返回画布</UiButton>
                 <UiButton type="primary" :disabled="summaryGenerating || saving" @click="$emit('confirm')">确定发布</UiButton>
             </div>
         </template>
