@@ -52,9 +52,9 @@ final class WritingWorkspace implements Workspace {
             若检索失败或结果不足，明确说明未能核实，不得虚构来源。
             """;
     private static final String READ_INSTRUCTIONS = """
-            仅当回答用户的稿件问题需要参考原文时，可先请求一次内部只读摘录。
+            回答稿件问题需要原文时，可先请求一次内部只读摘录。精确改稿缺少逐字原文时必须先取摘录。
             此时只输出 <agent_final>{"messageType":"%s"}</agent_final>，省略预览和其他字段。
-            用户要求显式查看稿件或执行操作时，仍按工具目录发起审批。
+            用户明确要求查看稿件时，按工具目录发起查看审批。读到摘录后，修改等操作仍需发起对应的 tool_call 审批。
             """.formatted(READ.name());
 
     private final HarnessRun run;

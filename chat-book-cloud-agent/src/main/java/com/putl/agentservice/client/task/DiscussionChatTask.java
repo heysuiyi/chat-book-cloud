@@ -60,7 +60,7 @@ public class DiscussionChatTask implements ModelTask<DiscussionChatTask.Input, A
         ModelRequest.Builder builder = requests.chat(0.2, templates.load(PromptTemplates.DISCUSSION_CHAT) + "\n\n可用工具能力：\n"
                         + prettyJson(input.view().tools().stream()
                                 .map(spec -> new Description(spec.name(), spec.description()))
-                                .toList()) + examples(input.view().tools()));
+                                .toList()) + examples(input.view()));
         builder.addUserMessage("当前记事本数据:\n" + notebookJson(input.notebook()));
         if (input.view().draft() != null) {
             builder.addUserMessage("当前稿件读取结果，仅供本轮参考：\n" + prettyJson(input.view().draft()));
@@ -73,9 +73,9 @@ public class DiscussionChatTask implements ModelTask<DiscussionChatTask.Input, A
     private record Description(String name, String description) {}
 
     // 只示范本轮可用的操作，避免把其他阶段的工具带入只读或检索后的上下文。
-    private static String examples(List<ToolDescription> tools) {
+    private static String examples(View view) {
         StringBuilder examples = new StringBuilder();
-        for (var tool : tools) {
+        for (var tool : view.tools()) {
             if (WritingTool.SAVE_WRITING_PLAN.matches(tool.name())) {
                 examples.append("""
 
@@ -89,6 +89,26 @@ public class DiscussionChatTask implements ModelTask<DiscussionChatTask.Input, A
                         已有计划且用户本轮明确要求生成首稿时：
                         <agent_preview>请确认按计划生成首稿。</agent_preview>
                         <agent_final>{"messageType":"tool_call","content":"请确认按计划生成首稿。","toolCall":{"name":"start_article_draft"}}</agent_final>
+                        """);
+            } else if (WritingTool.PRECISE_EDIT_DRAFT.matches(tool.name())) {
+                examples.append("""
+
+                        用户委托替换、删改一句或一段时，必须提交精确修改确认。原文逐字取自稿件或作者引用，替换文本按用户要求填写。
+                        <agent_preview>请核对这处修改。</agent_preview>
+                        <agent_final>{"messageType":"tool_call","content":"请核对这处修改。","toolCall":{"name":"precise_edit_draft","originalText":"要修改的原文","replacement":"改写后的文字"}}</agent_final>
+                        """);
+                if (view.draft() != null) examples.append("本轮已读取稿件。依据摘录和用户要求提交修改，禁止再次读取。\n");
+            } else if (WritingTool.REVIEW_DRAFT.matches(tool.name())) {
+                examples.append("""
+
+                        用户明确要求审稿时：
+                        <agent_final>{"messageType":"tool_call","content":"请确认审稿。","toolCall":{"name":"review_draft"}}</agent_final>
+                        """);
+            } else if (WritingTool.PUBLISH_DRAFT.matches(tool.name())) {
+                examples.append("""
+
+                        用户要求发布或送审时，发起发布信息核对，页面会检查标签和版本：
+                        <agent_final>{"messageType":"tool_call","content":"请核对发布信息。","toolCall":{"name":"publish_article_draft"}}</agent_final>
                         """);
             }
         }

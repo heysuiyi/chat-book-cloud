@@ -41,6 +41,25 @@ class WorkspacePromptTest {
     }
 
     @Test
+    void onlyOffersEditAndSubmissionExamplesForWritableDrafts() {
+        var task = new DiscussionChatTask(new ModelRequestFactory(new AgentModelProperties()),
+                new ModelResponseParser(), prompts, new AgentMessageAssembler());
+        var tools = List.of(WritingTool.PRECISE_EDIT_DRAFT, WritingTool.REVIEW_DRAFT, WritingTool.PUBLISH_DRAFT);
+        var view = new DiscussionChatTask.View(null, List.of(), tools.stream().map(tool ->
+                new ToolDescription(tool.id(), tool.description(), Map.of())).toList(), null);
+        var prompt = task.createRequest(new DiscussionChatTask.Input(List.of(), null, null, null, view)).getSystemPrompt();
+        assertThat(prompt).contains("\"originalText\"", "\"replacement\"").doesNotContain("save_writing_plan");
+        for (var tool : tools) {
+            var name = "\"name\":\"" + tool.id() + "\"";
+            int marker = prompt.lastIndexOf(name);
+            assertThat(marker).isPositive();
+            var example = task.parseResponse(prompt.substring(prompt.lastIndexOf("<agent_final>", marker),
+                    prompt.indexOf("</agent_final>", marker) + "</agent_final>".length()));
+            assertThat(example.getToolCall().name()).isEqualTo(tool.id());
+        }
+    }
+
+    @Test
     void planExampleIsAnApprovalRequestForAnAvailableToolWithUsableMarkdown() {
         var task = new DiscussionChatTask(new ModelRequestFactory(new AgentModelProperties()),
                 new ModelResponseParser(), prompts, new AgentMessageAssembler());
