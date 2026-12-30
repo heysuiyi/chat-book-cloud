@@ -117,7 +117,7 @@ public class ChatConversation {
 
     private static void validateMenuSelection(AgentChatRequest request) {
         if (request.getToolResultApprovalId() != null || request.getInteractionResponse() != null
-                || request.getReplaceMessageId() != null || !StringUtils.hasText(request.getContent())) {
+                || request.replacesMessage() || !StringUtils.hasText(request.getContent())) {
             throw new IllegalArgumentException("请单独发送所选工具请求");
         }
         switch (WritingTool.require(request.getRequestedTool())) {

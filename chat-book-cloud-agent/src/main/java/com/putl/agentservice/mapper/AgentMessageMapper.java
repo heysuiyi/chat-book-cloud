@@ -47,7 +47,7 @@ public interface AgentMessageMapper extends BaseMapper<AgentMessageDO> {
     @Update("UPDATE agent_message SET archived_by = NULL WHERE session_id = #{sessionId} AND archived_by = #{requestId}")
     int restoreTail(@Param("sessionId") int sessionId, @Param("requestId") String requestId);
 
-    @Update("UPDATE agent_message SET archived_by = #{requestId} WHERE session_id = #{sessionId} AND id = #{id}")
+    @Update("UPDATE agent_message SET archived_by = #{requestId} WHERE session_id = #{sessionId} AND id = #{id} AND archived_by IS NULL")
     int archiveMessage(@Param("sessionId") int sessionId, @Param("requestId") String requestId, @Param("id") int id);
 
     @Update("UPDATE agent_message SET payload = #{payload} WHERE id = #{id} AND BINARY payload = BINARY #{previous}")

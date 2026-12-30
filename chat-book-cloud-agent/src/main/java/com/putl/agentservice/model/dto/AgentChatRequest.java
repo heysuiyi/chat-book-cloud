@@ -14,7 +14,14 @@ public class AgentChatRequest {
 
     private Integer replaceMessageId;
 
+    @Schema(description = "回复中断且尚未收到消息 ID 时，用原发送请求编号定位最后一条提问")
+    private String replaceRequestId;
+
     private Integer expectedReplyId;
+
+    public boolean replacesMessage() {
+        return replaceMessageId != null || replaceRequestId != null;
+    }
 
     @Schema(description = "消息内容")
     private String content;

@@ -11,6 +11,8 @@ import com.putl.agentservice.mapper.entity.AgentSessionDO;
 import com.putl.agentservice.model.dto.AgentChatRequest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mybatis.spring.SqlSessionTemplate;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.core.io.ClassPathResource;
@@ -58,6 +60,88 @@ class ConversationTurnsTest {
         verify(messages).restoreTail(42, "edit-1");
         verify(messages).archiveMessage(42, "edit-1", 14);
         verify(turns).completeEdit(42, "edit-1");
+    }
+
+    @Test
+    void replacesOnlyTheUnansweredQuestionAfterReloadAndRestoresItOnFailure() {
+        when(sessions.selectOne(any())).thenReturn(AgentSessionDO.builder().id(42).targetDraftId(8).build());
+        var request = request();
+        request.setExpectedReplyId(null);
+        when(messages.selectRecentMessages(42, 1)).thenReturn(List.of(user()));
+        when(messages.archiveMessage(42, "edit-1", 12)).thenReturn(1);
+        when(messages.insert(any(AgentMessageDO.class))).thenAnswer(call -> {
+            call.getArgument(0, AgentMessageDO.class).setId(14);
+            return 1;
+        });
+
+        var turn = service.begin("8", request);
+        assertEquals("新的问题", turn.replacement().getContent());
+        verify(turns).start(42, "edit-1", 14);
+        when(messages.selectRecentMessages(42, 1)).thenReturn(List.of(turn.replacement()));
+        assertTrue(service.finish(turn, false));
+        verify(messages).restoreTail(42, "edit-1");
+        verify(messages).archiveMessage(42, "edit-1", 14);
+    }
+
+    @Test
+    void matchesAnInterruptedQuestionByRequestIdBeforeACompletionWasDelivered() {
+        when(sessions.selectOne(any())).thenReturn(AgentSessionDO.builder().id(42).build());
+        var request = request();
+        request.setReplaceMessageId(null);
+        request.setExpectedReplyId(null);
+        request.setReplaceRequestId("original");
+        var question = user();
+        question.setPayload("{\"requestId\":\"original\"}");
+        when(messages.selectRecentMessages(42, 1)).thenReturn(List.of(question));
+        when(messages.archiveMessage(42, "edit-1", 12)).thenReturn(1);
+        when(messages.insert(any(AgentMessageDO.class))).thenAnswer(call -> {
+            call.getArgument(0, AgentMessageDO.class).setId(14);
+            return 1;
+        });
+
+        var turn = service.begin("8", request);
+        verify(turns).start(42, "edit-1", 14);
+        service.finish(turn, true);
+        verify(turns).completeEdit(42, "edit-1");
+        verify(messages, never()).restoreTail(42, "edit-1");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"stale", "form", "answered", "tool"})
+    void neverReplacesAnotherTurnOrAnActionWhenRetryingAnInterruptedRequest(String kind) {
+        when(sessions.selectOne(any())).thenReturn(AgentSessionDO.builder().id(42).build());
+        var request = request();
+        request.setReplaceMessageId(null);
+        request.setExpectedReplyId(null);
+        request.setReplaceRequestId("original");
+        var last = switch (kind) {
+            case "answered" -> reply("text");
+            case "tool" -> reply("tool_approval");
+            default -> user();
+        };
+        last.setPayload(switch (kind) {
+            case "stale" -> "{\"requestId\":\"another\"}";
+            case "form" -> "{\"requestId\":\"original\",\"interactionResponse\":{}}";
+            default -> "{\"requestId\":\"original\"}";
+        });
+        when(messages.selectRecentMessages(42, 1)).thenReturn(List.of(last));
+        assertThrows(IllegalArgumentException.class, () -> service.begin("8", request));
+        verify(messages, never()).insert(any(AgentMessageDO.class));
+        verify(messages, never()).archiveMessage(42, "edit-1", last.getId());
+    }
+
+    @Test
+    void linkedArticleRequiresADirectReplyExplicitlyPointingToTheQuestion() {
+        when(sessions.selectOne(any())).thenReturn(AgentSessionDO.builder().id(42).targetArticleId(7).build());
+        var answer = reply("text");
+        when(messages.selectRecentMessages(42, 2)).thenReturn(List.of(user(), answer));
+        assertThrows(IllegalArgumentException.class, () -> service.begin("8", request()));
+        answer.setPayload("{\"directReply\":true,\"replyToMessageId\":11}");
+        assertThrows(IllegalArgumentException.class, () -> service.begin("8", request()));
+
+        answer.setPayload("{\"directReply\":true,\"replyToMessageId\":12}");
+        when(messages.archiveTail(42, "edit-1", 12, 13)).thenReturn(2);
+        assertEquals("新的问题", service.begin("8", request()).replacement().getContent());
     }
 
     @Test

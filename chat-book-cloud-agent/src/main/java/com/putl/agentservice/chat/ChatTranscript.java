@@ -49,6 +49,10 @@ public class ChatTranscript {
         } else {
             if (!StringUtils.hasText(request.getContent())) throw new IllegalArgumentException("消息内容不能为空");
             row.role(AgentMessageRole.USER).messageType(TEXT).content(request.getContent().trim());
+            // 取消或失败时客户端收不到完成事件里的 userMessageId。只在服务端用请求编号核对原提问。
+            if (StringUtils.hasText(request.getRequestId())) {
+                row.payload(JsonUtil.toJsonString(Map.of("requestId", request.getRequestId())));
+            }
         }
         return append(row.build(), history);
     }

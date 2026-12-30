@@ -36,7 +36,21 @@
                         :class="`msg-${msg.role}`"
                         :aria-label="msg.role === 'assistant' ? 'AI 助手' : msg.role === 'user' ? '你的消息' : undefined"
                     >
-                        <div class="msg-bubble">
+                        <form v-if="msg.role === 'user' && editing?.id === msg.id"
+                            class="message-edit-form" @submit.prevent="resendEdit" @keydown.esc="cancelEdit">
+                            <div class="msg-bubble">
+                                <div class="question message-edit-field" :data-content="editing.content">
+                                    <textarea v-model="editing.content" rows="1" :maxlength="messageMaxLength"
+                                        :readonly="editing.sending" aria-label="编辑消息" @keydown.enter="handleEditEnter"></textarea>
+                                </div>
+                            </div>
+                            <div class="message-edit-actions">
+                                <UiButton text size="small" :disabled="editing.sending" @click="cancelEdit">取消</UiButton>
+                                <UiButton type="primary" size="small" native-type="submit"
+                                    :loading="editing.sending" :disabled="!canResend">重新发送</UiButton>
+                            </div>
+                        </form>
+                        <div v-else class="msg-bubble">
                             <AgentMessageActivity v-if="msg.activity" :activity="msg.activity" :streaming="msg.streaming"
                                 :actionable-approval-id="toolProposal?.approvalId" @open-approval="focusToolApproval" />
                             <p v-if="msg.streaming && !msg.content" v-show="!msg.activity" class="streaming-hint" role="status">
@@ -47,18 +61,6 @@
                                 :content="msg.previewText || msg.content"
                                 :streaming="msg.streaming"
                             />
-                            <form v-else-if="msg.role === 'user' && editing?.id === msg.id"
-                                class="message-edit-form" @submit.prevent="resendEdit" @keydown.esc="cancelEdit">
-                                <UiInput v-model="editing.content" type="textarea" :autosize="{ minRows: 3, maxRows: 7 }"
-                                    resize="none" :maxlength="messageMaxLength" :readonly="editing.sending"
-                                    aria-label="编辑消息" @keydown.enter="handleEditEnter" />
-                                <small v-if="!editing.replace">将作为新消息发送，保留原对话和操作记录。</small>
-                                <div class="message-edit-actions">
-                                    <UiButton size="small" :disabled="editing.sending" @click="cancelEdit">取消</UiButton>
-                                    <UiButton type="primary" size="small" native-type="submit"
-                                        :loading="editing.sending" :disabled="!canResend">{{ editing.replace ? '重新发送' : '发送新消息' }}</UiButton>
-                                </div>
-                            </form>
                             <div v-else-if="msg.role === 'user'" class="question">{{ msg.content }}</div>
                             <template v-else-if="msg.messageType === AGENT_MESSAGE_TYPE.TOOL_APPROVAL && msg.payload?.title">
                                 <p v-if="!msg.activity?.items?.some(item => item.approvalId === msg.payload.approvalId)">
@@ -73,9 +75,8 @@
                                 title="复制消息" @click="copyMessage(msg)">
                                 <UiIcon aria-hidden="true"><component :is="copiedMessageId === msg.id ? Check : Copy" /></UiIcon>
                             </button>
-                            <button v-if="msg.id === lastQuestion?.id && !store.chatting && !inputDisabled"
-                                type="button" class="edit-question" :aria-label="canReplace(msg) ? '编辑' : '编辑为新消息'"
-                                :title="canReplace(msg) ? '编辑消息' : '编辑为新消息'" @click="startEdit(msg)">
+                            <button v-if="canReplace(msg) && !store.chatting && !inputDisabled"
+                                type="button" class="edit-question" aria-label="编辑" title="编辑消息" @click="startEdit(msg)">
                                 <UiIcon><Pencil /></UiIcon>
                             </button>
                             <button v-if="canReplace(msg) && store.editableTail.canRestore" type="button" aria-label="恢复上一版"
@@ -194,7 +195,6 @@
 import WritingMemoryPanel from './WritingMemoryPanel.vue';
 import UiButton from '@/components/ui/UiButton.vue';
 import UiDropdown from '@/components/ui/UiDropdown.vue';
-import UiInput from '@/components/ui/UiInput.vue';
 import UiOverlay from '@/components/ui/UiOverlay.vue';
 import UiDropdownItem from '@/components/ui/UiDropdownItem.vue';
 import { UiIcon, UiSkeleton } from '@/components/ui/primitives.js';
@@ -245,10 +245,10 @@ const messageList = ref(null);
 const toolApprovalPanel = ref(null);
 const editing = ref(null);
 const lastQuestion = computed(() => store.visibleMessages.findLast(msg => msg.role === 'user' && msg.messageType === AGENT_MESSAGE_TYPE.TEXT));
-const canReplace = msg => !!msg.serverId && store.editableTail?.messageId === msg.serverId;
+const canReplace = msg => !!store.editableTail && store.editableTail.messageId === (msg.serverId ?? msg.id);
 const canResend = computed(() => editing.value?.content.trim() && editing.value.content.length <= messageMaxLength
     && !editing.value.sending && !store.chatting && !inputDisabled.value
-    && (!editing.value.replace || editing.value.serverId === store.editableTail?.messageId));
+    && editing.value.messageId === store.editableTail?.messageId);
 
 function messageTime(value) {
     const date = new Date(String(value).replace(' ', 'T'));
@@ -256,7 +256,7 @@ function messageTime(value) {
 }
 
 async function startEdit(message) {
-    editing.value = { id: message.id, serverId: message.serverId, content: message.content, replace: canReplace(message) };
+    editing.value = { id: message.id, messageId: message.serverId ?? message.id, content: message.content, sending: false };
     await nextTick();
     messageList.value?.querySelector('.message-edit-form textarea')?.focus();
 }
@@ -280,9 +280,7 @@ async function resendEdit() {
     const current = editing.value;
     current.sending = true;
     try {
-        const sent = current.replace
-            ? await store.editAndResend(current.serverId, current.content)
-            : await store.sendMessage(current.content.trim());
+        const sent = await store.editAndResend(current.messageId, current.content);
         if (!sent || current !== editing.value) return;
         editing.value = null;
         shouldAutoFollow.value = true;
@@ -403,11 +401,11 @@ const appendWritingPreference = (text) => {
 };
 
 const handleInterrupt = async () => {
+    if (store.chatting) return store.interruptChat();
     if (!store.messageDraft.trim() && store.latestUserEditableMessage) {
         store.messageDraft = store.latestUserEditableMessage;
     }
-    if (store.chatting) await store.interruptChat();
-    else await store.interruptDraft();
+    await store.interruptDraft();
 };
 
 const renderHtml = (content) => buildRichTextHtml(content || '', 'markdown');
@@ -655,22 +653,27 @@ onBeforeUnmount(() => {
 }
 .question { white-space: pre-wrap; }
 
-.msg-user .msg-bubble:has(.message-edit-form) {
-    width: min(92%, 36rem);
-    padding: 12px;
-    border-radius: 16px;
-    border: 1px solid var(--border-color-base);
-    background: var(--bg-color-base);
-}
-.msg-user .msg-bubble:has(.message-edit-form:focus-within) { border-color: var(--chat-accent-border); }
-.message-edit-form :deep(.ui-textarea__inner) {
+.message-edit-form { display: contents; }
+.message-edit-form .msg-bubble:focus-within { outline: 1px solid var(--chat-accent-border); }
+/* 用相同的文字排版撑开气泡，末尾换行也保留一行光标空间。 */
+.message-edit-field { position: relative; min-width: 1em; }
+.message-edit-field::before { content: attr(data-content) "\200b"; visibility: hidden; }
+.message-edit-field textarea {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    resize: none;
+    margin: 0;
+    padding: 0;
+    font: inherit;
+    color: inherit;
+    white-space: inherit;
+    overflow-wrap: inherit;
     background: transparent;
     border: 0;
-    padding: 2px 4px;
-    color: var(--text-color-primary);
-    box-shadow: none;
+    outline: none;
 }
-.message-edit-form small { color: var(--text-color-secondary); font-size: 12px; }
 .copy-field {
     width: 100%; font: inherit; color: var(--text-color-primary); background: var(--bg-color-base);
     border: 1px solid var(--border-color-base); border-radius: var(--border-radius-base); padding: 12px;
@@ -837,8 +840,9 @@ onBeforeUnmount(() => {
 @media (prefers-reduced-motion: no-preference) {
     .reply-actions { transition: opacity .14s ease; }
 }
-.msg-user:has(.user-actions) + .chat-msg { margin-top: 8px; }
-.message-edit-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+.msg-user:has(.user-actions, .message-edit-form) + .chat-msg { margin-top: 8px; }
+.message-edit-actions { display: flex; gap: 4px; }
+.message-edit-actions .ui-button { min-height: 30px; padding-inline: 10px; font-size: 13px; border-radius: 8px; }
 
 .jump-to-latest {
     gap: 6px;
@@ -880,6 +884,7 @@ onBeforeUnmount(() => {
 }
 @media (pointer: coarse) {
     .writing-starters-trigger, .reply-actions button { width: 36px; min-height: 36px; }
+    .message-edit-actions .ui-button { min-height: 36px; }
     .composer-column { --message-composer-font-size: 16px; }
 }
 @media (max-width: 480px) {

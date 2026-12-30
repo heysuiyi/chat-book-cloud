@@ -12,9 +12,11 @@ import com.putl.agentservice.mapper.ConversationTurnMapper;
 import com.putl.agentservice.mapper.entity.AgentMessageDO;
 import com.putl.agentservice.mapper.entity.AgentSessionDO;
 import com.putl.agentservice.model.dto.AgentChatRequest;
+import fun.amireux.chat.book.framework.common.utils.JsonUtil;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -35,7 +37,12 @@ public class ConversationTurns {
     @Transactional
     public Turn begin(String userId, AgentChatRequest request) {
         var session = lockOwnedSession(userId, request.getSessionId());
-        boolean editing = request.getReplaceMessageId() != null;
+        boolean editing = request.replacesMessage();
+        String originalRequest = request.getReplaceRequestId();
+        if ((request.getExpectedReplyId() != null && request.getReplaceMessageId() == null)
+                || (originalRequest != null && (request.getReplaceMessageId() != null || originalRequest.isBlank()))) {
+            throw new IllegalArgumentException("请指定要替换的原消息");
+        }
         if (turns.countConflictingTurns(session.getId(), editing) != 0) {
             throw new IllegalArgumentException("请等待当前回复结束后再试");
         }
@@ -76,12 +83,11 @@ public class ConversationTurns {
     @Transactional
     public void restore(String userId, AgentChatRequest request) {
         var session = lockOwnedSession(userId, request.getSessionId());
-        requireEditableSession(session);
         if (turns.countConflictingTurns(session.getId(), true) != 0) {
             throw new IllegalArgumentException("请等待当前回复结束后再试");
         }
         var tail = messages.selectRecentMessages(session.getId(), 2);
-        if (tail.size() != 2 || !matchesPlainTail(tail.get(0), tail.get(1), request)) {
+        if (request.getExpectedReplyId() == null || !matchesPlainTail(session, tail, request)) {
             throw new IllegalArgumentException("当前消息已变化，请刷新后重试");
         }
         String editRequestId = turns.findCompletedEdit(session.getId(), tail.get(0).getId());
@@ -100,38 +106,54 @@ public class ConversationTurns {
             throw new IllegalArgumentException("请输入有效的文本消息");
         }
 
-        requireEditableSession(session);
-        var tail = messages.selectRecentMessages(session.getId(), 2);
-        if (tail.size() != 2 || !matchesPlainTail(tail.get(0), tail.get(1), request)) {
-            throw new IllegalArgumentException("当前尾轮已有其他操作或已更新，请刷新会话或新建分支");
+        boolean answered = request.getExpectedReplyId() != null;
+        int count = answered ? 2 : 1;
+        var tail = messages.selectRecentMessages(session.getId(), count);
+        if (!matchesPlainTail(session, tail, request)) {
+            throw new IllegalArgumentException("原消息未保存或会话已更新，请刷新后重试");
         }
-        if (messages.archiveTail(session.getId(), requestId, tail.get(0).getId(), tail.get(1).getId()) != 2) {
+        int archived = answered
+                ? messages.archiveTail(session.getId(), requestId, tail.get(0).getId(), tail.get(1).getId())
+                : messages.archiveMessage(session.getId(), requestId, tail.get(0).getId());
+        if (archived != count) {
             throw new IllegalArgumentException("消息已变化，请刷新后重试");
         }
+        // 只有完整的旧问答可通过“恢复上一版”找回。两种编辑在生成失败时都由 finish 回退。
         var replacement = AgentMessageDO.builder().sessionId(session.getId()).role(AgentMessageRole.USER)
-                .messageType(AgentMessageTypeConstants.TEXT).content(content.strip()).payload("{\"edited\":true}").build();
+                .messageType(AgentMessageTypeConstants.TEXT).content(content.strip())
+                .payload(answered ? "{\"edited\":true}" : null).build();
         messages.insert(replacement);
         return replacement;
     }
 
-    private void requireEditableSession(AgentSessionDO session) {
-        // 原地编辑仅限独立讨论会话，避免改写已参与稿件操作的历史。
-        if (session.getTargetArticleId() != null || session.getTargetDraftId() != null || session.getSceneType() == AgentSceneType.EDIT) {
-            throw new IllegalArgumentException("请从上一条回答新建分支后继续");
+    private boolean matchesQuestion(AgentMessageDO user, AgentChatRequest request) {
+        if (user.getRole() != AgentMessageRole.USER || !AgentMessageTypeConstants.TEXT.equals(user.getMessageType())) {
+            return false;
         }
+        var data = JsonUtil.parseTree(user.getPayload());
+        if (data != null && data.has("interactionResponse")) return false;
+        if (request.getReplaceMessageId() != null) return Objects.equals(user.getId(), request.getReplaceMessageId());
+        return data != null && data.path("requestId").isTextual()
+                && data.path("requestId").textValue().equals(request.getReplaceRequestId());
     }
 
-    private boolean matchesPlainTail(AgentMessageDO user, AgentMessageDO reply, AgentChatRequest request) {
-        var userPayload = PublicChatMessages.toResponse(user).getPayload();
+    private boolean matchesPlainTail(AgentSessionDO session, List<AgentMessageDO> tail, AgentChatRequest request) {
+        if (tail.isEmpty() || !matchesQuestion(tail.get(0), request)) return false;
+        // 没有回答编号时只能替换尚未获答的最后一条提问。迟到的回答或工具记录都使本次编辑失效。
+        if (request.getExpectedReplyId() == null) return tail.size() == 1;
+        if (tail.size() != 2 || request.getReplaceMessageId() == null) return false;
+
+        // 关联稿件时必须有明确的问答关联，旧版无关联编号的回答仅在独立讨论中可改。
+        boolean linked = session.getTargetArticleId() != null || session.getTargetDraftId() != null
+                || session.getSceneType() == AgentSceneType.EDIT;
+        var reply = tail.get(1);
         var replyPayload = PublicChatMessages.toResponse(reply).getPayload();
-        return Objects.equals(user.getId(), request.getReplaceMessageId())
-                && Objects.equals(reply.getId(), request.getExpectedReplyId())
-                && user.getRole() == AgentMessageRole.USER && reply.getRole() == AgentMessageRole.ASSISTANT
-                && AgentMessageTypeConstants.TEXT.equals(user.getMessageType())
+        return Objects.equals(reply.getId(), request.getExpectedReplyId())
+                && reply.getRole() == AgentMessageRole.ASSISTANT
                 && AgentMessageTypeConstants.TEXT.equals(reply.getMessageType())
-                && (!(userPayload instanceof JsonNode userData) || !userData.has("interactionResponse"))
                 && replyPayload instanceof JsonNode replyData && replyData.path("directReply").asBoolean(false)
-                && (!replyData.has("replyToMessageId") || Objects.equals(replyData.path("replyToMessageId").asInt(), user.getId()));
+                && (replyData.has("replyToMessageId")
+                    ? Objects.equals(replyData.path("replyToMessageId").asInt(), request.getReplaceMessageId()) : !linked);
     }
 
     private AgentSessionDO lockOwnedSession(String userId, Integer sessionId) {

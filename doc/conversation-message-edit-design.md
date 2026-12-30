@@ -14,7 +14,7 @@
 
 ## 现有代码
 
-- `ChatController.vue` 渲染消息。 `agentStudio.js` 使用会话 ID 和请求 ID 管理发送、续答与流式结果，目前发送只追加新消息。
+- `ChatController.vue` 在原气泡内编辑消息。`agentStudio.js` 按会话 ID 和请求 ID 区分普通发送、重发与流式结果。
 - `ChatConversation` 在模型调用前加载会话、计划与摘要。`ChatTranscript` 追加新消息或读取已替换的尾轮，完成后追加回复。 `AgentMessageDO` 没有父消息或回合版本，`AgentMessageMapper.selectRecentMessages` 从会话尾部按 ID 取历史。
 - `RedisConversationWindow` 以会话 ID 为缓存范围。前端改文字或直接更新消息行，都会留下旧答复、旧工具回执或由后续消息产生的摘要。编辑后需要从已选消息路径重建上下文。
 - 工具审批带会话、具体动作和稿件版本约束。修改问题后新的工具提议需要自己的审批。原来已经保存的稿件和已发布的结果继续按文章业务记录管理。
@@ -94,8 +94,13 @@
 
 ## 本轮实现范围
 
-助手纯文本回答提供「新建分支」。新会话复制截至锚点的用户和助手纯文本，清除交互载荷，从空白输入框继续。会话详情带来源定位。首版末尾重发限定为未关联文章或草稿、末尾是普通文本问答的独立会话。UI 提供气泡内编辑、重新发送与符合条件时恢复上一版。向既有 WebSocket 聊天请求增加 `replaceMessageId` 与 `expectedReplyId`，HTTP 流式入口也接受同一参数。恢复端点复核这两个持久化 ID。
+助手纯文本回答提供「新建分支」。新会话复制截至锚点的用户和助手纯文本，清除交互载荷，从空白输入框继续。会话详情带来源定位。
 
-首版用已发送问题与回答的持久化 ID 作并发校验，归档标志和编辑请求记录都保存在 MySQL。新版尚无已保存回答时，失败会恢复原尾轮。若进程突然退出且请求状态仍不明确，服务拒绝编辑冲突的时间线，保留从已完成回答开新分支的入口。跨实例异常退出后的自动清理、关联稿件会话中的直接编辑，以及编辑历史的多版本选择仍待实现。
+「编辑」只替换最后一条普通文本提问。WebSocket 和 HTTP 共用以下校验。
+
+- 已有直接回复时，按 `replaceMessageId` 和 `expectedReplyId` 校验末尾问答。关联稿件的会话还要求回复的 `replyToMessageId` 明确指向原问题。恢复上一版只适用于完整问答。
+- 回复中断且末尾只有提问时，只传 `replaceMessageId`。客户端尚未收到消息 ID 时改传 `replaceRequestId`，服务端用原问题载荷中的请求编号核对。原消息缺失、已有后续操作或回复到达时拒绝替换。
+
+旧消息归档和新提问写入同一个 MySQL 事务。新回复尚未保存时，生成失败会恢复原消息。若进程突然退出且请求状态仍不明确，服务拒绝冲突的编辑。跨实例异常退出后的自动清理和编辑历史的多版本选择仍待实现。
 
 部署已有库时先执行 [会话分支迁移](../chat-book-cloud-agent/src/main/resources/db/migrate-agent-session-branch.sql) 和 [消息编辑迁移](../chat-book-cloud-agent/src/main/resources/db/migrate-agent-message-edit.sql)，再统一更新 Agent 实例。

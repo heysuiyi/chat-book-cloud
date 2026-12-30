@@ -110,6 +110,7 @@ function createConversation(id = null, workspaceId = null) {
         session: ref(null),
         sessionTitle: ref(DEFAULT_SESSION_TITLE),
         messages: ref([]),
+        pendingEdit: null,
         pendingActivities: new Map(),
         notebook: ref(null),
         writingNotebook: ref(null),
@@ -175,6 +176,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
                 draft.text = text;
                 draft.suggested = false;
                 draft.requestedTool = null;
+                if (!text) draft.edit = null;
             }
             else if (text) messageDrafts.set(messageKey.value, { text, sending: false });
         }
@@ -182,6 +184,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
     const sendingMessageDraft = computed(() => activeMessageDraft.value?.sending ?? false);
     function stageToolRequest(text, toolId) {
         messageDraft.value = text;
+        if (activeMessageDraft.value) activeMessageDraft.value.edit = null;
         if (text && ['read_writing_plan', 'read_article_draft', 'review_draft', 'open_draft_editor', 'publish_article_draft'].includes(toolId)) {
             activeMessageDraft.value.requestedTool = toolId;
         }
@@ -432,14 +435,19 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
     });
     const editableTail = computed(() => {
         if (loadingSession.value || deletingSessionId.value === sessionId.value
-            || hasDraft.value || session.value?.articleId || session.value?.sceneType === AGENT_SCENE_TYPE.EDIT
             || isActiveRun(chatRun.value) || isActiveRun(draftRun.value)) return null;
-        const user = messages.value.at(-2);
-        const reply = messages.value.at(-1);
-        if (user?.role !== 'user' || user.messageType !== AGENT_MESSAGE_TYPE.TEXT || !user.serverId
-            || extractInteractionResponse(user) || reply?.role !== 'assistant' || !reply.serverId || reply.streaming
+        const last = messages.value.at(-1);
+        const reply = last?.role === 'user' || last?.failedPreview ? null : last;
+        const user = messages.value.at(last?.role === 'user' ? -1 : -2);
+        if (user?.role !== 'user' || user.messageType !== AGENT_MESSAGE_TYPE.TEXT || extractInteractionResponse(user)) return null;
+        if (!reply) {
+            if (user.serverId) return { messageId: user.serverId, replyId: null, canRestore: false };
+            return user.requestId ? { messageId: user.id, requestId: user.requestId, replyId: null, canRestore: false } : null;
+        }
+        const linked = hasDraft.value || session.value?.articleId || session.value?.sceneType === AGENT_SCENE_TYPE.EDIT;
+        if (!user.serverId || reply.role !== 'assistant' || !reply.serverId || reply.streaming
             || reply.messageType !== AGENT_MESSAGE_TYPE.TEXT || reply.payload?.directReply !== true
-            || (reply.payload.replyToMessageId && reply.payload.replyToMessageId !== user.serverId)) return null;
+            || (reply.payload.replyToMessageId == null ? linked : reply.payload.replyToMessageId !== user.serverId)) return null;
         return { messageId: user.serverId, replyId: reply.serverId, canRestore: user.payload?.edited === true };
     });
     const currentSceneLabel = computed(() => SCENE_LABELS[currentScene.value] || '讨论共创');
@@ -559,6 +567,14 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
 
     const hasPendingPreviewPlayback = (conversation) => conversation.queuedPreviewTokens.length > 0 || conversation.previewPlaybackTimer != null;
 
+    // 已收到完成事件时，只剩本地逐字显示。打断或断线都不能撤销已保存的问答。
+    const finishPendingPlayback = (conversation) => {
+        if (!conversation.pendingCompletionPayload) return false;
+        conversation.completionPlaybackBudget = Infinity;
+        flushPreviewPlayback(conversation);
+        return true;
+    };
+
     const schedulePreviewSettle = (conversation) => {
         if (!isActiveRun(conversation.chatRun.value) || hasPendingPreviewPlayback(conversation) || !getStreamingPreviewText(conversation)) {
             return;
@@ -575,6 +591,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
 
     const clearStreamingState = ({ resetRuntime = false } = {}, conversation = activeConversation.value) => {
         resetPreviewPlayback(conversation);
+        conversation.pendingEdit = null;
         conversation.chatPreviewSettled.value = false;
         if (resetRuntime) {
             conversation.chatRun.value = resetRunRuntime(conversation.chatRun.value);
@@ -695,18 +712,14 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             return;
         }
 
-        if (completionPayload.userMessage && completionPayload.replacedMessageId && completionPayload.replacedReplyId) {
-            const oldIds = new Set([completionPayload.replacedMessageId, completionPayload.replacedReplyId]);
-            conversation.messages.value = conversation.messages.value.filter(message => !oldIds.has(message.serverId));
-            const index = findMessageIndex(streamingAssistantMessageId, conversation);
-            if (index >= 0) conversation.messages.value.splice(index, 0, normalizeMessage(completionPayload.userMessage));
-        } else if (completionPayload.userMessageId) {
-            const index = findMessageIndex(streamingAssistantMessageId, conversation);
-            const user = conversation.messages.value[index - 1];
-            if (user?.role === 'user' && !user.serverId) user.serverId = completionPayload.userMessageId;
-        }
         const messageIndex = findMessageIndex(streamingAssistantMessageId, conversation);
         if (messageIndex >= 0) {
+            const user = conversation.messages.value[messageIndex - 1];
+            if (conversation.pendingEdit && completionPayload.userMessage) {
+                conversation.messages.value[messageIndex - 1] = normalizeMessage(completionPayload.userMessage);
+            } else if (completionPayload.userMessageId && user?.role === 'user' && !user.serverId) {
+                user.serverId = completionPayload.userMessageId;
+            }
             const current = conversation.messages.value[messageIndex];
             const normalized = resolveCompletedStreamingMessage(
                 current,
@@ -734,6 +747,12 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         void continueAfterDraft(conversation);
     };
 
+    const rollbackEdit = (conversation, assistantIndex) => {
+        if (!conversation.pendingEdit || assistantIndex < 1) return false;
+        conversation.messages.value.splice(assistantIndex - 1, 2, ...conversation.pendingEdit);
+        return true;
+    };
+
     const discardStreamingMessage = (errorMessage = '', conversation = activeConversation.value) => {
         const streamingAssistantMessageId = getStreamingAssistantMessageId(conversation);
         if (!streamingAssistantMessageId) {
@@ -743,7 +762,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         }
 
         const messageIndex = findMessageIndex(streamingAssistantMessageId, conversation);
-        if (messageIndex >= 0) {
+        if (messageIndex >= 0 && !rollbackEdit(conversation, messageIndex)) {
             const current = conversation.messages.value[messageIndex];
             const previewText = getStreamingPreviewText(conversation);
             if (!current.content && !previewText) {
@@ -752,6 +771,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
                 conversation.messages.value[messageIndex] = {
                     ...current,
                     content: current.content || previewText,
+                    failedPreview: true,
                     activity: current.activity && {
                         ...current.activity,
                         items: current.activity.items.map(item =>
@@ -769,8 +789,17 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         const streamingAssistantMessageId = getStreamingAssistantMessageId(conversation);
         if (streamingAssistantMessageId) {
             const messageIndex = findMessageIndex(streamingAssistantMessageId, conversation);
-            if (messageIndex >= 0) {
+            const user = conversation.messages.value[messageIndex - 1];
+            if (messageIndex >= 0 && !rollbackEdit(conversation, messageIndex)) {
                 conversation.messages.value.splice(messageIndex, 1);
+            }
+            // 只把本次中断的文本问题放回空输入框，保留作者已经另写的下一条消息。
+            if (user?.role === 'user' && user.messageType === AGENT_MESSAGE_TYPE.TEXT && !extractInteractionResponse(user)
+                && !messageDrafts.get(conversation.id)?.text?.trim()) {
+                messageDrafts.set(conversation.id, {
+                    text: user.content, sending: false, suggested: true,
+                    edit: { messageId: user.serverId ?? user.id, requestId: user.serverId ? null : user.requestId }
+                });
             }
         }
         conversation.chatRun.value = stopMessageRun(conversation.chatRun.value, statusText);
@@ -815,7 +844,8 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         const onRunEvent = (event, kind, apply) => {
             socketService.on(event, (payload = {}) => {
                 const conversation = conversationForEvent(payload, kind);
-                if (conversation) apply(payload, conversation);
+                if (!conversation || (kind === AGENT_RUN_KIND.CHAT && conversation.pendingCompletionPayload)) return;
+                apply(payload, conversation);
             });
         };
         const providerLabel = (payload) => modelPreferences.providers.find(provider => provider.id === payload.providerId)?.label
@@ -1022,7 +1052,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
                 conversation.interruptingChat.value = false;
                 conversation.interruptingDraft.value = false;
                 conversation.continuations.length = 0;
-                if (isActiveRun(conversation.chatRun.value)) {
+                if (isActiveRun(conversation.chatRun.value) && !finishPendingPlayback(conversation)) {
                     discardStreamingMessage('Agent 连接已断开，请重试', conversation);
                     notifyActiveConversation(conversation, 'Agent 连接已断开，请重试');
                 }
@@ -1437,13 +1467,16 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         }
     };
 
-    const editAndResend = (messageId, content) => {
+    const editAndResend = (messageId, content, originalRequestId = null) => {
         const tail = editableTail.value;
         const conversation = activeConversation.value;
         const text = String(content || '').trim();
-        if (!tail || tail.messageId !== messageId || !text || text.length > AGENT_MESSAGE_MAX_LENGTH) return false;
+        if (!tail || !text || text.length > AGENT_MESSAGE_MAX_LENGTH) return false;
+        // 切回会话后，本地气泡已换成数据库 ID。仍由服务端用中断请求的编号核对是否是同一条。
+        const reloaded = originalRequestId && !tail.replyId && !tail.requestId;
+        if (tail.messageId !== messageId && !reloaded) return false;
         return sendConversationMessage(conversation, text, null,
-            () => activeConversation.value === conversation, tail);
+            () => activeConversation.value === conversation, reloaded ? { ...tail, requestId: originalRequestId } : tail);
     };
 
     const sendConversationMessage = async (conversation, content, toolResultApprovalId, canSend = () => true, edit = null, requestedTool = null) => {
@@ -1459,17 +1492,24 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             if (edit && (editableTail.value?.messageId !== edit.messageId || editableTail.value?.replyId !== edit.replyId)) {
                 return false;
             }
-            if (!toolResultApprovalId && !edit) {
+            assistantMessageId = `assistant-${createRequestId()}`;
+            if (edit) {
+                const items = conversation.messages.value;
+                const index = items.findLastIndex(item => (item.serverId ?? item.id) === edit.messageId);
+                if (index < 0) return false;
+                conversation.pendingEdit = items.splice(index, items.length - index, { ...items[index], content });
+            } else if (!toolResultApprovalId) {
                 userMessageId = `user-${Date.now()}`;
-                conversation.messages.value.push(normalizeMessage({
+                const user = normalizeMessage({
                     id: userMessageId,
                     role: 'USER',
                     messageType: AGENT_MESSAGE_TYPE.TEXT,
                     createTime: new Date().toISOString(),
                     content
-                }));
+                });
+                user.requestId = assistantMessageId;
+                conversation.messages.value.push(user);
             }
-            assistantMessageId = `assistant-${createRequestId()}`;
             beginStreamingAssistantMessage(assistantMessageId, conversation);
             conversation.messages.value.push(normalizeMessage({
                 id: assistantMessageId,
@@ -1485,10 +1525,16 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
                 modelSelection: modelPreferences.requestSelection,
                 ...(toolResultApprovalId ? { toolResultApprovalId } : { content }),
                 ...(requestedTool ? { requestedTool } : {}),
-                ...(edit ? { replaceMessageId: edit.messageId, expectedReplyId: edit.replyId } : {})
+                ...(edit?.requestId ? { replaceRequestId: edit.requestId }
+                    : edit ? { replaceMessageId: edit.messageId, expectedReplyId: edit.replyId } : {})
             });
             if (!sent) {
                 throw new Error('Agent WebSocket 未连接');
+            }
+            const draft = messageDrafts.get(id);
+            if (edit && draft?.edit) {
+                if (draft.suggested && !draft.sending) messageDrafts.delete(id);
+                else draft.edit = null;
             }
             syncSessionHistory(conversation, {
                 updateTime: new Date().toISOString()
@@ -1528,7 +1574,9 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
 
         draft.sending = true;
         try {
-            const sent = await sendMessage(content, null, draft.requestedTool);
+            const sent = draft.edit
+                ? await editAndResend(draft.edit.messageId, content, draft.edit.requestId)
+                : await sendMessage(content, null, draft.requestedTool);
             if (sent && draft.text === content) {
                 draft.text = '';
                 draft.requestedTool = null;
@@ -1543,6 +1591,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         const run = isChat ? conversation.chatRun : conversation.draftRun;
         const interrupting = isChat ? conversation.interruptingChat : conversation.interruptingDraft;
         if (!conversation.id || !isActiveRun(run.value) || interrupting.value) return false;
+        if (isChat && finishPendingPlayback(conversation)) return true;
         const requestId = run.value.runId;
         interrupting.value = true;
         try {

@@ -81,7 +81,7 @@ public class ChatDelivery {
     public void chatByWebSocket(String user, AgentChatRequest request) {
         Handle run;
         try {
-            run = streams.chat(user, request.getSessionId(), request.getRequestId(), request.getReplaceMessageId() != null);
+            run = streams.chat(user, request.getSessionId(), request.getRequestId(), request.replacesMessage());
         } catch (IllegalStateException busy) {
             send(user, MESSAGE_FAILED, error(request, busy));
             return;
@@ -157,10 +157,11 @@ public class ChatDelivery {
         var user = result.user();
         if (assistant.getId() != null) data.put("assistantMessageId", assistant.getId());
         if (user.getRole() == AgentMessageRole.USER && user.getId() != null) data.put("userMessageId", user.getId());
-        boolean edited = request.getReplaceMessageId() != null;
+        boolean edited = request.replacesMessage();
         if (edited) {
-            data.put("replacedMessageId", request.getReplaceMessageId());
-            data.put("replacedReplyId", request.getExpectedReplyId());
+            if (request.getReplaceMessageId() != null) data.put("replacedMessageId", request.getReplaceMessageId());
+            if (request.getReplaceRequestId() != null) data.put("replacedRequestId", request.getReplaceRequestId());
+            if (request.getExpectedReplyId() != null) data.put("replacedReplyId", request.getExpectedReplyId());
             data.put("userMessage", PublicChatMessages.toResponse(user));
         }
         if (edited || result.direct() || !TEXT.equals(assistant.getMessageType()) || result.mismatch()) {

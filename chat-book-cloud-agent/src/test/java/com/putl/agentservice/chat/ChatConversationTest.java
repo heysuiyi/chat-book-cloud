@@ -393,13 +393,18 @@ class ChatConversationTest {
         assertTrue(!completion.contains("project_candidate"));
     }
 
-    @Test
-    void editedTurnSendsOnlyThePersistedReplacementAndItsPrefixToTheModel() {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void editedTurnSendsOnlyThePersistedReplacementAndItsPrefixToTheModel(boolean interrupted) {
         var request = new AgentChatRequest();
         request.setSessionId(101);
         request.setRequestId("edit-3");
-        request.setReplaceMessageId(18);
-        request.setExpectedReplyId(19);
+        if (interrupted) {
+            request.setReplaceRequestId("original");
+        } else {
+            request.setReplaceMessageId(18);
+            request.setExpectedReplyId(19);
+        }
         request.setContent("只写提纲");
         var replacement = AgentMessageDO.builder().id(20).role(AgentMessageRole.USER)
                 .messageType("text").content("只写提纲").build();
@@ -416,7 +421,18 @@ class ChatConversationTest {
                     .content("新提纲").build(), 1, 1, 1, "test");
         });
 
-        assertEquals("新提纲", service.chat(request).getReply());
+        if (interrupted) {
+            service.chatByWebSocket("u-1", request);
+            var events = ArgumentCaptor.forClass(String.class);
+            verify(messagePublisher, times(3)).sendToUser(eq("u-1"), events.capture());
+            var completion = JsonUtil.parseTree(events.getValue()).path("data");
+            assertEquals("original", completion.path("replacedRequestId").asText());
+            assertFalse(completion.has("replacedReplyId"));
+            assertEquals(20, completion.path("userMessage").path("id").asInt());
+            assertEquals("新提纲", completion.path("finalMessage").path("content").asText());
+        } else {
+            assertEquals("新提纲", service.chat(request).getReply());
+        }
         verify(agentConversationWindowService).invalidate(101);
         var saved = ArgumentCaptor.forClass(AgentMessageDO.class);
         verify(agentMessageMapper).insert(saved.capture());
@@ -903,6 +919,7 @@ class ChatConversationTest {
         });
         var request = new AgentChatRequest();
         request.setSessionId(101);
+        request.setRequestId("before-failure");
         request.setContent("讨论一下");
         service.chatByWebSocket("u-1", request);
 
@@ -914,6 +931,8 @@ class ChatConversationTest {
         var saved = ArgumentCaptor.forClass(AgentMessageDO.class);
         verify(agentMessageMapper).insert(saved.capture());
         assertEquals(AgentMessageRole.USER, saved.getValue().getRole());
+        assertEquals("before-failure", JsonUtil.parseTree(saved.getValue().getPayload()).path("requestId").asText());
+        assertNull(PublicChatMessages.toResponse(saved.getValue()).getPayload());
         verify(notebookSummaryStore, never()).saveNotebook(anyInt(), any());
     }
 

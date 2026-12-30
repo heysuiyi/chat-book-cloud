@@ -77,6 +77,7 @@ describe('Agent Studio conversation state', () => {
         expect(store.editableTail).toEqual({ messageId: 10, replyId: 12, canRestore: false });
 
         expect(await store.editAndResend(10, '新问题')).toBe(true);
+        expect(store.visibleMessages.map(message => message.content)).toEqual(['新问题', '']);
         const [, sent] = send.mock.calls[0];
         expect(sent).toMatchObject({ sessionId: 11, replaceMessageId: 10, expectedReplyId: 12, content: '新问题' });
         expect(router.push).not.toHaveBeenCalled();
@@ -87,6 +88,139 @@ describe('Agent Studio conversation state', () => {
         });
         await flushPromises();
         expect(store.visibleMessages.map(message => message.content)).toEqual(['新问题', '新回答']);
+        expect(store.editableTail).toEqual({ messageId: 15, replyId: 16, canRestore: true });
+    });
+
+    it('replaces the stopped question from the composer even with identical text, keeping the prefix', async () => {
+        request.get.mockResolvedValueOnce({ session: { id: 11, articleId: 42 }, messages: [
+            { id: 7, role: 'USER', messageType: 'text', content: '相同的问题' },
+            { id: 8, role: 'ASSISTANT', messageType: 'text', content: '前一轮' }
+        ] });
+        await store.hydrateSession(11);
+        send.mockReturnValue(true);
+        await store.sendMessage('相同的问题');
+        const first = send.mock.lastCall[1];
+        await store.interruptChat();
+        expect(store.messageDraft).toBe('');
+        socketEvents.get('message.stopped')(first);
+        expect(store.messageDraft).toBe('相同的问题');
+
+        await store.submitMessageDraft();
+        const retry = send.mock.lastCall[1];
+        expect(retry).toMatchObject({ sessionId: 11, replaceRequestId: first.requestId, content: '相同的问题' });
+        expect(retry.requestId).not.toBe(first.requestId);
+        expect(store.messageDraft).toBe('');
+        expect(store.visibleMessages.map(m => m.content)).toEqual(['相同的问题', '前一轮', '相同的问题', '']);
+        socketEvents.get('message.stopped')(first);
+        socketEvents.get('message.completed')({ sessionId: 11, requestId: retry.requestId,
+            replacedRequestId: first.requestId, userMessage: { id: 12, role: 'USER', messageType: 'text', content: '相同的问题' },
+            finalMessage: { id: 13, role: 'ASSISTANT', messageType: 'text', content: '新回答',
+                payload: { directReply: true, replyToMessageId: 12 } }
+        });
+        expect(store.visibleMessages.map(m => m.content)).toEqual(['相同的问题', '前一轮', '相同的问题', '新回答']);
+        expect(store.editableTail).toEqual({ messageId: 12, replyId: 13, canRestore: false });
+    });
+
+    it('replaces an unanswered question by its saved ID after reloading the session', async () => {
+        request.get.mockResolvedValueOnce({ session: { id: 11 }, messages: [
+            { id: 10, role: 'USER', messageType: 'text', content: '未回答' }
+        ] });
+        await store.hydrateSession(11);
+        send.mockReturnValue(true);
+        expect(await store.editAndResend(10, '修改后')).toBe(true);
+        const retry = send.mock.lastCall[1];
+        expect(retry).toMatchObject({ replaceMessageId: 10, expectedReplyId: null, content: '修改后' });
+        expect(store.visibleMessages.map(m => m.content)).toEqual(['修改后', '']);
+        socketEvents.get('message.completed')({ sessionId: 11, requestId: retry.requestId, replacedMessageId: 10,
+            userMessage: { id: 13, role: 'USER', content: '修改后' },
+            finalMessage: { id: 14, role: 'ASSISTANT', content: '新回答' }
+        });
+        expect(store.visibleMessages.map(m => m.serverId)).toEqual([13, 14]);
+    });
+
+    it.each(['message.stopped', 'message.failed', 'close'])('restores the original answer on %s during an edit', async event => {
+        request.get.mockResolvedValueOnce({ session: { id: 11, articleId: 42 }, messages: [
+            { id: 10, role: 'USER', messageType: 'text', content: '原问题' },
+            { id: 12, role: 'ASSISTANT', messageType: 'text', content: '原回答', payload: { directReply: true, replyToMessageId: 10 } }
+        ] });
+        await store.hydrateSession(11);
+        store.messageDraft = '另写的下一条';
+        send.mockReturnValue(true);
+        expect(await store.editAndResend(10, '新问题')).toBe(true);
+        const retry = send.mock.lastCall[1];
+        socketEvents.get('message.delta')({ ...retry, delta: '不完整的回答' });
+        socketEvents.get(event)(retry);
+        expect(store.visibleMessages.map(m => m.content)).toEqual(['原问题', '原回答']);
+        expect(store.messageDraft).toBe('另写的下一条');
+        expect(store.editableTail.messageId).toBe(10);
+    });
+
+    it.each(['interrupt', 'close', 'message.stopped'])('keeps a saved replacement during playback on %s', async event => {
+        vi.useFakeTimers();
+        request.get.mockResolvedValueOnce({ session: { id: 11 }, messages: [
+            { id: 10, role: 'USER', content: '原问题' }
+        ] });
+        await store.hydrateSession(11);
+        send.mockReturnValue(true);
+        await store.editAndResend(10, '新问题');
+        const retry = send.mock.lastCall[1];
+        const content = '已经保存但尚未显示完的长回答';
+        socketEvents.get('message.delta')({ ...retry, delta: content });
+        socketEvents.get('message.completed')({ ...retry, replacedMessageId: 10,
+            userMessage: { id: 11, role: 'USER', content: '新问题' },
+            finalMessage: { id: 12, role: 'ASSISTANT', content }
+        });
+        expect(store.chatting).toBe(true);
+        if (event === 'interrupt') await store.interruptChat();
+        else socketEvents.get(event)(retry);
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(send).toHaveBeenCalledTimes(1);
+        expect(store.visibleMessages.map(m => m.content)).toEqual(['新问题', content]);
+        expect(store.messageDraft).toBe('');
+    });
+
+    it('edits a failed question inline, replacing its local partial preview and preserving another draft', async () => {
+        await store.hydrateSession(11);
+        send.mockReturnValue(true);
+        await store.sendMessage('最初的问题');
+        const first = send.mock.lastCall[1];
+        socketEvents.get('message.delta')({ ...first, delta: '部分' });
+        socketEvents.get('message.failed')(first);
+        store.messageDraft = '下一条';
+        expect(await store.editAndResend(store.visibleMessages[0].id, '改过的问题')).toBe(true);
+        expect(send.mock.lastCall[1]).toMatchObject({ replaceRequestId: first.requestId, content: '改过的问题' });
+        expect(store.visibleMessages.map(m => m.content)).toEqual(['改过的问题', '']);
+        expect(store.messageDraft).toBe('下一条');
+    });
+
+    it('checks the interrupted request after returning to the session with an edited draft', async () => {
+        await store.hydrateSession(11);
+        send.mockReturnValue(true);
+        await store.sendMessage('问题');
+        const first = send.mock.lastCall[1];
+        socketEvents.get('message.stopped')(first);
+        store.messageDraft = '改后的问题';
+        await store.hydrateSession(12);
+        request.get.mockResolvedValueOnce({ session: { id: 11 }, messages: [
+            { id: 10, role: 'USER', messageType: 'text', content: '问题' }
+        ] });
+        await store.hydrateSession(11);
+        await store.submitMessageDraft();
+
+        expect(send.mock.lastCall[1]).toMatchObject({ replaceRequestId: first.requestId, content: '改后的问题' });
+        expect(store.visibleMessages.map(m => m.content)).toEqual(['改后的问题', '']);
+    });
+
+    it('allows a new question after clearing the auto-filled edit', async () => {
+        await store.hydrateSession(11);
+        send.mockReturnValue(true);
+        await store.sendMessage('问题');
+        socketEvents.get('message.stopped')(send.mock.lastCall[1]);
+        store.messageDraft = '';
+        store.messageDraft = '另一条消息';
+        await store.submitMessageDraft();
+        expect(send.mock.lastCall[1]).not.toHaveProperty('replaceRequestId');
+        expect(store.visibleMessages.map(m => m.content)).toEqual(['问题', '另一条消息', '']);
     });
 
     it('keeps unsent text with the conversation and starts a fresh composer empty', async () => {
