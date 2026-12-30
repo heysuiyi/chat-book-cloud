@@ -301,7 +301,7 @@ async function decide(approved) {
 .edit-comparison div {
     --change-color: var(--color-danger);
     display: grid;
-    grid-template-columns: 3em minmax(0, 1fr);
+    grid-template-columns: max-content minmax(0, 1fr);
     gap: 8px;
     padding: 8px 10px;
     border-radius: var(--border-radius-base);

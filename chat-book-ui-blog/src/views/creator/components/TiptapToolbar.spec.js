@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
+import { nextTick } from 'vue';
 import { mount } from '@vue/test-utils';
 import TiptapToolbar from './TiptapToolbar.vue';
 
@@ -24,4 +25,43 @@ it('names the formatting buttons and leaves outline navigation outside of the st
     } finally {
         wrapper.unmount();
     }
+});
+
+it('pages by whole buttons, drops the arrows when there is room and preserves every action', async () => {
+    let resize;
+    const disconnect = vi.fn();
+    vi.stubGlobal('ResizeObserver', class {
+        constructor(callback) { resize = callback; }
+        observe() {}
+        disconnect() { disconnect(); }
+    });
+    const editor = { state: { selection: {} }, isActive: () => false, can: () => ({ undo: () => true, redo: () => true }) };
+    const wrapper = mount(TiptapToolbar, { props: { editor } });
+    try {
+        await nextTick();
+        const strip = wrapper.get('.tiptap-toolbar').element;
+        Object.defineProperty(wrapper.element, 'clientWidth', { value: 390, configurable: true });
+        Object.defineProperty(strip, 'clientWidth', { value: 326 });
+        Object.defineProperty(strip, 'scrollWidth', { value: 690 });
+        Object.defineProperty(strip.querySelector('button'), 'offsetHeight', { value: 32 });
+        strip.scrollBy = vi.fn();
+        resize();
+        await nextTick();
+        await nextTick();
+        expect(strip.style.getPropertyValue('--visible-actions')).toBe('9');
+        expect(wrapper.get('.previous').element.disabled).toBe(true);
+        await wrapper.get('.next').trigger('click');
+        expect(strip.scrollBy).toHaveBeenCalledWith(expect.objectContaining({ left: 326 }));
+        Object.defineProperty(wrapper.element, 'clientWidth', { value: 860 });
+        resize();
+        await nextTick();
+        expect(wrapper.findAll('.scroll-action')).toHaveLength(0);
+        expect(wrapper.findAll('.toolbar-btn')).toHaveLength(19);
+        await wrapper.get('[aria-label="开启拼写检查"]').trigger('click');
+        expect(wrapper.emitted('toggle-spellcheck')).toHaveLength(1);
+    } finally {
+        wrapper.unmount();
+        vi.unstubAllGlobals();
+    }
+    expect(disconnect).toHaveBeenCalled();
 });

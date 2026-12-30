@@ -1,7 +1,7 @@
 <template>
     <div ref="root" class="model-control" @keydown.esc="handleEscape">
         <button ref="trigger" type="button" class="model-trigger" aria-haspopup="dialog"
-            :aria-expanded="open" aria-label="模型与思考强度" @click="toggle">
+            :aria-expanded="open" aria-label="思考强度与模型" @click="toggle">
             <span class="model-trigger-label" :title="modelName">{{ modelName }}</span>
             <span v-if="effortOptions.length" class="model-trigger-effort">{{ currentLabel }}</span>
         </button>

@@ -2,7 +2,8 @@
   <div v-if="editor" class="format-strip">
     <button v-if="overflow" :disabled="!canScrollBack" class="scroll-action previous" type="button" title="前面的格式" aria-label="前面的格式"
         @click="scrollFormats(-1)"><ChevronLeft aria-hidden="true" /></button>
-    <div ref="formats" class="tiptap-toolbar" role="group" aria-label="正文格式" @scroll="measureFormats">
+    <div ref="formats" class="tiptap-toolbar" role="group" aria-label="正文格式"
+        :class="{ 'is-paged': overflow }" :style="{ '--visible-actions': visibleActions }" @scroll="updateScrollButtons">
       <div class="toolbar-group">
         <button type="button" class="toolbar-btn" aria-label="撤销" title="撤销 (Ctrl+Z)" :disabled="!editor.can().undo()"
             @mousedown.prevent @click="chain().undo().run()"><Undo aria-hidden="true" /></button>
@@ -15,7 +16,9 @@
         <UiDropdown @command="handleHeading">
           <button type="button" class="toolbar-btn dropdown-btn" :aria-label="'段落样式，当前为' + currentHeadingLabel"
               title="段落样式" :class="{ 'is-active': editor.isActive('heading') }">
-            {{ currentHeadingLabel }}<ChevronDown class="caret" aria-hidden="true" />
+            <Pilcrow v-if="currentHeadingLabel === '段落'" aria-hidden="true" />
+            <span v-else>{{ currentHeadingLabel }}</span>
+            <ChevronDown class="caret" aria-hidden="true" />
           </button>
           <template #dropdown>
             <div class="ui-dropdown-menu">
@@ -71,7 +74,8 @@
 import UiColorPicker from '@/components/ui/UiColorPicker.vue';
 import UiDropdown from '@/components/ui/UiDropdown.vue';
 import UiDropdownItem from '@/components/ui/UiDropdownItem.vue';
-import { ref, computed, watch } from 'vue';
+import { ref, computed, watch, nextTick } from 'vue';
+import Pilcrow from '@lucide/vue/dist/esm/icons/pilcrow.mjs';
 import ChevronLeft from '@lucide/vue/dist/esm/icons/chevron-left.mjs';
 import ChevronRight from '@lucide/vue/dist/esm/icons/chevron-right.mjs';
 import { notify } from '@/utils/feedback.js';
@@ -116,24 +120,34 @@ const formats = ref(null);
 const overflow = ref(false);
 const canScrollBack = ref(false);
 const canScrollForward = ref(false);
-function measureFormats() {
+const visibleActions = ref(null);
+
+function updateScrollButtons() {
   const strip = formats.value;
   if (!strip) return;
-  overflow.value = strip.scrollWidth > strip.parentElement.clientWidth + 1;
   canScrollBack.value = strip.scrollLeft > 1;
   canScrollForward.value = strip.scrollWidth - strip.clientWidth - strip.scrollLeft > 1;
 }
+
 function scrollFormats(direction) {
   const strip = formats.value;
-  const offset = Math.max(strip.clientWidth - 36, 36);
-  strip.scrollBy({ left: direction * offset, behavior: 'smooth' });
+  strip.scrollBy({ left: direction * strip.clientWidth, behavior: 'smooth' });
 }
+
 watch(formats, (strip, _, onCleanup) => {
   if (!strip || typeof ResizeObserver === 'undefined') return;
-  const observer = new ResizeObserver(measureFormats);
+  const buttons = strip.querySelectorAll('.toolbar-btn');
+  const observer = new ResizeObserver(() => {
+    // 以整颗按钮为一列。仅在放不下时为两侧翻页按钮预留空间。
+    const size = buttons[0]?.offsetHeight;
+    const width = strip.parentElement?.clientWidth;
+    if (!size || !width) return;
+    const step = size + 2;
+    overflow.value = width < buttons.length * step;
+    visibleActions.value = overflow.value ? Math.max(1, Math.floor((width - 2 * size) / step)) : null;
+    nextTick(updateScrollButtons);
+  });
   observer.observe(strip.parentElement);
-  observer.observe(strip);
-  for (const group of strip.children) observer.observe(group);
   onCleanup(() => observer.disconnect());
 });
 
@@ -244,32 +258,35 @@ const handleImageUpload = async (event) => {
 </script>
 
 <style scoped>
-.format-strip, .tiptap-toolbar, .toolbar-group {
-  display: flex;
-  align-items: center;
-}
+.format-strip { display: flex; align-items: center; }
 .tiptap-toolbar {
   flex: 1;
   min-width: 0;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: calc(100% / var(--visible-actions, 1));
+  align-items: center;
   overflow-x: auto;
   overscroll-behavior-inline: contain;
+  scroll-snap-type: x mandatory;
   scrollbar-width: none;
 }
-.toolbar-group { flex: none; gap: 2px; }
-.toolbar-group + .toolbar-group::before {
-  content: '';
-  width: 1px;
-  height: 16px;
-  margin-inline: 6px;
-  background: var(--border-color-base);
+.tiptap-toolbar:not(.is-paged) {
+  grid-auto-columns: calc(var(--canvas-action-size, 32px) + 2px);
 }
+.toolbar-group { display: contents; }
+.toolbar-group > * {
+  justify-content: center;
+  scroll-snap-align: start;
+}
+.toolbar-group :deep(.ui-dropdown__trigger) { width: 100%; }
 .format-strip :deep(.toolbar-btn), .scroll-action {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 3px;
   flex: none;
-  min-width: var(--canvas-action-size, 32px);
+  width: var(--canvas-action-size, 32px);
   height: var(--canvas-action-size, 32px);
   padding: 0;
   border: 0;
@@ -280,9 +297,10 @@ const handleImageUpload = async (event) => {
   font: inherit;
   font-size: 13px;
 }
-.format-strip .toolbar-btn.dropdown-btn { padding-inline: 6px; }
+.format-strip .toolbar-btn.dropdown-btn { gap: 0; font-size: 12px; font-weight: 600; }
+.toolbar-group :deep(.toolbar-btn) { width: 100%; }
 .format-strip :deep(svg) { width: 17px; height: 17px; stroke-width: 1.8; }
-.format-strip .caret { width: 13px; height: 13px; }
+.format-strip .caret { width: 12px; height: 12px; }
 .format-strip :deep(button:enabled:hover) {
   background: var(--workspace-hover);
   color: var(--text-color-primary);

@@ -215,6 +215,9 @@ watch([editor, loading, () => article.append], ([instance, pending, content]) =>
 }
 .format-row { padding-block: 2px; gap: 2px 12px; }
 .format-row .format-strip { min-width: 0; flex: 1 1 246px; }
+@container canvas (max-width: 510px) {
+    .format-row .format-strip { flex-basis: 100%; }
+}
 .title-input {
     flex: 1;
     min-width: 0;
@@ -249,19 +252,42 @@ watch([editor, loading, () => article.append], ([instance, pending, content]) =>
     min-height: 100%;
     width: min(100%, 840px);
     margin-inline: auto;
-    padding: clamp(16px, 3cqi, 28px) var(--writing-inset) 48px;
+    padding: clamp(18px, 3.4cqi, 28px) clamp(16px, 3.4cqi, 28px) 48px;
 }
 .paper :deep(.ProseMirror) { min-height: 100%; flex: 1; }
 .paper :deep(.content-theme[data-readonly="false"] .ProseMirror) {
     --content-font-size: clamp(.9375rem, 2.6cqi, 1rem);
     --content-line-height: 1.8;
-    --content-block-gap: .75rem;
+    --content-block-gap: .625rem;
 }
 .paper :deep(.content-theme[data-readonly="false"] .rich-text-viewer__body .ProseMirror h2) {
     font-size: clamp(1.125rem, 3.4cqi, 1.4375rem);
     line-height: 1.45;
     margin-block: 1.3em .5em;
+    letter-spacing: -.015em;
 }
+.paper :deep(.content-theme[data-readonly="false"] .rich-text-viewer__body .ProseMirror > p) {
+    margin-block: 0 10px;
+}
+.paper :deep(.content-theme[data-readonly="false"] .rich-text-viewer__body .ProseMirror blockquote) {
+    margin: 14px 0 0;
+    padding: 12px 15px;
+    background: var(--workspace-selection);
+    color: var(--color-primary-active);
+    border: none;
+    border-inline-start: 3px solid var(--color-primary);
+    border-radius: 0 7px 7px 0;
+    box-shadow: none;
+    font-size: .94em;
+    font-weight: 550;
+    line-height: 1.7;
+}
+.paper :deep(.content-theme[data-readonly="false"] .ProseMirror blockquote::before) { content: none; }
+.paper :deep(.content-theme[data-readonly="false"] .ProseMirror blockquote > p) {
+    color: inherit;
+    margin-block: 0;
+}
+.paper :deep(.content-theme[data-readonly="false"] .ProseMirror blockquote > p + p) { margin-top: .5em; }
 .paper :deep(.content-theme[data-content-style="light"][data-readonly="false"] .ProseMirror h2::before) {
     width: .72em;
     height: .72em;
