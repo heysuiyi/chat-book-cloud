@@ -38,16 +38,14 @@
                     >
                         <form v-if="msg.role === 'user' && editing?.id === msg.id"
                             class="message-edit-form" @submit.prevent="resendEdit" @keydown.esc="cancelEdit">
-                            <div class="msg-bubble">
-                                <div class="question message-edit-field" :data-content="editing.content">
-                                    <textarea v-model="editing.content" rows="1" :maxlength="messageMaxLength"
-                                        :readonly="editing.sending" aria-label="编辑消息" @keydown.enter="handleEditEnter"></textarea>
-                                </div>
-                            </div>
+                            <textarea v-model="editing.content" rows="2" :maxlength="messageMaxLength"
+                                :readonly="editing.sending" aria-label="编辑消息" @keydown.enter="handleEditEnter"></textarea>
                             <div class="message-edit-actions">
-                                <UiButton text size="small" :disabled="editing.sending" @click="cancelEdit">取消</UiButton>
-                                <UiButton type="primary" size="small" native-type="submit"
-                                    :loading="editing.sending" :disabled="!canResend">重新发送</UiButton>
+                                <UiButton size="small" :disabled="editing.sending" @click="cancelEdit">取消</UiButton>
+                                <UiButton type="primary" size="small" native-type="submit" aria-label="发送"
+                                    :loading="editing.sending" :disabled="!canResend">
+                                    <template v-if="!editing.sending">发送</template>
+                                </UiButton>
                             </div>
                         </form>
                         <div v-else class="msg-bubble">
@@ -248,19 +246,30 @@ const toolApprovalPanel = ref(null);
 const editing = ref(null);
 const lastQuestion = computed(() => store.visibleMessages.findLast(msg => msg.role === 'user' && msg.messageType === AGENT_MESSAGE_TYPE.TEXT));
 const canReplace = msg => !!store.editableTail && store.editableTail.messageId === (msg.serverId ?? msg.id);
-const canResend = computed(() => editing.value?.content.trim() && editing.value.content.length <= messageMaxLength
-    && !editing.value.sending && !store.chatting && !inputDisabled.value
-    && editing.value.messageId === store.editableTail?.messageId);
+const canResend = computed(() => {
+    const draft = editing.value;
+    const tail = store.editableTail;
+    if (!draft || !tail || draft.messageId !== tail.messageId || draft.sending || store.chatting || inputDisabled.value) return false;
+    const text = draft.content.trim();
+    if (!text || draft.content.length > messageMaxLength) return false;
+    return tail.replyId == null || text !== lastQuestion.value?.content.trim();
+});
 
 function messageTime(value) {
     const date = new Date(String(value).replace(' ', 'T'));
     return Number.isNaN(date.getTime()) ? '' : date.getHours() + ':' + String(date.getMinutes()).padStart(2, '0');
 }
 
+function revealEditor() {
+    const form = messageList.value?.querySelector('.message-edit-form');
+    form?.scrollIntoView?.({ block: 'nearest' });
+    return form;
+}
+
 async function startEdit(message) {
     editing.value = { id: message.id, messageId: message.serverId ?? message.id, content: message.content, sending: false };
     await nextTick();
-    messageList.value?.querySelector('.message-edit-form textarea')?.focus();
+    revealEditor()?.querySelector('textarea')?.focus({ preventScroll: true });
 }
 
 async function cancelEdit(event) {
@@ -451,7 +460,9 @@ const scheduleAutoScroll = () => {
     if (!shouldAutoFollow.value || scheduledScrollFrame != null) return;
     scheduledScrollFrame = requestAnimationFrame(() => {
         scheduledScrollFrame = null;
-        if (shouldAutoFollow.value) scrollToBottom();
+        if (!shouldAutoFollow.value) return;
+        if (editing.value) revealEditor();
+        else scrollToBottom();
     });
 };
 
@@ -617,7 +628,7 @@ onBeforeUnmount(() => {
 }
 
 .chat-msg + .chat-msg { margin-top: 26px; }
-.msg-user { align-items: flex-end; }
+.msg-user { align-items: flex-end; gap: 3px; }
 .msg-system { align-items: center; }
 .msg-bubble {
     min-width: 0;
@@ -649,32 +660,49 @@ onBeforeUnmount(() => {
 
 .msg-user .msg-bubble {
     max-width: 92%;
-    padding: 9px 15px;
-    border-radius: 20px;
+    padding: 10px 16px;
+    line-height: 1.6;
+    border-radius: 22px;
     background: var(--chat-accent-surface);
 }
 .question { white-space: pre-wrap; }
 
-.message-edit-form { display: contents; }
-.message-edit-form .msg-bubble:focus-within { outline: 1px solid var(--chat-accent-border); }
-/* 用相同的文字排版撑开气泡，末尾换行也保留一行光标空间。 */
-.message-edit-field { position: relative; min-width: 1em; }
-.message-edit-field::before { content: attr(data-content) "\200b"; visibility: hidden; }
-.message-edit-field textarea {
-    position: absolute;
-    inset: 0;
+.message-edit-form {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
     width: 100%;
-    height: 100%;
+    padding: 12px;
+    border-radius: 20px;
+    background: color-mix(in srgb, var(--text-color-primary) 5%, var(--bg-color-white));
+}
+.message-edit-form textarea {
+    width: 100%;
+    field-sizing: content;
+    min-height: 2lh;
+    max-height: min(10lh, 40dvh);
     resize: none;
-    margin: 0;
-    padding: 0;
     font: inherit;
+    font-size: 15px;
+    line-height: 1.5;
     color: inherit;
-    white-space: inherit;
-    overflow-wrap: inherit;
+    overflow-wrap: anywhere;
     background: transparent;
     border: 0;
-    outline: none;
+    outline: 1px solid transparent;
+}
+.message-edit-actions { display: flex; justify-content: flex-end; gap: 6px; }
+.message-edit-actions .ui-button {
+    min-width: 3.5em;
+    min-height: 28px;
+    padding-inline: 8px;
+    font-size: 14px;
+    border-radius: 10px;
+}
+.message-edit-actions .is-primary {
+    --control-disabled-border: transparent;
+    --control-disabled-bg: color-mix(in srgb, var(--text-color-primary) 40%, var(--bg-color-white));
+    --control-disabled-color: var(--bg-color-white);
 }
 .copy-field {
     width: 100%; font: inherit; color: var(--text-color-primary); background: var(--bg-color-base);
@@ -815,7 +843,7 @@ onBeforeUnmount(() => {
 }
 
 .reply-actions { display: flex; align-items: center; gap: 2px; margin-inline-start: -6px; }
-.user-actions { margin-inline: 0; }
+.user-actions { margin-inline: 0; gap: 0; }
 .user-actions time { margin-inline-end: 6px; color: var(--text-color-secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
 .reply-actions button, .jump-to-latest {
     display: inline-flex;
@@ -829,6 +857,7 @@ onBeforeUnmount(() => {
     cursor: pointer;
 }
 .reply-actions button { width: 30px; height: 30px; border-radius: 8px; font-size: 15px; }
+.user-actions button { width: 28px; height: 28px; font-size: 14px; }
 .reply-actions button:hover:not(:disabled) { color: var(--text-color-primary); background: var(--bg-color-base); }
 .reply-actions button:focus-visible, .jump-to-latest:focus-visible {
     outline: 2px solid var(--chat-accent-text);
@@ -837,14 +866,12 @@ onBeforeUnmount(() => {
 .reply-actions button:disabled { opacity: .45; cursor: not-allowed; }
 
 @media (hover: hover) and (pointer: fine) {
-    .chat-msg:not(:hover, :focus-within) .reply-actions { opacity: 0; pointer-events: none; }
+    .chat-msg:not(:last-child, :has(.edit-question), :hover, :focus-within) .reply-actions { opacity: 0; pointer-events: none; }
 }
 @media (prefers-reduced-motion: no-preference) {
     .reply-actions { transition: opacity .14s ease; }
 }
 .msg-user:has(.user-actions, .message-edit-form) + .chat-msg { margin-top: 8px; }
-.message-edit-actions { display: flex; gap: 4px; }
-.message-edit-actions .ui-button { min-height: 30px; padding-inline: 10px; font-size: 13px; border-radius: 8px; }
 
 .jump-to-latest {
     gap: 6px;
@@ -886,6 +913,7 @@ onBeforeUnmount(() => {
 }
 @media (pointer: coarse) {
     .writing-starters-trigger, .reply-actions button { width: 36px; min-height: 36px; }
+    .message-edit-form textarea { font-size: 16px; }
     .message-edit-actions .ui-button { min-height: 36px; }
     .composer-column { --message-composer-font-size: 16px; }
 }
@@ -900,7 +928,6 @@ onBeforeUnmount(() => {
         padding-top: 16px;
     }
 
-    .msg-user .msg-bubble { max-width: 92%; }
     .chat-footer {
         padding-bottom: max(8px, env(safe-area-inset-bottom));
     }

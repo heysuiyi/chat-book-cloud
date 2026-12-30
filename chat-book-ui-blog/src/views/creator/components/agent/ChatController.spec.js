@@ -675,7 +675,7 @@ describe('ChatController', () => {
             { id: 2, serverId: 22, role: 'assistant', content: '你好', messageType: 'text',
                 activity: { durationMs: 4035, items: [{ id: 1, title: '准备', status: 'completed' }] } }
         ];
-        mockStore.editableTail = { messageId: 11, canRestore: true };
+        mockStore.editableTail = { messageId: 11, replyId: 22, canRestore: true };
         mockStore.branchFromAnswer = vi.fn();
         const wrapper = mount(ChatController);
         expect(wrapper.get('.activity-summary').text()).toBe('用时 4 秒');
@@ -686,8 +686,62 @@ describe('ChatController', () => {
         const actions = wrapper.get('.msg-user .reply-actions');
         expect(actions.find('[aria-label="恢复上一版"]').exists()).toBe(true);
         await actions.get('[aria-label="编辑"]').trigger('click');
-        expect(wrapper.get('.msg-user textarea').element.value).toBe('hi');
+        const form = wrapper.get('.msg-user .message-edit-form');
+        expect(form.get('textarea').element.value).toBe('hi');
+        expect(form.text()).toBe('取消发送');
+        expect(wrapper.find('.msg-user .msg-bubble').exists()).toBe(false);
         expect(wrapper.find('.user-actions').exists()).toBe(false);
+    });
+
+    it('only sends a changed question for an answered turn and restores the original on cancel', async () => {
+        mockStore.visibleMessages = [
+            { id: 11, role: 'user', messageType: 'text', content: '原问题' },
+            { id: 22, role: 'assistant', messageType: 'text', content: '原回复' }
+        ];
+        mockStore.editableTail = { messageId: 11, replyId: 22 };
+        mockStore.editAndResend = vi.fn();
+        const wrapper = mount(ChatController);
+        await wrapper.get('.edit-question').trigger('click');
+        const form = wrapper.get('.message-edit-form');
+        const field = form.get('textarea');
+        const submit = form.get('button[type="submit"]');
+        expect(submit.element.disabled).toBe(true);
+        await field.setValue(' 原问题 ');
+        expect(submit.element.disabled).toBe(true);
+        await field.trigger('keydown', { key: 'Enter' });
+        await field.setValue('  ');
+        expect(submit.element.disabled).toBe(true);
+        await field.setValue('新问题');
+        expect(submit.element.disabled).toBe(false);
+        await form.get('button[type="button"]').trigger('click');
+        expect(mockStore.editAndResend).not.toHaveBeenCalled();
+        expect(wrapper.get('.msg-user .question').text()).toBe('原问题');
+        expect(wrapper.find('.user-actions').exists()).toBe(true);
+    });
+
+    it('keeps a growing edit form in view while a long reply is below it', async () => {
+        let onResize;
+        vi.stubGlobal('ResizeObserver', class {
+            constructor(callback) { onResize = callback; }
+            observe() {}
+            disconnect() {}
+        });
+        mockStore.visibleMessages = [
+            { id: 11, role: 'user', messageType: 'text', content: '原问题' },
+            { id: 22, role: 'assistant', messageType: 'text', content: '长回复' }
+        ];
+        mockStore.editableTail = { messageId: 11, replyId: 22 };
+        const wrapper = mount(ChatController);
+        await wrapper.get('.edit-question').trigger('click');
+        const form = wrapper.get('.message-edit-form');
+        form.element.scrollIntoView = vi.fn();
+        const body = wrapper.get('.chat-body').element;
+        Object.defineProperty(body, 'scrollHeight', { value: 900 });
+        await form.get('textarea').setValue('一行\n'.repeat(9));
+        onResize();
+        await new Promise(requestAnimationFrame);
+        expect(form.element.scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' });
+        expect(body.scrollTop).toBe(0);
     });
 
     it('preserves the draft if the preference would exceed the message limit', () => {
@@ -718,9 +772,6 @@ describe('ChatController', () => {
         await wrapper.get('.edit-question').trigger('click');
         const edit = wrapper.get('[aria-label="编辑消息"]');
         expect(document.activeElement).toBe(edit.element);
-        expect(edit.attributes('rows')).toBe('1');
-        expect(wrapper.get('.message-edit-form .msg-bubble').text()).toBe('');
-        expect(wrapper.get('.message-edit-form').text()).toBe('取消重新发送');
         await edit.setValue('新问题');
         await edit.trigger('keydown', { key: 'Enter', isComposing: true });
         await edit.trigger('keydown', { key: 'Enter', shiftKey: true });
@@ -747,7 +798,33 @@ describe('ChatController', () => {
         expect(wrapper.find('.edit-question').exists()).toBe(false);
     });
 
-    it('resends a stopped question from its bubble without appending another question', async () => {
+    it('shows only the spinner while resending and leaves the edit ready to retry on failure', async () => {
+        const request = Promise.withResolvers();
+        mockStore.visibleMessages = [{ id: 11, role: 'user', messageType: 'text', content: '原问题' }];
+        mockStore.editableTail = { messageId: 11, replyId: null };
+        mockStore.editAndResend = vi.fn().mockReturnValue(request.promise);
+        const wrapper = mount(ChatController);
+        await wrapper.get('.edit-question').trigger('click');
+        const form = wrapper.get('.message-edit-form');
+        const field = form.get('textarea');
+        const send = form.get('[type="submit"]');
+        await field.setValue('修改后的问题');
+        await form.trigger('submit');
+        expect(send.attributes('aria-label')).toBe('发送');
+        expect(send.attributes('aria-busy')).toBe('true');
+        expect(send.element.disabled).toBe(true);
+        expect(send.find('.ui-spinner').exists()).toBe(true);
+        expect(send.text()).toBe('');
+        await field.trigger('keydown', { key: 'Enter' });
+        expect(mockStore.editAndResend).toHaveBeenCalledExactlyOnceWith(11, '修改后的问题');
+        request.resolve(false);
+        await flushPromises();
+        expect(field.element.value).toBe('修改后的问题');
+        expect(send.text()).toBe('发送');
+        expect(send.element.disabled).toBe(false);
+    });
+
+    it.each(['问题', '修改后的问题'])('retries a stopped question in place with "%s" and preserves the composer', async content => {
         mockStore.visibleMessages = [{ id: 'local', role: 'user', messageType: 'text', content: '问题' }];
         mockStore.editableTail = { messageId: 'local', replyId: null, requestId: 'original' };
         mockStore.messageDraft = '下一轮的草稿';
@@ -755,10 +832,10 @@ describe('ChatController', () => {
         mockStore.sendMessage = vi.fn();
         const wrapper = mount(ChatController);
         await wrapper.get('[aria-label="编辑"]').trigger('click');
-        expect(wrapper.get('.message-edit-form').text()).toBe('取消重新发送');
-        await wrapper.get('[aria-label="编辑消息"]').setValue('修改后的问题');
+        await wrapper.get('[aria-label="编辑消息"]').setValue(content);
+        expect(wrapper.get('.message-edit-form button[type="submit"]').element.disabled).toBe(false);
         await wrapper.get('.message-edit-form').trigger('submit');
-        expect(mockStore.editAndResend).toHaveBeenCalledExactlyOnceWith('local', '修改后的问题');
+        expect(mockStore.editAndResend).toHaveBeenCalledExactlyOnceWith('local', content);
         expect(mockStore.sendMessage).not.toHaveBeenCalled();
         expect(mockStore.messageDraft).toBe('下一轮的草稿');
     });
