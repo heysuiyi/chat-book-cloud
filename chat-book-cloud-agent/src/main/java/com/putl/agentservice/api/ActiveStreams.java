@@ -5,6 +5,7 @@ import com.putl.agentservice.client.engine.stream.AgentRunControl;
 import com.putl.agentservice.client.engine.stream.DistributedRunCancellation;
 import com.putl.agentservice.client.engine.stream.DistributedRunCancellation.Kind;
 import com.putl.agentservice.client.engine.stream.StreamingControl.CancellationRegistration;
+import fun.amireux.chat.book.framework.websocket.server.SocketPeer;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 
@@ -31,22 +32,30 @@ public class ActiveStreams {
     public static final class Handle extends AgentRunControl {
         private final Key key;
         private final boolean editing;
+        private final SocketPeer recipient;
 
-        private Handle(Key key, String requestId, boolean editing) {
+        private Handle(Key key, SocketPeer peer, String requestId, boolean editing) {
             super(key.user(), key.session(), requestId);
             this.key = key;
+            this.recipient = peer;
             this.editing = editing;
+        }
+
+        public SocketPeer recipient() {
+            return recipient;
         }
     }
 
-    Handle chat(String user, Integer session, String request, boolean editing) {
-        var key = new Key(Kind.CHAT, user, session);
-        var next = new Handle(key, request, editing);
+    Handle chat(SocketPeer peer, Integer session, String request, boolean editing) {
+        var key = new Key(Kind.CHAT, peer.userId(), session);
+        var next = new Handle(key, peer, request, editing);
         while (true) {
             var previous = active.putIfAbsent(key, next);
             if (previous == null) return next;
             if (request != null && previous.matches(request)) return null;
-            if (editing || previous.editing) throw new IllegalStateException("请等待当前回复结束后再试");
+            if (editing || previous.editing || !peer.equals(previous.recipient())) {
+                throw new IllegalStateException("该会话正在回复，请等待当前回复结束后再试");
+            }
             if (active.replace(key, previous, next)) {
                 previous.cancel("Superseded by a newer chat request");
                 return next;
@@ -54,9 +63,9 @@ public class ActiveStreams {
         }
     }
 
-    public Handle draft(String user, Integer session, String request, boolean requireIdle) {
-        var key = new Key(Kind.DRAFT, user, session);
-        var next = new Handle(key, request, false);
+    public Handle draft(SocketPeer peer, Integer session, String request, boolean requireIdle) {
+        var key = new Key(Kind.DRAFT, peer.userId(), session);
+        var next = new Handle(key, peer, request, false);
         if (requireIdle) return active.putIfAbsent(key, next) == null ? next : null;
         var previous = active.put(key, next);
         if (previous != null) previous.cancel("Superseded by a newer draft generation request");

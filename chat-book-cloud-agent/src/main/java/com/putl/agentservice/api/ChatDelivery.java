@@ -14,6 +14,7 @@ import com.putl.agentservice.model.vo.AgentChatResponse;
 import fun.amireux.chat.book.framework.common.context.UserContext;
 import fun.amireux.chat.book.framework.websocket.domain.WebSocketResult;
 import fun.amireux.chat.book.framework.websocket.server.MessagePublisher;
+import fun.amireux.chat.book.framework.websocket.server.SocketPeer;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -78,12 +79,12 @@ public class ChatDelivery {
         }
     }
 
-    public void chatByWebSocket(String user, AgentChatRequest request) {
+    public void chatByWebSocket(SocketPeer peer, AgentChatRequest request) {
         Handle run;
         try {
-            run = streams.chat(user, request.getSessionId(), request.getRequestId(), request.replacesMessage());
+            run = streams.chat(peer, request.getSessionId(), request.getRequestId(), request.replacesMessage());
         } catch (IllegalStateException busy) {
-            send(user, MESSAGE_FAILED, error(request, busy));
+            send(peer, MESSAGE_FAILED, error(request, busy));
             return;
         }
         if (run == null) return;
@@ -95,7 +96,9 @@ public class ChatDelivery {
         try {
             stream(request, run, (event, data) -> sendActive(run, event, data));
         } catch (StreamingCancelledException cancelled) {
-            if (run.getRequestId() == null || streams.isCurrent(run)) stopped(run.getUserId(), request);
+            if (run.getRequestId() == null || streams.isCurrent(run)) {
+                stopped(run.recipient(), request);
+            }
         } catch (Exception failure) {
             sendActive(run, MESSAGE_FAILED, error(request, failure));
         }
@@ -118,23 +121,23 @@ public class ChatDelivery {
         }
     }
 
-    public void cancelChatByWebSocket(String user, AgentChatRequest request) {
-        boolean delivered = streams.stop(CHAT, user, request.getSessionId(), request.getRequestId());
+    public void cancelChatByWebSocket(SocketPeer peer, AgentChatRequest request) {
+        boolean delivered = streams.stop(CHAT, peer.userId(), request.getSessionId(), request.getRequestId());
         if (request.getRequestId() == null) return;
-        if (delivered) stopped(user, request);
-        else send(user, MESSAGE_STOP_FAILED, payload(request, "message", "暂时无法确认停止回复，请重试"));
+        if (delivered) stopped(peer, request);
+        else send(peer, MESSAGE_STOP_FAILED, payload(request, "message", "暂时无法确认停止回复，请重试"));
     }
 
-    private void stopped(String user, AgentChatRequest request) {
-        send(user, MESSAGE_STOPPED, payload(request, "statusText", "已停止回复，你可以修改后重新发送"));
+    private void stopped(SocketPeer peer, AgentChatRequest request) {
+        send(peer, MESSAGE_STOPPED, payload(request, "statusText", "已停止回复，你可以修改后重新发送"));
     }
 
     private void sendActive(Handle run, String type, Map<String, Object> payload) {
-        if (!run.isCancelled() && streams.isCurrent(run)) send(run.getUserId(), type, payload);
+        if (!run.isCancelled() && streams.isCurrent(run)) send(run.recipient(), type, payload);
     }
 
-    private void send(String user, String type, Map<String, Object> payload) {
-        publisher.sendToUser(user, WebSocketResult.of(type, payload));
+    private void send(SocketPeer peer, String type, Map<String, Object> payload) {
+        publisher.sendToSession(peer, WebSocketResult.of(type, payload));
     }
 
     private static Map<String, Object> payload(AgentChatRequest request, String key, Object value) {

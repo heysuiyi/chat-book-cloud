@@ -48,6 +48,7 @@ import com.putl.articleservice.api.dto.CreateDraftResponse;
 import com.putl.articleservice.api.dto.DraftDetailDTO;
 import fun.amireux.chat.book.framework.common.pojo.CommonResult;
 import fun.amireux.chat.book.framework.common.utils.JsonUtil;
+import fun.amireux.chat.book.framework.websocket.server.SocketPeer;
 import fun.amireux.chat.book.framework.websocket.server.MessagePublisher;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -83,6 +84,7 @@ import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class FirstDraftServiceTest {
+    private static final SocketPeer PEER = new SocketPeer("1", "tab");
 
     @Mock
     private WritingPlanService writingPlans;
@@ -334,7 +336,7 @@ class FirstDraftServiceTest {
                 .versionNo(1)
                 .build()));
 
-        delivery.generateDraftByWebSocket("1", request);
+        delivery.generateDraftByWebSocket(PEER, request);
 
         if (toolRun) {
             verify(writingPlans, never()).requireConfirmedPlan(any(), any());
@@ -345,7 +347,7 @@ class FirstDraftServiceTest {
         }
 
         ArgumentCaptor<Object> payloadCaptor = ArgumentCaptor.forClass(Object.class);
-        verify(messagePublisher, atLeastOnce()).sendToUser(org.mockito.ArgumentMatchers.eq("1"), payloadCaptor.capture());
+        verify(messagePublisher, atLeastOnce()).sendToSession(eq(PEER), payloadCaptor.capture());
 
         List<Object> allPayloads = payloadCaptor.getAllValues();
         assertTrue(allPayloads.stream().map(String::valueOf).anyMatch(payload -> payload.contains("\"type\":\"" + AgentStreamEventConstants.ARTIFACT_STARTED + "\"")));
@@ -398,7 +400,7 @@ class FirstDraftServiceTest {
         when(articleClient.createDraft(any())).thenReturn(CommonResult.success(CreateDraftResponse.builder()
                 .draftId(101).versionNo(1).build()));
 
-        delivery.generateDraftByWebSocket("1", sectionalRequest());
+        delivery.generateDraftByWebSocket(PEER, sectionalRequest());
 
         var saved = ArgumentCaptor.forClass(CreateDraftRequest.class);
         verify(articleClient).createDraft(saved.capture());
@@ -410,7 +412,7 @@ class FirstDraftServiceTest {
         verifyNoInteractions(manuscriptEngine);
 
         ArgumentCaptor<Object> events = ArgumentCaptor.forClass(Object.class);
-        verify(messagePublisher, atLeastOnce()).sendToUser(eq("1"), events.capture());
+        verify(messagePublisher, atLeastOnce()).sendToSession(eq(PEER), events.capture());
         var mapper = JsonUtil.getObjectMapper();
         var preview = new StringBuilder();
         var sectionIds = new java.util.ArrayList<String>();
@@ -464,7 +466,7 @@ class FirstDraftServiceTest {
         when(agentSceneRouter.finalizeDecision(any(SceneDecision.class), any(NotebookSummary.class), eq(true)))
                 .thenAnswer(call -> call.getArgument(0));
 
-        delivery.generateDraftByWebSocket("1", sectionalRequest());
+        delivery.generateDraftByWebSocket(PEER, sectionalRequest());
 
         verify(sectionEngine, times(2)).execute(eq(sectionTask), any(), isNull(), any());
         var saved = ArgumentCaptor.forClass(CreateDraftRequest.class);
@@ -472,7 +474,7 @@ class FirstDraftServiceTest {
         assertEquals("## 原节标题\n\n### 小标题\n正文。", saved.getValue().getContent());
         assertEquals("### 小标题\n正文。", checkpointRows.get(new Key(11, 2, SectionalFirstDraft.RULE_VERSION, 1)).getContent());
         var events = ArgumentCaptor.forClass(Object.class);
-        verify(messagePublisher, atLeastOnce()).sendToUser(eq("1"), events.capture());
+        verify(messagePublisher, atLeastOnce()).sendToSession(eq(PEER), events.capture());
         assertTrue(events.getAllValues().stream().map(String::valueOf).noneMatch(event -> event.contains("重复的一级标题")));
     }
 
@@ -481,11 +483,11 @@ class FirstDraftServiceTest {
         when(sectionEngine.execute(eq(sectionTask), any(), isNull(), any()))
                 .thenReturn(sectionResult("标题", "摘要", "# 误写"));
 
-        delivery.generateDraftByWebSocket("1", sectionalRequest());
+        delivery.generateDraftByWebSocket(PEER, sectionalRequest());
 
         verify(sectionEngine, times(2)).execute(eq(sectionTask), any(), isNull(), any());
         var events = ArgumentCaptor.forClass(Object.class);
-        verify(messagePublisher, atLeastOnce()).sendToUser(eq("1"), events.capture());
+        verify(messagePublisher, atLeastOnce()).sendToSession(eq(PEER), events.capture());
         var failure = String.valueOf(events.getAllValues().get(events.getAllValues().size() - 1));
         assertTrue(failure.contains("artifact.failed"));
         assertTrue(failure.contains("\"sectionId\":\"section-1\""));
@@ -559,10 +561,10 @@ class FirstDraftServiceTest {
                 .thenReturn(new AiInvocationResult<>(new Assessment(List.of(new ClaimAssessment(claim, SupportStatus.SUPPORTED,
                         "错误的引文", List.of(new Quote("plan-material-1", claim)))), true, "达到目标"), 1, 1, 1, "test"));
 
-        delivery.generateDraftByWebSocket("1", sectionalRequest());
+        delivery.generateDraftByWebSocket(PEER, sectionalRequest());
 
         var events = ArgumentCaptor.forClass(Object.class);
-        verify(messagePublisher, atLeastOnce()).sendToUser(eq("1"), events.capture());
+        verify(messagePublisher, atLeastOnce()).sendToSession(eq(PEER), events.capture());
         assertTrue(String.valueOf(events.getAllValues().get(events.getAllValues().size() - 1)).contains("REVIEW_UNVERIFIABLE"));
         assertTrue(checkpointRows.isEmpty());
         verifyNoInteractions(articleClient);
@@ -583,11 +585,11 @@ class FirstDraftServiceTest {
         when(agentSceneRouter.finalizeDecision(any(SceneDecision.class), any(NotebookSummary.class), eq(true)))
                 .thenAnswer(call -> call.getArgument(0));
 
-        delivery.generateDraftByWebSocket("1", sectionalRequest());
+        delivery.generateDraftByWebSocket(PEER, sectionalRequest());
 
         verify(sectionEngine, never()).execute(eq(sectionTask), any(), isNull(), any());
         var events = ArgumentCaptor.forClass(Object.class);
-        verify(messagePublisher, atLeastOnce()).sendToUser(eq("1"), events.capture());
+        verify(messagePublisher, atLeastOnce()).sendToSession(eq(PEER), events.capture());
         assertTrue(events.getAllValues().stream().map(String::valueOf).anyMatch(event -> event.contains("\"sectionReused\":true")));
         var saved = ArgumentCaptor.forClass(CreateDraftRequest.class);
         verify(articleClient).createDraft(saved.capture());
@@ -597,10 +599,10 @@ class FirstDraftServiceTest {
     @Test
     void cancellingASectionSkipsTheRestOfTheArticle() {
         when(sectionEngine.execute(eq(sectionTask), any(), isNull(), any())).thenAnswer(call -> {
-            delivery.cancelDraftGenerationByWebSocket("1", sectionalRequest());
+            delivery.cancelDraftGenerationByWebSocket(PEER, sectionalRequest());
             return sectionResult("首节", "", "正文");
         });
-        delivery.generateDraftByWebSocket("1", sectionalRequest());
+        delivery.generateDraftByWebSocket(PEER, sectionalRequest());
 
         verify(sectionEngine, never()).execute(eq(summaryTask), any(), isNull(), any());
         assertTrue(checkpointRows.isEmpty());
@@ -792,10 +794,10 @@ class FirstDraftServiceTest {
         GenerateDraftRequest request = new GenerateDraftRequest();
         request.setSessionId(11);
         request.setPlanVersion(2);
-        delivery.generateDraftByWebSocket("1", request);
+        delivery.generateDraftByWebSocket(PEER, request);
 
         ArgumentCaptor<Object> payloadCaptor = ArgumentCaptor.forClass(Object.class);
-        verify(messagePublisher, atLeastOnce()).sendToUser(org.mockito.ArgumentMatchers.eq("1"), payloadCaptor.capture());
+        verify(messagePublisher, atLeastOnce()).sendToSession(eq(PEER), payloadCaptor.capture());
 
         String lastPayload = String.valueOf(payloadCaptor.getAllValues().get(payloadCaptor.getAllValues().size() - 1));
         assertTrue(lastPayload.contains("\"type\":\"" + AgentStreamEventConstants.ARTIFACT_FAILED + "\""));
@@ -846,15 +848,15 @@ class FirstDraftServiceTest {
         request.setSessionId(11);
         request.setPlanVersion(2);
 
-        Thread generationThread = new Thread(() -> delivery.generateDraftByWebSocket("1", request));
+        Thread generationThread = new Thread(() -> delivery.generateDraftByWebSocket(PEER, request));
         generationThread.start();
 
         assertTrue(streamStarted.await(1, TimeUnit.SECONDS));
-        delivery.cancelDraftGenerationByWebSocket("1", request);
+        delivery.cancelDraftGenerationByWebSocket(PEER, request);
         generationThread.join(1000);
 
         ArgumentCaptor<Object> payloadCaptor = ArgumentCaptor.forClass(Object.class);
-        verify(messagePublisher, atLeastOnce()).sendToUser(org.mockito.ArgumentMatchers.eq("1"), payloadCaptor.capture());
+        verify(messagePublisher, atLeastOnce()).sendToSession(eq(PEER), payloadCaptor.capture());
 
         List<String> allPayloads = payloadCaptor.getAllValues().stream().map(String::valueOf).toList();
         assertTrue(allPayloads.stream().anyMatch(payload -> payload.contains("\"type\":\"" + AgentStreamEventConstants.ARTIFACT_STOPPED + "\"")));

@@ -14,6 +14,7 @@ import com.putl.agentservice.model.dto.AgentChatRequest;
 import com.putl.agentservice.model.vo.SceneDecision;
 import com.putl.agentservice.session.AgentSessionService;
 import fun.amireux.chat.book.framework.common.utils.JsonUtil;
+import fun.amireux.chat.book.framework.websocket.server.SocketPeer;
 import fun.amireux.chat.book.framework.websocket.server.MessagePublisher;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -40,6 +41,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 class ChatDeliveryTest {
+    private static final SocketPeer PEER = new SocketPeer("7", "tab");
     private final ChatConversation conversation = mock(ChatConversation.class);
     private final MessagePublisher publisher = mock(MessagePublisher.class);
     private final ChatDelivery delivery = new ChatDelivery(conversation, new AgentChatProperties(),
@@ -91,9 +93,9 @@ class ChatDeliveryTest {
                 .getResponse().getContentAsString(StandardCharsets.UTF_8);
         var frames = Arrays.asList(stream.strip().split("\\R\\R"));
 
-        delivery.chatByWebSocket("7", input);
+        delivery.chatByWebSocket(PEER, input);
         var socket = ArgumentCaptor.forClass(String.class);
-        verify(publisher, times(types.length)).sendToUser(eq("7"), socket.capture());
+        verify(publisher, times(types.length)).sendToSession(eq(PEER), socket.capture());
         var sent = socket.getAllValues().stream().map(JsonUtil::parseTree).toList();
 
         assertEquals(types.length, frames.size());

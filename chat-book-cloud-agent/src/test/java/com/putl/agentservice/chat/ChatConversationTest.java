@@ -54,6 +54,7 @@ import com.putl.articleservice.api.ArticleClient;
 import com.putl.articleservice.api.dto.DraftDetailDTO;
 import fun.amireux.chat.book.framework.common.pojo.CommonResult;
 import fun.amireux.chat.book.framework.common.utils.JsonUtil;
+import fun.amireux.chat.book.framework.websocket.server.SocketPeer;
 import fun.amireux.chat.book.framework.websocket.server.MessagePublisher;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
@@ -90,6 +91,7 @@ import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class ChatConversationTest {
+    private static final SocketPeer PEER = new SocketPeer("u-1", "tab");
 
     @Mock
     private AgentMessageMapper agentMessageMapper;
@@ -197,7 +199,7 @@ class ChatConversationTest {
         request.setSessionId(101);
         request.setContent("整理一份大纲");
 
-        service.chatByWebSocket("u-1", request);
+        service.chatByWebSocket(PEER, request);
 
         ArgumentCaptor<AgentMessageDO> rows = ArgumentCaptor.forClass(AgentMessageDO.class);
         verify(agentMessageMapper, times(2)).insert(rows.capture());
@@ -218,7 +220,7 @@ class ChatConversationTest {
         request.setSessionId(101);
         request.setContent("请帮我审稿。");
         request.setRequestedTool(call.name());
-        service.chatByWebSocket("u-1", request);
+        service.chatByWebSocket(PEER, request);
 
         ArgumentCaptor<AgentMessageDO> rows = ArgumentCaptor.forClass(AgentMessageDO.class);
         verify(agentMessageMapper, times(2)).insert(rows.capture());
@@ -234,7 +236,7 @@ class ChatConversationTest {
         var request = new AgentChatRequest();
         request.setSessionId(101);
         request.setToolResultApprovalId("review");
-        service.chatByWebSocket("u-1", request);
+        service.chatByWebSocket(PEER, request);
 
         ArgumentCaptor<AgentMessageDO> rows = ArgumentCaptor.forClass(AgentMessageDO.class);
         verify(agentMessageMapper, times(2)).insert(rows.capture());
@@ -280,9 +282,9 @@ class ChatConversationTest {
         request.setSessionId(101);
         request.setToolResultApprovalId("finished");
 
-        service.chatByWebSocket("u-1", request);
+        service.chatByWebSocket(PEER, request);
         ArgumentCaptor<Object> events = ArgumentCaptor.forClass(Object.class);
-        verify(messagePublisher, times(3)).sendToUser(anyString(), events.capture());
+        verify(messagePublisher, times(3)).sendToSession(eq(PEER), events.capture());
         verify(articleClient, times(1)).getDraftDetail(24);
 
         ArgumentCaptor<AgentMessageDO> rows = ArgumentCaptor.forClass(AgentMessageDO.class);
@@ -309,10 +311,10 @@ class ChatConversationTest {
         request.setSessionId(101);
         request.setContent("请根据上面的讨论写一篇文章");
 
-        service.chatByWebSocket("u-1", request);
+        service.chatByWebSocket(PEER, request);
 
         ArgumentCaptor<Object> events = ArgumentCaptor.forClass(Object.class);
-        verify(messagePublisher, times(3)).sendToUser(anyString(), events.capture());
+        verify(messagePublisher, times(3)).sendToSession(eq(PEER), events.capture());
         String completed = String.valueOf(events.getValue());
         assertTrue(completed.contains("\"tool_approval\""));
         assertTrue(completed.contains("\"approvalId\":\"server-approval\""));
@@ -346,10 +348,10 @@ class ChatConversationTest {
         request.setSessionId(101);
         request.setContent("打开");
 
-        service.chatByWebSocket("u-1", request);
+        service.chatByWebSocket(PEER, request);
 
         ArgumentCaptor<Object> events = ArgumentCaptor.forClass(Object.class);
-        verify(messagePublisher, times(3)).sendToUser(anyString(), events.capture());
+        verify(messagePublisher, times(3)).sendToSession(eq(PEER), events.capture());
         assertTrue(String.valueOf(events.getValue()).contains("\"approvalId\":\"editor-approval\""));
         assertFalse(events.getAllValues().stream().map(String::valueOf).anyMatch(event -> event.contains("DSML")));
     }
@@ -379,14 +381,14 @@ class ChatConversationTest {
                 AgentMessageDO.builder().role(AgentMessageRole.USER).content("刚才说的改写先暂停。").build()));
         request.setContent("先这样吧。");
 
-        service.chatByWebSocket("u-1", request);
+        service.chatByWebSocket(PEER, request);
 
         verify(notebookSummaryStore, never()).saveNotebook(anyInt(), any());
         verify(engine, never()).execute(eq(summarize), any(NotebookSummaryTask.Input.class), org.mockito.ArgumentMatchers.isNull(), any(StreamingControl.class));
         verify(engine, times(1)).execute(eq(discussion), any(DiscussionChatTask.Input.class), any(), any(StreamingControl.class));
         verify(articleClient, never()).getDraftDetail(any());
         ArgumentCaptor<Object> events = ArgumentCaptor.forClass(Object.class);
-        verify(messagePublisher, times(3)).sendToUser(anyString(), events.capture());
+        verify(messagePublisher, times(3)).sendToSession(eq(PEER), events.capture());
         String completion = String.valueOf(events.getValue());
         assertTrue(completion.contains("\"directReply\":true"));
         assertTrue(completion.contains("\"messageType\":\"text\""));
@@ -422,9 +424,9 @@ class ChatConversationTest {
         });
 
         if (interrupted) {
-            service.chatByWebSocket("u-1", request);
+            service.chatByWebSocket(PEER, request);
             var events = ArgumentCaptor.forClass(String.class);
-            verify(messagePublisher, times(3)).sendToUser(eq("u-1"), events.capture());
+            verify(messagePublisher, times(3)).sendToSession(eq(PEER), events.capture());
             var completion = JsonUtil.parseTree(events.getValue()).path("data");
             assertEquals("original", completion.path("replacedRequestId").asText());
             assertFalse(completion.has("replacedReplyId"));
@@ -502,7 +504,7 @@ class ChatConversationTest {
         request.setSessionId(101);
         request.setContent("你觉得这个结论为什么读起来别扭？");
 
-        service.chatByWebSocket("u-1", request);
+        service.chatByWebSocket(PEER, request);
 
         verify(articleClient, times(preflightAvailable ? 1 : 2)).getDraftDetail(24);
         verify(engine, times(2)).execute(eq(discussion), any(DiscussionChatTask.Input.class), any(), any(StreamingControl.class));
@@ -514,7 +516,7 @@ class ChatConversationTest {
         assertEquals(3, reply.getTokenInput());
         assertEquals(4, reply.getTokenOutput());
         ArgumentCaptor<Object> events = ArgumentCaptor.forClass(Object.class);
-        verify(messagePublisher, times(5)).sendToUser(anyString(), events.capture());
+        verify(messagePublisher, times(5)).sendToSession(eq(PEER), events.capture());
         assertTrue(String.valueOf(events.getAllValues().get(3)).contains("\"delta\":\"这句省略了适用条件。\""));
         assertTrue(String.valueOf(events.getValue()).contains("\"directReply\":true"));
         assertFalse(events.getAllValues().toString().contains("read_current_draft"));
@@ -553,10 +555,10 @@ class ChatConversationTest {
         request.setSessionId(101);
         request.setContent("解释一下");
 
-        service.chatByWebSocket("u-1", request);
+        service.chatByWebSocket(PEER, request);
 
         ArgumentCaptor<Object> events = ArgumentCaptor.forClass(Object.class);
-        verify(messagePublisher, times(hasContent ? 7 : 5)).sendToUser(anyString(), events.capture());
+        verify(messagePublisher, times(hasContent ? 7 : 5)).sendToSession(eq(PEER), events.capture());
         var active = JsonUtil.parseTree(String.valueOf(events.getAllValues().get(1)))
                 .path("data").path("change").path("item");
         assertEquals("thinking", active.path("kind").asText());
@@ -615,10 +617,10 @@ class ChatConversationTest {
         request.setSessionId(101);
         request.setContent("看一下当前稿。");
 
-        service.chatByWebSocket("u-1", request);
+        service.chatByWebSocket(PEER, request);
 
         ArgumentCaptor<Object> events = ArgumentCaptor.forClass(Object.class);
-        verify(messagePublisher, times(5)).sendToUser(anyString(), events.capture());
+        verify(messagePublisher, times(5)).sendToSession(eq(PEER), events.capture());
         assertTrue(String.valueOf(events.getValue()).contains("无法继续读取"));
         verify(articleClient).getDraftDetail(24);
         verify(engine, times(2)).execute(eq(discussion), any(DiscussionChatTask.Input.class), any(), any(StreamingControl.class));
@@ -660,7 +662,7 @@ class ChatConversationTest {
                     4, request.getContent(), null, 2, null, null, null, null, null, null, null);
         });
 
-        service.chatByWebSocket("u-1", request);
+        service.chatByWebSocket(PEER, request);
 
         verify(articleClient, times(requestedRead ? 1 : 0)).getDraftDetail(24);
         ArgumentCaptor<AgentMessageDO> messages = ArgumentCaptor.forClass(AgentMessageDO.class);
@@ -672,7 +674,7 @@ class ChatConversationTest {
         assertEquals(4, proposal.path("draftVersion").asInt());
         assertEquals(request.getContent(), proposal.path("instruction").asText());
         ArgumentCaptor<Object> events = ArgumentCaptor.forClass(Object.class);
-        verify(messagePublisher, times(requestedRead ? 5 : 3)).sendToUser(anyString(), events.capture());
+        verify(messagePublisher, times(requestedRead ? 5 : 3)).sendToSession(eq(PEER), events.capture());
         String completion = String.valueOf(events.getValue());
         assertTrue(completion.contains("\"finalMessage\""));
         assertTrue(completion.contains("\"tool_approval\""));
@@ -782,9 +784,9 @@ class ChatConversationTest {
 
         ArgumentCaptor<Object> payloadCaptor = ArgumentCaptor.forClass(Object.class);
 
-        service.chatByWebSocket("u-1", request);
+        service.chatByWebSocket(PEER, request);
 
-        verify(messagePublisher, times(5)).sendToUser(anyString(), payloadCaptor.capture());
+        verify(messagePublisher, times(5)).sendToSession(eq(PEER), payloadCaptor.capture());
         verify(engine).execute(eq(summarize), any(NotebookSummaryTask.Input.class), org.mockito.ArgumentMatchers.isNull(), any(StreamingControl.class));
         List<String> payloads = payloadCaptor.getAllValues().stream().map(String::valueOf).toList();
 
@@ -825,9 +827,9 @@ class ChatConversationTest {
 
         ArgumentCaptor<Object> payloadCaptor = ArgumentCaptor.forClass(Object.class);
 
-        service.chatByWebSocket("u-1", request);
+        service.chatByWebSocket(PEER, request);
 
-        verify(messagePublisher, times(4)).sendToUser(anyString(), payloadCaptor.capture());
+        verify(messagePublisher, times(4)).sendToSession(eq(PEER), payloadCaptor.capture());
         List<String> payloads = payloadCaptor.getAllValues().stream().map(String::valueOf).toList();
 
         assertEquals(4, payloads.size());
@@ -860,9 +862,9 @@ class ChatConversationTest {
 
         ArgumentCaptor<Object> payloadCaptor = ArgumentCaptor.forClass(Object.class);
 
-        service.chatByWebSocket("u-1", request);
+        service.chatByWebSocket(PEER, request);
 
-        verify(messagePublisher, times(4)).sendToUser(anyString(), payloadCaptor.capture());
+        verify(messagePublisher, times(4)).sendToSession(eq(PEER), payloadCaptor.capture());
         List<String> payloads = payloadCaptor.getAllValues().stream().map(String::valueOf).toList();
 
         assertEquals(4, payloads.size());
@@ -897,9 +899,9 @@ class ChatConversationTest {
 
         ArgumentCaptor<Object> payloadCaptor = ArgumentCaptor.forClass(Object.class);
 
-        service.chatByWebSocket("u-1", request);
+        service.chatByWebSocket(PEER, request);
 
-        verify(messagePublisher, times(4)).sendToUser(anyString(), payloadCaptor.capture());
+        verify(messagePublisher, times(4)).sendToSession(eq(PEER), payloadCaptor.capture());
         List<String> payloads = payloadCaptor.getAllValues().stream().map(String::valueOf).toList();
 
         assertEquals(4, payloads.size());
@@ -921,10 +923,10 @@ class ChatConversationTest {
         request.setSessionId(101);
         request.setRequestId("before-failure");
         request.setContent("讨论一下");
-        service.chatByWebSocket("u-1", request);
+        service.chatByWebSocket(PEER, request);
 
         var events = ArgumentCaptor.forClass(Object.class);
-        verify(messagePublisher, times(3)).sendToUser(eq("u-1"), events.capture());
+        verify(messagePublisher, times(3)).sendToSession(eq(PEER), events.capture());
         assertTrue(events.getAllValues().get(1).toString().contains("部分回复"));
         assertTrue(events.getValue().toString().contains(AgentStreamEventConstants.MESSAGE_FAILED));
         assertFalse(events.getValue().toString().contains("部分回复"));
@@ -948,7 +950,7 @@ class ChatConversationTest {
             StreamingControl streamingControl = invocation.getArgument(3, StreamingControl.class);
             java.util.function.Consumer<String> consumer = invocation.getArgument(2, java.util.function.Consumer.class);
             consumer.accept("先");
-            service.cancelChatByWebSocket("u-1", request);
+            service.cancelChatByWebSocket(PEER, request);
             if (streamingControl.isCancelled()) {
                 return requestDraftRead();
             }
@@ -965,11 +967,11 @@ class ChatConversationTest {
 
         ArgumentCaptor<Object> payloadCaptor = ArgumentCaptor.forClass(Object.class);
 
-        service.chatByWebSocket("u-1", request);
+        service.chatByWebSocket(PEER, request);
 
         verify(articleClient, never()).getDraftDetail(any());
 
-        verify(messagePublisher, times(3)).sendToUser(anyString(), payloadCaptor.capture());
+        verify(messagePublisher, times(3)).sendToSession(eq(PEER), payloadCaptor.capture());
         List<String> payloads = payloadCaptor.getAllValues().stream().map(String::valueOf).toList();
 
         assertEquals(3, payloads.size());

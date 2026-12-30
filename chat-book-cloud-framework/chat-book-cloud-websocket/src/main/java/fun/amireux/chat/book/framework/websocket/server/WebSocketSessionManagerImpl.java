@@ -4,60 +4,51 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.handler.ConcurrentWebSocketSessionDecorator;
 
-import java.util.ArrayList;
 import java.util.Collection;
-import java.util.List;
+import java.util.HashMap;
 import java.util.Map;
-import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 
 @Service
 public class WebSocketSessionManagerImpl implements SessionManager {
 
-    private final Map<String, List<WebSocketSession>> sessions = new ConcurrentHashMap<>();
+    // 连接变化时只替换该用户的快照，流式推送按两个 ID 直接查找。
+    private final Map<String, Map<String, WebSocketSession>> sessions = new ConcurrentHashMap<>();
 
     @Override
     public void register(String userId, WebSocketSession session) {
         sessions.compute(userId, (id, current) -> {
-            List<WebSocketSession> updated = current == null ? new ArrayList<>() : new ArrayList<>(current);
-            updated.removeIf(existing -> existing.getId().equals(session.getId()));
-            updated.add(new ConcurrentWebSocketSessionDecorator(session, 10_000, 256 * 1024));
-            return List.copyOf(updated);
+            var updated = current == null ? new HashMap<String, WebSocketSession>() : new HashMap<>(current);
+            updated.put(session.getId(), new ConcurrentWebSocketSessionDecorator(session, 10_000, 256 * 1024));
+            return Map.copyOf(updated);
         });
     }
 
     @Override
     public void remove(String userId, WebSocketSession session) {
         sessions.computeIfPresent(userId, (id, current) -> {
-            List<WebSocketSession> remaining = current.stream()
-                    .filter(existing -> !existing.getId().equals(session.getId()))
-                    .toList();
-            return remaining.isEmpty() ? null : remaining;
+            var existing = current.get(session.getId());
+            if (!(existing instanceof ConcurrentWebSocketSessionDecorator wrapper)
+                    || wrapper.getDelegate() != session) return current;
+            if (current.size() == 1) return null;
+            var remaining = new HashMap<>(current);
+            remaining.remove(session.getId());
+            return Map.copyOf(remaining);
         });
     }
 
     @Override
-    public WebSocketSession getSession(String userId) {
-        return latestOpenSession(sessions.getOrDefault(userId, List.of()));
+    public WebSocketSession getSession(SocketPeer peer) {
+        return sessions.getOrDefault(peer.userId(), Map.of()).get(peer.connectionId());
     }
 
     @Override
     public Collection<WebSocketSession> getSessions(String userId) {
-        return sessions.getOrDefault(userId, List.of());
+        return sessions.getOrDefault(userId, Map.of()).values();
     }
 
     @Override
     public Collection<WebSocketSession> getAllSessions() {
-        return sessions.values().stream().map(this::latestOpenSession).filter(Objects::nonNull).toList();
-    }
-
-    private WebSocketSession latestOpenSession(List<WebSocketSession> userSessions) {
-        for (int index = userSessions.size() - 1; index >= 0; index--) {
-            WebSocketSession session = userSessions.get(index);
-            if (session.isOpen()) {
-                return session;
-            }
-        }
-        return null;
+        return sessions.values().stream().flatMap(connections -> connections.values().stream()).toList();
     }
 }

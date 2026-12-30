@@ -32,12 +32,13 @@ public class DefaultMessageRouter implements MessageRouter {
 
     @Override
     @SuppressWarnings("unchecked")
-    public void route(String userId, String rawMessage) {
+    public void route(SocketPeer peer, String rawMessage) {
+        String userId = peer.userId();
         try {
             // 1. 解析为 JsonNode 以获取 type 字段
             JsonNode jsonNode = objectMapper.readTree(rawMessage);
             if (!jsonNode.has("type")) {
-                log.warn("消息格式错误，缺少 type 字段: {}", rawMessage);
+                log.warn("消息格式错误，缺少 type 字段，connectionId={}", peer.connectionId());
                 return;
             }
             String type = jsonNode.get("type").asText();
@@ -60,7 +61,7 @@ public class DefaultMessageRouter implements MessageRouter {
             }
             
             try {
-                handler.handleMessage(userId, message);
+                handler.handleMessage(peer, message);
             } finally {
                 // 清理 UserContext，防止内存泄漏
                 if (userId != null) {

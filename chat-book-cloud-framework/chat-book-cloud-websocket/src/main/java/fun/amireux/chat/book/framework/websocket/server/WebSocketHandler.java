@@ -62,20 +62,18 @@ public class WebSocketHandler extends AbstractWebSocketHandler {
 
     @Override
     protected void handleTextMessage(WebSocketSession session, TextMessage message) {
-        String senderId = getSenderId(session);
-        messageRouter.route(senderId, message.getPayload());
+        messageRouter.route(new SocketPeer(getSenderId(session), session.getId()), message.getPayload());
     }
 
     @Override
     protected void handleBinaryMessage(WebSocketSession session, BinaryMessage message) {
-        log.info("Received binary message: {}", message.getPayload());
-        String senderId = getSenderId(session);
-        messageRouter.route(senderId, message.getPayload().toString());
+        messageRouter.route(new SocketPeer(getSenderId(session), session.getId()),
+                java.nio.charset.StandardCharsets.UTF_8.decode(message.getPayload()).toString());
     }
 
     @Override
     public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
-        log.warn("WebSocket closed: {}", status.getReason());
+        log.info("WebSocket closed, connectionId={}, code={}", session.getId(), status.getCode());
         String senderId = getSenderId(session);
         sessionManager.remove(senderId, session);
 
@@ -92,9 +90,14 @@ public class WebSocketHandler extends AbstractWebSocketHandler {
 
     @Override
     public void handleTransportError(WebSocketSession session, Throwable exception) {
-        log.error("WebSocket transport error: {}", exception.getMessage(), exception);
-        String senderId = getSenderId(session);
-        sessionManager.remove(senderId, session);
+        log.warn("WebSocket transport error, connectionId={}", session.getId(), exception);
+        sessionManager.remove(getSenderId(session), session);
+        // 已摘除的连接不能继续接收命令，否则客户端会一直等不到该连接上的响应。
+        try {
+            if (session.isOpen()) session.close(CloseStatus.SERVER_ERROR);
+        } catch (Exception closeError) {
+            log.debug("WebSocket close failed, connectionId={}", session.getId(), closeError);
+        }
     }
 
     private String getSenderId(WebSocketSession session) {

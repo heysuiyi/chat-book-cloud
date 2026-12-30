@@ -19,5 +19,5 @@ public interface MessageHandler<T extends BaseMessage> {
     /**
      * 处理消息
      */
-    void handleMessage(String userId, T message);
+    void handleMessage(SocketPeer peer, T message);
 }

@@ -4,6 +4,7 @@ import com.putl.chatservice.controller.vo.MessageVO;
 import com.putl.chatservice.service.MessageService;
 import fun.amireux.chat.book.framework.common.pojo.CommonResult;
 import fun.amireux.chat.book.framework.websocket.domain.WebSocketResult;
+import fun.amireux.chat.book.framework.websocket.server.SocketPeer;
 import fun.amireux.chat.book.framework.websocket.server.MessageHandler;
 import fun.amireux.chat.book.framework.websocket.server.MessagePublisher;
 import lombok.RequiredArgsConstructor;
@@ -30,7 +31,8 @@ public class ChatEnvelopeMessageHandler implements MessageHandler<ChatEnvelopeMe
     }
 
     @Override
-    public void handleMessage(String userId, ChatEnvelopeMessage message) {
+    public void handleMessage(SocketPeer peer, ChatEnvelopeMessage message) {
+        String userId = peer.userId();
         String requestId = message.getRequestId();
         DeliveredChatMessage delivered;
         try {
@@ -42,34 +44,34 @@ public class ChatEnvelopeMessageHandler implements MessageHandler<ChatEnvelopeMe
             MessageVO saved = messageService.sendMessage(senderId, receiverId, content, msgType);
             delivered = DeliveredChatMessage.from(saved);
         } catch (NumberFormatException e) {
-            sendError(userId, requestId, 400, "用户 ID 格式错误");
+            sendError(peer, requestId, 400, "用户 ID 格式错误");
             return;
         } catch (IllegalArgumentException e) {
-            sendError(userId, requestId, 400, e.getMessage());
+            sendError(peer, requestId, 400, e.getMessage());
             return;
         } catch (IllegalStateException e) {
             log.warn("好友关系校验失败，用户={}", userId, e);
-            sendError(userId, requestId, 503, "暂时无法验证好友关系，请稍后重试");
+            sendError(peer, requestId, 503, "暂时无法验证好友关系，请稍后重试");
             return;
         } catch (Exception e) {
             log.error("处理聊天消息失败，用户={}", userId, e);
-            sendError(userId, requestId, 500, "消息发送失败，请稍后重试");
+            sendError(peer, requestId, 500, "消息发送失败，请稍后重试");
             return;
         }
 
-        reply(userId, requestId, CommonResult.success(delivered), WebSocketResult.system("消息发送成功！"));
+        reply(peer, requestId, CommonResult.success(delivered), WebSocketResult.system("消息发送成功！"));
         messagePublisher.sendToUserSessions(delivered.to(), WebSocketResult.of("CHAT", delivered));
     }
 
-    private void sendError(String userId, String requestId, int code, String message) {
-        reply(userId, requestId, CommonResult.error(code, message), WebSocketResult.error(message));
+    private void sendError(SocketPeer peer, String requestId, int code, String message) {
+        reply(peer, requestId, CommonResult.error(code, message), WebSocketResult.error(message));
     }
 
-    private void reply(String userId, String requestId, CommonResult<?> result, String legacyResponse) {
+    private void reply(SocketPeer peer, String requestId, CommonResult<?> result, String legacyResponse) {
         if (StringUtils.hasText(requestId)) {
-            messagePublisher.sendToUserSessions(userId, WebSocketResult.of("CHAT_ACK", result, requestId));
+            messagePublisher.sendToUserSessions(peer.userId(), WebSocketResult.of("CHAT_ACK", result, requestId));
         } else {
-            messagePublisher.sendToUser(userId, legacyResponse);
+            messagePublisher.sendToSession(peer, legacyResponse);
         }
     }
 

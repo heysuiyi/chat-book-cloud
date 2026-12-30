@@ -8,6 +8,7 @@ import com.putl.chatservice.service.impl.MessageServiceImpl;
 import com.putl.userservice.api.UserClient;
 import fun.amireux.chat.book.framework.common.context.UserContext;
 import fun.amireux.chat.book.framework.common.pojo.CommonResult;
+import fun.amireux.chat.book.framework.websocket.server.SocketPeer;
 import fun.amireux.chat.book.framework.websocket.server.DefaultMessageRouter;
 import fun.amireux.chat.book.framework.websocket.server.MessagePublisher;
 import fun.amireux.chat.book.framework.websocket.server.WebSocketPublisherImpl;
@@ -16,6 +17,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
+import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
 
@@ -52,7 +54,7 @@ class ChatMessageFlowTest {
             return 1;
         });
 
-        router.route("7", """
+        router.route(new SocketPeer("7", "tab"), """
                 {"type":"%s","requestId":"req-1","from":"99","data":{"to":"12","content":" hello "}}
                 """.formatted(type));
 
@@ -77,7 +79,7 @@ class ChatMessageFlowTest {
         when(users.getFriendRelation(12)).thenReturn(
                 relation == 503 ? CommonResult.error(503, "unavailable") : CommonResult.success(relation));
 
-        router.route("7", """
+        router.route(new SocketPeer("7", "tab"), """
                 {"type":"CHAT","requestId":"req-2","data":{"receiverId":12,"content":"hello"}}
                 """);
 
@@ -98,12 +100,51 @@ class ChatMessageFlowTest {
             return 1;
         });
 
-        router.route("7", """
+        router.route(new SocketPeer("7", "tab"), """
                 {"type":"chat","to":"12","content":"hello"}
                 """);
 
         verify(messages).insert(any(MessageDO.class));
         verify(publisher).sendToUserSessions(eq("12"), any(String.class));
+    }
+
+    @Test
+    void refusesCrossAccountDeliveryAndIgnoresALateCloseFromAnOldConnection() throws Exception {
+        var sessions = new WebSocketSessionManagerImpl();
+        var sockets = new WebSocketPublisherImpl(sessions);
+        var old = mock(WebSocketSession.class);
+        var current = mock(WebSocketSession.class);
+        when(old.getId()).thenReturn("same");
+        when(current.getId()).thenReturn("same");
+        when(current.isOpen()).thenReturn(true);
+        sessions.register("7", old);
+        sessions.register("7", current);
+        sessions.remove("7", old);
+        sockets.sendToSession(new SocketPeer("8", "same"), "wrong account");
+        sockets.sendToSession(new SocketPeer("7", "other"), "wrong tab");
+        sockets.sendToSession(new SocketPeer("7", "same"), "reply");
+        verify(old, never()).sendMessage(any());
+        verify(current).sendMessage(new TextMessage("reply"));
+        verify(current, times(1)).sendMessage(any());
+    }
+
+    @Test
+    void writeFailureClosesOnlyTheFailedConnection() throws Exception {
+        var sessions = new WebSocketSessionManagerImpl();
+        var sockets = new WebSocketPublisherImpl(sessions);
+        var broken = mock(WebSocketSession.class);
+        var working = mock(WebSocketSession.class);
+        when(broken.getId()).thenReturn("broken");
+        when(working.getId()).thenReturn("working");
+        when(broken.isOpen()).thenReturn(true);
+        when(working.isOpen()).thenReturn(true);
+        doThrow(new java.io.IOException("test write failure")).when(broken).sendMessage(any());
+        sessions.register("7", broken);
+        sessions.register("7", working);
+        sockets.sendToUserSessions("7", "shared");
+        verify(broken).close(CloseStatus.SERVER_ERROR);
+        verify(working).sendMessage(new TextMessage("shared"));
+        verify(working, never()).close(any());
     }
 
     @Test

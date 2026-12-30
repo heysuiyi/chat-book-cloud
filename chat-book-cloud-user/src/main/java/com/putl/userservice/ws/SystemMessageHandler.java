@@ -1,6 +1,7 @@
 package com.putl.userservice.ws;
 
 import fun.amireux.chat.book.framework.websocket.domain.WebSocketResult;
+import fun.amireux.chat.book.framework.websocket.server.SocketPeer;
 import fun.amireux.chat.book.framework.websocket.server.MessageHandler;
 import fun.amireux.chat.book.framework.websocket.server.MessagePublisher;
 import jakarta.annotation.Resource;
@@ -25,8 +26,8 @@ public class SystemMessageHandler implements MessageHandler<SystemMessage> {
     }
 
     @Override
-    public void handleMessage(String userId, SystemMessage message) {
-        log.info("[websocket] 用户={} 操作 SYSTEM", userId);
-        messagePublisher.sendToUser(userId, WebSocketResult.system("欢迎加入聊天室！！"));
+    public void handleMessage(SocketPeer peer, SystemMessage message) {
+        log.info("[websocket] 用户={} 操作 SYSTEM", peer.userId());
+        messagePublisher.sendToSession(peer, WebSocketResult.system("欢迎加入聊天室！！"));
     }
 }

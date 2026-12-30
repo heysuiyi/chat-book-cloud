@@ -11,6 +11,7 @@ import com.putl.agentservice.model.dto.GenerateDraftRequest;
 import com.putl.agentservice.model.vo.DraftGenerateResponse;
 import fun.amireux.chat.book.framework.websocket.domain.WebSocketResult;
 import fun.amireux.chat.book.framework.websocket.server.MessagePublisher;
+import fun.amireux.chat.book.framework.websocket.server.SocketPeer;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -31,13 +32,13 @@ public class DraftDelivery {
     private final MessagePublisher publisher;
     private final ActiveStreams streams;
 
-    public void generateDraftByWebSocket(String userId, GenerateDraftRequest request) {
+    public void generateDraftByWebSocket(SocketPeer peer, GenerateDraftRequest request) {
         Integer sessionId = request == null ? null : request.getSessionId();
         String requestId = request == null ? null : request.getRequestId();
-        var handle = streams.draft(userId, sessionId, requestId, request != null && request.getApprovalId() != null);
+        var handle = streams.draft(peer, sessionId, requestId, request != null && request.getApprovalId() != null);
         if (handle == null) {
             if (requestId != null) {
-                send(userId, ARTIFACT_FAILED, ModelDispatchPayloads.correlate(
+                send(peer, ARTIFACT_FAILED, ModelDispatchPayloads.correlate(
                         payload(sessionId, "message", "本次会话已有首稿任务正在处理"), requestId));
             }
             return;
@@ -48,11 +49,11 @@ public class DraftDelivery {
                 error -> sendIfActive(handle, ARTIFACT_FAILED, failure(sessionId, error)));
     }
 
-    public void cancelDraftGenerationByWebSocket(String userId, GenerateDraftRequest request) {
+    public void cancelDraftGenerationByWebSocket(SocketPeer peer, GenerateDraftRequest request) {
         Integer sessionId = request == null ? null : request.getSessionId();
         String requestId = request == null ? null : request.getRequestId();
-        if (streams.stop(DRAFT, userId, sessionId, requestId)) sendStopped(userId, sessionId, requestId);
-        else send(userId, ARTIFACT_STOP_FAILED, ModelDispatchPayloads.correlate(
+        if (streams.stop(DRAFT, peer.userId(), sessionId, requestId)) sendStopped(peer, sessionId, requestId);
+        else send(peer, ARTIFACT_STOP_FAILED, ModelDispatchPayloads.correlate(
                 payload(sessionId, "message", "暂时无法确认停止生成，请重试"), requestId));
     }
 
@@ -108,7 +109,7 @@ public class DraftDelivery {
         Thread.interrupted();
         tools.updateDraftActivity(handle.getUserId(), request, "stopped", null);
         if (handle.getRequestId() != null && streams.isCurrent(handle)) {
-            sendStopped(handle.getUserId(), handle.getSessionId(), handle.getRequestId());
+            sendStopped(handle.recipient(), handle.getSessionId(), handle.getRequestId());
         }
     }
 
@@ -123,22 +124,18 @@ public class DraftDelivery {
         return data;
     }
 
-    private void send(String userId, String type, Map<String, Object> payload) {
-        if (!StringUtils.hasText(userId)) {
-            log.warn("Skipped draft event without a recipient. type={}", type);
-            return;
-        }
-        publisher.sendToUser(userId, WebSocketResult.of(type, payload));
+    private void send(SocketPeer peer, String type, Map<String, Object> payload) {
+        publisher.sendToSession(peer, WebSocketResult.of(type, payload));
     }
 
-    private void sendStopped(String userId, Integer sessionId, String requestId) {
-        send(userId, ARTIFACT_STOPPED, ModelDispatchPayloads.correlate(
+    private void sendStopped(SocketPeer peer, Integer sessionId, String requestId) {
+        send(peer, ARTIFACT_STOPPED, ModelDispatchPayloads.correlate(
                 payload(sessionId, "statusText", "已停止生成，你可以直接接管正文"), requestId));
     }
 
     private void sendIfActive(Handle handle, String type, Map<String, Object> payload) {
         if (handle.isCancelled() || !streams.isCurrent(handle)) return;
-        send(handle.getUserId(), type, ModelDispatchPayloads.correlate(payload, handle.getRequestId()));
+        send(handle.recipient(), type, ModelDispatchPayloads.correlate(payload, handle.getRequestId()));
     }
 
     private static Map<String, Object> payload(Integer sessionId, String key, Object value) {

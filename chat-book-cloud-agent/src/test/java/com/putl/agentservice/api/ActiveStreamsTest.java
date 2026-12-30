@@ -2,6 +2,7 @@ package com.putl.agentservice.api;
 
 import com.putl.agentservice.client.engine.dispatch.ModelDispatchException;
 import com.putl.agentservice.client.engine.stream.DistributedRunCancellation;
+import fun.amireux.chat.book.framework.websocket.server.SocketPeer;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayDeque;
@@ -16,15 +17,16 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 
 class ActiveStreamsTest {
+    private static final SocketPeer PEER = new SocketPeer("a", "tab");
     private final ArrayDeque<Runnable> queue = new ArrayDeque<>();
     private final DistributedRunCancellation remote = mock(DistributedRunCancellation.class);
     private final ActiveStreams streams = new ActiveStreams(queue::add, remote);
 
     @Test
     void stoppingChatCannotCancelADraftOrAnotherUser() {
-        var chat = streams.chat("a", 7, "1", false);
-        var draft = streams.draft("a", 7, "1", true);
-        var other = streams.chat("b", 7, "1", false);
+        var chat = streams.chat(PEER, 7, "1", false);
+        var draft = streams.draft(PEER, 7, "1", true);
+        var other = streams.chat(new SocketPeer("b", "other"), 7, "1", false);
 
         assertTrue(streams.stop(CHAT, "a", 7, "1"));
         assertTrue(chat.isCancelled());
@@ -32,15 +34,15 @@ class ActiveStreamsTest {
         assertTrue(streams.isCurrent(other));
         assertFalse(draft.isCancelled());
         assertFalse(other.isCancelled());
-        assertNull(streams.draft("a", 7, "2", true));
+        assertNull(streams.draft(PEER, 7, "2", true));
     }
 
     @Test
     void aLateCompletionOrStopDoesNotReleaseTheReplacement() {
-        var previous = streams.chat("a", 7, "1", false);
+        var previous = streams.chat(PEER, 7, "1", false);
         streams.submit(previous, () -> {}, error -> fail(error));
-        assertNull(streams.chat("a", 7, "1", false));
-        var replacement = streams.chat("a", 7, "2", false);
+        assertNull(streams.chat(PEER, 7, "1", false));
+        var replacement = streams.chat(PEER, 7, "2", false);
         assertTrue(previous.isCancelled());
 
         queue.remove().run();
@@ -48,35 +50,35 @@ class ActiveStreamsTest {
 
         assertTrue(streams.isCurrent(replacement));
         assertFalse(replacement.isCancelled());
-        assertThrows(IllegalStateException.class, () -> streams.chat("a", 7, "edit", true));
+        assertThrows(IllegalStateException.class, () -> streams.chat(PEER, 7, "edit", true));
     }
 
     @Test
     void anEditIsExclusiveUntilTheWorkerExits() {
-        var edit = streams.chat("a", 7, "edit", true);
-        assertThrows(IllegalStateException.class, () -> streams.chat("a", 7, "2", false));
+        var edit = streams.chat(PEER, 7, "edit", true);
+        assertThrows(IllegalStateException.class, () -> streams.chat(PEER, 7, "2", false));
         streams.submit(edit, () -> { throw new IllegalStateException("failed"); }, error -> fail(error));
         assertThrows(IllegalStateException.class, queue.remove()::run);
         assertFalse(streams.isCurrent(edit));
-        assertNotNull(streams.chat("a", 7, "2", false));
+        assertNotNull(streams.chat(PEER, 7, "2", false));
     }
 
     @Test
     void rejectedWorkReleasesTheSlotEvenIfReportingFails() {
         var full = new ActiveStreams(work -> { throw new RejectedExecutionException(); }, remote);
-        var draft = full.draft("a", 7, "1", true);
+        var draft = full.draft(PEER, 7, "1", true);
         assertThrows(IllegalStateException.class, () -> full.submit(draft, () -> fail("unexpected work"), error -> {
             assertEquals(MODEL_QUEUE_FULL, error.code());
             assertTrue(full.isCurrent(draft));
             throw new IllegalStateException("disconnected");
         }));
-        assertNotNull(full.draft("a", 7, "2", true));
+        assertNotNull(full.draft(PEER, 7, "2", true));
     }
 
     @Test
     void remoteFailureStillAllowsStoppingALocalRequest() {
         doThrow(new ModelDispatchException(MODEL_QUEUE_FULL)).when(remote).stop(any(), any(), any(), any());
-        var draft = streams.draft("a", 7, "1", true);
+        var draft = streams.draft(PEER, 7, "1", true);
         assertFalse(streams.stop(DRAFT, "a", 7, "stale"));
         assertTrue(streams.stop(DRAFT, "a", 7, "1"));
         assertTrue(draft.isCancelled());

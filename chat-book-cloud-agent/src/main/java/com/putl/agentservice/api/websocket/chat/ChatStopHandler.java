@@ -3,22 +3,20 @@ package com.putl.agentservice.api.websocket.chat;
 import com.putl.agentservice.constants.AgentStreamEventConstants;
 import com.putl.agentservice.model.dto.AgentChatRequest;
 import com.putl.agentservice.api.ChatDelivery;
-import fun.amireux.chat.book.framework.websocket.domain.WebSocketResult;
+import com.putl.agentservice.api.websocket.CommandFailure;
+import fun.amireux.chat.book.framework.websocket.server.SocketPeer;
 import fun.amireux.chat.book.framework.websocket.server.MessageHandler;
 import fun.amireux.chat.book.framework.websocket.server.MessagePublisher;
-import jakarta.annotation.Resource;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
-import java.util.Map;
-
 @Component
+@RequiredArgsConstructor
 public class ChatStopHandler implements MessageHandler<ChatStopCommand> {
 
-    @Resource
-    private ChatDelivery chatDelivery;
+    private final ChatDelivery chatDelivery;
 
-    @Resource
-    private MessagePublisher messagePublisher;
+    private final MessagePublisher messagePublisher;
 
     @Override
     public String getType() {
@@ -31,12 +29,15 @@ public class ChatStopHandler implements MessageHandler<ChatStopCommand> {
     }
 
     @Override
-    public void handleMessage(String userId, ChatStopCommand message) {
+    public void handleMessage(SocketPeer peer, ChatStopCommand message) {
         AgentChatRequest request = message.getData();
-        if (request == null || request.getSessionId() == null || request.getSessionId() <= 0) {
-            messagePublisher.sendToUser(userId, WebSocketResult.of(AgentStreamEventConstants.MESSAGE_FAILED, Map.of("message", "会话不存在或已失效")));
+        Integer sessionId = request == null ? null : request.getSessionId();
+        String requestId = request == null ? null : request.getRequestId();
+        if (sessionId == null || sessionId <= 0 || requestId == null || requestId.isBlank()) {
+            messagePublisher.sendToSession(peer, CommandFailure.of(AgentStreamEventConstants.MESSAGE_STOP_FAILED,
+                    sessionId, requestId, "会话或请求编号无效"));
             return;
         }
-        chatDelivery.cancelChatByWebSocket(userId, request);
+        chatDelivery.cancelChatByWebSocket(peer, request);
     }
 }

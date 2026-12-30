@@ -1,6 +1,8 @@
 package com.putl.articleservice.ws;
 
 import fun.amireux.chat.book.framework.websocket.domain.WebSocketResult;
+import fun.amireux.chat.book.framework.websocket.server.SocketPeer;
+import fun.amireux.chat.book.framework.websocket.server.SessionManager;
 import fun.amireux.chat.book.framework.websocket.server.MessagePublisher;
 import fun.amireux.chat.book.framework.websocket.server.WebSocketConnectionListener;
 import jakarta.annotation.Resource;
@@ -18,12 +20,15 @@ public class ArticleConnectionListener implements WebSocketConnectionListener {
     @Resource
     private MessagePublisher messagePublisher;
 
+    @Resource
+    private SessionManager sessions;
+
     @Override
     public void onConnect(String userId, WebSocketSession session) {
         ArticleMessage cached = articleCache.get(userId);
         if (cached != null && cached.getData() != null) {
             try {
-                messagePublisher.sendToUser(userId, WebSocketResult.of("SELECT", cached.getData()));
+                messagePublisher.sendToSession(new SocketPeer(userId, session.getId()), WebSocketResult.of("SELECT", cached.getData()));
             } catch (Exception e) {
                 log.error("Failed to send cached message", e);
             }
@@ -32,6 +37,6 @@ public class ArticleConnectionListener implements WebSocketConnectionListener {
 
     @Override
     public void onClose(String userId, WebSocketSession session) {
-        articleCache.remove(userId);
+        if (sessions.getSessions(userId).isEmpty()) articleCache.remove(userId);
     }
 }

@@ -3,6 +3,7 @@ package fun.amireux.chat.book.framework.websocket.server;
 import fun.amireux.chat.book.framework.common.utils.BeanUtil;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
+import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
 
@@ -25,8 +26,8 @@ public class WebSocketPublisherImpl implements MessagePublisher {
     }
 
     @Override
-    public void sendToUser(String userId, Object message) {
-        WebSocketSession session = sessionManager.getSession(userId);
+    public void sendToSession(SocketPeer peer, Object message) {
+        WebSocketSession session = sessionManager.getSession(peer);
         if (session != null) {
             send(session, toPayload(message));
         }
@@ -49,7 +50,13 @@ public class WebSocketPublisherImpl implements MessagePublisher {
             try {
                 session.sendMessage(new TextMessage(payload));
             } catch (Exception e) {
-                log.error("发送消息时发生错误: {}", e.getMessage(), e);
+                log.warn("WebSocket send failed, connectionId={}", session.getId(), e);
+                // 让接收端及时感知写失败，重新建立连接。
+                try {
+                    session.close(CloseStatus.SERVER_ERROR);
+                } catch (Exception closeError) {
+                    log.debug("WebSocket close failed, connectionId={}", session.getId(), closeError);
+                }
             }
         }
     }

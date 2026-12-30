@@ -39,7 +39,7 @@ public class ToolActivityUpdates {
                     else step.put("detail", detail);
                     activity.put("revision", activity.path("revision").asInt() + 1);
                     if (messages.replaceActivityPayload(message.getId(), message.getPayload(), payload.toString()) == 1) {
-                        publisher.sendToUser(userId, WebSocketResult.of(AgentStreamEventConstants.MESSAGE_ACTIVITY,
+                        publisher.sendToUserSessions(userId, WebSocketResult.of(AgentStreamEventConstants.MESSAGE_ACTIVITY,
                                 Map.of("sessionId", sessionId, "messageId", message.getId(), "activity", activity)));
                         return;
                     }

@@ -1,5 +1,6 @@
 package com.putl.chatservice.ws;
 
+import fun.amireux.chat.book.framework.websocket.server.SocketPeer;
 import fun.amireux.chat.book.framework.websocket.server.MessageHandler;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -21,7 +22,7 @@ public class ChatMessageHandler implements MessageHandler<ChatEnvelopeMessage> {
     }
 
     @Override
-    public void handleMessage(String userId, ChatEnvelopeMessage message) {
-        envelopeHandler.handleMessage(userId, message);
+    public void handleMessage(SocketPeer peer, ChatEnvelopeMessage message) {
+        envelopeHandler.handleMessage(peer, message);
     }
 }
