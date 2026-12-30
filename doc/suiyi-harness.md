@@ -61,6 +61,29 @@ flowchart TD
 
 批量取证、版本变化及审批流程的回归用例见 [ProjectReadLoopTest](../chat-book-cloud-agent/src/test/java/com/putl/agentservice/harness/ProjectReadLoopTest.java)、[ProjectArticleCandidateTest](../chat-book-cloud-agent/src/test/java/com/putl/agentservice/draft/ProjectArticleCandidateTest.java) 和 [ToolExecutorTest](../chat-book-cloud-agent/src/test/java/com/putl/agentservice/tool/ToolExecutorTest.java)。
 
+## 创作 WebSocket 的投递与恢复
+
+网页通过 `/api/agent/ws` 建立连接。网关完成认证后，[WebSocketHandler](../chat-book-cloud-framework/chat-book-cloud-websocket/src/main/java/fun/amireux/chat/book/framework/websocket/server/WebSocketHandler.java) 从服务端会话构造 `SocketPeer(userId, connectionId)`。请求中的会话编号 `sessionId` 指创作对话，和 WebSocket 连接编号各自独立。
+
+- 心跳、对话增量、首稿、失败和停止确认用 `sendToSession` 投递给原连接。传输或写入失败时只关闭出错的连接，不会改投另一个页面。已保存的审批状态和私聊消息通过 `sendToUserSessions` 同步。
+- 每个聊天和首稿命令都带 `data.sessionId` 和 `data.requestId`。同一对话在另一个页面发起新聊天时，正在运行的请求受到保护。不同对话、聊天和首稿可以分别恢复。
+- [SocketService](../chat-book-ui-blog/src/utils/websocket.js) 每次握手重新读取登录令牌。每 20 秒发一次心跳，发出后 10 秒内没有收到任何数据就断开重连。重试间隔从约 1 秒开始指数增长，加入随机延迟，上限 15 秒。自动尝试 10 次后仍可由网络恢复或用户发送触发。重连不会自动重发提问、审批、生成和停止命令。
+
+[Agent 工作台](../chat-book-ui-blog/src/store/agentStudio.js) 重连时为每个未完成的请求发送 `run.resume`，例如 `{"type":"run.resume","data":{"kind":"chat","sessionId":37,"requestId":"assistant-example"}}`。首稿用 `kind: "draft"`。服务端用当前账号、任务类型、会话和原请求编号查找任务，返回 `run.state`。
+
+| 观察到的状态 | 工作台行为 |
+| --- | --- |
+| 首次等待超过 12 秒、业务进度停顿 45 秒，或停止等待 8 秒 | 查询原任务状态，心跳不延长业务等待时间 |
+| `active=true` | 任务继续向当前连接发送进度。恢复后的聊天完成事件包含已保存的全文，补齐断线时漏掉的文字。停止未生效时允许再次停止 |
+| `active=false`、查询 8 秒无响应、断线 20 秒或连续 330 秒没有业务进度 | 从会话详情核对已保存结果。聊天用可选的 `requestId` 查询 `recoveredMessageId`，同名问题各自匹配。恢复首稿时保留用户在画布中尚未保存的修改 |
+| 读取历史失败或 10 秒未返回 | 结束本地等待，提示检查历史记录。保留输入和本地预览，避免自动重复提交 |
+
+重连后正在核对状态时，如果用户点击停止，工作台会等到确认任务仍在运行后再发送停止命令。若任务已经结束，直接恢复已保存的结果。
+
+运行登记保存在 Agent 实例内。重连到其他实例或服务重启后，只能从持久化历史恢复已保存的结果。多实例部署若需要继续接收同一轮增量，应将重连路由到原实例。上线时先更新使用 WebSocket 框架的服务，再更新博客前端。请求关联信息复用消息的 JSON 字段，无需数据库迁移。
+
+回归测试见 [AgentSocketFlowTest](../chat-book-cloud-agent/src/test/java/com/putl/agentservice/api/AgentSocketFlowTest.java)、[连接测试](../chat-book-ui-blog/src/utils/websocket.spec.js) 和 [工作台测试](../chat-book-ui-blog/src/store/agentStudio.spec.js)。
+
 ## 在本机同时校验两个项目
 
 默认两个仓库位于同一父目录。在 Chat Book 根目录执行以下命令。已验证的环境为 JDK 21（编译目标 Java 17）、Maven 3.9.11 和 PowerShell 7。
