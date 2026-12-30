@@ -42,6 +42,12 @@ describe('Agent Studio writing workspace', () => {
         await byLabel('打开文章').trigger('click');
     }
 
+    async function openModelSettings() {
+        expect(page.find('.section-heading [aria-label="模型设置"]').exists()).toBe(false);
+        await byLabel('账户菜单').trigger('click');
+        await new DOMWrapper(document.querySelector('[aria-label="模型设置"]')).trigger('click');
+    }
+
     async function openStudio(path) {
         const pinia = createPinia();
         await router.push(path);
@@ -116,11 +122,21 @@ describe('Agent Studio writing workspace', () => {
         expect([...request.get.mock.calls, ...request.post.mock.calls].some(([url]) => url.startsWith('/article/'))).toBe(false);
     });
 
+    it('opens and focuses workspace search from the rail without invoking site search', async () => {
+        await openStudio('/creative/agent');
+        await byLabel('收起二级导航').trigger('click');
+        expect(page.get('#workspace-section-nav').isVisible()).toBe(false);
+        await page.get('.workspace-rail [aria-label="搜索工作区和对话"]').trigger('click');
+        await flushPromises();
+        expect(page.get('#workspace-section-nav').isVisible()).toBe(true);
+        expect(document.activeElement).toBe(page.get('.session-sidebar input[type="search"]').element);
+    });
+
     it('mounts one session sidebar after returning from model settings', async () => {
         await openStudio('/creative/agent/41');
         await waitForEditor();
         await page.get('.message-composer textarea').setValue('帮我看看开头');
-        await byLabel('模型设置').trigger('click');
+        await openModelSettings();
         await vi.waitFor(() => expect(page.get('.return-link').attributes('href')).toBe('/creative/agent/41'));
         expect(page.find('.session-sidebar').exists()).toBe(false);
         await page.get('.return-link').trigger('click');
@@ -133,7 +149,7 @@ describe('Agent Studio writing workspace', () => {
     it('returns from model settings to the original workspace without putting unsent text in the URL', async () => {
         await openStudio('/creative/agent?workspaceId=8');
         await page.get('.message-composer textarea').setValue('还没发出的主题');
-        await byLabel('模型设置').trigger('click');
+        await openModelSettings();
         await vi.waitFor(() => expect(page.get('.return-link').attributes('href')).toBe('/creative/agent?workspaceId=8'));
         expect(router.currentRoute.value.fullPath).toBe('/creative/models');
         await page.get('.return-link').trigger('click');
@@ -520,7 +536,7 @@ describe('Agent Studio writing workspace', () => {
         await byLabel('文章标题').setValue('刚保存的文章');
         vi.spyOn(feedback, 'confirmAction').mockResolvedValueOnce('confirm');
         request.post.mockResolvedValueOnce({ articleId: 32, status: 0, currentVersionNo: 1 });
-        await byLabel('模型设置').trigger('click');
+        await openModelSettings();
         await vi.waitFor(() => expect(page.get('.return-link').attributes('href')).toBe('/creative/agent?articleId=32'));
         expect(request.post).toHaveBeenCalledTimes(1);
     });

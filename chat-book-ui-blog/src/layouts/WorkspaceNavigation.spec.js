@@ -104,7 +104,9 @@ it('turns session navigation into a dismissible drawer while writing on a narrow
     expect(document.activeElement).toBe(toggle.element);
     await wrapper.setProps({ canvasVisible: false });
     expect(sessions.isVisible()).toBe(true);
-    await wrapper.get('[aria-label="模型设置"]').trigger('click');
+    expect(wrapper.find('.section-heading [aria-label="模型设置"]').exists()).toBe(false);
+    await wrapper.get('[aria-label="账户菜单"]').trigger('click');
+    document.querySelector('.ui-dropdown-item[aria-label="模型设置"]').click();
     await flushPromises();
     expect(router.currentRoute.value.fullPath).toBe('/creative/models?sessionId=41');
     expect(sessions.isVisible()).toBe(false);

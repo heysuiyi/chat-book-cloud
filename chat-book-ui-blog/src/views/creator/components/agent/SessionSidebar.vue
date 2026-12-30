@@ -4,7 +4,7 @@
             <button type="button" class="sidebar-link new-chat" @click="newChat">
                 <SquarePen aria-hidden="true" />新聊天
             </button>
-            <UiInput v-model="searchKeyword" class="search-input" size="small" clearable
+            <UiInput v-model="searchKeyword" type="search" class="search-input" size="small" clearable
                 aria-label="搜索工作区和对话" placeholder="搜索工作区和对话"
                 @input="scheduleSearch" @clear="search" @keydown.enter.prevent="search">
                 <template #prefix><UiIcon aria-hidden="true"><Search /></UiIcon></template>
@@ -218,6 +218,7 @@ function selectSession(item) {
     width: 16px;
     height: 16px;
 }
+.search-input :deep(input[type="search"]::-webkit-search-cancel-button) { display: none; }
 .search-input :deep(.ui-input__wrapper) {
     --control-bg: transparent;
     --control-border: transparent;

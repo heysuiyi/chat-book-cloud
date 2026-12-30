@@ -33,10 +33,11 @@
 
             <Teleport defer to="#workspace-menu-utilities" :disabled="!compact">
                 <div class="rail-bottom">
-                    <button ref="searchButton" class="rail-utility" type="button" aria-label="全站搜索"
-                        aria-haspopup="dialog" title="全站搜索" @click="openSearch">
+                    <button v-if="!studio || !compact" ref="searchButton" class="rail-utility" type="button"
+                        :aria-label="searchLabel" :title="searchLabel" @click="openSearch"
+                        :aria-haspopup="studio ? undefined : 'dialog'">
                         <UiIcon><Search /></UiIcon>
-                        <span class="rail-utility-label">全站搜索</span>
+                        <span class="rail-utility-label">{{ searchLabel }}</span>
                     </button>
                     <UiDropdown v-if="signedIn" class="rail-account" :placement="compact ? 'top-start' : 'right-end'" @command="accountAction">
                         <button class="rail-utility" type="button" aria-label="账户菜单" title="账户菜单"
@@ -47,6 +48,7 @@
                         <template #dropdown>
                             <div class="ui-dropdown-menu">
                                 <UiDropdownItem command="Profile" :aria-current="route.name === 'Profile' ? 'page' : undefined">我的主页</UiDropdownItem>
+                                <UiDropdownItem v-if="studio" command="AgentModels" aria-label="模型设置">模型设置</UiDropdownItem>
                                 <UiDropdownItem command="logout">退出登录</UiDropdownItem>
                             </div>
                         </template>
@@ -75,11 +77,10 @@
                         @click="closeMobilePanel">
                         <UiIcon aria-hidden="true"><UserRoundPlus /></UiIcon>
                     </RouterLink>
-                    <RouterLink v-else-if="route.name === 'AgentStudio'" class="section-heading__action"
-                        :to="{ name: 'AgentModels', query: { sessionId: route.params.sessionId || undefined } }"
-                        aria-label="模型设置" title="模型设置" @click="closeMobilePanel">
-                        <UiIcon aria-hidden="true"><Settings /></UiIcon>
-                    </RouterLink>
+                    <button v-else-if="studio && overlay" type="button" class="section-heading__action"
+                        aria-label="关闭侧栏" title="关闭侧栏" @click="closeMobilePanel">
+                        <UiIcon aria-hidden="true"><Close /></UiIcon>
+                    </button>
                 </div>
                 <div id="workspace-menu-utilities"></div>
                 <RouterLink v-if="section === 'articles'" class="section-link section-home-create"
@@ -133,7 +134,7 @@ import UiOverlay from '@/components/ui/UiOverlay.vue';
 import { UiIcon } from '@/components/ui/primitives.js';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import Settings from '@lucide/vue/dist/esm/icons/settings.mjs';
+import Close from '@lucide/vue/dist/esm/icons/x.mjs';
 import {
     Bell, Box, MessageCircleMore as ChatDotRound, BookOpen as Collection, Compass, Files as DocumentCopy,
     PanelLeftOpen as Expand, PanelLeftClose as Fold, Folder, House, Menu, Monitor,
@@ -164,6 +165,8 @@ const props = defineProps({ canvasVisible: Boolean });
 const route = useRoute();
 const router = useRouter();
 const section = computed(() => route.meta.section);
+const studio = computed(() => route.name === 'AgentStudio');
+const searchLabel = computed(() => studio.value ? '搜索工作区和对话' : '全站搜索');
 const inUserDiscovery = computed(() => route.name === 'UserSearch' || route.name === 'ChatPublicProfile');
 const menuLinks = computed(() => section.value === 'articles' ? homeLinks : null);
 const panelTitle = computed(() => route.meta.hideSectionPanel ? null : sections.find(item => item.id === section.value)?.panel);
@@ -281,7 +284,14 @@ function closeMobilePanel() {
 
 defineExpose({ openMobilePanel, closeMobilePanel, refreshChatUnread, profile });
 
-function openSearch() {
+async function openSearch() {
+    if (studio.value) {
+        if (overlay.value) await openMobilePanel();
+        else desktopOpen.value = true;
+        await nextTick();
+        document.querySelector('#workspace-agent-sessions input[type="search"]')?.focus({ preventScroll: true });
+        return;
+    }
     closeMobilePanel();
     searchOpen.value = true;
 }
@@ -303,6 +313,10 @@ async function accountAction(command) {
         await logoutAndRevoke();
         signedIn.value = false;
         await router.push({ name: 'Login' });
+        return;
+    }
+    if (command === 'AgentModels') {
+        await router.push({ name: command, query: { sessionId: route.params.sessionId || undefined } });
         return;
     }
     router.push({ name: command });
@@ -389,6 +403,10 @@ async function accountAction(command) {
 .section-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 8px 15px; }
 .section-title { margin: 0; color: var(--text-color-regular); font-size: 15px; font-weight: 700; }
 .section-heading__action {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    cursor: pointer;
     display: inline-grid;
     flex-shrink: 0;
     place-items: center;
