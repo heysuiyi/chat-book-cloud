@@ -5,7 +5,6 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import com.putl.agentservice.config.AgentModelProperties;
 import com.putl.agentservice.enums.AgentMessageRole;
 import com.putl.agentservice.enums.AgentSceneType;
 import com.putl.agentservice.enums.AgentSessionStatus;
@@ -92,13 +91,11 @@ class AgentSessionServiceTest {
     @BeforeEach
     void setUp() {
         TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), "test"), AgentSessionDO.class);
-        AgentModelProperties properties = new AgentModelProperties();
         service = new AgentSessionService(
                 agentSessionMapper,
                 agentMessageMapper,
                 notebookInitializer,
                 notebookSummaryStore,
-                properties,
                 articleClient,
                 new WritingPlanService(agentSessionMapper), documents, turns, workspaces);
         UserContext.setUser(UserInfo.builder().userId("7").build());
@@ -120,6 +117,7 @@ class AgentSessionServiceTest {
         });
         var request = new CreateAgentSessionRequest();
         assertNull(service.createSession(request).getArticleId());
+        assertEquals("", rows.get(0).getModel());
         assertEquals(NotebookMode.CHAT, rows.get(0).getNotebookMode());
         assertEquals(AgentSceneType.DISCUSS, rows.get(0).getSceneType());
         assertNull(rows.get(0).getTargetDraftId());

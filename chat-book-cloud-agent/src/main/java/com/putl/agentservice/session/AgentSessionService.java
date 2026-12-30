@@ -4,7 +4,6 @@ import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.putl.agentservice.chat.PublicChatMessages;
-import com.putl.agentservice.config.AgentModelProperties;
 import com.putl.agentservice.draft.DraftDetailRead;
 import com.putl.agentservice.constants.AgentMessageTypeConstants;
 import com.putl.agentservice.enums.AgentMessageRole;
@@ -51,7 +50,6 @@ public class AgentSessionService {
     private final AgentMessageMapper agentMessageMapper;
     private final NotebookInitializer notebookInitializer;
     private final NotebookSummaryStore notebookSummaryStore;
-    private final AgentModelProperties modelProperties;
     private final ArticleClient articleClient;
     private final WritingPlanService writingPlans;
     private final PlanDocuments documents;
@@ -173,7 +171,7 @@ public class AgentSessionService {
                 .notebookMode(article == null ? NotebookMode.CHAT : NotebookMode.WRITING)
                 .planVersion(0)
                 .notebookSummary(JsonUtil.toJsonString(notebook))
-                .model(modelProperties.activeModel().getChat())
+                .model("")
                 .promptVersion("v1")
                 .build();
         agentSessionMapper.insert(session);

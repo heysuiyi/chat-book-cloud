@@ -18,6 +18,7 @@ import com.putl.agentservice.enums.DraftReadiness;
 import com.putl.agentservice.enums.NotebookMode;
 import com.putl.agentservice.harness.ChatAgent;
 import com.putl.agentservice.mapper.AgentMessageMapper;
+import com.putl.agentservice.mapper.AgentSessionMapper;
 import com.putl.agentservice.mapper.entity.AgentMessageDO;
 import com.putl.agentservice.mapper.entity.AgentSessionDO;
 import com.putl.agentservice.model.dto.AgentChatRequest;
@@ -94,6 +95,9 @@ class ChatConversationTest {
     private AgentMessageMapper agentMessageMapper;
 
     @Mock
+    private AgentSessionMapper agentSessionMapper;
+
+    @Mock
     private WritingPlanService writingPlans;
 
     @Mock
@@ -134,7 +138,7 @@ class ChatConversationTest {
     @BeforeEach
     void setUp() {
         Executor directExecutor = Runnable::run;
-        var transcript = new ChatTranscript(agentMessageMapper, agentConversationWindowService);
+        var transcript = new ChatTranscript(agentMessageMapper, agentSessionMapper, agentConversationWindowService);
         var notebooks = new ChatNotebook(notebookSummaryStore, agentSceneRouter, engine, summarize);
         var conversation = new ChatConversation(conversationTurns, writingPlans, transcript, notebooks,
                 new ChatAgent(engine, discussion, org.mockito.Mockito.mock(WebSearch.class)), tools, articleClient);
@@ -198,6 +202,7 @@ class ChatConversationTest {
         ArgumentCaptor<AgentMessageDO> rows = ArgumentCaptor.forClass(AgentMessageDO.class);
         verify(agentMessageMapper, times(2)).insert(rows.capture());
         assertEquals(AgentMessageTypeConstants.TOOL_APPROVAL, rows.getValue().getMessageType());
+        verify(agentSessionMapper).recordReplyModel(101, "test");
     }
 
     @Test

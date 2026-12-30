@@ -51,6 +51,7 @@ public class AgentSessionDO {
     @JsonIgnore
     private String writingPlan;
 
+    @TableField(updateStrategy = FieldStrategy.NEVER)
     private String model;
 
     private String promptVersion;

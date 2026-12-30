@@ -3,6 +3,7 @@ package com.putl.agentservice.chat;
 import com.putl.agentservice.client.engine.stream.StreamingControl;
 import com.putl.agentservice.enums.AgentMessageRole;
 import com.putl.agentservice.mapper.AgentMessageMapper;
+import com.putl.agentservice.mapper.AgentSessionMapper;
 import com.putl.agentservice.mapper.entity.AgentMessageDO;
 import com.putl.agentservice.model.dto.AgentChatRequest;
 import com.putl.agentservice.model.dto.InteractionResponseRequest;
@@ -25,6 +26,7 @@ import static com.putl.agentservice.constants.AgentMessageTypeConstants.TOOL_RES
 @RequiredArgsConstructor
 public class ChatTranscript {
     private final AgentMessageMapper messages;
+    private final AgentSessionMapper sessions;
     private final ConversationWindow window;
 
     record Entry(AgentMessageDO message, List<AgentMessageDO> history) {}
@@ -58,7 +60,9 @@ public class ChatTranscript {
                 .tokenInput(usage.getTokenInput()).tokenOutput(usage.getTokenOutput()).latencyMs(usage.getLatencyMs())
                 .build();
         control.throwIfCancelled();
-        return append(message, input.history());
+        var entry = append(message, input.history());
+        if (StringUtils.hasText(usage.getModel())) sessions.recordReplyModel(session, usage.getModel());
+        return entry;
     }
 
     private Entry append(AgentMessageDO message, List<AgentMessageDO> history) {

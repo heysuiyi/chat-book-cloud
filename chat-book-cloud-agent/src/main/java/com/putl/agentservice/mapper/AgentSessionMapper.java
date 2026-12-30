@@ -11,6 +11,13 @@ import org.apache.ibatis.annotations.Update;
 @Mapper
 public interface AgentSessionMapper extends BaseMapper<AgentSessionDO> {
 
+    /** 只记录实际完成回复的模型，避免覆盖同时更新的计划、分组或稿件关联。 */
+    @Update("""
+            UPDATE agent_session SET model = LEFT(#{model}, 64), update_time = update_time
+            WHERE id = #{sessionId} AND status <> 'DELETED'
+            """)
+    void recordReplyModel(@Param("sessionId") int sessionId, @Param("model") String model);
+
     @Update("""
             UPDATE agent_session SET workspace_id = #{workspaceId}, update_time = update_time
             WHERE id = #{sessionId} AND user_id = #{userId} AND status <> 'DELETED'
