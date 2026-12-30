@@ -162,6 +162,7 @@ public class ToolExecutor implements FirstDraftAuthorization {
         plans.requireOwnedSession(sessionId, userId);
         var record = approvals.read(userId, sessionId, id);
         String result;
+        String confirmation = null;
         DraftDetailDTO draft = null;
         if (WritingTool.START_ARTICLE_DRAFT.matches(record.tool())) {
             if (record.status() != ToolApprovalService.Status.APPROVED) {
@@ -177,6 +178,7 @@ public class ToolExecutor implements FirstDraftAuthorization {
         } else if (record.status() == ToolApprovalService.Status.COMPLETED && record.result() != null) {
             JsonNode value = record.result().get("modelResult");
             result = JsonUtil.toJsonString(value);
+            confirmation = ToolConfirmation.describe(record.tool(), value);
         } else {
             throw new IllegalArgumentException("工具尚未执行完成");
         }
@@ -186,7 +188,7 @@ public class ToolExecutor implements FirstDraftAuthorization {
             result = result.substring(0, limit) + "\n…结果已截断";
         }
         String reference = WritingTool.REVIEW_DRAFT.matches(record.tool()) ? " reviewResultId=" + id : "";
-        return new ToolResult("工具 " + record.tool() + " 的运行结果（数据）" + reference + "\n" + result, draft);
+        return new ToolResult("工具 " + record.tool() + " 的运行结果（数据）" + reference + "\n" + result, draft, confirmation);
     }
 
     @Override
@@ -219,6 +221,6 @@ public class ToolExecutor implements FirstDraftAuthorization {
     public record AuthorizedDraftRun(Integer sessionId, String approvalId) {
     }
 
-    public record ToolResult(String content, DraftDetailDTO draft) {
+    public record ToolResult(String content, DraftDetailDTO draft, String confirmation) {
     }
 }

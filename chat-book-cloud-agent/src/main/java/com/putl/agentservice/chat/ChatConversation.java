@@ -65,6 +65,11 @@ public class ChatConversation {
         var writing = plans.snapshot(session);
         var state = notebooks.load(session);
         var input = transcript.begin(request, replacement, receipt == null ? null : receipt.content(), control);
+        if (receipt != null && receipt.confirmation() != null) {
+            var saved = transcript.confirm(id, input, receipt.confirmation(), control);
+            events.delta().accept(receipt.confirmation());
+            return new Result(input.message(), saved.message(), state.scene(), writing, null, false, false, false);
+        }
         var preflight = tools.preflight(user, session, receipt == null ? null : receipt.draft(), metrics.preflight);
         metrics.reusedReceipt = preflight.reusedToolResultDraft();
         var actions = new ChatAgent.Actions(session::getTargetDraftId, () -> read(session, preflight.draft(), metrics),

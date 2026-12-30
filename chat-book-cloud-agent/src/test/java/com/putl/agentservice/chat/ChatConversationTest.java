@@ -206,6 +206,23 @@ class ChatConversationTest {
     }
 
     @Test
+    void aVersionedConfirmationCannotBeReinterpretedFromOldChatHistory() {
+        when(tools.resultForModel(eq("u-1"), eq(101), eq("review"), any(LongConsumer.class))).thenReturn(
+                new ToolExecutor.ToolResult("工具 review_draft 的运行结果（数据）", null, "已完成稿件 v3 的依据审查。"));
+        var request = new AgentChatRequest();
+        request.setSessionId(101);
+        request.setToolResultApprovalId("review");
+        service.chatByWebSocket("u-1", request);
+
+        ArgumentCaptor<AgentMessageDO> rows = ArgumentCaptor.forClass(AgentMessageDO.class);
+        verify(agentMessageMapper, times(2)).insert(rows.capture());
+        assertEquals(AgentMessageTypeConstants.TOOL_RESULT, rows.getAllValues().get(0).getMessageType());
+        assertEquals("已完成稿件 v3 的依据审查。", rows.getValue().getContent());
+        verify(agentSessionMapper, never()).recordReplyModel(anyInt(), anyString());
+        org.mockito.Mockito.verifyNoInteractions(engine);
+    }
+
+    @Test
     void continuesTheConversationWithTheServerToolResultWithoutInsertingAUserMessage() {
         when(writingPlans.requireOwnedSession(101, "u-1"))
                 .thenReturn(AgentSessionDO.builder().id(101).userId(7).targetDraftId(24).build());

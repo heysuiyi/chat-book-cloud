@@ -138,6 +138,35 @@ class ToolExecutorTest {
     }
 
     @Test
+    void rendersOnlyRecordedReviewFindingsAndNeverTreatsAnEmptyListAsVerification() {
+        var mapper = JsonUtil.getObjectMapper();
+        var empty = mapper.valueToTree(Map.of("baseVersionNo", 3, "findings", List.of()));
+        String summary = ToolConfirmation.describe("review_draft", empty);
+        assertTrue(summary.contains("稿件 v3"));
+        assertTrue(summary.contains("仍需自行核实"));
+        var report = mapper.valueToTree(Map.of("baseVersionNo", 4, "findings", List.of(
+                Map.of("status", "MISSING", "claim", "[示例](地址)", "explanation", "请补充资料"),
+                Map.of("status", "SUPPORTED", "claim", "有来源", "explanation", "见原文",
+                        "evidence", List.of(Map.of("sourceId", "原稿", "locator", "段落二", "quote", "已核对"))))));
+        String detailed = ToolConfirmation.describe("review_draft", report);
+        assertTrue(detailed.contains("缺少依据"));
+        assertTrue(detailed.contains("请补充资料"));
+        assertTrue(detailed.contains("原稿 段落二「已核对」"));
+        assertTrue(detailed.contains("\\[示例\\]"));
+    }
+
+    @Test
+    void confirmsOnlyTheOperationAndVersionInTheCompletedReceipt() {
+        var mapper = JsonUtil.getObjectMapper();
+        var plan = mapper.valueToTree(Map.of("version", 4, "markdown", "计划正文"));
+        assertTrue(ToolConfirmation.describe("save_writing_plan", plan).contains("v4"));
+        assertNull(ToolConfirmation.describe("read_writing_plan", plan));
+        assertNull(ToolConfirmation.describe("publish_article_draft", plan));
+        assertTrue(ToolConfirmation.describe("publish_article_draft",
+                mapper.valueToTree(Map.of("status", "PENDING_REVIEW"))).contains("待审核"));
+    }
+
+    @Test
     void returnsTheCompletePlanSoAnUpdateCanPreserveAllSections() {
         String markdown = "完整计划正文".repeat(3000) + "\n## 最后一节";
         JsonNode result = JsonUtil.getObjectMapper().valueToTree(
