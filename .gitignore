@@ -80,6 +80,7 @@ Thumbs.db
 *.rej
 *.md
 !/doc/article-workspaces.md
+!/doc/agent-writing-live-check.md
 
 ### Local Spring overrides ###
 application-local.yml

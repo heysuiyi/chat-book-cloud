@@ -1,0 +1,55 @@
+# AI 共创从计划到送审的联调
+
+这条用例验证[写作画布和工具审批](article-workspaces.md)能否把同一份计划变成一篇待审核的文章。使用独立的测试库和账号，保持后台待审核状态。全程通过博客前端操作，最后用管理端和只读查询核对。
+
+## 准备
+
+- 启动博客前端、网关、用户、聊天、Agent 和文章服务，确认登录和 WebSocket 连接可用。测试账号需要能够创作和送审，核对审核列表的账号需要审核权限。
+- 在模型管理中配置可实际生成内容的渠道，验证对话、首稿、审稿和摘要涉及的模型。模型目录查询成功后还要试一次生成。若生成接口返回 HTTP 402，先检查渠道余额或计费状态。
+- 从 `/creative/agent` 进入空工作区，新开对话，暂不选用已有文章。记录会话 ID，核对模型请求日志或调用记录。菜单生成确认卡、服务器回显执行结果这两步可以没有模型用量。
+
+## 操作与验收
+
+在聊天框中发送以下请求。
+
+> 为后端初学者写一篇约 350 字短文《HTTP 重试预算》。以总时限 800 ms、首次请求 300 ms、退避 100 ms 为假设例子，分三节解释预算、计算和幂等性。请先创建并保存 Markdown 写作计划，等我确认，再生成首稿。
+
+| 操作 | 检查点 |
+| --- | --- |
+| 核对计划卡，确认保存 | 确认前没有已保存计划。确认后在大纲看到计划 v1，尚未创建文章。输入框出现可修改的首稿建议 |
+| 发送首稿请求，确认生成，中途停止 | 已保存计划仍在，没有创建文章或工作稿。再次确认时，作者另外输入的文字不会被清除 |
+| 完成首稿 | 只有一篇文章，工作稿的来源是当前会话和已确认的计划。画布显示 v1 |
+| 要求精确替换首句，附上实际原句和新句 | 核对差异，确认前正文不变。采纳后仅首句改变，版本为 v2 |
+| 在画布修正计算示例，保留三节标题 | 剩余预算应为 800 − 300 − 100 = 400 ms。等待自动保存后手动保存，内容相同应保持 v3 |
+| 在空输入框用工具菜单发起审稿，确认执行 | 报告标出 v3，结果与本轮工具回执一致。空问题清单仍需人工核实，不能引用已删除的旧算例作为当前正文 |
+| 在未填写作者标签时发起「提交发布」 | 只读核对面板禁止确认送审。通过「在画布中编辑发布信息」添加标签、分类和创作声明，使用「AI 提取摘要」，返回画布 |
+| 等待保存，重新核对当前版本 | v3 的确认卡无法提交新版。点「重新核对」后需要重新确认，检查版本、摘要、标签和声明，再点「确认送审」 |
+| 刷新对话，核对管理端待审核列表与正文 | 文章为待审核，只能读取计划和稿件。待审核列表只出现一次，预览包含改后的首句和 400 ms 算例，未公开 |
+
+连续修改发布信息时，自动保存可能产生多个版本。下列检查以画布最终保存的版本为准。
+
+## 从两端核对
+
+在管理端核对 `POST /api/article/adminArticlePage` 的列表和 `GET /api/article/admin/review/{articleId}/content` 的正文。仅在两个测试库位于同一个 MySQL 实例时使用下面的跨库查询，替换示例会话 ID。
+
+```sql
+SET @session_id = 2;
+SELECT s.id AS session_id, s.model, p.version AS plan_version,
+       a.id AS article_id, d.id AS draft_id, d.current_version_no,
+       a.status, a.first_published_at, r.version_no AS submitted_version,
+       r.result_status, COUNT(r.approval_id) AS receipts
+FROM chat_book_agent.agent_session s
+JOIN chat_book_article.article_draft d
+  ON d.id = s.target_draft_id AND d.source_session_id = s.id
+JOIN chat_book_agent.agent_plan_document p
+  ON p.session_id = s.id AND p.version = d.source_plan_version
+JOIN chat_book_article.article a
+  ON a.id = s.target_article_id AND a.workspace_draft_id = d.id
+LEFT JOIN chat_book_article.article_publication_approval r
+  ON r.article_id = a.id AND r.draft_id = d.id
+WHERE s.id = @session_id
+GROUP BY s.id, s.model, p.version, a.id, d.id, d.current_version_no,
+         a.status, a.first_published_at, r.version_no, r.result_status;
+```
+
+本次本地实测使用 `qwen3-4b-instruct-2507`。会话 2 的计划 v1 生成了文章 1，最终查询仅返回一行。工作稿和送审版本都是 v4，`status = 1`，`result_status = PENDING_REVIEW`，`receipts = 1`，`first_published_at` 为空。未执行审核通过或公开发布。
