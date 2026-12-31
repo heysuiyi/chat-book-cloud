@@ -1,12 +1,9 @@
 package com.putl.agentservice.api;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.putl.agentservice.api.websocket.AgentCommands;
 import com.putl.agentservice.api.websocket.RunResumeHandler;
-import com.putl.agentservice.api.websocket.chat.ChatCreateHandler;
-import com.putl.agentservice.api.websocket.chat.ChatStopHandler;
 import com.putl.agentservice.api.websocket.draft.DraftDelivery;
-import com.putl.agentservice.api.websocket.draft.DraftGenerateHandler;
-import com.putl.agentservice.api.websocket.draft.DraftStopHandler;
 import com.putl.agentservice.chat.ChatConversation;
 import com.putl.agentservice.client.engine.stream.DistributedRunCancellation;
 import com.putl.agentservice.config.AgentChatProperties;
@@ -21,7 +18,9 @@ import fun.amireux.chat.book.framework.websocket.server.PingMessageHandler;
 import fun.amireux.chat.book.framework.websocket.server.WebSocketHandler;
 import fun.amireux.chat.book.framework.websocket.server.WebSocketPublisherImpl;
 import fun.amireux.chat.book.framework.websocket.server.WebSocketSessionManagerImpl;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
@@ -46,18 +45,28 @@ class AgentSocketFlowTest {
             {"type":"run.resume","data":{"sessionId":37,"requestId":"req-1","kind":"chat"}}
             """;
 
+    private final AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext();
+
     AgentSocketFlowTest() {
         var sessions = new WebSocketSessionManagerImpl();
         var publisher = new WebSocketPublisherImpl(sessions);
         var runs = new ActiveStreams(queue::add, mock(DistributedRunCancellation.class));
         var delivery = new ChatDelivery(chat, new AgentChatProperties(), runs, publisher);
         var draft = new DraftDelivery(mock(FirstDraftService.class), mock(FirstDraftAuthorization.class), publisher, runs);
-        var router = new DefaultMessageRouter(List.of(new ChatCreateHandler(delivery, publisher),
-                new ChatStopHandler(delivery, publisher), new DraftGenerateHandler(draft, publisher),
-                new DraftStopHandler(draft, publisher), new RunResumeHandler(runs, publisher),
-                new PingMessageHandler(publisher)));
+        context.registerBean(WebSocketPublisherImpl.class, () -> publisher);
+        context.registerBean(ActiveStreams.class, () -> runs);
+        context.registerBean(ChatDelivery.class, () -> delivery);
+        context.registerBean(DraftDelivery.class, () -> draft);
+        context.register(AgentCommands.class, RunResumeHandler.class, PingMessageHandler.class, DefaultMessageRouter.class);
+        context.refresh();
+        var router = context.getBean(DefaultMessageRouter.class);
         ReflectionTestUtils.setField(sockets, "sessionManager", sessions);
         ReflectionTestUtils.setField(sockets, "messageRouter", router);
+    }
+
+    @AfterEach
+    void close() {
+        context.close();
     }
 
     private class Tab {
@@ -94,6 +103,27 @@ class AgentSocketFlowTest {
         var reply = AgentMessageDO.builder().id(2).role(AgentMessageRole.ASSISTANT)
                 .messageType("text").content("完整回答").build();
         return new ChatConversation.Result(user, reply, new SceneDecision(), null, null, false, false, false);
+    }
+
+    @Test
+    void rejectsInvalidCommandsBeforeStartingOrStoppingRuns() throws Exception {
+        var tab = new Tab("7", "invalid");
+        tab.send("{\"type\":\"message.create\"}");
+        tab.send("""
+                {"type":"message.stop","data":{"requestId":"bad","sessionId":0}}
+                """);
+        tab.send("""
+                {"type":"artifact.stop","data":{"requestId":"  ","sessionId":37}}
+                """);
+        tab.send("""
+                {"type":"artifact.generate","data":{"sessionId":37,"requestId":"no-approval"}}
+                """);
+        assertThat(tab.types()).containsExactly("message.failed", "message.stop_failed",
+                "artifact.stop_failed", "artifact.failed");
+        assertThat(tab.lastData().path("message").asText()).contains("确认");
+        assertThat(tab.lastData().path("requestId").asText()).isEqualTo("no-approval");
+        assertThat(tab.lastData().path("sessionId").asInt()).isEqualTo(37);
+        assertThat(queue).isEmpty();
     }
 
     @Test

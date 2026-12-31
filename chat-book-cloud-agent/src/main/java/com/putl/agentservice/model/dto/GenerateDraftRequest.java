@@ -5,7 +5,7 @@ import lombok.Data;
 
 @Data
 @Schema(description = "生成草稿请求")
-public class GenerateDraftRequest {
+public class GenerateDraftRequest implements RunRequest {
 
     @Schema(description = "会话 ID")
     private Integer sessionId;
