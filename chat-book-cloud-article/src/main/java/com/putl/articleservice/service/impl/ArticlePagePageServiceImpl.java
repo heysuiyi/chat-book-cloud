@@ -110,19 +110,19 @@ public class ArticlePagePageServiceImpl implements ArticlePageService {
         return new PageResult<>(listAssembler.assemble(page.getList()), page.getTotal());
     }
 
-    /**
-     * 获取最新文章列表，按照创建时间倒序排列。
-     *
-     * @param pageNo   分页页码
-     * @param pageSize 每页大小
-     * @return 包含文章数据的分页结果
-     */
+    private LambdaQueryWrapper<ArticleDO> publicArticles() {
+        return Wrappers.<ArticleDO>lambdaQuery()
+                .eq(ArticleDO::getStatus, ArticleStatus.PUBLISHED)
+                .isNull(ArticleDO::getModerationId);
+    }
+
+    private LambdaQueryWrapper<ArticleDO> recentPublicArticles() {
+        return publicArticles().orderByDesc(ArticleDO::getCreateTime, ArticleDO::getId);
+    }
+
     @Override
     public PageResult<ArticleListVO> getNewPage(Integer pageNo, Integer pageSize) {
-        return toBean(pageNo, pageSize, Wrappers.<ArticleDO>lambdaQuery()
-                .eq(ArticleDO::getStatus, ArticleStatus.PUBLISHED)
-                .isNull(ArticleDO::getModerationId)
-                .orderByDesc(ArticleDO::getCreateTime, ArticleDO::getId));
+        return toBean(pageNo, pageSize, recentPublicArticles());
     }
 
     @Override
@@ -154,11 +154,8 @@ public class ArticlePagePageServiceImpl implements ArticlePageService {
 
         if (ranked.isEmpty()) {
             if (today) return getNewPage(pageNo, pageSize);
-            return toBean(pageNo, pageSize, Wrappers.<ArticleDO>lambdaQuery()
-                    .eq(ArticleDO::getStatus, ArticleStatus.PUBLISHED)
-                    .isNull(ArticleDO::getModerationId)
-                    .ge(ArticleDO::getCreateTime, LocalDateTime.now().minusDays(30))
-                    .orderByDesc(ArticleDO::getCreateTime, ArticleDO::getId));
+            return toBean(pageNo, pageSize, recentPublicArticles()
+                    .ge(ArticleDO::getCreateTime, LocalDateTime.now().minusDays(30)));
         }
 
         long offset = target - pageSize;
@@ -245,31 +242,12 @@ public class ArticlePagePageServiceImpl implements ArticlePageService {
         }
     }
 
-    /**
-     * 根据分类ID获取文章列表，按照创建时间倒序排列。
-     *
-     * @param pageNo   分页页码
-     * @param pageSize 每页大小
-     * @param category 分类ID
-     * @return 包含文章数据的分页结果
-     */
     @Override
     public PageResult<ArticleListVO> getCategoryPage(Integer pageNo, Integer pageSize, Integer category) {
-        return toBean(pageNo, pageSize, Wrappers.<ArticleDO>lambdaQuery()
-                .eq(ArticleDO::getCategory, category)
-                .eq(ArticleDO::getStatus, ArticleStatus.PUBLISHED)
-                .isNull(ArticleDO::getModerationId)
-                .orderByDesc(ArticleDO::getCreateTime, ArticleDO::getId));
+        return toBean(pageNo, pageSize, recentPublicArticles()
+                .eq(ArticleDO::getCategory, category));
     }
 
-    /**
-     * 根据关键词搜索文章，按照创建时间倒序排列。
-     *
-     * @param pageNo   分页页码
-     * @param pageSize 每页大小
-     * @param like     搜索关键词
-     * @return 包含文章数据的分页结果
-     */
     @Override
     public PageResult<ArticleListVO> getLikePage(Integer pageNo, Integer pageSize, String like) {
         if (searchIndex != null && StringUtils.hasText(like)) {
@@ -279,11 +257,8 @@ public class ArticlePagePageServiceImpl implements ArticlePageService {
                 log.warn("Using database article search: {}", unavailable.getMessage());
             }
         }
-        return toBean(pageNo, pageSize, Wrappers.<ArticleDO>lambdaQuery()
-                .eq(ArticleDO::getStatus, ArticleStatus.PUBLISHED)
-                .isNull(ArticleDO::getModerationId)
-                .and(wrapper -> wrapper.like(ArticleDO::getTitle, like).or().like(ArticleDO::getAbstractText, like))
-                .orderByDesc(ArticleDO::getCreateTime, ArticleDO::getId));
+        return toBean(pageNo, pageSize, recentPublicArticles()
+                .and(wrapper -> wrapper.like(ArticleDO::getTitle, like).or().like(ArticleDO::getAbstractText, like)));
     }
 
     @Override
@@ -338,31 +313,12 @@ public class ArticlePagePageServiceImpl implements ArticlePageService {
 
     private record ArticleCategoryPosition(ArticleDO article, int position) {}
 
-    /**
-     * 获取个性化推荐文章列表。
-     * 基于用户兴趣推荐相关文章，当前返回最新发布的文章。
-     * <p>
-     * 注意：当前实现为降级策略，返回最新文章。
-     * 完整的个性化推荐算法应基于：
-     * 1. 用户历史阅读行为分析
-     * 2. 用户兴趣标签匹配
-     * 3. 协同过滤算法
-     * 建议后续引入机器学习模型 + 用户画像系统。
-     *
-     * @param pageNo   分页页码
-     * @param pageSize 每页大小
-     * @return 包含文章数据的分页结果
-     */
     @Override
     public PageResult<ArticleListVO> getPersonalRecommendPage(Integer pageNo, Integer pageSize) {
         // 降级策略：返回最近7天内的已发布文章
         LocalDateTime sevenDaysAgo = LocalDateTime.now().minusDays(7);
-        return toBean(pageNo, pageSize, Wrappers.<ArticleDO>lambdaQuery()
-                .eq(ArticleDO::getStatus, ArticleStatus.PUBLISHED)
-                .isNull(ArticleDO::getModerationId)
-                .ge(ArticleDO::getCreateTime, sevenDaysAgo)
-                .orderByDesc(ArticleDO::getCreateTime, ArticleDO::getId)
-        );
+        return toBean(pageNo, pageSize, recentPublicArticles()
+                .ge(ArticleDO::getCreateTime, sevenDaysAgo));
     }
 
     /**
@@ -378,14 +334,6 @@ public class ArticlePagePageServiceImpl implements ArticlePageService {
         return toBean(pageNo, pageSize, Wrappers.<ArticleDO>lambdaQuery().eq(ArticleDO::getUserId, userId).orderByDesc(ArticleDO::getCreateTime, ArticleDO::getId));
     }
 
-    /**
-     * 获取用户收藏文章列表，按照创建时间倒序排列。
-     *
-     * @param pageNo   分页页码
-     * @param pageSize 每页大小
-     * @param userId   用户ID
-     * @return 包含文章数据的分页结果
-     */
     @Override
     public PageResult<ArticleListVO> getUserCollectPage(Integer pageNo, Integer pageSize, Integer userId) {
         String internalToken = InternalTokenUtil.generateSignature(userId + "::null", internalSecret);
@@ -397,29 +345,14 @@ public class ArticlePagePageServiceImpl implements ArticlePageService {
         if (articleIdList.isEmpty()) {
             return PageResult.empty();
         }
-        return toBean(pageNo, pageSize, Wrappers.<ArticleDO>lambdaQuery()
-                .eq(ArticleDO::getStatus, ArticleStatus.PUBLISHED)
-                .isNull(ArticleDO::getModerationId)
-                .in(ArticleDO::getId, articleIdList)
-                .orderByDesc(ArticleDO::getCreateTime, ArticleDO::getId));
+        return toBean(pageNo, pageSize, recentPublicArticles()
+                .in(ArticleDO::getId, articleIdList));
     }
 
-    /**
-     * 获取用户发布的文章列表，状态为已发布，按照创建时间倒序排列。
-     *
-     * @param pageNo   分页页码
-     * @param pageSize 每页大小
-     * @param userId   用户ID
-     * @return 包含文章数据的分页结果
-     */
     @Override
     public PageResult<ArticleListVO> getUserArticlePage(Integer pageNo, Integer pageSize, Integer userId) {
-        return toBean(pageNo, pageSize, Wrappers.<ArticleDO>lambdaQuery()
-                .eq(ArticleDO::getUserId, userId)
-                .eq(ArticleDO::getStatus, ArticleStatus.PUBLISHED)
-                .isNull(ArticleDO::getModerationId)
-                .orderByDesc(ArticleDO::getCreateTime, ArticleDO::getId)
-        );
+        return toBean(pageNo, pageSize, recentPublicArticles()
+                .eq(ArticleDO::getUserId, userId));
     }
 
     @Override
@@ -430,7 +363,7 @@ public class ArticlePagePageServiceImpl implements ArticlePageService {
             query.in(ArticleDO::getStatus, allowed);
         } else {
             ArticleStatus filter = resolveArticleStatus(status);
-            if (filter == null || !allowed.contains(filter)) {
+            if (!allowed.contains(filter)) {
                 throw new BusinessException(400, "无效的文章管理状态");
             }
             query.eq(ArticleDO::getStatus, filter)
@@ -483,10 +416,7 @@ public class ArticlePagePageServiceImpl implements ArticlePageService {
         LambdaQueryWrapper<ArticleDO> wrapper = new LambdaQueryWrapper<>();
         // status: null=不限（排除已删除），有值=精确匹配
         if (request.getStatus() != null) {
-            ArticleStatus targetStatus = resolveArticleStatus(request.getStatus());
-            if (targetStatus != null) {
-                wrapper.eq(ArticleDO::getStatus, targetStatus);
-            }
+            wrapper.eq(ArticleDO::getStatus, resolveArticleStatus(request.getStatus()));
         } else if (!Boolean.TRUE.equals(request.getReviewPending()) && !Boolean.TRUE.equals(request.getRevisionPending())) {
             wrapper.ne(ArticleDO::getStatus, ArticleStatus.DELETED);
         }
@@ -520,7 +450,7 @@ public class ArticlePagePageServiceImpl implements ArticlePageService {
                 return s;
             }
         }
-        return null;
+        throw new BusinessException(400, "无效的文章管理状态");
     }
 
     /**
@@ -534,20 +464,14 @@ public class ArticlePagePageServiceImpl implements ArticlePageService {
         if (ids == null || ids.isEmpty()) {
             return Collections.emptyList();
         }
-        List<ArticleDO> articleDOS = articleMapper.selectList(Wrappers.<ArticleDO>lambdaQuery()
-                .in(ArticleDO::getId, ids)
-                .eq(ArticleDO::getStatus, ArticleStatus.PUBLISHED)
-                .isNull(ArticleDO::getModerationId));
+        List<ArticleDO> articleDOS = articleMapper.selectList(publicArticles().in(ArticleDO::getId, ids));
         return listAssembler.assemble(articleDOS);
     }
 
     @Override
     public PageResult<ArticleListVO> getContentTypePage(Integer pageNo, Integer pageSize, Integer contentType) {
-        return toBean(pageNo, pageSize, Wrappers.<ArticleDO>lambdaQuery()
-                .eq(ArticleDO::getContentType, contentType)
-                .eq(ArticleDO::getStatus, ArticleStatus.PUBLISHED)
-                .isNull(ArticleDO::getModerationId)
-                .orderByDesc(ArticleDO::getCreateTime, ArticleDO::getId));
+        return toBean(pageNo, pageSize, recentPublicArticles()
+                .eq(ArticleDO::getContentType, contentType));
     }
 
     @Override
@@ -598,13 +522,10 @@ public class ArticlePagePageServiceImpl implements ArticlePageService {
         List<String> authorTags = authorTagService.getArticleAuthorTags(articleId);
         boolean hasSystemTags = articleMapper.hasRelatedSystemTags(articleId);
         if (authorTags.isEmpty() && !hasSystemTags) {
-            return toBean(currentPage, size, Wrappers.<ArticleDO>lambdaQuery()
-                    .eq(ArticleDO::getStatus, ArticleStatus.PUBLISHED)
-                    .isNull(ArticleDO::getModerationId)
+            return toBean(currentPage, size, recentPublicArticles()
                     .ne(ArticleDO::getId, articleId)
                     .eq(currentArticle.getContentType() != null, ArticleDO::getContentType, currentArticle.getContentType())
-                    .eq(currentArticle.getCategory() != null, ArticleDO::getCategory, currentArticle.getCategory())
-                    .orderByDesc(ArticleDO::getCreateTime, ArticleDO::getId));
+                    .eq(currentArticle.getCategory() != null, ArticleDO::getCategory, currentArticle.getCategory()));
         }
 
         List<String> authorTagNames = authorTags.stream().map(TagNameUtils::cleanAuthorTagName)

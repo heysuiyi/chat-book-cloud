@@ -55,6 +55,7 @@ import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -117,6 +118,25 @@ class ArticlePagePageServiceImplTest {
     }
 
     @Test
+    void publicPagesFilterBeforeSortingByDateAndId() {
+        TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), "test"), ArticleDO.class);
+        when(articleMapper.selectCustomizePage(any(), any())).thenAnswer(call -> {
+            LambdaQueryWrapper<?> query = call.getArgument(1);
+            assertThat(query.getSqlSegment()).contains("status =", "moderation_id IS NULL",
+                    "ORDER BY create_time DESC,id DESC");
+            assertThat(query.getParamNameValuePairs().values()).contains(ArticleStatus.PUBLISHED);
+            return PageResult.empty();
+        });
+
+        service.getCategoryPage(1, 10, 17);
+        service.getContentTypePage(1, 10, 1);
+        service.getUserArticlePage(1, 10, 8);
+        service.getPersonalRecommendPage(1, 10);
+        service.getNewPage(1, 10);
+        verify(articleMapper, times(5)).selectCustomizePage(any(), any());
+    }
+
+    @Test
     void managedPublishedFilterAppliesToTheCurrentAuthorBeforePagination() {
         TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), "test"), ArticleDO.class);
         ReflectionTestUtils.setField(service, "moderation", mock(ArticleModerationService.class));
@@ -137,6 +157,13 @@ class ArticlePagePageServiceImplTest {
             assertThatThrownBy(() -> service.getManagedArticlePage(1, 10, 42, status))
                     .hasMessageContaining("无效的文章管理状态");
         }
+        verifyNoInteractions(articleMapper);
+    }
+
+    @Test
+    void unknownAdminStatusDoesNotDropTheStatusFilter() {
+        var request = AdminArticlePageRequestDTO.builder().pageNo(1).pageSize(10).status(99).build();
+        assertThatThrownBy(() -> service.getAdminFullPage(request)).hasMessageContaining("无效的文章管理状态");
         verifyNoInteractions(articleMapper);
     }
 
