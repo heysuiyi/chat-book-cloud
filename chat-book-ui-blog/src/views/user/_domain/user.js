@@ -1,5 +1,6 @@
 import { API_CONFIG } from '@/config'
 import request from '@/utils/http.js'
+import { upload } from '@/utils/upload.js'
 
 export function login(params) {
     return request.post('/user/account/login/password', {
@@ -62,13 +63,7 @@ export function updateUser(data) {
 }
 
 export function uploadAvatar(file) {
-    const formData = new FormData();
-    formData.append('file', file);
-    return request.post('/user/file/avatar/upload', formData, {
-        headers: {
-            'Content-Type': 'multipart/form-data'
-        }
-    });
+    return upload('/user/file/avatar/upload', file);
 }
 
 export async function getOAuthProviders() {
