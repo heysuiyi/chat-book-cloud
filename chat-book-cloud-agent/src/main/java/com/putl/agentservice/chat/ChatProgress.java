@@ -8,6 +8,7 @@ import com.putl.agentservice.harness.ChatAgent;
 import com.putl.agentservice.model.vo.AgentAssistantMessage;
 import com.putl.agentservice.model.vo.AiInvocationResult;
 import com.putl.agentservice.workspace.DraftProposal;
+import com.putl.agentservice.workspace.WritingTool;
 import fun.amireux.chat.book.framework.common.utils.JsonUtil;
 import org.springframework.util.CollectionUtils;
 
@@ -24,6 +25,7 @@ final class ChatProgress implements ChatAgent.Output, AutoCloseable {
     private final Consumer<String> deltas;
     private final StreamingControl control;
     private final ChatMetrics metrics;
+    private WritingTool operation;
 
     ChatProgress(StreamingControl control, ChatConversation.Events events, ChatMetrics metrics) {
         this.control = control;
@@ -59,6 +61,20 @@ final class ChatProgress implements ChatAgent.Output, AutoCloseable {
                 "failed".equals(status) ? "未能读取关联稿件" : title, null));
     }
 
+    void beginOperation(WritingTool tool) {
+        activity.finishThinking();
+        operation = tool;
+        operationStatus("running");
+    }
+
+    private void operationStatus(String status) {
+        activity.update(new ChatActivity.Item("operation", "tool", operation.title(), status, null, null));
+    }
+
+    boolean requiresFinalMessage(Answer answer) {
+        return operation != null || answer.mismatch();
+    }
+
     @Override
     public void close() {
         if (control instanceof AgentRunControl run) {
@@ -85,16 +101,20 @@ final class ChatProgress implements ChatAgent.Output, AutoCloseable {
         var raw = turn.reply().getData();
         metrics.previewMode = turn.previewMode();
         if (turn.proposal() != null) return approval(turn.proposal(), turn.reply().getContextUsage());
-        if (turn.outcome() != null) {
+        if (operation != null) {
             var outcome = turn.outcome();
-            var operation = new LinkedHashMap<String, Object>();
-            operation.put("tool", outcome.tool().id());
-            if (outcome.articleId() != null) operation.put("articleId", outcome.articleId());
-            activity.update(new ChatActivity.Item("operation", "tool", outcome.tool().title(), "completed", null, null));
-            var payload = activity.attachTo(java.util.Map.of("operation", operation), metrics.elapsedMillis());
-            // 工具完成必须交付服务端回执，即使预览为空或与模型的描述不同。
-            return new Answer(TEXT, outcome.summary(), withUsage(payload, turn.reply().getContextUsage()),
-                    false, !outcome.summary().contentEquals(preview), false);
+            operationStatus(outcome == null ? "failed" : "completed");
+            var payload = new LinkedHashMap<String, Object>();
+            if (outcome != null) {
+                var receipt = new LinkedHashMap<String, Object>();
+                receipt.put("tool", outcome.tool().id());
+                if (outcome.articleId() != null) receipt.put("articleId", outcome.articleId());
+                payload.put("operation", receipt);
+            }
+            // 只采用实际结果或拒绝原因，不能用模型预览回填失败的操作。
+            var details = activity.attachTo(payload, metrics.elapsedMillis());
+            return new Answer(TEXT, raw.getContent(), withUsage(details, turn.reply().getContextUsage()),
+                    false, !raw.getContent().contentEquals(preview), false);
         }
         String type = TEXT;
         String text = Objects.toString(raw.getContent(), "").trim();

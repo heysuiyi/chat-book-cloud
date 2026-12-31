@@ -172,7 +172,7 @@ public class ChatDelivery {
         }
         // 重新连接后可能缺失部分增量，以已保存的完整回答为准。
         if (resumed) data.put("resumed", true);
-        if (resumed || edited || result.direct() || !TEXT.equals(assistant.getMessageType()) || result.mismatch()) {
+        if (resumed || edited || result.direct() || !TEXT.equals(assistant.getMessageType()) || result.replacePreview()) {
             data.put("finalMessage", PublicChatMessages.toResponse(assistant));
         }
         var scene = result.scene();

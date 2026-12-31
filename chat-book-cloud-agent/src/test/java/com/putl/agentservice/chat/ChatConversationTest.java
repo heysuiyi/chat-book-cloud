@@ -263,6 +263,11 @@ class ChatConversationTest {
         assertTrue(saved.getPayload().contains("operation"));
         assertFalse(saved.getPayload().contains("awaiting_approval"));
         assertFalse(saved.getPayload().contains("directReply"));
+        var events = ArgumentCaptor.forClass(Object.class);
+        verify(messagePublisher, times(4)).sendToSession(eq(PEER), events.capture());
+        assertTrue(events.getAllValues().get(1).toString().contains("\"status\":\"running\""));
+        assertTrue(events.getAllValues().get(2).toString().contains("\"status\":\"completed\""));
+        assertTrue(events.getValue().toString().contains("\"operation\""));
         verify(tools, never()).propose(any(), any(), any(), any(), any(), any());
         org.mockito.Mockito.verifyNoInteractions(engine);
     }
@@ -289,6 +294,30 @@ class ChatConversationTest {
         verify(agentMessageMapper, times(2)).insert(rows.capture());
         assertEquals(AgentMessageTypeConstants.TOOL_APPROVAL, rows.getValue().getMessageType());
         org.mockito.Mockito.verifyNoInteractions(direct);
+    }
+
+    @Test
+    void aRejectedFullAccessOperationLeavesNoSuccessActionOrEditableReply() {
+        when(permissions.verify("u-1", "full-access")).thenReturn("full-access");
+        var reply = new ModelResponseParser().parseConversation("""
+                <agent_final>{"messageType":"tool_call","toolCall":{"name":"save_writing_plan","markdown":"# 更新"}}</agent_final>
+                """);
+        when(engine.execute(eq(discussion), any(DiscussionChatTask.Input.class), any(), any(StreamingControl.class)))
+                .thenReturn(new AiInvocationResult<>(reply, 1, 1, 1, "test"));
+        when(direct.execute(any(), eq(reply.getToolCall()), isNull())).thenThrow(new IllegalArgumentException("账号权限已变化"));
+        var request = new AgentChatRequest();
+        request.setSessionId(101);
+        request.setContent("更新一下计划");
+        request.setApprovalMode("full-access");
+        service.chatByWebSocket(PEER, request);
+        var rows = ArgumentCaptor.forClass(AgentMessageDO.class);
+        verify(agentMessageMapper, times(2)).insert(rows.capture());
+        var saved = rows.getValue();
+        assertEquals("账号权限已变化", saved.getContent());
+        var payload = JsonUtil.parseTree(saved.getPayload());
+        assertEquals("failed", payload.path("activity").path("items").path(0).path("status").asText());
+        assertFalse(payload.has("operation"));
+        assertFalse(payload.has("directReply"));
     }
 
     @Test

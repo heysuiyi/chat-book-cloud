@@ -50,7 +50,7 @@ public class ChatConversation {
     }
 
     public record Result(AgentMessageDO user, AgentMessageDO assistant, SceneDecision scene, WritingNotebook notebook,
-                         AiInvocationResult.ContextUsage usage, boolean direct, boolean mismatch, boolean fallback) {}
+                         AiInvocationResult.ContextUsage usage, boolean direct, boolean replacePreview, boolean fallback) {}
 
     public Result respond(String user, AgentChatRequest request, StreamingControl control, Events events) {
         control.throwIfCancelled();
@@ -99,14 +99,16 @@ public class ChatConversation {
         String runMode = receipt == null ? mode : WritingPermissions.MANUAL;
         var scope = new DirectTools.Input(user, id, submission.requestId(), request.getModelSelection(),
                 files, control, metrics.proposal);
+        var progress = new ChatProgress(control, events, metrics);
         var actions = new ChatAgent.Actions(session::getTargetDraftId, () -> read(session, preflight.draft(), metrics),
                 preflight.resources(), input.message().getContent(),
                 enabled ? (call, version) -> tools.propose(call, user, id, version, metrics.proposal, files) : null,
-                enabled && WritingPermissions.FULL_ACCESS.equals(runMode)
-                        ? (call, version) -> direct.execute(scope, call, version) : null, !files.isEmpty());
+                enabled && WritingPermissions.FULL_ACCESS.equals(runMode) ? (call, version) -> {
+                    progress.beginOperation(WritingTool.require(call.name()));
+                    return direct.execute(scope, call, version);
+                } : null, !files.isEmpty());
         var question = new ChatAgent.Request(input.history(), state.summary(), request.getModelSelection(),
                 runMode, request.getRequestedTool());
-        var progress = new ChatProgress(control, events, metrics);
         ChatAgent.Turn turn;
         try (progress) {
             turn = agent.respond(question, actions, progress, control);
@@ -127,7 +129,7 @@ public class ChatConversation {
         var latest = plans.snapshot(plans.requireOwnedSession(id, user));
         metrics.completed(id, answer, turn.reply(), update);
         return new Result(input.message(), saved.message(), scene, latest, turn.reply().getContextUsage(),
-                answer.direct(), answer.mismatch(), answer.fallback());
+                answer.direct(), progress.requiresFinalMessage(answer), answer.fallback());
     }
 
     private static void validateMenuSelection(AgentChatRequest request) {
