@@ -254,7 +254,7 @@ html:has(dialog.ui-overlay[open]:not([data-unlocked])) { overflow: hidden; }
 .ui-overlay__header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
 .ui-overlay__header h2 { font-size: var(--font-size-large); }
 .ui-overlay__body { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; }
-.ui-overlay__footer { flex: none; padding: 4px 20px 20px; }
+.ui-overlay__footer { flex: none; padding-block-start: var(--space-1); }
 .ui-confirm-message { overflow-wrap: anywhere; white-space: pre-wrap; }
 .ui-confirm-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-3); }
 .ui-confirm-actions > .ui-button {
