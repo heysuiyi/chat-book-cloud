@@ -54,11 +54,13 @@ export const slugifyHeadingText = (value = '', fallback = 'section') => {
 
 export const createHeadingId = (value = '', occurrenceMap = new Map(), fallback = 'section') => {
     const base = slugifyHeadingText(value, fallback);
-    const nextIndex = (occurrenceMap.get(base) || 0) + 1;
-
-    occurrenceMap.set(base, nextIndex);
-
-    return nextIndex === 1 ? base : `${base}-${nextIndex}`;
+    let index = occurrenceMap.get(base) || 0;
+    let id = base;
+    // 原标题也可能恰好是另一个标题生成的序号，如“章节-2”。
+    while (occurrenceMap.has(id)) id = `${base}-${++index}`;
+    occurrenceMap.set(base, index || 1);
+    if (id !== base) occurrenceMap.set(id, 1);
+    return id;
 };
 
 export const parseMarkdownToHtml = (markdown = '') => {

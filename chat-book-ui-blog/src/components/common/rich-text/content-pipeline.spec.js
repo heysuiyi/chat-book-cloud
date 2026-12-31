@@ -60,6 +60,17 @@ describe('content-pipeline', () => {
         expect(createHeadingId('重复标题', occurrenceMap)).toBe('重复标题-2');
     });
 
+    it.each([
+        ['a', 'a-2', 'a'],
+        ['a', 'a', 'a-2'],
+        ['section-2', '✨', 'section-2']
+    ])('keeps generated anchors unique alongside literal suffixes and empty slugs', (...titles) => {
+        const root = document.createElement('div');
+        root.innerHTML = buildRichTextHtml(titles.map(title => `<h2>${title}</h2>`).join(''), 'html');
+        const ids = Array.from(root.querySelectorAll('h2'), el => el.id);
+        expect(new Set(ids).size).toBe(3);
+    });
+
     it('sanitizes unsafe html while preserving safe formatting hooks', () => {
         const html = sanitizeContentHtml([
             '<p onclick="alert(1)" style="color: #ff0000; background-image: url(javascript:alert(1)); text-align: center">内容</p>',
