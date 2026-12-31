@@ -79,6 +79,7 @@ Thumbs.db
 *.orig
 *.rej
 *.md
+!/chat-book-cloud-agent/src/main/resources/agents/writing/AGENT.md
 !/doc/article-workspaces.md
 !/doc/agent-writing-live-check.md
 !/doc/refactor-verification.md

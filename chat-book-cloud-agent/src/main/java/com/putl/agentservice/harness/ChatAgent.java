@@ -21,6 +21,8 @@ import com.putl.agentservice.workspace.WritingResources.DraftVersion;
 import com.putl.articleservice.api.dto.DraftDetailDTO;
 import lombok.RequiredArgsConstructor;
 import online.putl.harness.Harness;
+import online.putl.harness.agent.Agent;
+import online.putl.harness.agent.AgentDefinition;
 import online.putl.harness.client.Decision;
 import online.putl.harness.client.ModelRequest;
 import online.putl.harness.client.StreamingModelClient;
@@ -38,9 +40,12 @@ import java.util.function.Supplier;
 
 import static com.putl.agentservice.constants.AgentMessageTypeConstants.*;
 
+@Agent("writing")
 @Component
 @RequiredArgsConstructor
 public final class ChatAgent {
+    private static final AgentDefinition DEFINITION = AgentDefinition.from(ChatAgent.class);
+
     private final ModelTaskExecutor engine;
     private final DiscussionChatTask discussion;
     private final WebSearch webSearch;
@@ -91,7 +96,7 @@ public final class ChatAgent {
 
         Turn run() {
             control.throwIfCancelled();
-            var builder = Harness.builder().workspace(WritingModules.CHAT).standardApprovals()
+            var builder = Harness.builder().agent(DEFINITION).workspace(WritingModules.CHAT).standardApprovals()
                     .maxTurns(2).maxToolCalls(2).maxCallsPerTurn(1).maxConflictReplans(0)
                     .contextBudget(16_384).stopOnToolFailure();
             if (request.requestedTool() == null) {

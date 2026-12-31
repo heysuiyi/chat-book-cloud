@@ -25,6 +25,7 @@ import com.putl.agentservice.workspace.WritingResources;
 import com.putl.agentservice.workspace.WritingTool;
 import com.putl.articleservice.api.dto.DraftDetailDTO;
 import online.putl.harness.Harness;
+import online.putl.harness.agent.AgentDefinition;
 import online.putl.harness.core.RunResult;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -41,6 +42,7 @@ import java.util.function.Supplier;
 import static com.putl.agentservice.constants.AgentMessageTypeConstants.READ_CURRENT_DRAFT;
 import static com.putl.agentservice.constants.AgentMessageTypeConstants.TEXT;
 import static com.putl.agentservice.constants.AgentMessageTypeConstants.TOOL_CALL;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.same;
@@ -54,6 +56,14 @@ class ChatAgentContractTest {
     private final ChatAgent.Request question = new ChatAgent.Request(List.of(), new NotebookSummary(), null);
     private final DraftDetailDTO draft = DraftDetailDTO.builder().draftId(42).content("原稿").build();
     private final List<StringBuilder> previews = new ArrayList<>();
+
+    @Test
+    void writingAgentDefinesBehaviorAndLeavesTheResponseFormatToTheChatTask() {
+        var writing = AgentDefinition.from(ChatAgent.class);
+        assertEquals("writing", writing.name());
+        assertThat(writing.prompt()).contains("你是 ChatBook 的对话与创作助手", "本轮权限指令")
+                .doesNotContain("<agent_preview>", "<agent_final>");
+    }
 
     @Test
     void fullAccessCanReadAndCommitOnTheLastTurnWithoutAnApprovalOrAThirdCall() {
@@ -71,13 +81,14 @@ class ChatAgentContractTest {
                 }, false);
         var task = new DiscussionChatTask(new ModelRequestFactory(new AgentModelProperties()),
                 new ModelResponseParser(), new PromptTemplateLoader(), new AgentMessageAssembler());
+        var instructions = AgentDefinition.from(ChatAgent.class).prompt();
         when(engine.execute(eq(task), any(), any(), any())).thenAnswer(invocation -> {
             DiscussionChatTask.Input input = invocation.getArgument(1);
             var prompt = task.prepare(input).getSystemPrompt();
-            String hint = "本轮可用工具均无需逐次确认。";
-            assertTrue(prompt.contains(hint));
-            assertEquals(prompt.indexOf(hint), prompt.lastIndexOf(hint));
-            assertFalse(prompt.contains("请确认"));
+            assertThat(prompt).containsOnlyOnce(instructions)
+                    .containsOnlyOnce("你是 ChatBook 的对话与创作助手")
+                    .containsOnlyOnce("本轮可用工具均无需逐次确认。")
+                    .contains("<agent_preview>", "<agent_final>").doesNotContain("请确认");
             return input.view().draft() == null ? readRequest() : toolReply(edit);
         });
         var request = new ChatAgent.Request(List.of(), null, null, "full-access", null);
@@ -305,7 +316,7 @@ class ChatAgentContractTest {
                 return readRequest();
             }
             channels.get(0).accept("迟到的预览");
-            assertNull(context.instructions());
+            assertEquals(AgentDefinition.from(ChatAgent.class).prompt(), context.instructions());
             assertEquals(WritingWorkspace.excerpt(draft), context.view().draft());
             chunks.accept("<agent_preview>已读");
             chunks.accept("完");
@@ -377,9 +388,10 @@ class ChatAgentContractTest {
 
     @Test
     void neverAdvertisesOrFetchesAnUnlinkedDraft() {
+        var instructions = AgentDefinition.from(ChatAgent.class).prompt();
         when(engine.execute(eq(discussion), any(DiscussionChatTask.Input.class), any(), any())).thenAnswer(call -> {
             DiscussionChatTask.Input context = call.getArgument(1);
-            assertNull(context.instructions());
+            assertEquals(instructions, context.instructions());
             if (context.view().draft() == null) return readRequest();
             assertEquals(DraftReadObservation.Status.UNAVAILABLE, context.view().draft().status());
             return new AiInvocationResult<>(AgentAssistantMessage.builder().messageType(TEXT).content("请提供原文").build(),
