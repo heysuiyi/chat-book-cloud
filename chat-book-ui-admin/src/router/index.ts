@@ -3,18 +3,7 @@ import { useAuthStore } from "@/stores/auth";
 import { resolveAdminReturn } from "./login-return";
 import { BrowserApiError } from "@/services/admin-api";
 import AdminLayout from "@/layouts/AdminLayout.vue";
-import DashboardView from "@/views/DashboardView.vue";
-import UsersView from "@/views/UsersView.vue";
-import UserAuditView from "@/views/UserAuditView.vue";
-import ArticleReviewView from "@/views/ArticleReviewView.vue";
-import ContentView from "@/views/ContentView.vue";
-import TagsView from "@/views/TagsView.vue";
-import InteractionsView from "@/views/InteractionsView.vue";
-import SystemView from "@/views/SystemView.vue";
-import ModelDirectoryPanel from "@/views/model-directory/ModelDirectoryPanel.vue";
-import ThemeView from "@/views/ThemeView.vue";
 import LoginView from "@/views/LoginView.vue";
-import ForbiddenView from "@/views/ForbiddenView.vue";
 
 const router = createRouter({
   history: createWebHistory(),
@@ -30,7 +19,7 @@ const router = createRouter({
     },
     {
       path: "/forbidden",
-      component: ForbiddenView,
+      component: () => import("@/views/ForbiddenView.vue"),
       meta: { public: true },
     },
     {
@@ -38,22 +27,22 @@ const router = createRouter({
       component: AdminLayout,
       meta: { requiresAuth: true },
       children: [
-        { path: "dashboard", component: DashboardView },
+        { path: "dashboard", component: () => import("@/views/DashboardView.vue") },
         { path: "dashboard/traffic", redirect: { path: "/dashboard", hash: "#dashboard-traffic" } },
         { path: "dashboard/resources", redirect: { path: "/dashboard", hash: "#dashboard-resource-details" } },
         { path: "dashboard/model-channels", redirect: "/agent-models" },
-        { path: "users", component: UsersView },
-        { path: "audit", component: UserAuditView },
+        { path: "users", component: () => import("@/views/UsersView.vue") },
+        { path: "audit", component: () => import("@/views/UserAuditView.vue") },
         { path: "users/audit", redirect: "/audit" },
-        { path: "articles/review", component: ArticleReviewView },
-        { path: "articles/content", component: ContentView },
-        { path: "tags", component: TagsView },
-        { path: "tags/author", component: TagsView },
-        { path: "interactions", component: InteractionsView },
-        { path: "system", component: SystemView },
-        { path: "agent-models", component: ModelDirectoryPanel },
+        { path: "articles/review", component: () => import("@/views/ArticleReviewView.vue") },
+        { path: "articles/content", component: () => import("@/views/ContentView.vue") },
+        { path: "tags", component: () => import("@/views/TagsView.vue") },
+        { path: "tags/author", component: () => import("@/views/TagsView.vue") },
+        { path: "interactions", component: () => import("@/views/InteractionsView.vue") },
+        { path: "system", component: () => import("@/views/SystemView.vue") },
+        { path: "agent-models", component: () => import("@/views/model-directory/ModelDirectoryPanel.vue") },
         { path: "model-usage", component: () => import("@/views/ModelUsageView.vue") },
-        { path: "theme", component: ThemeView },
+        { path: "theme", component: () => import("@/views/ThemeView.vue") },
       ],
     },
   ],
