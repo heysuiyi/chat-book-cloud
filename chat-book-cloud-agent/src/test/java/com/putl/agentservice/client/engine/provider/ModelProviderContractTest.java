@@ -11,6 +11,7 @@ import com.putl.agentservice.client.engine.dispatch.ModelDispatchException;
 import com.putl.agentservice.client.engine.dispatch.ModelTarget;
 import com.putl.agentservice.client.engine.request.ModelRequest;
 import com.putl.agentservice.client.engine.stream.AgentRunControl;
+import com.putl.agentservice.client.engine.stream.StreamingCancelledException;
 import com.putl.agentservice.client.engine.stream.StreamingControl;
 import com.putl.agentservice.config.AgentModelProperties;
 import com.putl.agentservice.config.MessagesProviderConfiguration;
@@ -83,12 +84,7 @@ class ModelProviderContractTest {
         });
         var settings = properties.settings(id);
         settings.setBaseUrl(base + "/unfunded");
-        ModelProvider provider = switch (id) {
-            case "deepseek" -> new DeepSeekModelProvider(properties, json);
-            case "gemini" -> new GeminiModelProvider(properties, json);
-            case "openai" -> new OpenAiModelProvider(properties, json);
-            default -> throw new AssertionError(id);
-        };
+        var provider = httpProvider(id);
         var request = ModelRequest.builder().model("fixture-model").maxOutputTokens(64).addUserMessage("write").build();
         var verification = assertThrows(ModelDispatchException.class, () -> provider.verify(request, settings));
         var chat = assertThrows(ModelDispatchException.class,
@@ -98,6 +94,31 @@ class ModelProviderContractTest {
             assertTrue(error.getMessage().contains("额度"));
             assertFalse(error.getMessage().contains("private-upstream-details"));
         }
+    }
+
+    private ModelProvider httpProvider(String id) {
+        return switch (id) {
+            case "deepseek" -> new DeepSeekModelProvider(properties, json);
+            case "gemini" -> new GeminiModelProvider(properties, json);
+            case "openai" -> new OpenAiModelProvider(properties, json);
+            default -> throw new AssertionError(id);
+        };
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"deepseek", "gemini", "openai"})
+    void cancellationStopsStreamingAndPreventsNewRequests(String id) {
+        var provider = httpProvider(id);
+        var request = ModelRequest.builder().model("gemini-4-carbon").maxOutputTokens(64).addUserMessage("write").build();
+        var control = new AgentRunControl("user", 1, "cancel");
+        var chunks = new ArrayList<String>();
+        assertThrows(StreamingCancelledException.class, () -> provider.executeStream(request, chunk -> {
+            chunks.add(chunk);
+            control.cancel("stop");
+        }, control));
+        assertEquals(List.of("visible"), chunks);
+        assertThrows(StreamingCancelledException.class, () -> provider.executeStream(request, chunks::add, control));
+        assertEquals(1, seen.size());
     }
 
     @Test

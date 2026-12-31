@@ -13,84 +13,32 @@ import org.springframework.util.StringUtils;
 
 import java.io.BufferedReader;
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.function.Consumer;
 
 @Component
-public class GeminiModelProvider implements ModelProvider {
-    private final AgentModelProperties.Provider settings;
-    private final ObjectMapper json;
-    private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
+public class GeminiModelProvider extends HttpModelProvider {
 
     public GeminiModelProvider(AgentModelProperties properties, ObjectMapper json) {
-        this.settings = properties.settings(id());
-        this.json = json;
+        super(ModelVendor.GEMINI, properties, json);
     }
 
     @Override
-    public String id() {
-        return ModelVendor.GEMINI.id();
+    AiInvocationResult<String> decode(ModelRequest request, JsonNode root, Instant start) {
+        var output = new Generation(request.getModel());
+        output.append(root, chunk -> {});
+        return output.result(start);
     }
 
     @Override
-    public AiInvocationResult<String> execute(ModelRequest request) {
-        return execute(request, settings);
-    }
-
-    @Override
-    public AiInvocationResult<String> execute(ModelRequest request, AgentModelProperties.Provider snapshot) {
-        Instant start = Instant.now();
-        try {
-            HttpResponse<String> response = http.send(call(request, false, snapshot), HttpResponse.BodyHandlers.ofString());
-            requireSuccess(response.statusCode());
-            var output = new Generation(request.getModel());
-            output.append(json.readTree(response.body()), chunk -> {});
-            return output.result(start);
-        } catch (InterruptedException ex) {
-            Thread.currentThread().interrupt();
-            throw new IllegalStateException("Gemini 请求中断");
-        } catch (IOException ex) {
-            throw new IllegalStateException("Gemini 请求或响应读取失败");
-        }
-    }
-
-    @Override
-    public AiInvocationResult<String> executeStream(ModelRequest request, Consumer<String> consumer,
-                                                    StreamingControl control) {
-        return executeStream(request, consumer, control, settings);
-    }
-
-    @Override
-    public AiInvocationResult<String> executeStream(ModelRequest request, Consumer<String> consumer,
-                                                    StreamingControl control, AgentModelProperties.Provider snapshot) {
-        Instant start = Instant.now();
-        try {
-            control.throwIfCancelled();
-            HttpResponse<InputStream> response = http.send(call(request, true, snapshot), HttpResponse.BodyHandlers.ofInputStream());
-            try (InputStream body = response.body();
-                 var registration = control.subscribeCancellation(() -> close(body));
-                 var reader = new BufferedReader(new InputStreamReader(body, StandardCharsets.UTF_8))) {
-                requireSuccess(response.statusCode());
-                var output = new Generation(request.getModel());
-                readEvents(reader, output, consumer, control);
-                control.throwIfCancelled();
-                return output.result(start);
-            }
-        } catch (InterruptedException ex) {
-            Thread.currentThread().interrupt();
-            control.throwIfCancelled();
-            throw new IllegalStateException("Gemini 请求中断");
-        } catch (IOException ex) {
-            control.throwIfCancelled();
-            throw new IllegalStateException("Gemini 请求或响应读取失败");
-        }
+    AiInvocationResult<String> readStream(ModelRequest request, BufferedReader reader, Consumer<String> consumer,
+                                          StreamingControl control, Instant start) throws IOException {
+        var output = new Generation(request.getModel());
+        readEvents(reader, output, consumer, control);
+        control.throwIfCancelled();
+        return output.result(start);
     }
 
     private void readEvents(BufferedReader reader, Generation output, Consumer<String> consumer,
@@ -116,7 +64,8 @@ public class GeminiModelProvider implements ModelProvider {
         }
     }
 
-    private HttpRequest call(ModelRequest request, boolean stream, AgentModelProperties.Provider snapshot) throws IOException {
+    @Override
+    HttpRequest call(ModelRequest request, boolean stream, AgentModelProperties.Provider snapshot) throws IOException {
         if (!StringUtils.hasText(snapshot.getApiKey())) throw new IllegalStateException("Gemini API Key 未配置");
         ObjectNode body = json.createObjectNode();
         var contents = body.putArray("contents");
@@ -131,23 +80,7 @@ public class GeminiModelProvider implements ModelProvider {
             if (request.getMaxOutputTokens() != null) config.put("maxOutputTokens", request.getMaxOutputTokens());
             if (request.getTemperature() != null) config.put("temperature", request.getTemperature());
         }
-        return HttpRequest.newBuilder(GeminiApi.generate(snapshot, request.getModel(), stream))
-                .timeout(Duration.ofMillis(snapshot.getTimeoutMs()))
-                .header("Content-Type", "application/json")
-                .header("Accept", stream ? "text/event-stream" : "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body))).build();
-    }
-
-    private void requireSuccess(int status) {
-        if (status < 200 || status >= 300) throw ModelProvider.httpError("Gemini", status);
-    }
-
-    private void close(InputStream stream) {
-        try {
-            stream.close();
-        } catch (IOException ignored) {
-            // A cancelled response may already be closed.
-        }
+        return post(GeminiApi.generate(snapshot, request.getModel(), stream), snapshot, stream, body, null);
     }
 
     private static final class Generation {
