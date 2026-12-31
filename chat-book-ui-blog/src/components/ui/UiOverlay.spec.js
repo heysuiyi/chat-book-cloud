@@ -63,7 +63,7 @@ it('only dismisses when a pointer interaction starts and ends on the backdrop', 
 
 it('keeps queued confirmations in the same modal and describes each request', async () => {
     mount(UiFeedback, { attachTo: document.body });
-    const first = confirmAction('第一条说明', '第一项').catch(reason => reason);
+    const first = confirmAction('第一条说明', '第一项', { type: 'danger', confirmButtonText: '确认' }).catch(reason => reason);
     const second = confirmAction('第二条说明', undefined, { distinguishCancelAndClose: true }).catch(reason => reason);
     await nextTick();
 
@@ -72,12 +72,17 @@ it('keeps queued confirmations in the same modal and describes each request', as
     expect(dialog.open).toBe(true);
     expect(description().textContent).toBe('第一条说明');
 
-    dialog.querySelector('.ui-confirm-actions button:last-child').click();
+    const confirm = dialog.querySelector('.ui-confirm-actions .is-danger');
+    expect(confirm.textContent.trim()).toBe('确认');
+    expect(confirm.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+    confirm.click();
     expect(await first).toBe('confirm');
     expect(document.querySelector('dialog')).toBe(dialog);
     expect(dialog.open).toBe(true);
     expect(dialog.querySelector('h2').textContent).toBe('确认操作');
     expect(description().textContent).toBe('第二条说明');
+    expect(dialog.querySelector('.ui-confirm-actions .is-primary').textContent.trim()).toBe('确定');
+    expect(dialog.querySelector('.ui-confirm-actions svg')).toBeNull();
     expect(document.activeElement).toBe(dialog.querySelector('button[autofocus]'));
 
     dialog.dispatchEvent(new Event('cancel', { cancelable: true }));

@@ -33,12 +33,4 @@
 .profile-edit :is(.ui-input__wrapper, .ui-textarea__inner) { border-radius: 10px; }
 .profile-edit [role="alert"] { color: var(--color-danger); font-size: 13px; }
 
-.profile-edit__actions {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    gap: 10px;
-    padding-top: 8px;
-}
-
-.profile-edit__actions .ui-button { min-height: 36px; padding-inline: 18px; }
+.profile-edit .ui-confirm-actions { padding-top: 8px; }

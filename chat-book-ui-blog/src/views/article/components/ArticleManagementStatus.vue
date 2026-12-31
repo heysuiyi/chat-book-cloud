@@ -58,7 +58,7 @@
                 <p v-if="error" class="appeal-error" role="alert">{{ error }}</p>
             </form>
             <template #footer>
-                <div class="appeal-actions">
+                <div class="ui-confirm-actions">
                     <UiButton :disabled="submitting" @click="requesting = false">取消</UiButton>
                     <UiButton :form="formId" native-type="submit" type="primary" :disabled="!reason.trim()"
                         :loading="submitting">{{ submitting ? '正在提交…' : '提交申诉' }}</UiButton>
@@ -121,9 +121,7 @@ async function submitReview() {
 .appeal-reason, .appeal-error { padding: var(--space-3); border-radius: var(--border-radius-base); white-space: pre-wrap; overflow-wrap: anywhere; }
 .appeal-reason { background: var(--bg-color-base); margin-bottom: var(--space-2); }
 .appeal-reason strong { display: block; margin: 0 0 var(--space-1); }
-.appeal-label, .appeal-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
-.appeal-label { justify-content: space-between; font-weight: 650; }
+.appeal-label { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); justify-content: space-between; font-weight: 650; }
 .appeal-label span, .appeal-hint { color: var(--text-color-secondary); font-size: var(--font-size-small); }
-.appeal-actions { justify-content: flex-end; }
 .appeal-error { background: color-mix(in srgb, var(--color-danger) 13%, var(--bg-color-white)); }
 </style>

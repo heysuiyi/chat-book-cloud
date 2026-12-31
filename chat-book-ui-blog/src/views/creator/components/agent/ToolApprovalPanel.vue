@@ -101,7 +101,7 @@
             <p v-if="error" role="alert">{{ error }}</p>
             <template #footer>
                 <p class="review-note">只提交本次核对的已保存版本，审核通过后公开。</p>
-                <div class="drawer-footer">
+                <div class="drawer-footer ui-confirm-actions">
                     <UiButton :disabled="busy" @click="reviewing = false">取消</UiButton>
                     <UiButton type="primary" :loading="busy" :disabled="!canApprove || !publication?.authorTags.length"
                         @click="decide(true)">确认送审</UiButton>

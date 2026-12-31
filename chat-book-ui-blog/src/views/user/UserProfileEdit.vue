@@ -21,9 +21,9 @@
             </div>
         </fieldset>
         <p v-if="error" role="alert">{{ error }}</p>
-        <div class="profile-edit__actions">
-            <UiButton round :disabled="busy" @click="$emit('cancel')">取消</UiButton>
-            <UiButton round type="primary" native-type="submit" :loading="pending === 'save'" :disabled="busy">保存修改</UiButton>
+        <div class="ui-confirm-actions">
+            <UiButton :disabled="busy" @click="$emit('cancel')">取消</UiButton>
+            <UiButton type="primary" native-type="submit" :loading="pending === 'save'" :disabled="busy">保存修改</UiButton>
         </div>
     </form>
 </template>

@@ -254,10 +254,33 @@ html:has(dialog.ui-overlay[open]:not([data-unlocked])) { overflow: hidden; }
 .ui-overlay__header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
 .ui-overlay__header h2 { font-size: var(--font-size-large); }
 .ui-overlay__body { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; }
-.ui-overlay__footer { flex: none; background: var(--bg-color-base); }
+.ui-overlay__footer { flex: none; padding: 4px 20px 20px; }
 .ui-confirm-message { overflow-wrap: anywhere; white-space: pre-wrap; }
-.ui-confirm-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
-.ui-confirm-actions > button { min-block-size: var(--control-height-large); }
+.ui-confirm-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-3); }
+.ui-confirm-actions > .ui-button {
+    --control-radius: var(--border-radius-round);
+    min-inline-size: 72px;
+    max-inline-size: 100%;
+    padding-inline: 20px;
+    gap: 5px;
+    overflow-wrap: anywhere;
+}
+.ui-confirm-actions > .ui-button:not(.is-primary):enabled {
+    --control-border: transparent;
+    --control-hover-border: transparent;
+    --control-bg: color-mix(in srgb, var(--text-color-primary) 6%, transparent);
+    --control-hover-bg: color-mix(in srgb, var(--text-color-primary) 10%, transparent);
+    --control-hover-color: var(--text-color-primary);
+    color: var(--control-hover-color);
+}
+.ui-confirm-actions > .ui-button.is-danger:enabled {
+    --control-bg: color-mix(in srgb, var(--color-danger) 16%, transparent);
+    --control-hover-bg: color-mix(in srgb, var(--color-danger) 22%, transparent);
+    --control-hover-color: color-mix(in srgb, var(--color-danger) 75%, var(--text-color-primary));
+}
+@media (pointer: coarse) {
+    .ui-confirm-actions > .ui-button { --control-height: var(--control-height-large); }
+}
 .ui-feedback {
     position: fixed;
     inset: var(--space-4) var(--space-4) auto;

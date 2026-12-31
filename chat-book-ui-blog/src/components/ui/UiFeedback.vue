@@ -20,7 +20,8 @@
                 <button ref="cancelButton" type="button" class="ui-button" autofocus @click="settleConfirmation('cancel')">
                     {{ pending.cancelButtonText || '取消' }}
                 </button>
-                <button type="button" class="ui-button is-primary" @click="settleConfirmation('confirm')">
+                <button type="button" class="ui-button" :class="danger ? 'is-danger' : 'is-primary'" @click="settleConfirmation('confirm')">
+                    <TriangleAlert v-if="danger" aria-hidden="true" :size="15" :stroke-width="1.75" />
                     {{ pending.confirmButtonText || '确定' }}
                 </button>
             </div>
@@ -29,10 +30,12 @@
 </template>
 <script setup>
 import { computed, ref, useId, watch, watchPostEffect } from 'vue';
+import TriangleAlert from '@lucide/vue/dist/esm/icons/triangle-exclamation-point.mjs';
 import { confirmations, dismissMessage, messages, settleConfirmation } from '@/utils/feedback.js';
 import UiOverlay from './UiOverlay.vue';
 
 const pending = computed(() => confirmations[0]);
+const danger = computed(() => pending.value?.type === 'danger');
 const feedback = ref(null);
 const cancelButton = ref(null);
 const confirmationMessageId = useId();

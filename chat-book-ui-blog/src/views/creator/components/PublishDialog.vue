@@ -68,7 +68,7 @@
         </div>
 
         <template #footer>
-            <div class="drawer-footer">
+            <div class="drawer-footer ui-confirm-actions">
                 <UiButton text @click="visible = false">返回画布</UiButton>
                 <UiButton type="primary" :disabled="summaryGenerating || saving || !tagCount || !publishForm.articleType"
                     @click="$emit('confirm')">提交审核</UiButton>

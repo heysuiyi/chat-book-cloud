@@ -116,22 +116,6 @@
   border-top: 1px solid var(--border-color-light);
 }
 
-.publish-drawer .drawer-footer {
-  display: flex;
-  justify-content: flex-end;
-  gap: 12px;
-}
-
-.publish-drawer .drawer-footer .ui-button {
-  min-height: 38px;
-  padding-inline: 16px;
-  border-radius: 9px;
-  font-size: 14px;
-  font-weight: 500;
-}
-
-.publish-drawer .drawer-footer .is-quiet { color: var(--text-color-secondary); }
-
 .creator-command-list {
   padding: 0.2rem;
   position: relative;

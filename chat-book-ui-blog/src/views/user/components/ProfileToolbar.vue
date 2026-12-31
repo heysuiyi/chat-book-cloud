@@ -20,7 +20,7 @@
         </div>
         <UiOverlay v-model="sharing" title="分享公开主页" width="420px" destroy-on-close @closed="copyState = ''">
             <p class="share-note">访客可以查看你的公开资料和已发布的文章。</p>
-            <div class="share-link">
+            <div class="share-link ui-confirm-actions">
                 <input ref="linkField" aria-label="公开主页链接" :value="publicUrl" readonly @focus="$event.target.select()" />
                 <UiButton type="primary" @click="copyLink">{{ copyState === 'copied' ? '已复制' : '复制链接' }}</UiButton>
             </div>
@@ -94,7 +94,7 @@ async function copyLink() {
 .profile-tools input::placeholder { color: var(--text-color-secondary); }
 .profile-tools__actions { flex: none; gap: 4px; }
 .share-note { color: var(--text-color-secondary); font-size: 14px; }
-.share-link { gap: 8px; margin-top: 14px; }
+.share-link { margin-top: 14px; }
 .share-link input { min-width: 0; flex: 1; border: 1px solid var(--border-color-base); color: inherit; background: transparent; border-radius: 8px; padding: 10px; }
 .share-note:not(:empty):last-child { margin-top: 8px; }
 @media (max-width: 560px) {

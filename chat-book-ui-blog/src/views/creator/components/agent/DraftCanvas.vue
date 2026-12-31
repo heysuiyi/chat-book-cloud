@@ -78,7 +78,7 @@
                     <UiInput v-model="revisionReason" type="textarea" :rows="4" maxlength="500" required autofocus :disabled="isSaving" />
                 </label>
                 <p v-if="revisionSubmitError" role="alert">{{ revisionSubmitError }}</p>
-                <div>
+                <div class="ui-confirm-actions">
                     <UiButton native-type="submit" type="primary" :disabled="!revisionReason.trim()" :loading="isSaving">确认送审</UiButton>
                     <UiButton :disabled="isSaving" @click="revisionDialogVisible = false">取消</UiButton>
                 </div>
@@ -360,7 +360,6 @@ watch([editor, loading, () => article.append], ([instance, pending, content]) =>
 }
 .revision-submit-form { display: grid; gap: 12px; }
 .revision-submit-form p { margin: 0; }
-.revision-submit-form > div { display: flex; flex-wrap: wrap; gap: 8px; }
 @container canvas (width < 560px) {
     .canvas-titlebar .ui-button { padding-inline: 10px; }
     .outline-toggle { margin-inline-start: 0; }
