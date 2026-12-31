@@ -20,8 +20,8 @@ export function useSidebarComment(articleIdRef) {
 
     const totalComments = computed(() => comments.value.reduce((total, item) => total + 1 + item.children.length, 0));
 
-    const awaitingAnswer = computed(() => comments.value.some(thread => [thread, ...thread.children]
-        .some(comment => ['PENDING', 'RUNNING'].includes(comment.aiStatus))));
+    const pending = comment => comment?.aiStatus === 'PENDING' || comment?.aiStatus === 'RUNNING';
+    const awaitingAnswer = computed(() => comments.value.some(thread => pending(thread) || thread.children.some(pending)));
 
     async function loadComments({ quiet = false } = {}) {
         const articleId = unref(articleIdRef);
@@ -38,7 +38,7 @@ export function useSidebarComment(articleIdRef) {
             comments.value = result.map(item => ({
                 ...item,
                 expanded: previous.get(item.id)?.expanded || Boolean(
-                    ['PENDING', 'RUNNING'].includes(previous.get(item.id)?.aiStatus)
+                    pending(previous.get(item.id))
                     && item.aiStatus === 'COMPLETED'
                 ),
                 children: flattenCommentChildren(item.children, item.username)

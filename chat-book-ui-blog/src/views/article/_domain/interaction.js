@@ -70,28 +70,22 @@ export function getByArticleId(articleId) {
     return request.get(`/interaction/review/getByArticleId?articleId=${articleId}`);
 }
 
-/**
- * 递归扁平化子评论并按时间排序
- * @param {Array} nodes
- * @param {string} parentName
- * @returns {Array}
- */
+// 逆序入栈，保证时间相同时仍按原树的先序排列。每条回复只解析一次时间。
 export function flattenCommentChildren(nodes, parentName) {
-    if (!nodes || nodes.length === 0) return [];
+    if (!nodes?.length) return [];
+    const stack = [];
+    const replies = [];
+    function pushChildren(items, parent) {
+        for (let i = items.length - 1; i >= 0; i--) stack.push({ node: items[i], parent });
+    }
 
-    let result = [];
-    nodes.forEach(node => {
-        const { children, ...nodeData } = node;
-
-        if (!nodeData.replyToUser && parentName) {
-            nodeData.replyToUser = parentName;
-        }
-
-        result.push(nodeData);
-        if (children && children.length > 0) {
-            result = result.concat(flattenCommentChildren(children, nodeData.username));
-        }
-    });
-
-    return result.sort((a, b) => new Date(a.createTime) - new Date(b.createTime));
+    pushChildren(nodes, parentName);
+    while (stack.length) {
+        const { node, parent } = stack.pop();
+        const { children, ...reply } = node;
+        if (!reply.replyToUser && parent) reply.replyToUser = parent;
+        replies.push({ reply, time: new Date(reply.createTime).getTime() });
+        if (children?.length) pushChildren(children, reply.username);
+    }
+    return replies.sort((a, b) => a.time - b.time).map(item => item.reply);
 }

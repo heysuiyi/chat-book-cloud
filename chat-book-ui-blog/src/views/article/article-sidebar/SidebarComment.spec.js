@@ -16,6 +16,22 @@ beforeEach(() => vi.resetAllMocks());
 
 const example = { id: 1, username: '小林', content: '正文', children: [{ id: 2, username: '小陈', content: '补充' }] };
 
+it('keeps parent names, explicit references and stable time order without changing the tree', () => {
+    const children = [{ id: 1, username: 'A', createTime: 3, children: [
+        { id: 2, createTime: 1 }, { id: 3, createTime: 1, replyToUser: 'C' }
+    ] }, { id: 4, createTime: 2 }];
+    const replies = flattenCommentChildren(children, 'B');
+    expect(replies.map(({ id, replyToUser }) => [id, replyToUser])).toEqual([[2, 'A'], [3, 'C'], [4, 'B'], [1, 'B']]);
+    expect(replies[3]).not.toHaveProperty('children');
+    expect(children[0].children[0]).not.toHaveProperty('replyToUser');
+});
+
+it('can flatten a long chain without exhausting the call stack', () => {
+    let chain = [];
+    for (let id = 10000; id; id--) chain = [{ id, username: String(id), createTime: id, children: chain }];
+    expect(flattenCommentChildren(chain, 'root').at(-1)).toMatchObject({ id: 10000, replyToUser: '9999' });
+});
+
 it('offers retry, publishes a nested reply, and ignores Enter during IME composition', async () => {
     getByArticleId.mockRejectedValueOnce(new Error('offline')).mockResolvedValue([example]);
     saveReview.mockResolvedValue(null);
@@ -29,6 +45,7 @@ it('offers retry, publishes a nested reply, and ignores Enter during IME composi
     const threadToggle = wrapper.get('.thread-toggle');
     expect(threadToggle.attributes('aria-expanded')).toBe('false');
     expect(wrapper.get('.discussion-replies').isVisible()).toBe(false);
+    expect(wrapper.findAll('.discussion-replies li')).toHaveLength(0);
     await wrapper.get('.discussion-dock textarea').setValue('未发表的评论');
     await threadToggle.trigger('click');
     const replyButton = wrapper.get('.discussion-replies button');

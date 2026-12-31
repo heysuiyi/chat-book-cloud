@@ -18,7 +18,7 @@
                     </CommentEntry>
                     <ul v-if="comment.children.length" v-show="comment.expanded" :id="`${headingId}-replies-${comment.id}`"
                         class="discussion-replies" role="list" aria-label="回复列表">
-                        <li v-for="reply in comment.children" :key="reply.id">
+                        <li v-for="reply in comment.expanded ? comment.children : []" :key="reply.id">
                             <CommentEntry :comment="reply" compact :retrying="retrying" :retry-error="retryError"
                                 @retry="retryAnswer" @citation="openCitation">
                                 <button type="button" class="ui-link" :disabled="submitting !== null"
