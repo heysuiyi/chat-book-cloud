@@ -60,7 +60,7 @@ class WorkspacePromptTest {
     }
 
     @Test
-    void planExampleIsAnApprovalRequestForAnAvailableToolWithUsableMarkdown() {
+    void planExampleProvidesUsableMarkdownAndLeavesApprovalToTheSelectedMode() {
         var task = new DiscussionChatTask(new ModelRequestFactory(new AgentModelProperties()),
                 new ModelResponseParser(), prompts, new AgentMessageAssembler());
         var save = WritingTool.SAVE_WRITING_PLAN;
@@ -71,6 +71,6 @@ class WorkspacePromptTest {
         var example = task.parseResponse(prompt.substring(prompt.lastIndexOf("<agent_preview>")));
         assertThat(example.getToolCall().name()).isEqualTo(save.id());
         assertThat(example.getToolCall().markdown()).contains("\n## 结构");
-        assertThat(example.getContent()).contains("确认");
+        assertThat(example.getContent()).doesNotContain("确认", "已保存");
     }
 }

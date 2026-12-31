@@ -4,7 +4,7 @@ import com.putl.agentservice.workspace.WritingResources.DraftState;
 
 import java.util.function.Predicate;
 
-/** 工作台审批操作的业务规则。运行时注册、去重和按轮次选取工具由 Harness 负责。 */
+/** 工作台操作的业务规则。注册、审批策略、去重和按轮次选取工具由 Harness 负责。 */
 public enum WritingTool {
     READ_WRITING_PLAN(Resource.PLAN_DOCUMENT, "read_writing_plan", "查看写作计划", "读取当前会话的 Markdown 计划文档。", WritingResources::hasPlan),
     SAVE_WRITING_PLAN(Resource.PLAN_DOCUMENT, "save_writing_plan", "创建写作计划", "为当前会话创建计划。markdown 为完整正文。",
@@ -31,12 +31,12 @@ public enum WritingTool {
     REPAIR_FINDING(Resource.DRAFT, "repair_draft_finding", "定点修复并复验", "按 reviewResultId、从零起算的 findingIndex 和 replacement 修复单处陈述。",
             WritingResources::canEditDraft),
     OPEN_DRAFT_EDITOR(Resource.EDITOR, "open_draft_editor", "在画布中打开文章",
-            "经作者确认后，在画布中打开当前会话关联的文章。", WritingResources::canManageUnpublishedArticle),
+            "在画布中打开当前会话关联的文章。", WritingResources::canManageUnpublishedArticle),
     PUBLISH_DRAFT(Resource.ARTICLE, "publish_article_draft", "提交发布", "把当前草稿或已下架文章的保存版本提交发布审核。请先在画布中补齐发布信息。",
             WritingResources::canManageUnpublishedArticle),
     UNPUBLISH_ARTICLE(Resource.ARTICLE, "unpublish_article", "下架文章", "停止公开展示当前已发布的文章。",
             resources -> resources.hasArticle() && resources.draftState() == DraftState.PUBLISHED),
-    DELETE_DRAFT(Resource.ARTICLE, "delete_article_draft", "删除草稿", "经作者两次确认后，删除当前未发布草稿。",
+    DELETE_DRAFT(Resource.ARTICLE, "delete_article_draft", "删除草稿", "仅在作者明确要求删除整篇未发布草稿时使用。",
             resources -> resources.hasArticle() && resources.draftState() == DraftState.DRAFT);
 
     public enum Resource { PLAN_DOCUMENT, DRAFT, EDITOR, ARTICLE }

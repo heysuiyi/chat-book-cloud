@@ -8,6 +8,7 @@ import online.putl.harness.Communication;
 import online.putl.harness.ContextAssembler;
 import online.putl.harness.Harness;
 import online.putl.harness.Role;
+import online.putl.harness.TaskRequest;
 import online.putl.harness.client.ModelRequest;
 import online.putl.harness.core.RunResult;
 import online.putl.harness.core.StreamDelta;
@@ -43,14 +44,23 @@ record HarnessRun(StreamingControl control, Consumer<StreamDelta> output) implem
 
     static RunResult execute(Harness harness, String task, Object... inputs) {
         try (var session = harness.open(inputs)) {
-            var result = session.run(task);
-            if (result.status() == RunResult.Status.CANCELLED) throw new StreamingCancelledException();
-            result.failure().ifPresent(HarnessRun::propagate);
-            if (result.status() == RunResult.Status.CONTEXT_LIMIT) {
-                throw new ModelDispatchException(ModelDispatchException.Code.MODEL_CONTEXT_LIMIT);
-            }
-            return result;
+            return checked(session.run(task));
         }
+    }
+
+    static RunResult chat(Harness harness, WritingWorkspace input, String mode) {
+        try (var session = harness.open(input)) {
+            return checked(session.newRun(new TaskRequest("写作对话")).approvalMode(mode).run());
+        }
+    }
+
+    private static RunResult checked(RunResult result) {
+        if (result.status() == RunResult.Status.CANCELLED) throw new StreamingCancelledException();
+        result.failure().ifPresent(HarnessRun::propagate);
+        if (result.status() == RunResult.Status.CONTEXT_LIMIT) {
+            throw new ModelDispatchException(ModelDispatchException.Code.MODEL_CONTEXT_LIMIT);
+        }
+        return result;
     }
 
     private static void propagate(RunResult.Failure failure) {

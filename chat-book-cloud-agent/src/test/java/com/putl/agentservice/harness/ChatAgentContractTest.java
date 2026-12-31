@@ -20,6 +20,7 @@ import com.putl.agentservice.model.vo.NotebookSummary;
 import com.putl.agentservice.prompt.PromptTemplateLoader;
 import com.putl.agentservice.tool.WebSearch;
 import com.putl.agentservice.workspace.DraftProposal;
+import com.putl.agentservice.workspace.WritingOutcome;
 import com.putl.agentservice.workspace.WritingResources;
 import com.putl.agentservice.workspace.WritingTool;
 import com.putl.articleservice.api.dto.DraftDetailDTO;
@@ -53,6 +54,99 @@ class ChatAgentContractTest {
     private final ChatAgent.Request question = new ChatAgent.Request(List.of(), new NotebookSummary(), null);
     private final DraftDetailDTO draft = DraftDetailDTO.builder().draftId(42).content("原稿").build();
     private final List<StringBuilder> previews = new ArrayList<>();
+
+    @Test
+    void fullAccessCanReadAndCommitOnTheLastTurnWithoutAnApprovalOrAThirdCall() {
+        draft.setStatus("DRAFT");
+        draft.setCurrentVersionNo(7);
+        var edit = new AgentAssistantMessage.DraftToolCall(WritingTool.REVISE_DRAFT.id(), "改写结尾");
+        var expected = new WritingOutcome(WritingTool.REVISE_DRAFT, "已保存为 v8。", 24, null);
+        var writes = new AtomicInteger();
+        var actions = new ChatAgent.Actions(() -> 42, () -> draft, WritingResources.forDraft(draft, true),
+                edit.instruction(), (call, version) -> fail("完全访问不能创建审批"), (call, version) -> {
+                    assertEquals(new WritingResources.DraftVersion(42, 7), version);
+                    assertSame(edit, call);
+                    writes.incrementAndGet();
+                    return expected;
+                }, false);
+        var task = new DiscussionChatTask(new ModelRequestFactory(new AgentModelProperties()),
+                new ModelResponseParser(), new PromptTemplateLoader(), new AgentMessageAssembler());
+        when(engine.execute(eq(task), any(), any(), any())).thenAnswer(invocation -> {
+            DiscussionChatTask.Input input = invocation.getArgument(1);
+            var prompt = task.prepare(input).getSystemPrompt();
+            String hint = "本轮可用工具均无需逐次确认。";
+            assertTrue(prompt.contains(hint));
+            assertEquals(prompt.indexOf(hint), prompt.lastIndexOf(hint));
+            assertFalse(prompt.contains("请确认"));
+            return input.view().draft() == null ? readRequest() : toolReply(edit);
+        });
+        var request = new ChatAgent.Request(List.of(), null, null, "full-access", null);
+        var turn = new ChatAgent(engine, task, webSearch).respond(request, actions, () -> ignored -> {}, StreamingControl.noop());
+        assertTrue(turn.draftRead());
+        assertNull(turn.proposal());
+        assertSame(expected, turn.outcome());
+        assertEquals(expected.summary(), turn.reply().getData().getContent());
+        assertEquals(1, writes.get());
+        assertEquals(5, turn.reply().getTokenOutput());
+        verify(engine, times(2)).execute(eq(task), any(), any(), any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "unknown", "FULL_ACCESS", " auto "})
+    void invalidModeFailsBeforeTheModelAndDoesNotDemandUsageMetadata(String mode) {
+        var request = new ChatAgent.Request(List.of(), null, null, mode, null);
+        var actions = new ChatAgent.Actions(() -> null, () -> fail(), null, null, null);
+        var error = assertThrows(IllegalStateException.class, () -> agent.respond(request, actions,
+                () -> fail(), StreamingControl.noop()));
+        assertTrue(error.getMessage().contains("未获授权"));
+        verify(engine, never()).execute(any(), any(), any(), any());
+    }
+
+    @Test
+    void switchingModesRoutesTheSameHighRiskToolWithoutInheritingOrReplayingPermissions() {
+        draft.setArticleId(24);
+        draft.setCurrentVersionNo(7);
+        draft.setStatus("DRAFT");
+        var tool = WritingTool.DELETE_DRAFT;
+        var proposals = new AtomicInteger();
+        var writes = new AtomicInteger();
+        var actions = new ChatAgent.Actions(() -> 42, () -> draft, WritingResources.forDraft(draft, false),
+                "删除草稿", (call, version) -> {
+                    proposals.incrementAndGet();
+                    return new DraftProposal("card", tool.id(), tool.title(), 1, null);
+                }, (call, version) -> {
+                    writes.incrementAndGet();
+                    return new WritingOutcome(tool, "草稿已删除。", 24, null);
+                }, false);
+        when(engine.execute(eq(discussion), any(), any(), any())).thenReturn(
+                toolReply(new AgentAssistantMessage.DraftToolCall(tool.id(), "删除草稿")));
+        for (String mode : List.of("manual", "full-access", "manual")) {
+            var request = new ChatAgent.Request(List.of(), null, null, mode, null);
+            var turn = agent.respond(request, actions, () -> ignored -> {}, StreamingControl.noop());
+            assertEquals(mode.equals("manual"), turn.proposal() != null);
+            assertEquals(mode.equals("full-access"), turn.outcome() != null);
+        }
+        assertEquals(2, proposals.get());
+        assertEquals(1, writes.get());
+    }
+
+    @Test
+    void aReadOnlyWorkspaceNeverRegistersSearchOrProposalsEvenWhenAvailable() {
+        when(webSearch.configured()).thenReturn(true);
+        draft.setStatus("DRAFT");
+        var actions = new ChatAgent.Actions(() -> 42, () -> draft, WritingResources.forDraft(draft, false),
+                "审阅", (call, version) -> fail("只读工作区不应提交提案"));
+        var state = new WritingWorkspace(new HarnessRun(StreamingControl.noop(), ignored -> {}), actions, webSearch);
+        var readOnly = WritingModules.base().install(WritingModules.DRAFT).build();
+        var harness = Harness.builder().workspace(readOnly).model(turn -> {
+            assertEquals(List.of(READ_CURRENT_DRAFT), turn.tools().stream().map(tool -> tool.name()).toList());
+            return state.decide(turn, toolReply(new AgentAssistantMessage.DraftToolCall("review_draft", "审稿")).getData());
+        }).build();
+        var result = HarnessRun.execute(harness, "只读检查", state);
+        assertTrue(result.pauseReference().isEmpty());
+        assertEquals(TEXT, result.value(AgentAssistantMessage.class).orElseThrow().getMessageType());
+        verifyNoInteractions(webSearch);
+    }
 
     @Test
     void modelSearchesOnceWithoutApprovalAndUsesOnlySnippetsAsDataInTheNextAnswer() {
@@ -418,16 +512,18 @@ class ChatAgentContractTest {
                     return approval;
                 });
         var workspace = new WritingWorkspace(new HarnessRun(StreamingControl.noop(), ignored -> {}), actions, webSearch);
-        var harness = Harness.builder().workspace(workspace).maxTurns(2).contextBudget(16_384).stopOnToolFailure()
+        var harness = Harness.builder().standardApprovals().workspace(WritingModules.CHAT).maxTurns(2).contextBudget(16_384).stopOnToolFailure()
                 .model(turn -> workspace.decide(turn, turn.turn() == 1 ? readRequest().getData() : toolReply(review).getData()))
                 .build();
 
-        var result = harness.run("读稿并申请审稿");
+        var result = HarnessRun.execute(harness, "读稿并申请审稿", workspace);
 
         assertEquals(RunResult.Status.NEEDS_INPUT, result.status());
         assertEquals(2, result.trace().size());
-        assertSame(approval, workspace.proposal(result.pauseReference().orElseThrow()));
-        assertTrue(result.observations().get(1).call().arguments().isEmpty());
+        assertEquals(1, result.observations().size(), "待确认操作没有执行，不产生成功观察");
+        assertNotEquals(approval.approvalId(), result.pauseReference().orElseThrow());
+        assertSame(approval, workspace.activate(result));
+        assertThrows(IllegalStateException.class, () -> workspace.activate(result));
         assertFalse(result.toString().contains("私有证据"));
         assertFalse(result.toString().contains(approval.approvalId()));
     }

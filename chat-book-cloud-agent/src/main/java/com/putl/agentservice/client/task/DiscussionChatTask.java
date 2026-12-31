@@ -79,36 +79,36 @@ public class DiscussionChatTask implements ModelTask<DiscussionChatTask.Input, A
             if (WritingTool.SAVE_WRITING_PLAN.matches(tool.name())) {
                 examples.append("""
 
-                        用户要求创建或保存计划时，按下例发起确认。markdown 要写出本次真实主题、读者、各节要点和例子：
-                        <agent_preview>请确认这份写作计划。</agent_preview>
-                        <agent_final>{"messageType":"tool_call","content":"请确认这份写作计划。","toolCall":{"name":"save_writing_plan","markdown":"## 写作目标\\n读者与目标\\n## 结构\\n各节要点与例子"}}</agent_final>
+                        用户要求创建或保存计划时，按下例调用工具。markdown 要写出本次真实主题、读者、各节要点和例子：
+                        <agent_preview>我来整理这份写作计划。</agent_preview>
+                        <agent_final>{"messageType":"tool_call","content":"我来整理这份写作计划。","toolCall":{"name":"save_writing_plan","markdown":"## 写作目标\\n读者与目标\\n## 结构\\n各节要点与例子"}}</agent_final>
                         """);
             } else if (WritingTool.START_ARTICLE_DRAFT.matches(tool.name())) {
                 examples.append("""
 
                         已有计划且用户本轮明确要求生成首稿时：
-                        <agent_preview>请确认按计划生成首稿。</agent_preview>
-                        <agent_final>{"messageType":"tool_call","content":"请确认按计划生成首稿。","toolCall":{"name":"start_article_draft"}}</agent_final>
+                        <agent_preview>我来按计划生成首稿。</agent_preview>
+                        <agent_final>{"messageType":"tool_call","content":"我来按计划生成首稿。","toolCall":{"name":"start_article_draft"}}</agent_final>
                         """);
             } else if (WritingTool.PRECISE_EDIT_DRAFT.matches(tool.name())) {
                 examples.append("""
 
-                        用户委托替换、删改一句或一段时，必须提交精确修改确认。原文逐字取自稿件或作者引用，替换文本按用户要求填写。
-                        <agent_preview>请核对这处修改。</agent_preview>
-                        <agent_final>{"messageType":"tool_call","content":"请核对这处修改。","toolCall":{"name":"precise_edit_draft","originalText":"要修改的原文","replacement":"改写后的文字"}}</agent_final>
+                        用户委托替换、删改一句或一段时，调用精确修改工具。原文逐字取自稿件或作者引用，替换文本按用户要求填写。
+                        <agent_preview>我来修改指定段落。</agent_preview>
+                        <agent_final>{"messageType":"tool_call","content":"我来修改指定段落。","toolCall":{"name":"precise_edit_draft","originalText":"要修改的原文","replacement":"改写后的文字"}}</agent_final>
                         """);
                 if (view.draft() != null) examples.append("本轮已读取稿件。依据摘录和用户要求提交修改，禁止再次读取。\n");
             } else if (WritingTool.REVIEW_DRAFT.matches(tool.name())) {
                 examples.append("""
 
                         用户明确要求审稿时：
-                        <agent_final>{"messageType":"tool_call","content":"请确认审稿。","toolCall":{"name":"review_draft"}}</agent_final>
+                        <agent_final>{"messageType":"tool_call","content":"我来审阅当前稿件。","toolCall":{"name":"review_draft"}}</agent_final>
                         """);
             } else if (WritingTool.PUBLISH_DRAFT.matches(tool.name())) {
                 examples.append("""
 
-                        用户要求发布或送审时，发起发布信息核对，页面会检查标签和版本：
-                        <agent_final>{"messageType":"tool_call","content":"请核对发布信息。","toolCall":{"name":"publish_article_draft"}}</agent_final>
+                        用户要求发布或送审时，提交已保存版本，服务端会检查发布信息：
+                        <agent_final>{"messageType":"tool_call","content":"我来提交已保存的版本。","toolCall":{"name":"publish_article_draft"}}</agent_final>
                         """);
             }
         }
