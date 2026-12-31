@@ -85,6 +85,17 @@ final class ChatProgress implements ChatAgent.Output, AutoCloseable {
         var raw = turn.reply().getData();
         metrics.previewMode = turn.previewMode();
         if (turn.proposal() != null) return approval(turn.proposal(), turn.reply().getContextUsage());
+        if (turn.outcome() != null) {
+            var outcome = turn.outcome();
+            var operation = new LinkedHashMap<String, Object>();
+            operation.put("tool", outcome.tool().id());
+            if (outcome.articleId() != null) operation.put("articleId", outcome.articleId());
+            activity.update(new ChatActivity.Item("operation", "tool", outcome.tool().title(), "completed", null, null));
+            var payload = activity.attachTo(java.util.Map.of("operation", operation), metrics.elapsedMillis());
+            // 工具完成必须交付服务端回执，即使预览为空或与模型的描述不同。
+            return new Answer(TEXT, outcome.summary(), withUsage(payload, turn.reply().getContextUsage()),
+                    false, !outcome.summary().contentEquals(preview), false);
+        }
         String type = TEXT;
         String text = Objects.toString(raw.getContent(), "").trim();
         Object payload = null;

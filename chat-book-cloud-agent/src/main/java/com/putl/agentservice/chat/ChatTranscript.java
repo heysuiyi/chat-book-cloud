@@ -66,6 +66,14 @@ public class ChatTranscript {
                 .tokenInput(0).tokenOutput(0).latencyMs(0).build(), input.history());
     }
 
+    Entry withToolContext(int session, Entry input, String context, StreamingControl control) {
+        if (context == null) return input;
+        control.throwIfCancelled();
+        var receipt = append(AgentMessageDO.builder().sessionId(session).role(AgentMessageRole.SYSTEM)
+                .messageType(TOOL_RESULT).content(context).tokenInput(0).tokenOutput(0).latencyMs(0).build(), input.history());
+        return new Entry(input.message(), receipt.history());
+    }
+
     Entry finish(int session, Entry input, ChatProgress.Answer answer, AiInvocationResult<?> usage,
                  StreamingControl control) {
         var message = AgentMessageDO.builder().sessionId(session).role(AgentMessageRole.ASSISTANT)

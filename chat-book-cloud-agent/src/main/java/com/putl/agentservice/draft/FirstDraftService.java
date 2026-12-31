@@ -2,6 +2,7 @@ package com.putl.agentservice.draft;
 
 import com.putl.agentservice.client.engine.stream.StreamingControl;
 import com.putl.agentservice.mapper.entity.AgentSessionDO;
+import com.putl.agentservice.model.dto.AgentModelSelection;
 import com.putl.agentservice.model.dto.GenerateDraftRequest;
 import com.putl.agentservice.model.dto.GenerateDraftRequest.GenerationMode;
 import com.putl.agentservice.model.vo.AiInvocationResult;
@@ -64,6 +65,23 @@ public class FirstDraftService {
         control.throwIfCancelled();
         var session = writingPlans.requireOwnedSession(request == null ? null : request.getSessionId(), user);
         var material = material(user, request, session, chapter);
+        return generate(user, session, request, material, control, events);
+    }
+
+    /** 只接受执行前已授权的服务端命令。外部生成接口仍要求原有的首稿凭据。 */
+    public DraftGenerateResponse generateDirect(String user, int sessionId, WritingPlan plan, int sourceVersion,
+                                                AgentModelSelection selection, StreamingControl control) {
+        control.throwIfCancelled();
+        var session = writingPlans.requireOwnedSession(sessionId, user);
+        var request = new GenerateDraftRequest();
+        request.setSessionId(sessionId);
+        request.setModelSelection(selection);
+        var material = new Material(plan, documentVersion(sourceVersion), false, sourceVersion);
+        return generate(user, session, request, material, control, null);
+    }
+
+    private DraftGenerateResponse generate(String user, AgentSessionDO session, GenerateDraftRequest request,
+                                            Material material, StreamingControl control, Events events) {
         if (material.approvedVersion() != null && events != null) {
             authorization.updateDraftActivity(user, request, "running", null);
         }

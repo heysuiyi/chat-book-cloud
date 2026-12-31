@@ -9,13 +9,14 @@ import com.putl.agentservice.mapper.entity.AgentMessageDO;
 import com.putl.agentservice.mapper.entity.AgentSessionDO;
 import com.putl.agentservice.model.dto.AgentChatRequest;
 import com.putl.agentservice.model.dto.ProjectFile;
-import com.putl.agentservice.model.vo.AgentAssistantMessage.DraftToolCall;
 import com.putl.agentservice.model.vo.AiInvocationResult;
 import com.putl.agentservice.model.vo.SceneDecision;
 import com.putl.agentservice.model.vo.WritingNotebook;
 import com.putl.agentservice.notebook.WritingPlanService;
+import com.putl.agentservice.tool.DirectTools;
 import com.putl.agentservice.tool.ToolExecutor;
 import com.putl.agentservice.workspace.ProjectInputs;
+import com.putl.agentservice.workspace.WritingPermissions;
 import com.putl.agentservice.workspace.WritingTool;
 import com.putl.articleservice.api.ArticleClient;
 import com.putl.articleservice.api.dto.DraftDetailDTO;
@@ -40,6 +41,8 @@ public class ChatConversation {
     private final ChatAgent agent;
     private final ToolExecutor tools;
     private final ArticleClient articles;
+    private final WritingPermissions permissions;
+    private final DirectTools direct;
     private final ProjectInputs projectInputs;
 
     public record Events(Consumer<String> delta, Consumer<ChatActivity.Change> activity) {
@@ -52,6 +55,7 @@ public class ChatConversation {
     public Result respond(String user, AgentChatRequest request, StreamingControl control, Events events) {
         control.throwIfCancelled();
         if (request.getRequestedTool() != null) validateMenuSelection(request);
+        var mode = permissions.verify(user, request.getApprovalMode());
         if (request.getProjectInputId() != null && (request.getToolResultApprovalId() != null
                 || request.getInteractionResponse() != null || request.getRequestedTool() != null)) {
             throw new IllegalArgumentException("项目资料只能随写作消息发送");
@@ -59,7 +63,7 @@ public class ChatConversation {
         var turn = turns.begin(user, request);
         boolean completed = false;
         try {
-            var result = execute(user, request, turn.replacement(), control, events);
+            var result = execute(user, request, turn, mode, control, events);
             completed = true;
             return result;
         } finally {
@@ -67,7 +71,7 @@ public class ChatConversation {
         }
     }
 
-    private Result execute(String user, AgentChatRequest request, AgentMessageDO replacement,
+    private Result execute(String user, AgentChatRequest request, ConversationTurns.Turn submission, String mode,
                            StreamingControl control, Events events) {
         control.throwIfCancelled();
         var metrics = new ChatMetrics();
@@ -79,7 +83,7 @@ public class ChatConversation {
                 ? tools.resultForModel(user, id, request.getToolResultApprovalId(), metrics.toolResult) : null;
         var writing = plans.snapshot(session);
         var state = notebooks.load(session);
-        var input = transcript.begin(request, replacement, receipt == null ? null : receipt.content(), control);
+        var input = transcript.begin(request, submission.replacement(), receipt == null ? null : receipt.content(), control);
         if (receipt != null && receipt.confirmation() != null) {
             var saved = transcript.recordAction(id, input, TEXT, receipt.confirmation(), null, control);
             events.delta().accept(receipt.confirmation());
@@ -88,26 +92,20 @@ public class ChatConversation {
         var preflight = tools.preflight(user, session, receipt == null ? null : receipt.draft(), metrics.preflight);
         metrics.reusedReceipt = preflight.reusedToolResultDraft();
         if (request.getRequestedTool() != null) {
-            // 菜单选择只确定工具名称。文章、版本、可用性和确认参数全部由服务端重新绑定。
-            var tool = WritingTool.require(request.getRequestedTool());
-            tool.requireAvailable(preflight.resources());
-            control.throwIfCancelled();
-            var proposal = tools.propose(new DraftToolCall(tool.id(), null), user, id,
-                    preflight.resources().version(), metrics.proposal);
-            try (var progress = new ChatProgress(control, events, metrics)) {
-                var answer = progress.approval(proposal, null);
-                var saved = transcript.recordAction(id, input, answer.type(), answer.content(), answer.payload(), control);
-                return new Result(input.message(), saved.message(), state.scene(), writing, null, false, false, false);
-            }
+            WritingTool.requireAvailable(request.getRequestedTool(), preflight.resources());
         }
         boolean enabled = request.getInteractionResponse() == null;
+        var scope = new DirectTools.Input(user, id, submission.requestId(), request.getModelSelection(),
+                files, control, metrics.proposal);
         var actions = new ChatAgent.Actions(session::getTargetDraftId, () -> read(session, preflight.draft(), metrics),
                 preflight.resources(), input.message().getContent(),
                 enabled ? (call, version) -> files.isEmpty()
                         ? tools.propose(call, user, id, version, metrics.proposal)
                         : tools.propose(call, user, id, version, metrics.proposal, files) : null,
-                null, !files.isEmpty());
-        var question = new ChatAgent.Request(input.history(), state.summary(), request.getModelSelection());
+                enabled && WritingPermissions.FULL_ACCESS.equals(mode)
+                        ? (call, version) -> direct.execute(scope, call, version) : null, !files.isEmpty());
+        var question = new ChatAgent.Request(input.history(), state.summary(), request.getModelSelection(),
+                mode, request.getRequestedTool());
         var progress = new ChatProgress(control, events, metrics);
         ChatAgent.Turn turn;
         try (progress) {
@@ -116,7 +114,10 @@ public class ChatConversation {
         control.throwIfCancelled();
         boolean update = request.getInteractionResponse() != null || turn.reply().getData().isUpdateNotebook();
         var answer = progress.resolve(turn, writing.mode(), update, input.message().getId());
-        var saved = transcript.finish(id, input, answer, turn.reply(), control);
+        var history = turn.outcome() == null ? input
+                : transcript.withToolContext(id, input, turn.outcome().modelContext(), control);
+        var saved = request.getRequestedTool() == null ? transcript.finish(id, history, answer, turn.reply(), control)
+                : transcript.recordAction(id, history, answer.type(), answer.content(), answer.payload(), control);
         var scene = state.scene();
         if (update) {
             boolean hasDraft = turn.draftRead() ? turn.draft() != null : state.linked();

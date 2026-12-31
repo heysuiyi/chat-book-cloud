@@ -45,7 +45,10 @@ import com.putl.agentservice.tool.PlanTools;
 import com.putl.agentservice.tool.ToolActivityUpdates;
 import com.putl.agentservice.tool.ToolApprovalService;
 import com.putl.agentservice.tool.ToolExecutor;
+import com.putl.agentservice.tool.DirectTools;
 import com.putl.agentservice.workspace.ProjectInputs;
+import com.putl.agentservice.workspace.WritingPermissions;
+import com.putl.agentservice.workspace.WritingOutcome;
 import com.putl.agentservice.tool.WebSearch;
 import com.putl.agentservice.tool.WorkspaceToolActions;
 import com.putl.agentservice.workspace.DraftProposal;
@@ -136,6 +139,8 @@ class ChatConversationTest {
     @Mock
     private ConversationTurns conversationTurns;
 
+    @Mock private WritingPermissions permissions;
+    @Mock private DirectTools direct;
     @Mock private ProjectInputs projectInputs;
 
     private ChatDelivery service;
@@ -146,7 +151,9 @@ class ChatConversationTest {
         var transcript = new ChatTranscript(agentMessageMapper, agentSessionMapper, agentConversationWindowService);
         var notebooks = new ChatNotebook(notebookSummaryStore, agentSceneRouter, engine, summarize);
         var conversation = new ChatConversation(conversationTurns, writingPlans, transcript, notebooks,
-                new ChatAgent(engine, discussion, org.mockito.Mockito.mock(WebSearch.class)), tools, articleClient, projectInputs);
+                new ChatAgent(engine, discussion, org.mockito.Mockito.mock(WebSearch.class)), tools, articleClient,
+                permissions, direct, projectInputs);
+        lenient().when(permissions.verify(any(), isNull())).thenReturn(WritingPermissions.MANUAL);
         var streams = new ActiveStreams(directExecutor, org.mockito.Mockito.mock(DistributedRunCancellation.class));
         service = new ChatDelivery(conversation, agentChatProperties, streams, messagePublisher);
         lenient().when(conversationTurns.begin(org.mockito.ArgumentMatchers.nullable(String.class), any(AgentChatRequest.class)))
@@ -229,6 +236,34 @@ class ChatConversationTest {
         verify(agentMessageMapper, times(2)).insert(rows.capture());
         assertEquals(AgentMessageTypeConstants.TOOL_APPROVAL, rows.getValue().getMessageType());
         assertTrue(rows.getValue().getPayload().contains("awaiting_approval"));
+        org.mockito.Mockito.verifyNoInteractions(engine);
+    }
+
+    @Test
+    void fullAccessMenuReturnsAnActualReceiptWithoutAskingTheModelOrApprovingAnOldCard() {
+        var version = new WritingResources.DraftVersion(24, 3);
+        when(permissions.verify("u-1", "full-access")).thenReturn("full-access");
+        when(tools.preflight(eq("u-1"), any(), isNull(), any(LongConsumer.class))).thenReturn(
+                new WorkspaceToolActions.DraftPreflight(new WritingResources(true,
+                        WritingResources.DraftState.DRAFT, true, version), null, false));
+        var tool = WritingTool.PUBLISH_DRAFT;
+        when(direct.execute(any(), eq(new AgentAssistantMessage.DraftToolCall(tool.id(), null)), eq(version)))
+                .thenReturn(new WritingOutcome(tool, "已送审", 42, null));
+        var request = new AgentChatRequest();
+        request.setSessionId(101);
+        request.setContent("提交审核");
+        request.setApprovalMode("full-access");
+        request.setRequestedTool(tool.id());
+        service.chatByWebSocket(PEER, request);
+        var rows = ArgumentCaptor.forClass(AgentMessageDO.class);
+        verify(agentMessageMapper, times(2)).insert(rows.capture());
+        var saved = rows.getValue();
+        assertEquals("已送审", saved.getContent());
+        assertEquals("text", saved.getMessageType());
+        assertTrue(saved.getPayload().contains("operation"));
+        assertFalse(saved.getPayload().contains("awaiting_approval"));
+        assertFalse(saved.getPayload().contains("directReply"));
+        verify(tools, never()).propose(any(), any(), any(), any(), any());
         org.mockito.Mockito.verifyNoInteractions(engine);
     }
 

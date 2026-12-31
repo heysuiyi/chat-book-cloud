@@ -58,7 +58,7 @@ class WorkspaceToolActionsTest {
     private final ArticleTools articleTools = new ArticleTools(articles);
     private final ProjectCandidateConfirmation projects = mock(ProjectCandidateConfirmation.class);
     private final WorkspaceToolActions actions = new WorkspaceToolActions(plans, articles, planTools,
-            new DraftTools(drafts, projects, mock(ToolApprovalService.class), planTools),
+            new DraftTools(drafts, projects, mock(ToolApprovalService.class), planTools, mock(ToolReceipts.class)),
             articleTools);
 
     @ParameterizedTest

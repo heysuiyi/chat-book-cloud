@@ -38,6 +38,7 @@ public class DraftTools {
     private final ProjectCandidateConfirmation projects;
     private final ToolApprovalService approvals;
     private final PlanTools planTools;
+    private final ToolReceipts receipts;
 
     ApprovalArguments bind(WritingTool tool, String userId, int sessionId, DraftToolCall call,
                    DraftDetailDTO draft, int planVersion) {
@@ -86,21 +87,29 @@ public class DraftTools {
     }
 
     private RepairDraftRequest bindRepair(DraftToolCall call, String userId, Integer sessionId, DraftDetailDTO draft) {
-        var review = approvals.read(userId, sessionId, call.reviewResultId());
-        if (!WritingTool.REVIEW_DRAFT.matches(review.tool()) || review.status() != ToolApprovalService.Status.COMPLETED
-                || review.result() == null || !StringUtils.hasText(call.replacement())) {
+        if (!StringUtils.hasText(call.reviewResultId()) || !StringUtils.hasText(call.replacement())) {
             throw new IllegalArgumentException("请指定已完成的审稿结果和替换文字");
         }
-        var report = JsonUtil.getObjectMapper().convertValue(review.result().get("modelResult"), DraftReviewReport.class);
+        var review = reviewResult(userId, sessionId, call.reviewResultId());
+        var report = review.report();
         Integer index = call.findingIndex();
         if (report == null || !Objects.equals(report.draftId(), draft.getDraftId())
                 || !Objects.equals(report.baseVersionNo(), draft.getCurrentVersionNo())
                 || report.findings() == null || index == null || index < 0 || index >= report.findings().size()) {
             throw new IllegalArgumentException("审稿结果或修复位置与当前稿件不符");
         }
-        var originalRequest = JsonUtil.getObjectMapper().convertValue(review.arguments(), ApprovalArguments.class).review();
         return new RepairDraftRequest(sessionId, draft.getDraftId(), draft.getCurrentVersionNo(),
-                report.findings().get(index), call.replacement().strip(), originalRequest.evidence(), report.evidenceFingerprint());
+                report.findings().get(index), call.replacement().strip(), review.request().evidence(), report.evidenceFingerprint());
+    }
+
+    private ToolReceipts.Review reviewResult(String user, int session, String id) {
+        if (id.startsWith("run-")) return receipts.review(user, session, id.substring(4));
+        var review = approvals.read(user, session, id);
+        if (!WritingTool.REVIEW_DRAFT.matches(review.tool()) || review.status() != ToolApprovalService.Status.COMPLETED
+                || review.result() == null) throw new IllegalArgumentException("请指定已完成的审稿结果和替换文字");
+        var mapper = JsonUtil.getObjectMapper();
+        return new ToolReceipts.Review(mapper.convertValue(review.arguments(), ApprovalArguments.class).review(),
+                mapper.convertValue(review.result().get("modelResult"), DraftReviewReport.class));
     }
 
     private Object revise(Integer sessionId, ApprovalArguments args) {

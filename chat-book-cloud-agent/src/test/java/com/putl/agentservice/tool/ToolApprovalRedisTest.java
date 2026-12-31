@@ -129,6 +129,14 @@ class ToolApprovalRedisTest {
         assertThrows(IllegalArgumentException.class, () -> inputs.take(user, SESSION + 1, id));
         assertEquals(files, new ProjectInputs(other).take(user, SESSION, id));
         assertThrows(IllegalArgumentException.class, () -> inputs.take(user, SESSION, id));
+        var request = UUID.randomUUID().toString();
+        String operationId = new ToolReceipts(redis).claim(user, SESSION, request);
+        try {
+            assertThrows(IllegalStateException.class, () -> new ToolReceipts(other).claim(user, SESSION, request));
+            assertThrows(IllegalArgumentException.class, () -> first.read(user, SESSION, operationId));
+        } finally {
+            redis.delete("chatbook:direct-tool:v1:" + user + ":" + SESSION + ":" + request);
+        }
     }
 
     @AfterEach
@@ -313,7 +321,7 @@ class ToolApprovalRedisTest {
         var planTools = new PlanTools(mock(PlanDocumentService.class));
         var articleTools = new ArticleTools(articles);
         var workspace = new WorkspaceToolActions(plans, articles, planTools,
-                new DraftTools(drafts, mock(ProjectCandidateConfirmation.class), second, planTools),
+                new DraftTools(drafts, mock(ProjectCandidateConfirmation.class), second, planTools, new ToolReceipts(redis)),
                 articleTools);
         var retryingInstance = new ToolExecutor(second, plans, workspace, mock(ToolActivityUpdates.class));
         when(plans.requireOwnedSession(SESSION, USER)).thenReturn(
@@ -384,7 +392,7 @@ class ToolApprovalRedisTest {
         var planTools = new PlanTools(documents);
         var articleTools = new ArticleTools(articles);
         var workspace = new WorkspaceToolActions(plans, articles, planTools,
-                new DraftTools(drafts, mock(ProjectCandidateConfirmation.class), second, planTools),
+                new DraftTools(drafts, mock(ProjectCandidateConfirmation.class), second, planTools, new ToolReceipts(redis)),
                 articleTools);
         var tools = new ToolExecutor(second, plans, workspace, mock(ToolActivityUpdates.class));
         when(plans.requireOwnedSession(SESSION, USER)).thenReturn(
@@ -546,7 +554,7 @@ class ToolApprovalRedisTest {
             var planTools = new PlanTools(documents);
             var articleTools = new ArticleTools(articles);
             var workspace = spy(new WorkspaceToolActions(plans, articles, planTools,
-                    new DraftTools(drafts, mock(ProjectCandidateConfirmation.class), second, planTools),
+                    new DraftTools(drafts, mock(ProjectCandidateConfirmation.class), second, planTools, new ToolReceipts(redis)),
                     articleTools));
             var retryingInstance = new ToolExecutor(second, plans, workspace, mock(ToolActivityUpdates.class));
 

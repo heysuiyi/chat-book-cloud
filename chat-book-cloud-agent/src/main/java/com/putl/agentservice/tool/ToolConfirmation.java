@@ -2,12 +2,63 @@ package com.putl.agentservice.tool;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.putl.agentservice.model.vo.DraftReviewReport;
+import com.putl.agentservice.workspace.WritingOutcome;
 import com.putl.agentservice.workspace.WritingTool;
 import fun.amireux.chat.book.framework.common.utils.JsonUtil;
 
 /** 可直接呈现的操作回执。只读服务端核验过的结果，不从对话历史推断执行状态。 */
 final class ToolConfirmation {
     private ToolConfirmation() {}
+
+    static WritingOutcome executed(WritingTool tool, ApprovalArguments args, WorkspaceToolActions.Result result,
+                                   String operationId) {
+        JsonNode value = JsonUtil.getObjectMapper().valueToTree(result.modelResult());
+        Integer article = args.article() == null ? null : args.article().articleId();
+        String context = switch (tool) {
+            case READ_WRITING_PLAN, SAVE_WRITING_PLAN, UPDATE_WRITING_PLAN -> "写作计划 " + value;
+            case REVIEW_DRAFT -> "审稿回执 reviewResultId=run-" + operationId + "，问题按展示顺序从 0 开始编号。";
+            default -> null;
+        };
+        String summary = describe(tool.id(), value);
+        if (summary == null) summary = switch (tool) {
+            case READ_WRITING_PLAN -> "已打开写作计划 v" + version(value, "version") + "。";
+            case READ_DRAFT -> "当前稿件 v" + version(value, "currentVersionNo") + "\n\n" + value.path("content").asText("");
+            case OPEN_DRAFT_EDITOR -> "已打开当前稿件 v" + args.draftVersion() + "。";
+            case REVISE_DRAFT -> "稿件已保存为 v" + version(value, "candidateVersionNo") + "。";
+            case REPAIR_FINDING -> value.hasNonNull("candidateVersionNo")
+                    ? "已修复并保存为 v" + version(value, "candidateVersionNo") + "。"
+                    : "复验未通过，稿件保持不变。";
+            case PROJECT_REVISION -> value.path("saved").asBoolean(true)
+                    ? "已根据项目资料改稿并保存为 v" + version(value.path("version"), "candidateVersionNo") + "。"
+                    : value.path("reason").asText("资料不足，稿件保持不变。");
+            case ANNOTATE_FACTS -> facts(value);
+            case PUBLISH_DRAFT -> status(value, "PUBLISHED", "文章已发布。");
+            case UNPUBLISH_ARTICLE -> status(value, "UNPUBLISHED", "文章已下架。");
+            case DELETE_DRAFT -> status(value, "DELETED", "草稿已删除。");
+            default -> throw new IllegalStateException("工具回执不完整，请先核对操作结果");
+        };
+        return new WritingOutcome(tool, summary, article, context);
+    }
+
+    private static String facts(JsonNode value) {
+        var text = new StringBuilder("可采用的事实标注共 ").append(value.path("proposals").size()).append(" 项。");
+        for (var item : value.path("proposals")) {
+            text.append("\n\n").append(plain(item.path("factId").asText())).append("　")
+                    .append(plain(item.path("quote").asText()));
+        }
+        return text.toString();
+    }
+
+    private static int version(JsonNode value, String field) {
+        int version = value.path(field).asInt();
+        if (version <= 0) throw new IllegalStateException("未取得有效版本，请先核对操作结果");
+        return version;
+    }
+
+    private static String status(JsonNode value, String required, String message) {
+        if (!required.equals(value.path("status").asText())) throw new IllegalStateException("请先核对文章状态");
+        return message;
+    }
 
     static String describe(String tool, JsonNode result) {
         if (result == null || !result.isObject()) return null;

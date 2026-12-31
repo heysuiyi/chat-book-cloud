@@ -47,6 +47,7 @@ public final class PublicChatMessages {
         ObjectNode response = JsonUtil.getObjectMapper().createObjectNode();
         copyFields(source, response, "directReply", "activity", "interactionResponse", "edited", "replyToMessageId");
         copyPreview(source, response, "contextUsage", "inputTokens", "windowTokens");
+        copyPreview(source, response, "operation", "tool", "articleId");
         String type = publicType(message);
         if (AgentMessageTypeConstants.INTERACTIVE_FORM.equals(type)) {
             copyFields(source, response, "formId", "title", "description", "questions");
