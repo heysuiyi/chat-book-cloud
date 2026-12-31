@@ -66,13 +66,21 @@ public class AgentMessageAssembler {
                 return defaultText(message.getContent()) + "\n\n[编辑器生成的候选正文，是否采用以保存稿件为准]\n" + candidate;
             }
         }
-        if (AgentMessageTypeConstants.TOOL_RESULT.equals(message.getMessageType())) {
+        if (AgentMessageTypeConstants.TOOL_RESULT.equals(message.getMessageType()) || hasOperationReceipt(message)) {
             return "[TOOL_RESULT 数据]\n" + defaultText(message.getContent());
         }
         if (message.getRole() == AgentMessageRole.SYSTEM) {
             return "[SYSTEM]\n" + defaultText(message.getContent());
         }
         return defaultText(message.getContent());
+    }
+
+    // 直接执行后，服务端已经将回执保存为可见回答。后续提问复用它，不再重复插入整篇正文。
+    private boolean hasOperationReceipt(AgentMessageDO message) {
+        if (message.getRole() != AgentMessageRole.ASSISTANT || !AgentMessageTypeConstants.TEXT.equals(message.getMessageType())
+                || !StringUtils.hasText(message.getPayload())) return false;
+        var data = JsonUtil.parseTree(message.getPayload());
+        return data != null && data.path("operation").path("tool").isTextual();
     }
 
     /**

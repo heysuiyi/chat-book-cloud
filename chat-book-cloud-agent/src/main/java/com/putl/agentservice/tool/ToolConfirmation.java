@@ -14,6 +14,13 @@ final class ToolConfirmation {
                                    String operationId) {
         JsonNode value = JsonUtil.getObjectMapper().valueToTree(result.modelResult());
         Integer article = args.article() == null ? null : args.article().articleId();
+        // 没有采用新版本时只说明原因，不能通知画布以「改稿成功」刷新。
+        if (tool == WritingTool.PROJECT_REVISION && !value.path("saved").asBoolean(true)) {
+            throw new IllegalArgumentException(value.path("reason").asText("资料不足，稿件保持不变。"));
+        }
+        if (tool == WritingTool.REPAIR_FINDING && !value.hasNonNull("candidateVersionNo")) {
+            throw new IllegalArgumentException("复验未通过，稿件保持不变。");
+        }
         String context = switch (tool) {
             case READ_WRITING_PLAN, SAVE_WRITING_PLAN, UPDATE_WRITING_PLAN -> "写作计划 " + value;
             case REVIEW_DRAFT -> "审稿回执 reviewResultId=run-" + operationId + "，问题按展示顺序从 0 开始编号。";
@@ -25,12 +32,8 @@ final class ToolConfirmation {
             case READ_DRAFT -> "当前稿件 v" + version(value, "currentVersionNo") + "\n\n" + value.path("content").asText("");
             case OPEN_DRAFT_EDITOR -> "已打开当前稿件 v" + args.draftVersion() + "。";
             case REVISE_DRAFT -> "稿件已保存为 v" + version(value, "candidateVersionNo") + "。";
-            case REPAIR_FINDING -> value.hasNonNull("candidateVersionNo")
-                    ? "已修复并保存为 v" + version(value, "candidateVersionNo") + "。"
-                    : "复验未通过，稿件保持不变。";
-            case PROJECT_REVISION -> value.path("saved").asBoolean(true)
-                    ? "已根据项目资料改稿并保存为 v" + version(value.path("version"), "candidateVersionNo") + "。"
-                    : value.path("reason").asText("资料不足，稿件保持不变。");
+            case REPAIR_FINDING -> "已修复并保存为 v" + version(value, "candidateVersionNo") + "。";
+            case PROJECT_REVISION -> "已根据项目资料改稿并保存为 v" + version(value.path("version"), "candidateVersionNo") + "。";
             case ANNOTATE_FACTS -> facts(value);
             case PUBLISH_DRAFT -> status(value, "PUBLISHED", "文章已发布。");
             case UNPUBLISH_ARTICLE -> status(value, "UNPUBLISHED", "文章已下架。");

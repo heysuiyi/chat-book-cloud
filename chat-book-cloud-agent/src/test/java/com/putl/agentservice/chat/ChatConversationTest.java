@@ -3,6 +3,7 @@ package com.putl.agentservice.chat;
 import com.putl.agentservice.api.ActiveStreams;
 import com.putl.agentservice.api.ChatDelivery;
 import com.putl.agentservice.client.engine.ModelTaskExecutor;
+import com.putl.agentservice.client.engine.request.AgentMessageAssembler;
 import com.putl.agentservice.client.engine.response.ModelResponseParser;
 import com.putl.agentservice.client.engine.stream.DistributedRunCancellation;
 import com.putl.agentservice.client.engine.stream.StreamingControl;
@@ -261,6 +262,9 @@ class ChatConversationTest {
         assertEquals("已送审", saved.getContent());
         assertEquals("text", saved.getMessageType());
         assertTrue(saved.getPayload().contains("operation"));
+        var history = new AgentMessageAssembler().toArticleMessages(rows.getAllValues());
+        assertEquals("提交审核", history.get(0).getContent());
+        assertEquals("[TOOL_RESULT 数据]\n已送审", history.get(1).getContent());
         assertFalse(saved.getPayload().contains("awaiting_approval"));
         assertFalse(saved.getPayload().contains("directReply"));
         var events = ArgumentCaptor.forClass(Object.class);

@@ -2,6 +2,7 @@ package com.putl.agentservice.tool;
 
 import com.putl.agentservice.client.engine.stream.StreamingControl;
 import com.putl.agentservice.draft.FirstDraftService;
+import com.putl.agentservice.draft.ProjectCandidateConfirmation;
 import com.putl.agentservice.mapper.entity.AgentSessionDO;
 import com.putl.agentservice.model.dto.ProjectFile;
 import com.putl.agentservice.model.vo.AgentAssistantMessage.DraftToolCall;
@@ -85,6 +86,37 @@ class DirectToolsTest {
         assertEquals(81, result.articleId());
         assertEquals("首稿已保存为 v1。", result.summary());
         verifyNoInteractions(approvals);
+    }
+
+    @Test
+    void executingWithFilesUsesTheExactSnapshotAndReturnsOnlyTheCommittedVersion() {
+        var files = List.of(new ProjectFile("source.md", "私有材料"));
+        var scope = new DirectTools.Input("8", 12, "with-files", null, files, input.control(), input.readTime());
+        var call = new DraftToolCall(WritingTool.PROJECT_REVISION.id(), "按来源修改");
+        var bound = args.toBuilder().projectFiles(files).build();
+        var id = UUID.randomUUID().toString();
+        when(workspace.bind("8", 12, call, input.readTime())).thenReturn(args);
+        when(receipts.claim("8", 12, "with-files")).thenReturn(id);
+        var saved = new ProjectCandidateConfirmation.Confirmation(24, 5, 6);
+        var result = new DraftTools.ProjectOutcome(saved, "内部评审", "私有材料");
+        when(workspace.execute(call.name(), "8", 12, bound, null, id, input.control()))
+                .thenReturn(new WorkspaceToolActions.Result(result, null));
+        var outcome = direct.execute(scope, call, version);
+        assertEquals("已根据项目资料改稿并保存为 v6。", outcome.summary());
+        assertEquals(7, outcome.articleId());
+        assertNull(outcome.modelContext());
+        verifyNoInteractions(approvals);
+    }
+
+    @Test
+    void insufficientEvidenceAndUnresolvedRepairsNeverSignalThatTheCanvasWasUpdated() {
+        var insufficient = new WorkspaceToolActions.Result(Map.of("saved", false, "reason", "请补充资料"), null);
+        var rejected = assertThrows(IllegalArgumentException.class,
+                () -> ToolConfirmation.executed(WritingTool.PROJECT_REVISION, args, insufficient, "test"));
+        assertEquals("请补充资料", rejected.getMessage());
+        var unresolved = new WorkspaceToolActions.Result(Map.of("status", "UNRESOLVED"), null);
+        assertThrows(IllegalArgumentException.class,
+                () -> ToolConfirmation.executed(WritingTool.REPAIR_FINDING, args, unresolved, "test"));
     }
 
     @Test
