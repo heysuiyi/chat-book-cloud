@@ -18,7 +18,9 @@ import online.putl.harness.Role;
 import online.putl.harness.Workspace;
 import online.putl.harness.WorkspaceContext;
 import online.putl.harness.client.Decision;
+import online.putl.harness.client.ModelClient;
 import online.putl.harness.client.ModelRequest;
+import online.putl.harness.client.TurnBudget;
 import online.putl.harness.core.CompletionChecks;
 import online.putl.harness.runtime.observation.Observation;
 import online.putl.harness.runtime.observation.TextEvidence;
@@ -38,9 +40,6 @@ import java.util.concurrent.ConcurrentHashMap;
 @RequiredArgsConstructor
 public class ProjectReadLoop {
 
-    private static final int MAX_DECISIONS = 4;
-    private static final int MAX_READS = 4;
-    private static final int MAX_READS_PER_TURN = 3;
     private static final int MAX_EXCERPT_LENGTH = 4_000;
     private static final Tool.Spec READ = new Tool.Spec("read_project", "读取选定的项目快照区间", Map.of());
     private static final Role READER = new Role("reader", "", Set.of(READ.name()));
@@ -52,28 +51,24 @@ public class ProjectReadLoop {
     public Result collect(Request request) {
         if (!StringUtils.hasText(request.instruction())) throw new IllegalArgumentException("请说明需要查找的资料");
         var snapshot = reader.open(request.projectId(), request.files());
-        return new Investigation(request.instruction()).collect(snapshot);
+        return new Investigation(request.instruction(), snapshot.paths()).collect(snapshot);
     }
 
     /** 选区、读取历史和出处只在本次项目快照内有效。 */
-    private final class Investigation implements Workspace {
+    @RequiredArgsConstructor
+    private final class Investigation implements Workspace, ModelClient {
         private final String question;
+        private final List<String> paths;
+
         // 工作线程只写各自的结果，向模型和调用方交付时都按 Harness 的观察顺序取回。
         private final Map<String, ReadResult> reads = new ConcurrentHashMap<>();
         private final Map<Selection, String> callIds = new HashMap<>();
 
-        Investigation(String question) {
-            this.question = question;
-        }
-
         Result collect(Snapshot snapshot) {
-            var paths = snapshot.paths();
-            var harness = Harness.builder().maxTurns(MAX_DECISIONS)
-                    .maxCallsPerTurn(MAX_READS_PER_TURN).maxToolCalls(MAX_READS).maxConcurrency(2)
-                    .stopOnToolFailure().workspace(this)
+            var harness = Harness.builder().maxTurns(4).maxToolCalls(4).maxCallsPerTurn(3).maxConcurrency(2)
+                    .stopOnToolFailure().workspace(this).model(this)
                     .runtime((task, tools) -> List.of(new HarnessRuntime.Stage(READER, task,
                             (input, finish) -> accepted(input, finish, reads.values()))))
-                    .model(input -> decide(input, paths))
                     .build();
             var result = HarnessRun.execute(harness, "项目取证", snapshot);
             Status status = switch (result.status()) {
@@ -107,14 +102,19 @@ public class ProjectReadLoop {
             return result;
         }
 
-        private Decision decide(ModelRequest input, List<String> paths) {
+        @Override
+        public Decision decide(ModelRequest input) {
+            throw new IllegalStateException("项目取证需要 Harness 提供本轮预算");
+        }
+
+        @Override
+        public Decision decide(ModelRequest input, TurnBudget budget) {
             String instruction = input.messages().stream().filter(block -> "question".equals(block.source()))
                     .findFirst().orElseThrow().text();
             var feedback = input.observations().stream()
                     .map(item -> new Feedback(item.turn(), item.call().id(), resultFor(item))).toList();
-            int readsLeft = MAX_READS - feedback.size();
-            var turn = new ProjectReadTurn(instruction, paths, feedback, MAX_DECISIONS - input.turn() + 1,
-                    readsLeft, Math.min(readsLeft, MAX_READS_PER_TURN));
+            var turn = new ProjectReadTurn(instruction, paths, feedback, budget.remainingTurns(),
+                    budget.remainingToolCalls(), budget.maxCallsThisTurn());
             var invocation = engine.execute(decisionTask, turn);
             var decision = invocation == null ? null : invocation.getData();
             if (decision == null || decision.action() == null) throw new IllegalStateException("模型未返回取证动作");
@@ -176,11 +176,9 @@ public class ProjectReadLoop {
         });
     }
 
-    public record Request(String projectId, List<ProjectFile> files, String instruction) {
-    }
+    public record Request(String projectId, List<ProjectFile> files, String instruction) {}
 
-    public record Result(Status status, List<ReadResult> observations) {
-    }
+    public record Result(Status status, List<ReadResult> observations) {}
 
     public enum Status {
         COMPLETE, INSUFFICIENT, REPEATED_REQUEST, BUDGET_EXHAUSTED

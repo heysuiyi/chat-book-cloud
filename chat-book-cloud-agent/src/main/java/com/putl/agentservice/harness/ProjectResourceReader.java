@@ -33,16 +33,7 @@ public class ProjectResourceReader {
         return new Snapshot(projectId, new TextSnapshot(index(files), RULE_NAMES));
     }
 
-    static final class Snapshot {
-
-        private final String projectId;
-        private final TextSnapshot files;
-
-        private Snapshot(String projectId, TextSnapshot files) {
-            this.projectId = projectId;
-            this.files = files;
-        }
-
+    record Snapshot(String projectId, TextSnapshot files) {
         List<String> paths() {
             return files.paths();
         }
@@ -70,9 +61,7 @@ public class ProjectResourceReader {
 
     private static Map<String, String> index(List<ProjectFile> entries) {
         Map<String, String> files = new HashMap<>();
-        if (entries == null) {
-            return files;
-        }
+        if (entries == null) return files;
         for (ProjectFile file : entries) {
             if (file == null || file.text() == null) {
                 throw new IllegalArgumentException("项目快照中的资料须提供文本");
@@ -95,12 +84,8 @@ public class ProjectResourceReader {
 
     private static ResourceType resourceType(String path) {
         String lower = path.toLowerCase(Locale.ROOT);
-        if (lower.endsWith(".vue")) {
-            return ResourceType.VUE;
-        }
-        if (lower.endsWith(".md")) {
-            return ResourceType.MARKDOWN;
-        }
+        if (lower.endsWith(".vue")) return ResourceType.VUE;
+        if (lower.endsWith(".md")) return ResourceType.MARKDOWN;
         return ResourceType.TEXT;
     }
 

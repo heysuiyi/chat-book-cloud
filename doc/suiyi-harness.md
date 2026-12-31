@@ -45,7 +45,7 @@ flowchart TD
 
 ## 取证和审批的执行规则
 
-只有项目快照的 `read_project` 开启批量调用。一次任务最多 4 轮决策、4 次读取，同时最多执行 2 次读取。[取证任务](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/client/task/ProjectReadDecisionTask.java) 接受单个 `read` 或非空 `reads` 数组。多个选区通过 `Decision.Batch` 传入，各自的路径、版本和区间使用私有参数。下一轮按 `Observation.turn()` 和调用 ID 关联结果，保持请求顺序。需要新版本或游标的续读另起一轮。
+只有项目快照的 `read_project` 开启批量调用。一次任务最多 4 轮决策、4 次读取，同时最多执行 2 次读取。剩余决策次数、剩余总读取数和本轮可读数直接取自 Harness 的 `TurnBudget`。[取证任务](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/client/task/ProjectReadDecisionTask.java) 接受单个 `read` 或非空 `reads` 数组。多个选区通过 `Decision.Batch` 传入，各自的路径、版本和区间使用私有参数。下一轮按 `Observation.turn()` 和调用 ID 关联结果，保持请求顺序。需要新版本或游标的续读另起一轮。
 
 例如，比较三份已知资料时，第一轮可一次读取三处，第二轮核对证据后结束。重复选区和超额批次都不会派发。取证完成后，生成和审稿共用有序摘录。审稿指纹仍按来源 ID 排序计算。
 
