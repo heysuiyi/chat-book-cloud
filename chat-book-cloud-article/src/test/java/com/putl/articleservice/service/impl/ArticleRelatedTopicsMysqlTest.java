@@ -71,10 +71,8 @@ class ArticleRelatedTopicsMysqlTest {
         var pages = new ArticlePagePageServiceImpl();
         ReflectionTestUtils.setField(pages, "articleMapper", articles);
         ReflectionTestUtils.setField(pages, "authorTagService", authorTags);
-        ReflectionTestUtils.setField(pages, BaseAbstractArticle.class, "authorTagService", authorTags, AuthorTagService.class);
-        ReflectionTestUtils.setField(pages, BaseAbstractArticle.class, "systemTagService", systemTags, SystemTagService.class);
-        ReflectionTestUtils.setField(pages, BaseAbstractArticle.class, "userClient", mock(UserClient.class), UserClient.class);
-        ReflectionTestUtils.setField(pages, BaseAbstractArticle.class, "interactionClient", mock(InteractionClient.class), InteractionClient.class);
+        ReflectionTestUtils.setField(pages, "listAssembler", new ArticleListAssembler(
+                mock(UserClient.class), mock(InteractionClient.class), authorTags, systemTags));
 
         try {
             for (int offset = 0; offset <= 9; offset++) {

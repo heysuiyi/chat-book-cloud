@@ -1,5 +1,6 @@
 package com.putl.articleservice.service.impl;
 
+import com.baomidou.mybatisplus.core.conditions.Wrapper;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
@@ -12,6 +13,7 @@ import com.putl.articleservice.enums.ArticleStatus;
 import com.putl.articleservice.service.ArticleModerationService;
 import com.putl.articleservice.service.ArticleSearchIndex;
 import com.putl.articleservice.exception.BusinessException;
+import com.putl.articleservice.mapper.ArticleMapper;
 import com.putl.articleservice.mapper.entity.ArticleDO;
 import com.putl.articleservice.mapper.dto.RelatedArticleSignal;
 import com.putl.articleservice.model.HomeRecommendationPage;
@@ -61,7 +63,13 @@ import java.util.stream.Collectors;
  */
 @Slf4j
 @Service
-public class ArticlePagePageServiceImpl extends BaseAbstractArticle implements ArticlePageService {
+public class ArticlePagePageServiceImpl implements ArticlePageService {
+
+    @Resource
+    private ArticleMapper articleMapper;
+
+    @Resource
+    private ArticleListAssembler listAssembler;
 
     @Resource
     @Lazy
@@ -93,6 +101,14 @@ public class ArticlePagePageServiceImpl extends BaseAbstractArticle implements A
     private String env;
     @Value("${authentication.internal-secret:chat-book-cloud-internal-secret-key-2026}")
     private String internalSecret;
+
+    PageResult<ArticleListVO> toBean(Integer pageNo, Integer pageSize, Wrapper<ArticleDO> wrapper) {
+        return toBean(articleMapper.selectCustomizePage(new Page<>(pageNo, pageSize), wrapper));
+    }
+
+    private PageResult<ArticleListVO> toBean(PageResult<ArticleDO> page) {
+        return new PageResult<>(listAssembler.assemble(page.getList()), page.getTotal());
+    }
 
     /**
      * 获取最新文章列表，按照创建时间倒序排列。
@@ -149,7 +165,7 @@ public class ArticlePagePageServiceImpl extends BaseAbstractArticle implements A
         total = Math.max(total, ranked.size());
         if (offset >= ranked.size()) return PageResult.empty(total);
         var page = ranked.values().stream().skip(offset).limit(pageSize).toList();
-        return new PageResult<>(toBean(page), total);
+        return new PageResult<>(listAssembler.assemble(page), total);
     }
 
     // 日榜和总榜分别降级。仅当总榜为空时触发惰性初始化。
@@ -300,7 +316,7 @@ public class ArticlePagePageServiceImpl extends BaseAbstractArticle implements A
         Map<Integer, List<MatchedTopicVO>> followedTopics = topicArticleIds.isEmpty()
                 ? Map.of()
                 : homeRecommendationFollowing.findMatchedTopics(userId, topicArticleIds);
-        return new HomeRecommendationPage(toBean(rankedPage), total, sources, followedTopics);
+        return new HomeRecommendationPage(listAssembler.assemble(rankedPage), total, sources, followedTopics);
     }
 
     private void addHomeCandidates(Map<Integer, HomeCandidate> candidates, List<ArticleDO> articles, Source source) {
@@ -522,7 +538,7 @@ public class ArticlePagePageServiceImpl extends BaseAbstractArticle implements A
                 .in(ArticleDO::getId, ids)
                 .eq(ArticleDO::getStatus, ArticleStatus.PUBLISHED)
                 .isNull(ArticleDO::getModerationId));
-        return toBean(articleDOS);
+        return listAssembler.assemble(articleDOS);
     }
 
     @Override

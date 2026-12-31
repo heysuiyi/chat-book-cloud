@@ -55,7 +55,7 @@ import java.util.stream.Collectors;
 @Slf4j
 @Service
 @RequiredArgsConstructor
-public class ArticleServiceImpl extends BaseAbstractArticle implements ArticleService {
+public class ArticleServiceImpl implements ArticleService {
     private static final boolean REVIEW_REQUIRED = true;
     private static final List<ArticleStatus> WORKSPACE_STATUSES = List.of(ArticleStatus.DRAFT,
             ArticleStatus.PENDING_REVIEW, ArticleStatus.PUBLISHED, ArticleStatus.UNPUBLISHED);

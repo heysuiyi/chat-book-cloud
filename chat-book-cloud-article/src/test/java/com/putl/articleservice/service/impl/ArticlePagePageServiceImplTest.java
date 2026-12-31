@@ -21,6 +21,8 @@ import com.putl.articleservice.service.SystemTagService;
 import com.putl.articleservice.utils.PageResult;
 import com.putl.interactionservice.api.InteractionClient;
 import com.putl.userservice.api.UserClient;
+import com.putl.userservice.api.dto.UserResult;
+import com.putl.interactionservice.api.dto.UserFootListVO;
 import fun.amireux.chat.book.framework.common.pojo.CommonResult;
 import fun.amireux.chat.book.framework.common.context.UserContext;
 import fun.amireux.chat.book.framework.common.context.UserInfo;
@@ -94,6 +96,8 @@ class ArticlePagePageServiceImplTest {
         ReflectionTestUtils.setField(service, "redisTemplate", redisTemplate);
         ReflectionTestUtils.setField(service, "interactionClient", interactionClient);
         ReflectionTestUtils.setField(service, "env", ENV);
+        ReflectionTestUtils.setField(service, "listAssembler", new ArticleListAssembler(
+                mock(UserClient.class), interactionClient, mock(AuthorTagService.class), mock(SystemTagService.class)));
 
         lenient().when(redisTemplate.opsForZSet()).thenReturn(zSetOperations);
     }
@@ -153,7 +157,6 @@ class ArticlePagePageServiceImplTest {
 
     @Test
     void systemRecommendationsInterleavePublicCategoriesBeforePaging() {
-        stubRankedArticleMapping();
         when(articleMapper.selectHomeRecommendationCandidates(null, 150)).thenReturn(List.of(
                 recommendedArticle(5, 1), recommendedArticle(4, 1), recommendedArticle(3, 2),
                 recommendedArticle(2, null), recommendedArticle(1, 2)));
@@ -174,7 +177,6 @@ class ArticlePagePageServiceImplTest {
 
     @Test
     void places_author_and_topic_candidates_before_allocating_the_discovery_position() {
-        stubRankedArticleMapping();
         LocalDateTime recent = LocalDateTime.now().minusHours(2);
         var followedCandidate = recommendedArticle(42, 1);
         var topicCandidate = recommendedArticle(31, 2);
@@ -209,7 +211,6 @@ class ArticlePagePageServiceImplTest {
 
     @Test
     void fits_discovery_into_the_requested_page_without_changing_its_membership() {
-        stubRankedArticleMapping();
         LocalDateTime recent = LocalDateTime.now().minusHours(2);
         when(articleMapper.selectHomeRecommendationCandidates(null, 150))
                 .thenReturn(List.of(8, 7, 6, 5, 4, 3, 2, 1).stream()
@@ -227,7 +228,6 @@ class ArticlePagePageServiceImplTest {
 
     @Test
     void getHotPageShouldKeepRedisRankOrderWithoutFillingLatestArticles() {
-        stubRankedArticleMapping();
         when(zSetOperations.zCard(HOT_ALL_KEY)).thenReturn(3L);
         when(zSetOperations.reverseRange(HOT_ALL_KEY, 0L, 14L)).thenReturn(linkedSet(13, 17, 25));
         when(articleMapper.selectBatchIds(anyList())).thenReturn(List.of(
@@ -247,7 +247,6 @@ class ArticlePagePageServiceImplTest {
 
     @Test
     void getHotPageHidesSuspendedArticlesWithoutRemovingTheirScores() {
-        stubRankedArticleMapping();
         var suspended = article(13, ArticleStatus.PUBLISHED);
         suspended.setModerationId(8);
         when(zSetOperations.zCard(HOT_ALL_KEY)).thenReturn(2L);
@@ -260,7 +259,6 @@ class ArticlePagePageServiceImplTest {
 
     @Test
     void continuesFromTheFirstUnseenRankAfterRemovingAFullBatch() {
-        stubRankedArticleMapping();
         when(zSetOperations.zCard(HOT_ALL_KEY)).thenReturn(4L);
         when(zSetOperations.reverseRange(HOT_ALL_KEY, 0L, 2L))
                 .thenReturn(linkedSet(11, 12, 13), linkedSet(14));
@@ -289,7 +287,6 @@ class ArticlePagePageServiceImplTest {
 
     @Test
     void skipsDuplicateEncodingsButKeepsTheOriginalMemberWhenCleanupFails() {
-        stubRankedArticleMapping();
         when(zSetOperations.zCard(HOT_ALL_KEY)).thenReturn(4L);
         when(zSetOperations.reverseRange(HOT_ALL_KEY, 0L, 11L)).thenReturn(linkedSet("17", 17, "bad", 25));
         when(articleMapper.selectBatchIds(List.of(17, 25))).thenReturn(List.of(
@@ -301,7 +298,6 @@ class ArticlePagePageServiceImplTest {
 
     @Test
     void getHotPageShouldDropInvalidRankMembersInsteadOfMergingFallbackArticles() {
-        stubRankedArticleMapping();
         when(zSetOperations.zCard(HOT_ALL_KEY)).thenReturn(3L);
         when(zSetOperations.remove(HOT_ALL_KEY, 13, 17)).thenReturn(2L);
         when(zSetOperations.reverseRange(HOT_ALL_KEY, 0L, 14L)).thenReturn(linkedSet(13, 17, 25));
@@ -322,7 +318,6 @@ class ArticlePagePageServiceImplTest {
 
     @Test
     void getHotPageShouldTriggerLazyInitializationWhenGlobalRankIsEmpty() {
-        stubRankedArticleMapping();
         when(zSetOperations.zCard(HOT_ALL_KEY)).thenReturn(0L, 2L);
         when(interactionClient.initializeAllHotRankIfAbsent()).thenReturn(CommonResult.success(2L));
         when(zSetOperations.reverseRange(HOT_ALL_KEY, 0L, 14L)).thenReturn(linkedSet(13, 17));
@@ -341,7 +336,6 @@ class ArticlePagePageServiceImplTest {
 
     @Test
     void getTodayHotPageShouldPrioritizeDayRankAndFillFromOverallRank() {
-        stubRankedArticleMapping();
         when(zSetOperations.zCard(HOT_DAY_KEY)).thenReturn(2L);
         when(zSetOperations.zCard(HOT_ALL_KEY)).thenReturn(5L);
         when(zSetOperations.reverseRange(HOT_DAY_KEY, 0L, 14L)).thenReturn(linkedSet(13, 17));
@@ -369,7 +363,6 @@ class ArticlePagePageServiceImplTest {
 
     @Test
     void getTodayHotPageShouldReturnDayRankWhenGlobalRankIsEmpty() {
-        stubRankedArticleMapping();
         when(zSetOperations.zCard(HOT_DAY_KEY)).thenReturn(7L);
         when(zSetOperations.reverseRange(HOT_DAY_KEY, 0L, 14L)).thenReturn(linkedSet(13, 17, 25, 24, 23, 26, 22));
         when(articleMapper.selectBatchIds(anyList())).thenReturn(List.of(
@@ -393,7 +386,6 @@ class ArticlePagePageServiceImplTest {
 
     @Test
     void getTodayHotPageShouldKeepDayRankWhenGlobalRankLookupFails() {
-        stubRankedArticleMapping();
         when(zSetOperations.zCard(HOT_DAY_KEY)).thenReturn(2L);
         when(zSetOperations.reverseRange(HOT_DAY_KEY, 0L, 14L)).thenReturn(linkedSet(13, 17));
         when(articleMapper.selectBatchIds(anyList())).thenReturn(List.of(
@@ -432,10 +424,6 @@ class ArticlePagePageServiceImplTest {
 
     @Test
     void keepsListFieldsFromThePageQueryWithoutReloadingArticles() {
-        ReflectionTestUtils.setField(service, "userClient", mock(UserClient.class));
-        ReflectionTestUtils.setField(service, BaseAbstractArticle.class, "interactionClient", interactionClient, InteractionClient.class);
-        ReflectionTestUtils.setField(service, BaseAbstractArticle.class, "authorTagService", mock(AuthorTagService.class), AuthorTagService.class);
-        ReflectionTestUtils.setField(service, BaseAbstractArticle.class, "systemTagService", mock(SystemTagService.class), SystemTagService.class);
         LocalDateTime updateTime = LocalDateTime.of(2026, 7, 20, 10, 0);
         ArticleDO article = ArticleDO.builder().id(13).userId(3).contentType(1)
                 .status(ArticleStatus.PUBLISHED).updateTime(updateTime).build();
@@ -451,13 +439,31 @@ class ArticlePagePageServiceImplTest {
         verify(articleMapper, never()).selectBatchIds(anyList());
     }
 
-    private void stubRankedArticleMapping() {
-        doAnswer(invocation -> {
-            List<ArticleDO> articles = invocation.getArgument(0);
-            return articles.stream()
-                .map(article -> ArticleListVO.builder().id(article.getId()).build())
-                .toList();
-        }).when(service).toBean(anyList());
+    @Test
+    void keepsPageOrderAndSystemTagsWhenAuthorTagsFail() {
+        var users = mock(UserClient.class);
+        var tags = mock(AuthorTagService.class);
+        var topics = mock(SystemTagService.class);
+        var assembler = new ArticleListAssembler(users, interactionClient, tags, topics);
+        var ids = List.of(42, 7);
+        when(users.getUsersByIds(List.of(9))).thenReturn(CommonResult.success(List.of(
+                UserResult.builder().id(9).photo("portrait").build())));
+        when(interactionClient.getUserFootListByArticleIds(ids)).thenReturn(CommonResult.success(List.of(
+                UserFootListVO.builder().articleId(7).viewCount(15L).build())));
+        when(tags.getArticleAuthorTagMap(ids)).thenThrow(new IllegalStateException("unavailable"));
+        when(topics.getArticleSystemTagMap(ids)).thenReturn(Map.of(7, List.of("MySQL")));
+        var row = ArticleDO.builder().id(7).userId(9).title("标题").userName("作者").abstractText("摘要")
+                .category(2).contentType(1).cover("cover").moderationId(17).status(ArticleStatus.PUBLISHED).build();
+
+        var list = assembler.assemble(List.of(ArticleDO.builder().id(42).userId(9).build(), row, row));
+
+        assertThat(list).extracting(ArticleListVO::getId).containsExactly(42, 7, 7);
+        assertThat(list.get(0).getViewCount()).isZero();
+        assertThat(list.get(1)).isEqualTo(ArticleListVO.builder().id(7).userId(9).title("标题").userName("作者")
+                .abstractText("摘要").category(2).contentType(1).cover("cover").moderationId(17).status(2)
+                .authorAvatar("portrait").viewCount(15L).systemTags(List.of("MySQL")).build());
+        verify(users).getUsersByIds(List.of(9));
+        verify(interactionClient).getUserFootListByArticleIds(ids);
     }
 
     private static ArticleDO article(Integer id, ArticleStatus status) {

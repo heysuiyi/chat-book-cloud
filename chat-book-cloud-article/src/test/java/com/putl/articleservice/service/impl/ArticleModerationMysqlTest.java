@@ -94,10 +94,8 @@ class ArticleModerationMysqlTest {
         ReflectionTestUtils.setField(pages, "homeRecommendationDiscovery",
                 new HomeRecommendationDiscovery(mock(HomeRecommendationMapper.class)));
         ReflectionTestUtils.setField(pages, "articleMapper", articles);
-        ReflectionTestUtils.setField(pages, BaseAbstractArticle.class, "interactionClient", mock(InteractionClient.class), InteractionClient.class);
-        ReflectionTestUtils.setField(pages, BaseAbstractArticle.class, "userClient", mock(UserClient.class), UserClient.class);
-        ReflectionTestUtils.setField(pages, BaseAbstractArticle.class, "authorTagService", mock(AuthorTagService.class), AuthorTagService.class);
-        ReflectionTestUtils.setField(pages, BaseAbstractArticle.class, "systemTagService", mock(SystemTagService.class), SystemTagService.class);
+        ReflectionTestUtils.setField(pages, "listAssembler", new ArticleListAssembler(
+                mock(UserClient.class), mock(InteractionClient.class), mock(AuthorTagService.class), mock(SystemTagService.class)));
 
         String title = UUID.randomUUID().toString();
         int authorId = ThreadLocalRandom.current().nextInt(1000, Integer.MAX_VALUE);
