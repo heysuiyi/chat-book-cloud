@@ -54,6 +54,8 @@ var question = new ChatAgent.Request(history, summary, selection, mode, request.
 var turn = agent.respond(question, actions, progress, control);
 ```
 
+`ChatAgent` 用 `@Agent("writing")` 声明身份，类初始化时通过 `AgentDefinition.from(ChatAgent.class)` 加载 [AGENT.md](../chat-book-cloud-agent/src/main/resources/agents/writing/AGENT.md)。调整助手的对话和写作行为时修改这份文件。预览标签、JSON 格式和工具调用协议保留在 [discussion-chat-v1.txt](../chat-book-cloud-agent/src/main/resources/prompts/discussion-chat-v1.txt)。Harness 每轮提供基础指令和当轮可用的工具、权限说明，协议模板无需重复声明身份。
+
 [ModelTaskExecutor](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/client/engine/ModelTaskExecutor.java) 负责一次模型调用的渠道选择、排队、计量和解析。对话、项目取证、生成及评审各自组装适合自己的流程。只有 `harness` 包引用 `online.putl.harness`。
 
 ```mermaid
