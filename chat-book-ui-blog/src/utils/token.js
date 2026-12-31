@@ -2,139 +2,87 @@ import { API_CONFIG } from '@/config/index.js';
 
 const ACCESS_TOKEN_KEY = 'token';
 const REFRESH_TOKEN_KEY = 'refreshToken';
+let revision = 0;
+let observedToken;
+let refreshing;
 
-let isRefreshing = false;
-let refreshingPromise = null;
+export const getAccessToken = () => localStorage.getItem(ACCESS_TOKEN_KEY);
+export const getRefreshToken = () => localStorage.getItem(REFRESH_TOKEN_KEY);
 
-function getApiBaseURL() {
-    const baseURL = API_CONFIG.baseURL || '';
-    return baseURL.endsWith('/') ? baseURL.slice(0, -1) : baseURL;
-}
-
-function normalizeLoginTokens(loginVO) {
-    if (!loginVO || typeof loginVO !== 'object') {
-        return null;
+// 切换账号和退出会使旧请求失效，同一会话正常续期不改变版本。
+export function sessionRevision() {
+    const token = getAccessToken();
+    if (token !== observedToken) {
+        observedToken = token;
+        revision++;
     }
-
-    const accessToken = typeof loginVO.accessToken === 'string' ? loginVO.accessToken.trim() : '';
-    const refreshToken = typeof loginVO.refreshToken === 'string' ? loginVO.refreshToken.trim() : '';
-
-    if (!accessToken || !refreshToken) {
-        return null;
-    }
-
-    return {
-        accessToken,
-        refreshToken
-    };
+    return revision;
 }
 
-/**
- * 获取 Access Token
- */
-export function getAccessToken() {
-    return localStorage.getItem(ACCESS_TOKEN_KEY);
+function storeTokens(tokens) {
+    const access = typeof tokens?.accessToken === 'string' && tokens.accessToken.trim();
+    const refresh = typeof tokens?.refreshToken === 'string' && tokens.refreshToken.trim();
+    if (!access || !refresh) throw new Error('登录接口未返回有效的双 Token');
+
+    localStorage.setItem(ACCESS_TOKEN_KEY, access);
+    localStorage.setItem(REFRESH_TOKEN_KEY, refresh);
+    observedToken = access;
+    return access;
 }
 
-/**
- * 获取 Refresh Token
- */
-export function getRefreshToken() {
-    return localStorage.getItem(REFRESH_TOKEN_KEY);
+export function setTokens(tokens) {
+    storeTokens(tokens);
+    revision++;
 }
 
-/**
- * 存储双 Token（登录成功后调用）
- * @param {Object} loginVO - { accessToken, refreshToken, expiresIn }
- */
-export function setTokens(loginVO) {
-    const normalized = normalizeLoginTokens(loginVO);
-    if (!normalized) {
-        throw new Error('登录接口未返回 refreshToken，无法启用 JWT 刷新机制');
-    }
-
-    localStorage.setItem(ACCESS_TOKEN_KEY, normalized.accessToken);
-    localStorage.setItem(REFRESH_TOKEN_KEY, normalized.refreshToken);
-}
-
-/**
- * 清除所有 Token
- */
 export function clearTokens() {
     localStorage.removeItem(ACCESS_TOKEN_KEY);
     localStorage.removeItem(REFRESH_TOKEN_KEY);
     localStorage.removeItem('avatar');
+    observedToken = null;
+    revision++;
 }
 
-/**
- * 刷新 Access Token 并返回新的 Access Token
- * 保证并发请求只触发一次刷新
- */
-export async function refreshAccessToken() {
-    if (isRefreshing && refreshingPromise) {
-        return refreshingPromise;
-    }
+function postToken(action, refreshToken) {
+    const base = (API_CONFIG.baseURL || '').replace(/\/$/, '');
+    return fetch(`${base}/api/user/account/${action}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refreshToken })
+    });
+}
 
-    const refreshToken = getRefreshToken();
-    if (!refreshToken) {
+async function renew(session, token) {
+    try {
+        const response = await postToken('refresh', token);
+        const result = await response.json();
+        if (session !== sessionRevision() || token !== getRefreshToken()) return null;
+        return result.code === 200 ? storeTokens(result.data) : null;
+    } catch (error) {
+        console.error('Token refresh failed:', error);
         return null;
+    } finally {
+        if (refreshing?.session === session) refreshing = null;
     }
-
-    isRefreshing = true;
-
-    refreshingPromise = (async () => {
-        try {
-            const baseURL = getApiBaseURL();
-            const response = await fetch(`${baseURL}/api/user/account/refresh`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ refreshToken }),
-            });
-
-            const res = await response.json();
-
-            if (res.code === 200 && res.data) {
-                const normalized = normalizeLoginTokens(res.data);
-                if (!normalized) {
-                    clearTokens();
-                    return null;
-                }
-
-                setTokens(normalized);
-                return normalized.accessToken;
-            }
-
-            clearTokens();
-            return null;
-        } catch (e) {
-            console.error('Token refresh failed:', e);
-            clearTokens();
-            return null;
-        } finally {
-            isRefreshing = false;
-            refreshingPromise = null;
-        }
-    })();
-
-    return refreshingPromise;
 }
 
-/**
- * 调用后端撤销 Refresh Token，然后清除本地存储
- */
+export async function refreshAccessToken() {
+    const token = getRefreshToken();
+    if (!token) return null;
+    const session = sessionRevision();
+    if (refreshing?.session !== session) {
+        refreshing = { session, result: renew(session, token) };
+    }
+    return refreshing.result;
+}
+
 export async function logoutAndRevoke() {
     const refreshToken = getRefreshToken();
-    if (refreshToken) {
-        try {
-            const baseURL = getApiBaseURL();
-            await fetch(`${baseURL}/api/user/account/logout`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ refreshToken }),
-            });
-        } catch (e) {
-            console.warn('Logout revoke failed:', e);
-        }
-    }
     clearTokens();
+    if (!refreshToken) return;
+    try {
+        await postToken('logout', refreshToken);
+    } catch (error) {
+        console.warn('Logout revoke failed:', error);
+    }
 }

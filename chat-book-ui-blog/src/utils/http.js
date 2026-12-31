@@ -6,7 +6,7 @@ import { API_CONFIG } from "@/config/index.js";
 import { HTTP_STATUS } from "@/constants/index.js";
 import NProgress from 'nprogress';
 import 'nprogress/nprogress.css';
-import { getAccessToken, refreshAccessToken, clearTokens } from '@/utils/token.js';
+import { getAccessToken, refreshAccessToken, clearTokens, sessionRevision } from '@/utils/token.js';
 
 /**
  * NProgress 配置
@@ -55,6 +55,8 @@ const service = axios.create({
 });
 
 service.interceptors.request.use(config => {
+    if (config._retry && config._session !== sessionRevision()) throw new axios.CanceledError('会话已切换');
+    config._session = sessionRevision();
     const token = getAccessToken();
     if (token) {
         config.headers.Authorization = `Bearer ${token}`;
@@ -64,126 +66,61 @@ service.interceptors.request.use(config => {
     return config;
 });
 
-/**
- * 统一错误提示处理
- */
-function handleError(code, msg) {
-    let displayMsg = msg || '系统操作异常';
-    if (msg?.includes('timeout')) displayMsg = '请求超时，请稍后重试';
-    if (msg?.includes('Network Error')) displayMsg = '网络连接异常';
-
-    if (code === HTTP_STATUS.UNAUTHORIZED || code === 401) {
-        if (!window.isUnauthorizedNotifying) {
-            window.isUnauthorizedNotifying = true;
-            notify.error({
-                title: '登录失效',
-                message: '正在尝试刷新登录状态...',
-                duration: 2000,
-                onClose: () => { window.isUnauthorizedNotifying = false; }
-            });
-        }
-        return;
-    }
-
-    notify({
-        message: displayMsg,
-        type: 'error',
-        duration: 3 * 1000
-    });
-}
-
-function isUnauthorized(code) {
-    return code === HTTP_STATUS.UNAUTHORIZED || code === 401;
-}
-
-function isRefreshRequest(config) {
-    const url = String(config?.url || '');
-    return url.includes('/user/account/refresh');
-}
-
-function redirectToLogin() {
-    clearTokens();
-    openLogin();
-}
-
 function openLogin() {
     const currentRoute = router.currentRoute.value;
     if (currentRoute.name !== 'Login') router.push(loginLocation(currentRoute));
 }
 
-async function tryRefreshAndRetry(originalRequest) {
-    if (!originalRequest || originalRequest._retry || isRefreshRequest(originalRequest)) {
-        return null;
-    }
+let showingRefreshNotice = false;
 
-    originalRequest._retry = true;
-    const newToken = await refreshAccessToken();
-    if (!newToken) {
-        return null;
+async function unauthorized(config, error) {
+    if (!config || config._session !== sessionRevision()) throw error;
+    if (!config._retry && !config.url?.includes('/user/account/refresh')) {
+        // 并发请求的 401 可能在本轮续期完成后才返回。
+        const current = getAccessToken();
+        if (!showingRefreshNotice && current === config.headers.token) {
+            showingRefreshNotice = true;
+            notify.error({
+                title: '登录失效', message: '正在尝试刷新登录状态...', duration: 2000,
+                onClose: () => { showingRefreshNotice = false; }
+            });
+        }
+        const renewed = current && current !== config.headers.token ? current : await refreshAccessToken();
+        if (config._session !== sessionRevision()) throw error;
+        if (renewed) return service({ ...config, _retry: true });
     }
-
-    return service(originalRequest);
+    clearTokens();
+    openLogin();
+    throw error;
 }
 
-/**
- * 响应拦截器
- */
+function reportError(message) {
+    if (message?.includes('timeout')) message = '请求超时，请稍后重试';
+    if (message?.includes('Network Error')) message = '网络连接异常';
+    notify({ message: message || '系统操作异常', type: 'error', duration: 3000 });
+}
+
 service.interceptors.response.use(
-    async (response) => {
-        finishRequest(response.config);
+    ({ config, request, data }) => {
+        finishRequest(config);
+        if (['blob', 'arraybuffer'].includes(request?.responseType)) return data;
+        if (!data?.code || data.code === HTTP_STATUS.OK) return data?.data !== undefined ? data.data : data;
 
-        const res = response.data;
-
-        if (response.request.responseType === 'blob' || response.request.responseType === 'arraybuffer') {
-            return res;
+        if (data.code === HTTP_STATUS.UNAUTHORIZED) {
+            return unauthorized(config, new Error(data.msg || 'Unauthorized'));
         }
-
-        if (res.code === 200 || res.code === 0 || !res.code) {
-            return res.data !== undefined ? res.data : res;
-        }
-
-        if (isUnauthorized(res.code)) {
-            handleError(res.code, res.msg);
-            const retryResponse = await tryRefreshAndRetry(response.config);
-            if (retryResponse) {
-                return retryResponse;
-            }
-            redirectToLogin();
-            return Promise.reject(new Error(res.msg || 'Unauthorized'));
-        }
-
-        handleError(res.code, res.msg);
-        return Promise.reject(new Error(res.msg || 'Error'));
+        reportError(data.msg);
+        throw new Error(data.msg || 'Error');
     },
-    async (error) => {
+    error => {
         finishRequest(error.config);
         if (axios.isCancel(error)) throw error;
-
-        const { response, message } = error;
-        const status = response ? response.status : null;
-        const errorMsg = response?.data?.msg || message;
-        const originalRequest = error.config;
-
-        // HTTP 401: 尝试自动刷新 Token
-        if (isUnauthorized(status)) {
-            handleError(status, errorMsg);
-            const retryResponse = await tryRefreshAndRetry(originalRequest);
-            if (retryResponse) {
-                return retryResponse;
-            }
-            redirectToLogin();
-            return Promise.reject(error);
-        }
-
-        handleError(status, errorMsg);
-        return Promise.reject(error);
+        if (error.response?.status === HTTP_STATUS.UNAUTHORIZED) return unauthorized(error.config, error);
+        reportError(error.response?.data?.msg || error.message);
+        throw error;
     }
 );
 
-/**
- * 检查是否登录
- * @returns {boolean} true: 已登录 false: 未登录
- */
 export function checkLogin() {
     const token = getAccessToken();
     if (!token) {
