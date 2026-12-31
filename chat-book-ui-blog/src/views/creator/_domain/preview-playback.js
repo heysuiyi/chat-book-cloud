@@ -1,49 +1,8 @@
 export const PREVIEW_PLAYBACK_INTERVAL_MS = 24;
 
-const ASCII_WORD_PATTERN = /[A-Za-z0-9]/;
-const WHITESPACE_PATTERN = /\s/;
-
+// 连续的英文数字和空白各为一个片段，其余按 Unicode 码点逐个显示。
 export function tokenizePreviewDelta(delta = '') {
-    const tokens = [];
-    let asciiBuffer = '';
-    let whitespaceBuffer = '';
-
-    const flushAsciiBuffer = () => {
-        if (!asciiBuffer) {
-            return;
-        }
-        tokens.push(asciiBuffer);
-        asciiBuffer = '';
-    };
-
-    const flushWhitespaceBuffer = () => {
-        if (!whitespaceBuffer) {
-            return;
-        }
-        tokens.push(whitespaceBuffer);
-        whitespaceBuffer = '';
-    };
-
-    for (const char of String(delta || '')) {
-        if (WHITESPACE_PATTERN.test(char)) {
-            flushAsciiBuffer();
-            whitespaceBuffer += char;
-            continue;
-        }
-
-        flushWhitespaceBuffer();
-        if (ASCII_WORD_PATTERN.test(char)) {
-            asciiBuffer += char;
-            continue;
-        }
-
-        flushAsciiBuffer();
-        tokens.push(char);
-    }
-
-    flushAsciiBuffer();
-    flushWhitespaceBuffer();
-    return tokens;
+    return String(delta || '').match(/[A-Za-z0-9]+|\s+|./gu) ?? [];
 }
 
 export function resolvePreviewPlaybackBudget(queueLength = 0) {
@@ -59,29 +18,19 @@ export function resolvePreviewPlaybackBudget(queueLength = 0) {
     return { maxTokens: 2, maxChars: 10 };
 }
 
-export function consumePreviewPlaybackTokens(queue = [], budget = resolvePreviewPlaybackBudget(queue.length)) {
-    if (!Array.isArray(queue) || queue.length === 0) {
-        return '';
-    }
-
-    const nextBudget = budget || resolvePreviewPlaybackBudget(queue.length);
+export function consumePreviewPlaybackTokens(queue = [], budget) {
+    if (!Array.isArray(queue) || !queue.length) return '';
+    const { maxTokens, maxChars } = budget ?? resolvePreviewPlaybackBudget(queue.length);
+    let count = 0;
     let delta = '';
-    let consumedTokens = 0;
-    let consumedChars = 0;
-
-    while (queue.length > 0 && consumedTokens < nextBudget.maxTokens) {
-        const nextToken = String(queue[0] ?? '');
-        const nextChars = nextToken.length;
-        if (delta && consumedChars + nextChars > nextBudget.maxChars) {
-            break;
-        }
-        delta += queue.shift();
-        consumedTokens += 1;
-        consumedChars += nextChars;
+    while (count < queue.length && count < maxTokens) {
+        const token = String(queue[count] ?? '');
+        if (delta && delta.length + token.length > maxChars) break;
+        delta += token;
+        count++;
     }
-
-    if (!delta && queue.length > 0) {
-        delta = String(queue.shift() ?? '');
-    }
+    // 每帧只移动一次剩余队列。首个长单词不可拆开，预算为零时也要推进。
+    if (!count) return String(queue.shift() ?? '');
+    queue.splice(0, count);
     return delta;
 }

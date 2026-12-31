@@ -565,7 +565,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             return;
         }
         markChatPreviewActive(conversation);
-        conversation.queuedPreviewTokens = conversation.queuedPreviewTokens.concat(nextTokens);
+        for (const token of nextTokens) conversation.queuedPreviewTokens.push(token);
         if (!getStreamingPreviewText(conversation) && conversation.previewPlaybackTimer == null) {
             flushPreviewPlayback(conversation);
         } else {
