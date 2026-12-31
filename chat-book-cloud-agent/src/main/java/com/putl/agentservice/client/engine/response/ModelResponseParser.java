@@ -3,7 +3,7 @@ package com.putl.agentservice.client.engine.response;
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.putl.agentservice.constants.AgentMessageTypeConstants;
+import com.fasterxml.jackson.databind.ObjectReader;
 import com.putl.agentservice.model.vo.AgentAssistantMessage;
 import com.putl.agentservice.model.vo.AgentAssistantMessage.DraftToolCall;
 import com.putl.agentservice.model.vo.InteractiveFormPayload;
@@ -23,10 +23,15 @@ import java.util.Objects;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
+import static com.putl.agentservice.constants.AgentMessageTypeConstants.*;
+
 @Slf4j
 @Component
 public class ModelResponseParser {
 
+    private static final ObjectReader CHAT = JsonUtil.getObjectMapper().readerFor(AgentAssistantMessage.class)
+            .with(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
+            .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
     private static final String DEEPSEEK_TOOL_MARKER = "｜｜DSML｜｜";
     private static final Pattern DEEPSEEK_OPEN_EDITOR = Pattern.compile(
             "<" + DEEPSEEK_TOOL_MARKER + " calls>\\s*"
@@ -38,8 +43,7 @@ public class ModelResponseParser {
         String payload = extractJsonPayload(rawText);
         T parsed = JsonUtil.parseObject(payload, targetType);
         if (parsed == null) {
-            log.error("Failed to parse Anthropic JSON response. targetType={}, payload={}", targetType.getSimpleName(), payload);
-            throw new IllegalStateException("Anthropic 返回的 JSON 无法解析为 " + targetType.getSimpleName());
+            throw new IllegalStateException("模型返回的 JSON 无法解析为 " + targetType.getSimpleName());
         }
         return parsed;
     }
@@ -84,132 +88,86 @@ public class ModelResponseParser {
             return parseDeepSeekEditorCall(text, allowConversationActions);
         }
         String previewText = ChatResponseEnvelope.extractPreview(rawText).trim();
-        String payload = extractJsonPayload(rawText);
-        AgentAssistantMessage parsed = JsonUtil.parseObject(payload, AgentAssistantMessage.class);
-        if (parsed == null) {
-            String fallbackText = StringUtils.hasText(previewText) ? previewText : defaultText(rawText).trim();
-            if (ChatResponseEnvelope.containsEnvelope(rawText)) {
-                log.warn("Failed to parse structured chat envelope, fallback to preview text. payload={}", payload);
-            }
-            return AgentAssistantMessage.builder()
-                    .messageType(AgentMessageTypeConstants.TEXT)
-                    .content(fallbackText)
-                    .payload(null)
-                    .build();
+        AgentAssistantMessage parsed = null;
+        try {
+            parsed = CHAT.readValue(extractJsonPayload(rawText));
+        } catch (JsonProcessingException invalid) {
+            if (ChatResponseEnvelope.containsEnvelope(rawText)) log.warn("无法解析模型回执，回退到可见预览");
         }
-        String fallback = StringUtils.hasText(previewText) ? previewText : rawText;
-        if (allowConversationActions && parsed.getToolCall() != null
-                && AgentMessageTypeConstants.TOOL_CALL.equalsIgnoreCase(defaultText(parsed.getMessageType()).trim())) {
+        if (parsed == null) {
+            // 正文可以是普通文本，损坏的控制回执及其私有参数不能作为正文展示。
+            String fallback = ChatResponseEnvelope.containsEnvelope(rawText) ? "这次回复未能完整解析，请重试。" : text;
+            return plain(previewText, fallback);
+        }
+        String type = defaultText(parsed.getMessageType()).trim().toLowerCase(Locale.ROOT);
+        if (allowConversationActions && TOOL_CALL.equals(type) && parsed.getToolCall() != null) {
             // 自动联网只接受完整的内部控制回执，避免把普通回答中的示例当成检索请求。
-            if (WebSearch.TOOL_NAME.equals(parsed.getToolCall().name()) && !isControlEnvelope(rawText)) {
-                return AgentAssistantMessage.builder().messageType(AgentMessageTypeConstants.TEXT)
-                        .content(StringUtils.hasText(previewText) ? previewText : "未能完成检索，请重试。").build();
+            if (WebSearch.TOOL_NAME.equals(parsed.getToolCall().name()) && !isControlEnvelope(text)) {
+                return plain(previewText, "未能完成检索，请重试。");
             }
-            return AgentAssistantMessage.builder().messageType(AgentMessageTypeConstants.TOOL_CALL)
+            return AgentAssistantMessage.builder().messageType(TOOL_CALL)
                     .content(resolveTextContent(parsed.getContent(), previewText)).toolCall(parsed.getToolCall()).build();
         }
-        if (allowConversationActions && AgentMessageTypeConstants.PROJECT_CANDIDATE.equalsIgnoreCase(
-                defaultText(parsed.getMessageType()).trim()) && StringUtils.hasText(parsed.getContent())) {
+        if (allowConversationActions && PROJECT_CANDIDATE.equals(type) && StringUtils.hasText(parsed.getContent())) {
             // 草稿版本和原始要求由聊天服务绑定。模型只决定是否提出动作。
-            return AgentAssistantMessage.builder().messageType(AgentMessageTypeConstants.PROJECT_CANDIDATE)
+            return AgentAssistantMessage.builder().messageType(PROJECT_CANDIDATE)
                     .content(parsed.getContent().trim()).build();
         }
-        if (AgentMessageTypeConstants.READ_CURRENT_DRAFT.equals(parsed.getMessageType())) {
+        String fallback = StringUtils.hasText(previewText) ? previewText : rawText;
+        if (READ_CURRENT_DRAFT.equals(parsed.getMessageType())) {
             // 内部动作没有可见预览，只有完整的控制回执可以触发读取。
-            if (allowConversationActions && isControlEnvelope(rawText)
-                    && parsed.getPayload() == null && !parsed.isUpdateNotebook()
+            if (allowConversationActions && isControlEnvelope(text)
+                    && parsed.getPayload() == null && parsed.getToolCall() == null && !parsed.isUpdateNotebook()
                     && !StringUtils.hasText(parsed.getContent())) {
-                return AgentAssistantMessage.builder().messageType(AgentMessageTypeConstants.READ_CURRENT_DRAFT).build();
+                return AgentAssistantMessage.builder().messageType(READ_CURRENT_DRAFT).build();
             }
-            return normalizeStructuredChat(parsed, StringUtils.hasText(previewText) ? previewText : "这次无法读取当前稿件。");
+            fallback = StringUtils.hasText(previewText) ? previewText : "这次无法读取当前稿件。";
         }
-        return normalizeStructuredChat(parsed, fallback);
+        if (INTERACTIVE_FORM.equals(type)) {
+            var form = normalizeInteractiveForm(parsed.getPayload());
+            if (form != null) return AgentAssistantMessage.builder().messageType(INTERACTIVE_FORM)
+                    .content(defaultText(parsed.getContent()).trim()).payload(form).build();
+        }
+        return AgentAssistantMessage.builder().messageType(TEXT)
+                .content(resolveTextContent(parsed.getContent(), fallback))
+                .updateNotebook((type.isBlank() || TEXT.equals(type)) && parsed.isUpdateNotebook()).build();
+    }
+
+    private AgentAssistantMessage plain(String preview, String fallback) {
+        return AgentAssistantMessage.builder().messageType(TEXT)
+                .content(StringUtils.hasText(preview) ? preview : fallback).build();
     }
 
     private AgentAssistantMessage parseDeepSeekEditorCall(String text, boolean allowConversationActions) {
         // 仅接受完整的单个无参打开请求，仍由工具执行器校验会话资源并发起用户确认。
         if (allowConversationActions && DEEPSEEK_OPEN_EDITOR.matcher(text).matches()) {
-            return AgentAssistantMessage.builder().messageType(AgentMessageTypeConstants.TOOL_CALL)
+            return AgentAssistantMessage.builder().messageType(TOOL_CALL)
                     .content(WritingTool.OPEN_DRAFT_EDITOR.title())
                     .toolCall(new DraftToolCall(WritingTool.OPEN_DRAFT_EDITOR.id(), null))
                     .build();
         }
-        return AgentAssistantMessage.builder().messageType(AgentMessageTypeConstants.TEXT)
+        return AgentAssistantMessage.builder().messageType(TEXT)
                 .content("这次工具请求没有形成可确认的操作，请重试。")
                 .build();
     }
 
-    private boolean isControlEnvelope(String rawText) {
-        String text = defaultText(rawText).strip();
-        return text.startsWith(ChatResponseEnvelope.FINAL_OPEN_TAG)
-                && text.endsWith(ChatResponseEnvelope.FINAL_CLOSE_TAG)
-                && StringUtils.hasText(ChatResponseEnvelope.extractFinalPayload(text));
+    /** 读稿和联网必须是整条回复中唯一的完整动作。 */
+    private boolean isControlEnvelope(String text) {
+        String open = ChatResponseEnvelope.FINAL_OPEN_TAG;
+        String close = ChatResponseEnvelope.FINAL_CLOSE_TAG;
+        return text.startsWith(open) && text.endsWith(close)
+                && text.lastIndexOf(open) == 0 && text.indexOf(close) == text.length() - close.length();
     }
 
-    /**
-     * 标准化结构化对话消息
-     *
-     * @param raw          原始解析结果
-     * @param fallbackText 兜底文本
-     * @return 标准化后的助手消息
-     */
-    private AgentAssistantMessage normalizeStructuredChat(AgentAssistantMessage raw, String fallbackText) {
-        String messageType = defaultText(raw.getMessageType()).trim().toLowerCase(Locale.ROOT);
-        if (!StringUtils.hasText(messageType)) {
-            messageType = AgentMessageTypeConstants.TEXT;
-        }
-
-        if (!AgentMessageTypeConstants.INTERACTIVE_FORM.equals(messageType)) {
-            return AgentAssistantMessage.builder()
-                    .messageType(AgentMessageTypeConstants.TEXT)
-                    .content(resolveTextContent(raw.getContent(), fallbackText))
-                    .updateNotebook(AgentMessageTypeConstants.TEXT.equals(messageType) && raw.isUpdateNotebook())
-                    .payload(null)
-                    .build();
-        }
-
-        InteractiveFormPayload normalizedPayload = normalizeInteractiveForm(raw.getPayload());
-        if (normalizedPayload == null || normalizedPayload.getQuestions().isEmpty()) {
-            return AgentAssistantMessage.builder()
-                    .messageType(AgentMessageTypeConstants.TEXT)
-                    .content(resolveTextContent(raw.getContent(), fallbackText))
-                    .payload(null)
-                    .build();
-        }
-
-        return AgentAssistantMessage.builder()
-                .messageType(AgentMessageTypeConstants.INTERACTIVE_FORM)
-                .content(defaultText(raw.getContent()).trim())
-                .payload(normalizedPayload)
-                .build();
-    }
-
-    /**
-     * 标准化交互表单
-     *
-     * @param payload 表单数据
-     * @return 标准化后的表单数据，校验失败返回 null
-     */
     private InteractiveFormPayload normalizeInteractiveForm(InteractiveFormPayload payload) {
-        if (payload == null) {
-            return null;
-        }
-
+        if (payload == null || payload.getQuestions() == null) return null;
         List<InteractiveQuestion> normalizedQuestions = new ArrayList<>();
-        List<InteractiveQuestion> questions = payload.getQuestions();
-        if (questions != null) {
-            for (int i = 0; i < questions.size(); i++) {
-                InteractiveQuestion normalized = normalizeQuestion(questions.get(i), i);
-                if (normalized != null) {
-                    normalizedQuestions.add(normalized);
-                }
-            }
+        var questions = payload.getQuestions();
+        for (int i = 0; i < questions.size(); i++) {
+            var question = normalizeQuestion(questions.get(i), i);
+            if (question != null) normalizedQuestions.add(question);
         }
-
-        if (normalizedQuestions.isEmpty()) {
-            return null;
-        }
-
+        if (normalizedQuestions.isEmpty()) return null;
         return InteractiveFormPayload.builder()
                 .formId(StringUtils.hasText(payload.getFormId()) ? payload.getFormId().trim() : "form_" + UUID.randomUUID())
                 .title(defaultText(payload.getTitle()).trim())
@@ -236,7 +194,8 @@ public class ModelResponseParser {
             type = "single_choice";
         }
 
-        List<InteractiveOption> normalizedOptions = normalizeOptions(question.getOptions());
+        List<InteractiveOption> normalizedOptions = "text_input".equals(type)
+                ? List.of() : normalizeOptions(question.getOptions());
         if (("single_choice".equals(type) || "multi_choice".equals(type)) && normalizedOptions.isEmpty()) {
             return null;
         }
@@ -248,7 +207,7 @@ public class ModelResponseParser {
                 .required(question.getRequired() == null || question.getRequired())
                 .allowCustomInput(Boolean.TRUE.equals(question.getAllowCustomInput()))
                 .placeholder(defaultText(question.getPlaceholder()).trim())
-                .options("text_input".equals(type) ? List.of() : normalizedOptions)
+                .options(normalizedOptions)
                 .build();
     }
 
@@ -259,9 +218,7 @@ public class ModelResponseParser {
      * @return 标准化后的选项列表
      */
     private List<InteractiveOption> normalizeOptions(List<InteractiveOption> options) {
-        if (options == null || options.isEmpty()) {
-            return List.of();
-        }
+        if (options == null || options.isEmpty()) return List.of();
         return options.stream()
                 .filter(Objects::nonNull)
                 .filter(option -> StringUtils.hasText(option.getLabel()) || StringUtils.hasText(option.getValue()))
@@ -273,27 +230,10 @@ public class ModelResponseParser {
                 .toList();
     }
 
-    /**
-     * 解析选项值，优先使用 primary
-     *
-     * @param primary  优先值
-     * @param fallback 兜底值
-     * @return 解析后的选项值
-     */
     private String resolveOptionValue(String primary, String fallback) {
-        if (StringUtils.hasText(primary)) {
-            return primary.trim();
-        }
-        return defaultText(fallback).trim();
+        return (StringUtils.hasText(primary) ? primary : defaultText(fallback)).trim();
     }
 
-    /**
-     * 解析文本内容
-     *
-     * @param content       内容字段
-     * @param fallbackText 兜底文本
-     * @return 解析后的文本
-     */
     private String resolveTextContent(String content, String fallbackText) {
         if (StringUtils.hasText(content)) {
             return content.trim();
@@ -333,7 +273,7 @@ public class ModelResponseParser {
      */
     private String stripCodeFence(String text) {
         String trimmed = defaultText(text).trim();
-        if (trimmed.startsWith("```")) {
+        if (trimmed.startsWith("```") && trimmed.endsWith("```")) {
             int firstLineEnd = trimmed.indexOf('\n');
             int lastFence = trimmed.lastIndexOf("```");
             if (firstLineEnd >= 0 && lastFence > firstLineEnd) {

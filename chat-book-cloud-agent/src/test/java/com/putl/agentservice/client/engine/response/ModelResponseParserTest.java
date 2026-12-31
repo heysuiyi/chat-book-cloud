@@ -86,6 +86,30 @@ class ModelResponseParserTest {
     }
 
     @Test
+    void neverDispatchesAnAmbiguousReadOrSearch() {
+        String read = "{\"messageType\":\"read_current_draft\"}";
+        String search = """
+                {"messageType":"tool_call","toolCall":{"name":"web_search","instruction":"topic"}}
+                """;
+        String envelope = "<agent_final>%s</agent_final>";
+        assertEquals("web_search", parser.parseConversation(envelope.formatted(search)).getToolCall().name());
+        for (String raw : new String[]{
+                envelope.formatted(read) + envelope.formatted(search),
+                envelope.formatted(search) + envelope.formatted(read),
+                envelope.formatted(search + read),
+                envelope.formatted("```json\n" + read + "\n``` more"),
+                envelope.formatted("{\"messageType\":\"text\",\"messageType\":\"read_current_draft\"}"),
+                envelope.formatted("{\"messageType\":\"read_current_draft\",\"toolCall\":{\"name\":\"web_search\"}}")
+        }) {
+            var reply = parser.parseConversation(raw);
+            assertEquals(AgentMessageTypeConstants.TEXT, reply.getMessageType(), raw);
+            assertNull(reply.getToolCall());
+            assertFalse(reply.getContent().contains("agent_final"));
+            assertFalse(reply.getContent().contains("web_search"));
+        }
+    }
+
+    @Test
     void acceptsOnlyACompleteStandaloneDeepSeekEditorRequestInConversation() {
         String call = """
                 <｜｜DSML｜｜ calls>
