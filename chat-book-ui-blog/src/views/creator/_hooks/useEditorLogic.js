@@ -222,9 +222,9 @@ export function useEditorLogic(workspaceArticle) {
         });
     }
 
-    function cacheChanges() {
+    function cacheChanges(payload) {
         if (articleId.value && userId.value && !revisionMode && hasUnsavedChanges.value) {
-            saveDraft(userId.value, articleId.value, buildCurrentPayload());
+            saveDraft(userId.value, articleId.value, payload ?? buildCurrentPayload());
         }
     }
 
@@ -307,7 +307,7 @@ export function useEditorLogic(workspaceArticle) {
         isSaving.value = true;
         publishing.value = publish;
         saveState.value = SAVE_STATE_ENUM.SAVING;
-        cacheChanges();
+        cacheChanges(payload);
         try {
             const result = await (publish ? publishArticle(payload) : saveDraftArticle(payload));
             if (disposed) return false;
