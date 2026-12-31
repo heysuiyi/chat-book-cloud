@@ -15,8 +15,7 @@
 <script setup>
 import { computed, unref, watch } from 'vue';
 import { EditorContent } from '@tiptap/vue-3';
-import '@/styles/themes/article/light.css';
-import '@/styles/themes/article/reading.css';
+import '@/styles/themes/article.css';
 
 const props = defineProps({
     editor: {

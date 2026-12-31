@@ -17,8 +17,7 @@ import { computed } from 'vue';
 import { vRichText } from './streaming-dom.js';
 import 'highlight.js/styles/github.css';
 import { notify } from '@/utils/feedback.js';
-import '@/styles/themes/article/light.css';
-import '@/styles/themes/article/reading.css';
+import '@/styles/themes/article.css';
 
 const props = defineProps({
     animateStream: Boolean,
