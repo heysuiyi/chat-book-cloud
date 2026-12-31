@@ -88,6 +88,24 @@ describe('content-pipeline', () => {
         expect(html).toContain('loading="lazy"');
     });
 
+    it('cleans descendants of unsupported wrappers and drops form contents', () => {
+        const input = '<section><article><p onclick="remove()">正文</p><script>drop()</script></article></section>'
+            + '<form><p>表单</p></form><input type="text">';
+        expect(sanitizeContentHtml(input)).toBe('<p>正文</p>');
+        expect(buildRichTextEditorHtml(input)).toBe('<p>正文</p>');
+    });
+
+    it('keeps local media, captions and editor data while restricting media URLs', () => {
+        const html = sanitizeContentHtml('<video src="blob:local" controls poster="file:///poster"></video>'
+            + '<img src="data:image/png;base64,AA==" alt="示例"><a href="mailto:author@example.org">联系</a>'
+            + '<p data-type="text" aria-label="说明" href="/extra">正文</p>');
+        expect(html).toContain('src="blob:local"');
+        expect(html).toContain('src="data:image/png;base64,AA=="');
+        expect(html).toContain('href="mailto:author@example.org"');
+        expect(html).toContain('data-type="text" aria-label="说明"');
+        expect(html).not.toMatch(/poster=|href="\/extra"/);
+    });
+
     it('preserves task list semantics for readonly rendering', () => {
         const html = buildRichTextHtml([
             '<ul data-type="taskList">',
