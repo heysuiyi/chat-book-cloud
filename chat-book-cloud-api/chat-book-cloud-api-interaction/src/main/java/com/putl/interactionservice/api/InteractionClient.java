@@ -1,5 +1,6 @@
 package com.putl.interactionservice.api;
 
+import com.putl.interactionservice.api.dto.HistoryIds;
 import com.putl.interactionservice.api.config.InteractionFeignConfig;
 import com.putl.interactionservice.api.dto.NotificationVO;
 import com.putl.interactionservice.api.dto.ReviewListVO;
@@ -48,6 +49,11 @@ public interface InteractionClient {
 
     @PostMapping("/interaction/internal/hot/initialize-all")
     CommonResult<Long> initializeAllHotRankIfAbsent();
+
+    @GetMapping("/interaction/foot/history-ids")
+    CommonResult<HistoryIds> getHistoryIds(@RequestHeader("X-User-Id") String userId,
+                                           @RequestHeader("X-Internal-Token") String internalToken,
+                                           @RequestParam("page") Integer page, @RequestParam("size") Integer size);
 
     @GetMapping("/interaction/foot/getHistory")
     CommonResult<List<ArticleListVO>> getHistory(@RequestParam("page") Integer page, @RequestParam("size") Integer size);

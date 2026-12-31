@@ -1,5 +1,6 @@
 package com.putl.interactionservice.service.impl;
 
+import com.putl.interactionservice.api.dto.HistoryIds;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
@@ -32,7 +33,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.function.Function;
 import java.util.stream.Collectors;
 
 @Slf4j
@@ -185,26 +185,35 @@ public class UserFootServiceImpl extends ServiceImpl<UserFootMapper, UserFootDO>
         return loadHistory(userId, new Page<>(page, size));
     }
 
-    private CommonResult<HistoryPageVO> loadHistory(Integer userId, Page<UserFootDO> page) {
+    @Override
+    public HistoryIds getHistoryIds(Integer userId, Integer page, Integer size) {
+        return historyIds(userId, new Page<>(page, size));
+    }
+
+    private HistoryIds historyIds(Integer userId, Page<UserFootDO> page) {
         Page<UserFootDO> pages = userFootMapper.selectPage(page, Wrappers.<UserFootDO>lambdaQuery()
             .select(UserFootDO::getDocumentId)
             .eq(UserFootDO::getUserId, userId)
             .eq(UserFootDO::getDocumentType, ARTICLE_DOCUMENT_TYPE)
             .eq(UserFootDO::getReadStat, 1)
             .orderByDesc(UserFootDO::getLastReadTime, UserFootDO::getId));
-        if (pages.getRecords().isEmpty()) {
-            return CommonResult.success(new HistoryPageVO(List.of(), pages.hasNext()));
-        }
         List<Integer> ids = pages.getRecords().stream().map(UserFootDO::getDocumentId).toList();
+        return new HistoryIds(ids, pages.getTotal(), pages.hasNext());
+    }
+
+    private CommonResult<HistoryPageVO> loadHistory(Integer userId, Page<UserFootDO> page) {
+        var history = historyIds(userId, page);
+        List<Integer> ids = history.ids();
+        if (ids.isEmpty()) {
+            return CommonResult.success(new HistoryPageVO(List.of(), history.hasMore()));
+        }
         CommonResult<List<ArticleListVO>> result = articleClient.selectIds(ids);
         if (result == null || !result.isSuccess() || result.getData() == null) {
             log.warn("Failed to fetch history articles from article service, userId: {}, articleIds: {}", userId, ids);
             return CommonResult.error(503, "浏览历史加载失败");
         }
-        Map<Integer, ArticleListVO> articles = result.getData().stream()
-            .collect(Collectors.toMap(ArticleListVO::getId, Function.identity(), (first, second) -> first));
-        List<ArticleListVO> items = ids.stream().map(articles::get).filter(Objects::nonNull).toList();
-        return CommonResult.success(new HistoryPageVO(items, pages.hasNext()));
+        var items = history.inReadOrder(result.getData(), ArticleListVO::getId);
+        return CommonResult.success(new HistoryPageVO(items, history.hasMore()));
     }
 
     @Override

@@ -321,27 +321,29 @@ public class ArticlePagePageServiceImpl implements ArticlePageService {
                 .ge(ArticleDO::getCreateTime, sevenDaysAgo));
     }
 
-    /**
-     * 获取用户历史阅读文章列表，按照创建时间倒序排列。
-     *
-     * @param pageNo   分页页码
-     * @param pageSize 每页大小
-     * @param userId   用户ID
-     * @return 包含文章数据的分页结果
-     */
+    private String interactionToken(Integer userId) {
+        return InternalTokenUtil.generateSignature(userId + "::null", internalSecret);
+    }
+
+    private <T> T requireRecords(CommonResult<T> result, String message) {
+        if (result == null || !result.isSuccess() || result.getData() == null) {
+            throw new BusinessException(503, message);
+        }
+        return result.getData();
+    }
+
     @Override
     public PageResult<ArticleListVO> getUserHistoryPage(Integer pageNo, Integer pageSize, Integer userId) {
-        return toBean(pageNo, pageSize, Wrappers.<ArticleDO>lambdaQuery().eq(ArticleDO::getUserId, userId).orderByDesc(ArticleDO::getCreateTime, ArticleDO::getId));
+        var history = requireRecords(interactionClient.getHistoryIds(
+                userId.toString(), interactionToken(userId), pageNo, pageSize), "浏览历史加载失败");
+        var articles = history.inReadOrder(selectIds(history.ids()), ArticleListVO::getId);
+        return new PageResult<>(articles, history.total());
     }
 
     @Override
     public PageResult<ArticleListVO> getUserCollectPage(Integer pageNo, Integer pageSize, Integer userId) {
-        String internalToken = InternalTokenUtil.generateSignature(userId + "::null", internalSecret);
-        CommonResult<List<Integer>> result = interactionClient.getCollectedArticleIds(userId.toString(), internalToken);
-        if (result == null || !result.isSuccess() || result.getData() == null) {
-            throw new BusinessException(503, "收藏记录暂时无法加载");
-        }
-        List<Integer> articleIdList = result.getData();
+        var articleIdList = requireRecords(interactionClient.getCollectedArticleIds(
+                userId.toString(), interactionToken(userId)), "收藏记录暂时无法加载");
         if (articleIdList.isEmpty()) {
             return PageResult.empty();
         }

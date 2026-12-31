@@ -1,5 +1,6 @@
 package com.putl.articleservice.service.impl;
 
+import com.putl.interactionservice.api.dto.HistoryIds;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
@@ -32,6 +33,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
@@ -76,6 +78,21 @@ class ArticleFavoritesTest {
         assertThat(controller.getUserArticlePage(request).getCode()).isEqualTo(401);
         UserContext.setUser(UserInfo.builder().userId("invalid").build());
         assertThat(controller.getUserHistoryPage(request).getCode()).isEqualTo(401);
+    }
+
+    @Test
+    void historyUsesReadingOrderAndKeepsTheTotalWhenAnArticleIsHidden() {
+        var ids = List.of(81, 77, 83);
+        var first = ArticleListVO.builder().id(81).userId(99).build();
+        var last = ArticleListVO.builder().id(83).userId(67).build();
+        when(interactionClient.getHistoryIds(USER_ID, TOKEN, 1, 15))
+                .thenReturn(CommonResult.success(new HistoryIds(ids, 16, true)));
+        doReturn(List.of(last, first)).when(service).selectIds(ids);
+
+        var history = controller.getUserHistoryPage(request).getData();
+
+        assertThat(history.getList()).containsExactly(first, last);
+        assertThat(history.getTotal()).isEqualTo(16);
     }
 
     @Test

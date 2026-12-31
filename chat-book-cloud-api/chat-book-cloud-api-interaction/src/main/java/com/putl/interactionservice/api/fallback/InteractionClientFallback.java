@@ -1,5 +1,6 @@
 package com.putl.interactionservice.api.fallback;
 
+import com.putl.interactionservice.api.dto.HistoryIds;
 import com.putl.articleservice.api.dto.ArticleListVO;
 import com.putl.interactionservice.api.InteractionClient;
 import com.putl.interactionservice.api.dto.NotificationVO;
@@ -74,6 +75,11 @@ public class InteractionClientFallback implements FallbackFactory<InteractionCli
             public CommonResult<Long> initializeAllHotRankIfAbsent() {
                 log.warn("[InteractionClient] initializeAllHotRankIfAbsent fallback");
                 return CommonResult.error(500, "Interaction service unavailable");
+            }
+
+            @Override
+            public CommonResult<HistoryIds> getHistoryIds(String userId, String internalToken, Integer page, Integer size) {
+                return CommonResult.error(503, "浏览历史加载失败");
             }
 
             @Override

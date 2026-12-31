@@ -219,6 +219,25 @@ class UserFootServiceImplTest {
     }
 
     @Test
+    void historyIdsPageDoesNotCallBackIntoTheArticleService() throws Exception {
+        var mvc = MockMvcBuilders.standaloneSetup(new UserFootController(service)).build();
+        when(userFootMapper.selectPage(any(Page.class), any())).thenReturn(
+                new Page<UserFootDO>(2, 1, 2).setRecords(List.of(FOOT)));
+        mvc.perform(get("/interaction/foot/history-ids").param("page", "1").param("size", "1"))
+                .andExpect(jsonPath("$.code").value(401));
+        UserContext.setUser(UserInfo.builder().userId("7").build());
+        try {
+            mvc.perform(get("/interaction/foot/history-ids").param("page", "2").param("size", "1"))
+                    .andExpect(jsonPath("$.data.ids[0]").value(42))
+                    .andExpect(jsonPath("$.data.total").value(2))
+                    .andExpect(jsonPath("$.data.hasMore").value(false));
+            verifyNoInteractions(articleClient);
+        } finally {
+            UserContext.remove();
+        }
+    }
+
+    @Test
     void historyPageHasMoreWhenEveryArticleOnTheCurrentPageIsUnavailable() throws Exception {
         when(userFootMapper.selectPage(any(Page.class), any())).thenReturn(
                 new Page<UserFootDO>(1, 1, 2).setRecords(List.of(FOOT)),

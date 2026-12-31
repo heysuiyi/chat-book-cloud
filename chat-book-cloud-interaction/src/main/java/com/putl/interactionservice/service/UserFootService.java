@@ -1,5 +1,6 @@
 package com.putl.interactionservice.service;
 
+import com.putl.interactionservice.api.dto.HistoryIds;
 import com.baomidou.mybatisplus.extension.service.IService;
 import com.putl.articleservice.api.dto.ArticleListVO;
 import com.putl.interactionservice.entity.UserFootDO;
@@ -23,6 +24,7 @@ public interface UserFootService extends IService<UserFootDO> {
     UserFootListVO getUserFootList(Integer articleId);
     List<UserFootListVO> getUserFootListByArticleIds(List<Integer> articleIds);
     CommonResult<List<ArticleListVO>> getHistory(Integer userId, Integer page, Integer size);
+    HistoryIds getHistoryIds(Integer userId, Integer page, Integer size);
     CommonResult<HistoryPageVO> getHistoryPage(Integer userId, Integer page, Integer size);
     List<NotificationVO> getNotifications(int userId);
 }

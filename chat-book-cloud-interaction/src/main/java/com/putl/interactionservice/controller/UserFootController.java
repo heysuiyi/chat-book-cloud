@@ -1,5 +1,6 @@
 package com.putl.interactionservice.controller;
 
+import com.putl.interactionservice.api.dto.HistoryIds;
 import com.putl.articleservice.api.dto.ArticleListVO;
 import com.putl.interactionservice.service.UserFootService;
 import com.putl.interactionservice.controller.vo.NotificationVO;
@@ -16,6 +17,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.function.IntFunction;
 
 @Tag(name = "互动服务-足迹接口")
 @RestController
@@ -118,6 +120,15 @@ public class UserFootController {
     @Operation(summary = "分页获取用户浏览记录")
     @GetMapping("/history-page")
     public CommonResult<HistoryPageVO> getHistoryPage(@RequestParam int page, @RequestParam int size) {
+        return historyPage(page, size, id -> userFootService.getHistoryPage(id, page, size));
+    }
+
+    @GetMapping("/history-ids")
+    public CommonResult<HistoryIds> getHistoryIds(@RequestParam int page, @RequestParam int size) {
+        return historyPage(page, size, id -> CommonResult.success(userFootService.getHistoryIds(id, page, size)));
+    }
+
+    private <T> CommonResult<T> historyPage(int page, int size, IntFunction<CommonResult<T>> load) {
         String userId = UserContext.getUserId();
         if (userId == null) {
             return CommonResult.error(ErrorType.ERROR_401);
@@ -125,7 +136,7 @@ public class UserFootController {
         if (page < 1 || size < 1 || size > 100) {
             return CommonResult.error(400, "浏览历史分页参数无效");
         }
-        return userFootService.getHistoryPage(Integer.parseInt(userId), page, size);
+        return load.apply(Integer.parseInt(userId));
     }
 
     @Operation(summary = "获取互动通知（点赞/收藏/评论/浏览）")
