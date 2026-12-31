@@ -403,6 +403,25 @@
   }
 }
 
+.dialog-panel :is(.dialog-actions, .directory-dialog-actions, .panel-header) > button {
+  gap: 5px;
+  min-inline-size: 72px;
+  max-inline-size: 100%;
+  min-block-size: 36px;
+  padding: 0 20px;
+  font-size: 14px;
+  line-height: 20px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  border-radius: 9999px;
+}
+
+@media (pointer: coarse) {
+  .dialog-panel :is(.dialog-actions, .directory-dialog-actions, .panel-header) > button {
+    min-block-size: 44px;
+  }
+}
+
 @media (max-width: 1023px) {
 
   .panel,
