@@ -7,10 +7,12 @@ import com.putl.chatservice.mapper.MessageMapper;
 import com.putl.chatservice.service.impl.MessageServiceImpl;
 import com.putl.userservice.api.UserClient;
 import fun.amireux.chat.book.framework.common.context.UserContext;
+import fun.amireux.chat.book.framework.common.context.UserInfo;
 import fun.amireux.chat.book.framework.common.pojo.CommonResult;
 import fun.amireux.chat.book.framework.websocket.server.SocketPeer;
 import fun.amireux.chat.book.framework.websocket.server.DefaultMessageRouter;
 import fun.amireux.chat.book.framework.websocket.server.MessagePublisher;
+import fun.amireux.chat.book.framework.websocket.server.PingMessageHandler;
 import fun.amireux.chat.book.framework.websocket.server.WebSocketPublisherImpl;
 import fun.amireux.chat.book.framework.websocket.server.WebSocketSessionManagerImpl;
 import org.junit.jupiter.api.Test;
@@ -37,6 +39,31 @@ class ChatMessageFlowTest {
     private final ChatEnvelopeMessageHandler handler =
             new ChatEnvelopeMessageHandler(new MessageServiceImpl(messages, users), publisher);
     private final DefaultMessageRouter router = new DefaultMessageRouter(List.of(handler, new ChatMessageHandler(handler)));
+
+    @Test
+    void scopesTheUserToTheConnectionAndRestoresTheCallerEvenOnFailure() {
+        var outer = UserInfo.builder().userId("outer").build();
+        var ping = new DefaultMessageRouter(List.of(new PingMessageHandler(publisher)));
+        var guest = new SocketPeer(null, "guest");
+        var member = new SocketPeer("7", "member");
+        doAnswer(call -> {
+            SocketPeer peer = call.getArgument(0);
+            assertThat(UserContext.getUserId()).isEqualTo(peer.userId());
+            if (peer == guest) throw new IllegalStateException("connection closed");
+            return null;
+        }).when(publisher).sendToSession(any(), eq("PONG"));
+        UserContext.setUser(outer);
+        try {
+            ping.route(guest, "{\"type\":\"PING\",\"userId\":\"other\"}");
+            assertThat(UserContext.getUser()).isSameAs(outer);
+            ping.route(member, "{\"type\":\"PING\"}");
+            assertThat(UserContext.getUser()).isSameAs(outer);
+            verify(publisher).sendToSession(guest, "PONG");
+            verify(publisher).sendToSession(member, "PONG");
+        } finally {
+            UserContext.remove();
+        }
+    }
 
     @ParameterizedTest
     @ValueSource(strings = {"CHAT", "chat"})
