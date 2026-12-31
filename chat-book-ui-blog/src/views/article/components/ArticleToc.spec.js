@@ -5,6 +5,7 @@ import { h, nextTick, shallowRef } from 'vue';
 import { Editor, EditorContent } from '@tiptap/vue-3';
 import StarterKit from '@tiptap/starter-kit';
 import ArticleToc from './ArticleToc.vue';
+import ArticleViewerToc from './ArticleViewerToc.vue';
 
 const editors = [];
 const wrappers = [];
@@ -35,6 +36,51 @@ afterEach(() => {
     wrappers.splice(0).forEach(wrapper => wrapper.unmount());
     editors.splice(0).forEach(editor => editor.destroy());
     vi.restoreAllMocks();
+});
+
+describe('ArticleViewerToc', () => {
+    it('tracks long documents without measuring every heading and detaches on unmount', async () => {
+        const target = document.createElement('div');
+        target.style.scrollMarginTop = '20px';
+        let offset = 0;
+        let reads = 0;
+        for (let i = 0; i < 1024; i++) {
+            const heading = document.createElement('h2');
+            heading.id = heading.textContent = 'section-' + i;
+            heading.getBoundingClientRect = () => {
+                reads++;
+                return { top: i * 100 - offset };
+            };
+            target.append(heading);
+        }
+        const wrapper = mount(ArticleViewerToc, { props: { contentTarget: target } });
+        try {
+            for (const [scroll, current] of [[0, 0], [76, 1], [49875, 498], [102400, 1023], [1200, 12]]) {
+                reads = 0;
+                offset = scroll;
+                window.dispatchEvent(new Event('scroll'));
+                await nextTick();
+                expect(wrapper.get('[aria-current]').text()).toBe('section-' + current);
+                expect(reads).toBeLessThanOrEqual(11);
+            }
+        } finally {
+            wrapper.unmount();
+        }
+        reads = 0;
+        window.dispatchEvent(new Event('scroll'));
+        expect(reads).toBe(0);
+    });
+
+    it('preserves document order for headings inside side-by-side table cells', () => {
+        const target = document.createElement('div');
+        target.innerHTML = '<table><tr><td><h2 id="a">A</h2><h2 id="b">B</h2></td><td><h2 id="c">C</h2></td></tr></table>';
+        target.querySelectorAll('h2').forEach((heading, i) => {
+            heading.getBoundingClientRect = () => ({ top: [0, 40, 0][i] });
+        });
+        const wrapper = mount(ArticleViewerToc, { props: { contentTarget: target } });
+        wrappers.push(wrapper);
+        expect(wrapper.get('[aria-current]').text()).toBe('C');
+    });
 });
 
 describe('ArticleToc', () => {

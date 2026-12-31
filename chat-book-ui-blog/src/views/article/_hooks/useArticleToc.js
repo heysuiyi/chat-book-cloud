@@ -1,4 +1,5 @@
 import { nextTick, onMounted, ref, shallowRef, watch } from 'vue';
+import { currentHeading } from './toc.js';
 
 export function useArticleToc(editorRef) {
     const headings = shallowRef([]);
@@ -30,7 +31,7 @@ export function useArticleToc(editorRef) {
 
         function followSelection() {
             const cursor = editor.state.selection.from;
-            activePosition.value = (headings.value.findLast(item => item.pos <= cursor) ?? headings.value[0])?.pos ?? null;
+            activePosition.value = currentHeading(headings.value, item => item.pos <= cursor)?.pos ?? null;
         }
 
         function readHeadings() {

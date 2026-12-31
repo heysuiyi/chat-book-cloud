@@ -23,12 +23,12 @@
 </template>
 
 <script setup>
-import { ref, toRef, watch } from 'vue';
+import { toRef } from 'vue';
+import { useTocScroll } from '../_hooks/toc.js';
 import { useArticleToc } from '../_hooks/useArticleToc.js';
 
 const props = defineProps({ editor: { type: Object, required: true } });
 const emit = defineEmits(['navigate']);
-const tocContent = ref(null);
 const { headings, activePosition, scrollToHeading } = useArticleToc(toRef(props, 'editor'));
 defineExpose({ headings, navigate });
 
@@ -36,17 +36,7 @@ function navigate(pos) {
     if (scrollToHeading(pos)) emit('navigate');
 }
 
-watch(activePosition, () => {
-    const container = tocContent.value;
-    const active = container?.querySelector('[aria-current="location"]');
-    if (!active) return;
-
-    const item = active.getBoundingClientRect();
-    const bounds = container.getBoundingClientRect();
-    if (item.top < bounds.top || item.bottom > bounds.bottom) {
-        container.scrollTop += item.top - bounds.top - (container.clientHeight - item.height) / 2;
-    }
-}, { flush: 'post' });
+const tocContent = useTocScroll(activePosition);
 </script>
 
 <style scoped>

@@ -17,7 +17,8 @@
 </template>
 
 <script setup>
-import { ref, toRef, watch } from 'vue';
+import { toRef } from 'vue';
+import { useTocScroll } from '../_hooks/toc.js';
 import { useArticleViewerToc } from '../_hooks/useArticleViewerToc.js';
 
 const props = defineProps({
@@ -26,7 +27,6 @@ const props = defineProps({
     showTitle: { type: Boolean, default: true }
 });
 const emit = defineEmits(['select']);
-const tocContent = ref(null);
 
 const { headings, activeId, scrollToHeading } = useArticleViewerToc(
     toRef(props, 'articleHtml'), toRef(props, 'contentTarget')
@@ -37,15 +37,5 @@ const selectHeading = (id) => {
     emit('select');
 };
 
-watch(activeId, () => {
-    const container = tocContent.value;
-    const active = container?.querySelector('[aria-current="location"]');
-    if (!active) return;
-
-    const itemBounds = active.getBoundingClientRect();
-    const containerBounds = container.getBoundingClientRect();
-    if (itemBounds.top < containerBounds.top || itemBounds.bottom > containerBounds.bottom) {
-        container.scrollTop += itemBounds.top - containerBounds.top - (container.clientHeight - itemBounds.height) / 2;
-    }
-}, { flush: 'post' });
+const tocContent = useTocScroll(activeId);
 </script>
