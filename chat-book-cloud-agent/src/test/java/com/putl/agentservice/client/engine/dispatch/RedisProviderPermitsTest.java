@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.RedisScript;
 
 import java.util.List;
 import java.util.UUID;
@@ -87,6 +88,43 @@ class RedisProviderPermitsTest {
             }
             try (var afterRelease = second.permits().tryAcquire(List.of("openai"), () -> {}).orElseThrow()) {
                 assertEquals("openai", afterRelease.providerId());
+            }
+        }
+    }
+
+    @Test
+    void slowAdmissionRechecksAnExistingLeaseButCannotResurrectAnExpiredOne() {
+        String scope = scope();
+        try (var node = node(scope, 1, 1)) {
+            var props = new ModelDispatchProperties();
+            props.setRedisScope(scope);
+            props.setProviderConcurrency(1);
+            props.setLeaseMs(300);
+            props.setRenewalMs(50);
+            for (boolean delayReply : List.of(false, true)) {
+                var redis = new StringRedisTemplate(node.redis()) {
+                    @Override
+                    public <T> T execute(RedisScript<T> script, List<String> keys, Object... args) {
+                        boolean acquire = script.getResultType() == Long.class;
+                        if (acquire && !delayReply) assertDoesNotThrow(() -> Thread.sleep(400));
+                        T result = super.execute(script, keys, args);
+                        if (acquire && delayReply) assertDoesNotThrow(() -> Thread.sleep(400));
+                        return result;
+                    }
+                };
+                var permits = new RedisProviderPermits(redis, props);
+                try {
+                    if (delayReply) {
+                        assertThrows(ModelDispatchException.class, () -> permits.tryAcquire(List.of("openai"), () -> {}));
+                    } else {
+                        try (var lease = permits.tryAcquire(List.of("openai"), () -> {}).orElseThrow()) {
+                            assertTrue(lease.isUsable());
+                            assertTrue(node.permits().tryAcquire(List.of("openai"), () -> {}).isEmpty());
+                        }
+                    }
+                } finally {
+                    permits.stopRenewal();
+                }
             }
         }
     }

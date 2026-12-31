@@ -75,33 +75,48 @@ public class RedisProviderPermits implements ProviderPermits {
         if (result == 0) return Optional.empty();
         int index = result.intValue();
         var lease = new RedisLease(providers.get(index - 1), keys.get(index + 1), token, validUntil, onLost);
+        // 建连可能耗尽本地租期。只向 Redis 续租仍归当前令牌所有且尚未到期的名额。
+        if (validUntil - System.nanoTime() <= TimeUnit.MILLISECONDS.toNanos(settings.getRenewalMs())) {
+            long renewedUntil = localDeadline();
+            if (!renew(List.of(lease)).equals(List.of(1L))) {
+                lease.close();
+                throw new ModelDispatchException(MODEL_EXECUTOR_UNAVAILABLE);
+            }
+            lease.validUntilNanos = renewedUntil;
+        }
         leases.put(token, lease);
+        if (renewal.isShutdown() || !lease.isUsable()) {
+            lease.close();
+            throw new ModelDispatchException(MODEL_EXECUTOR_UNAVAILABLE);
+        }
         return Optional.of(lease);
     }
 
     private void renewLeases() {
         var snapshot = List.copyOf(leases.values());
         if (snapshot.isEmpty()) return;
+        long validUntil = localDeadline();
+        List<?> result = renew(snapshot);
+        for (int i = 0; i < snapshot.size(); i++) {
+            var lease = snapshot.get(i);
+            if (result.size() == snapshot.size() && Long.valueOf(1).equals(result.get(i))) {
+                lease.validUntilNanos = validUntil;
+            } else {
+                lease.markLost();
+            }
+        }
+    }
+
+    private List<?> renew(List<RedisLease> snapshot) {
         var keys = snapshot.stream().map(lease -> lease.key).toList();
         List<String> args = new ArrayList<>();
         args.add(Long.toString(settings.getLeaseMs()));
         snapshot.forEach(lease -> args.add(lease.token));
-        long validUntil = localDeadline();
-        List<?> result;
         try {
-            result = redis.execute(RENEW, keys, args.toArray());
+            List<?> result = redis.execute(RENEW, keys, args.toArray());
+            return result == null ? List.of() : result;
         } catch (DataAccessException ex) {
-            snapshot.forEach(RedisLease::markLost);
-            return;
-        }
-        if (result == null || result.size() != snapshot.size()) {
-            snapshot.forEach(RedisLease::markLost);
-            return;
-        }
-        for (int i = 0; i < snapshot.size(); i++) {
-            var lease = snapshot.get(i);
-            if (Long.valueOf(1).equals(result.get(i))) lease.validUntilNanos = validUntil;
-            else lease.markLost();
+            return List.of();
         }
     }
 
