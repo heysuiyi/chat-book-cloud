@@ -1,6 +1,7 @@
 <template>
     <div ref="pageRef" class="article-page" :class="{ 'article-page--compact': isCompact }">
-        <div class="article-detail" :class="{ 'panel-open': isDocked }">
+        <UiRequestState v-if="loadFailed" state="error" message="文章加载失败，请重试" @retry="queryArticleRequest" />
+        <div v-else class="article-detail" :class="{ 'panel-open': isDocked }">
             <div class="article-paper">
                 <ArticleHeader :article="article" />
 
@@ -31,7 +32,7 @@
             </aside>
         </div>
 
-        <UiOverlay v-if="isCompact" v-model="showRightPanel" :title="activePanelTitle" direction="btt" size="70dvh"
+        <UiOverlay v-if="isCompact && !loadFailed" v-model="showRightPanel" :title="activePanelTitle" direction="btt" size="70dvh"
             class="mobile-panel-drawer" :lock-scroll="activePanel !== PANEL_TYPE.DEFAULT"
             :body-class="activePanel === PANEL_TYPE.COMMENT ? 'mobile-discussion-drawer-body' : undefined"
             destroy-on-close>
@@ -42,6 +43,7 @@
 </template>
 
 <script setup>
+import UiRequestState from '@/components/ui/UiRequestState.vue';
 import UiOverlay from '@/components/ui/UiOverlay.vue';
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from "vue-router";
@@ -81,6 +83,7 @@ const {
     rightSidebarWidth,
     startResize,
     queryArticleRequest,
+    loadFailed,
     handleLike,
     handleComment,
     handleFavorite,
@@ -152,12 +155,7 @@ const activePanelTitle = computed(() => {
     }
 });
 
-watch(articleId, async (newId, oldId) => {
-    if (!newId || newId === oldId) {
-        return;
-    }
-    await queryArticleRequest();
-}, { immediate: true });
+watch(articleId, queryArticleRequest, { immediate: true });
 
 const COMPACT_WIDTH = 820;
 const isCompact = ref(window.innerWidth < COMPACT_WIDTH);

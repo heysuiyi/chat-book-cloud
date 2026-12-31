@@ -55,6 +55,7 @@ const buildLogicMock = () => ({
         userId: 2,
         authorTags: ['Spring Boot', 'Redis']
     }),
+    loadFailed: ref(false),
     praiseStat: ref(0),
     collectStat: ref(0),
     activePanel: ref('default'),
@@ -173,6 +174,16 @@ describe('Article.vue Sidebar Layout', () => {
         expect(contentsButton.text()).toBe('目录');
         await contentsButton.trigger('click');
         expect(articleLogicMock.openDefaultPanel).toHaveBeenCalledOnce();
+    });
+
+    it('offers a retry without showing the previous article after a load failure', async () => {
+        articleLogicMock.loadFailed.value = true;
+        const wrapper = mountArticle();
+        await flushPromises();
+        expect(wrapper.get('[role="alert"]').text()).toContain('文章加载失败');
+        expect(wrapper.text()).not.toContain('Test Article');
+        await wrapper.get('.ui-request-state button').trigger('click');
+        expect(articleLogicMock.queryArticleRequest).toHaveBeenCalledTimes(2);
     });
 
     it('queries article on mount and on route id change', async () => {

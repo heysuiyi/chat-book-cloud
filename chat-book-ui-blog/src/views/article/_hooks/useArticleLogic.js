@@ -14,6 +14,8 @@ export function useArticleLogic(articleIdRef) {
   /** 默认保持右侧阅读辅助面板可见 */
   const showRightPanel = ref(true);
   let articleRequestId = 0;
+  const loadFailed = ref(false);
+  const pending = new Set();
   const currentUser = ref(null);
   const authorRelation = ref(-1);
   const isSelfAuthor = ref(false);
@@ -35,6 +37,7 @@ export function useArticleLogic(articleIdRef) {
       return;
     }
 
+    authorActionLoading.value = true;
     try {
       const self = await getUserBySelf();
       if (requestId !== articleRequestId) return;
@@ -57,15 +60,29 @@ export function useArticleLogic(articleIdRef) {
       authorRelation.value = Number.isFinite(Number(relation)) ? Number(relation) : -1;
     } catch (error) {
       console.error('Failed to load author relation:', error);
+    } finally {
+      if (requestId === articleRequestId) authorActionLoading.value = false;
     }
   };
 
   const queryArticleRequest = async () => {
     const requestId = ++articleRequestId;
     const currentId = unref(articleIdRef);
+    pending.clear();
+    article.value = {};
+    praiseStat.value = collectStat.value = 0;
+    authorRelation.value = -1;
+    currentUser.value = null;
+    isSelfAuthor.value = false;
+    authorActionLoading.value = false;
+    loadFailed.value = false;
     if (!currentId) return;
-    const result = await queryArticle(currentId);
-    if (!result || requestId !== articleRequestId) return;
+    const result = await queryArticle(currentId).catch(() => null);
+    if (requestId !== articleRequestId) return;
+    if (!result) {
+      loadFailed.value = true;
+      return;
+    }
 
     article.value = result;
     praiseStat.value = result.praiseStat;
@@ -82,41 +99,28 @@ export function useArticleLogic(articleIdRef) {
     }
   };
 
-  const handleLike = async () => {
-    if (!checkLogin()) return;
-    const currentId = typeof articleIdRef === 'object' ? articleIdRef.value : articleIdRef;
-    const res = await updatePraise(currentId);
-    praiseStat.value = res;
-  };
-
-  const handleComment = () => {
-    if (activePanel.value === PANEL_TYPE.COMMENT && showRightPanel.value) {
-      showRightPanel.value = false;
-    } else {
-      showRightPanel.value = true;
-      activePanel.value = PANEL_TYPE.COMMENT;
+  const toggleReaction = (update, stat) => async () => {
+    if (pending.has(update) || !article.value.id || !checkLogin()) return;
+    const requestId = articleRequestId;
+    pending.add(update);
+    try {
+      const value = await update(unref(articleIdRef));
+      if (requestId !== articleRequestId) return;
+      stat.value = value;
+      if (update === updateCollection) {
+        if (value === 0) notify.warning('取消收藏');
+        else notify.success('收藏成功');
+      }
+    } catch {
+      // The request interceptor displays the failure.
+    } finally {
+      if (requestId === articleRequestId) pending.delete(update);
     }
   };
 
-  const openDefaultPanel = () => {
-    if (activePanel.value === PANEL_TYPE.DEFAULT && showRightPanel.value) {
-      showRightPanel.value = false;
-    } else {
-      showRightPanel.value = true;
-      activePanel.value = PANEL_TYPE.DEFAULT;
-    }
-  };
-
-  const handleFavorite = async () => {
-    if (!checkLogin()) return;
-    const currentId = typeof articleIdRef === 'object' ? articleIdRef.value : articleIdRef;
-    const res = await updateCollection(currentId);
-    if (res === 0) {
-      notify.warning('取消收藏');
-    } else {
-      notify.success('收藏成功');
-    }
-    collectStat.value = res;
+  const togglePanel = (type) => {
+    showRightPanel.value = activePanel.value !== type || !showRightPanel.value;
+    activePanel.value = type;
   };
 
   const handleFollow = async () => {
@@ -135,6 +139,7 @@ export function useArticleLogic(articleIdRef) {
         ? await unfollowUser(authorId)
         : await followUser(authorId);
 
+      if (requestId !== articleRequestId) return;
       if (message) {
         notify.success(message);
       }
@@ -143,7 +148,7 @@ export function useArticleLogic(articleIdRef) {
     } catch {
       // The request interceptor displays the failure.
     } finally {
-      authorActionLoading.value = false;
+      if (requestId === articleRequestId) authorActionLoading.value = false;
     }
   };
 
@@ -199,11 +204,12 @@ export function useArticleLogic(articleIdRef) {
     rightSidebarWidth,
     isResizing,
     queryArticleRequest,
-    handleLike,
-    handleComment,
-    handleFavorite,
+    loadFailed,
+    handleLike: toggleReaction(updatePraise, praiseStat),
+    handleComment: () => togglePanel(PANEL_TYPE.COMMENT),
+    handleFavorite: toggleReaction(updateCollection, collectStat),
     handleFollow,
-    openDefaultPanel,
+    openDefaultPanel: () => togglePanel(PANEL_TYPE.DEFAULT),
     startResize
   };
 }
