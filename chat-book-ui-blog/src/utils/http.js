@@ -17,46 +17,34 @@ NProgress.configure({
     minimum: 0.3
 });
 
-/**
- * 存储等待中的请求，用于防止重复请求
- */
-const pendingMap = new Map();
+const pending = new Map();
+let activeProgress = 0;
 
-/**
- * 仅对非 GET 请求做重复提交拦截，允许页面初始化阶段并发拉取相同数据。
- */
-function shouldTrackRequest(config) {
-    const method = String(config?.method || 'get').toLowerCase();
-    return !['get', 'head', 'options'].includes(method);
-}
-
-/**
- * 生成唯一的请求key
- */
-function getRequestKey(config) {
+function trackRequest(config) {
+    // Axios 会在派发时转换请求体。保存原始键，旧请求结束时只能移除自己的登记。
     const { method, url, params, data } = config;
-    return [method, url, JSON.stringify(params), JSON.stringify(data)].join('&');
-}
-
-/**
- * 移除重复请求
- */
-function removePending(config) {
-    if (!shouldTrackRequest(config)) {
-        return;
+    const upload = typeof FormData !== 'undefined' && data instanceof FormData;
+    if (upload) {
+        config.headers.delete('Content-Type');
+    } else if (!config.signal && !['get', 'head', 'options'].includes(method)) {
+        const key = JSON.stringify([method, url, params, data]);
+        pending.get(key)?.abort();
+        const controller = new AbortController();
+        pending.set(key, controller);
+        config.signal = controller.signal;
+        config._pendingKey = key;
     }
 
-    const key = getRequestKey(config);
-    if (pendingMap.has(key)) {
-        const controller = pendingMap.get(key);
-        controller.abort();
-        pendingMap.delete(key);
-    }
+    config._showProgress = router.currentRoute.value.meta.showProgress !== false;
+    if (config._showProgress && ++activeProgress === 1) NProgress.start();
 }
 
-/**
- * 创建 Axios 实例
- */
+function finishRequest(config) {
+    if (config?._showProgress && --activeProgress === 0) NProgress.done();
+    const key = config?._pendingKey;
+    if (key && pending.get(key)?.signal === config.signal) pending.delete(key);
+}
+
 const service = axios.create({
     baseURL: API_CONFIG.baseURL + '/api',
     timeout: API_CONFIG.timeout || 10000,
@@ -66,44 +54,15 @@ const service = axios.create({
     withCredentials: true
 });
 
-/**
- * 请求拦截器
- */
-service.interceptors.request.use(
-    (config) => {
-        // 请求结束时可能已切换页面，按发起时的设置收起进度条。
-        config._showProgress = router.currentRoute.value.meta.showProgress !== false;
-        if (config._showProgress) NProgress.start();
-
-        if (shouldTrackRequest(config)) {
-            removePending(config);
-            const controller = new AbortController();
-            config.signal = controller.signal;
-            pendingMap.set(getRequestKey(config), controller);
-        }
-
-        if (typeof FormData !== 'undefined' && config.data instanceof FormData) {
-            if (config.headers && typeof config.headers.delete === 'function') {
-                config.headers.delete('Content-Type');
-            }
-            if (config.headers) {
-                delete config.headers['Content-Type'];
-                delete config.headers['content-type'];
-            }
-        }
-
-        const token = getAccessToken();
-        if (token) {
-            config.headers['Authorization'] = `Bearer ${token}`;
-            config.headers['token'] = token;
-        }
-        return config;
-    },
-    (error) => {
-        console.error('[Request Error]:', error);
-        return Promise.reject(error);
+service.interceptors.request.use(config => {
+    const token = getAccessToken();
+    if (token) {
+        config.headers.Authorization = `Bearer ${token}`;
+        config.headers.token = token;
     }
-);
+    trackRequest(config);
+    return config;
+});
 
 /**
  * 统一错误提示处理
@@ -163,14 +122,6 @@ async function tryRefreshAndRetry(originalRequest) {
         return null;
     }
 
-    // 旧请求在 removePending 中可能已被 AbortController 标记为中止，重试前需要移除 signal。
-    if (originalRequest.signal) {
-        delete originalRequest.signal;
-    }
-
-    originalRequest.headers = originalRequest.headers || {};
-    originalRequest.headers['Authorization'] = `Bearer ${newToken}`;
-    originalRequest.headers['token'] = newToken;
     return service(originalRequest);
 }
 
@@ -179,8 +130,7 @@ async function tryRefreshAndRetry(originalRequest) {
  */
 service.interceptors.response.use(
     async (response) => {
-        if (response.config._showProgress) NProgress.done();
-        removePending(response.config);
+        finishRequest(response.config);
 
         const res = response.data;
 
@@ -206,16 +156,8 @@ service.interceptors.response.use(
         return Promise.reject(new Error(res.msg || 'Error'));
     },
     async (error) => {
-        if (error.config?._showProgress !== false) NProgress.done();
-
-        if (axios.isCancel(error)) {
-            console.log('[Request Cancelled]:', error.message);
-            return new Promise(() => {});
-        }
-
-        if (error.config) {
-            removePending(error.config);
-        }
+        finishRequest(error.config);
+        if (axios.isCancel(error)) throw error;
 
         const { response, message } = error;
         const status = response ? response.status : null;
