@@ -4,42 +4,89 @@
 
 [依赖管理](../chat-book-cloud-dependencies/pom.xml) 声明 `online.putl:suiyi-harness` 和版本号，只有 [Agent 服务](../chat-book-cloud-agent/pom.xml) 直接引入。服务启动无需额外的 Harness 进程。模型渠道、排队、计量、用户授权、持久化及 WebSocket 消息协议仍由 Chat Book 负责。
 
-当前依赖为正式版 `online.putl:suiyi-harness:0.4.1`，对应源码标签 `v0.4.1` 和提交 `7eedf9c`。已配置 Nexus 的环境可直接执行 `mvn -pl chat-book-cloud-agent -am clean verify`。同时开发两仓时使用下方校验脚本。
+当前使用正式版 `online.putl:suiyi-harness:0.4.2`，对应 [v0.4.2](https://github.com/heysuiyi/suiyi-harness/tree/v0.4.2) 和提交 `1df3f08`。本次迁移依据 [0.4.2 的审批设计，尤其是第 9.2 节](https://github.com/heysuiyi/suiyi-harness/blob/v0.4.2/docs/design-0.4.2.md) 和[发布说明](https://github.com/heysuiyi/suiyi-harness/blob/v0.4.2/docs/release-0.4.2.md)。已配置 Nexus 的环境可直接执行 `mvn -pl chat-book-cloud-agent -am clean verify`。
+
+## 从作者的操作看接口
+
+作者在输入框下方选择[写作权限](../chat-book-ui-blog/src/views/creator/components/agent/WritingPermissionPicker.vue)，然后发送「把开头的‘次日’改为‘第二天’」。两种模式都只能操作当前会话允许使用的资源。
+
+| 入口 | 由我确认 `manual`，初始值 | 完全访问 `full-access` |
+| --- | --- | --- |
+| 讨论稿件、检索公开资料 | 可直接读取内部摘录或检索 | 相同 |
+| 精确改稿 | 展示原文、替换内容和稿件版本，确认后再执行 | 直接核对已保存版本与唯一原文，执行后返回新版本 |
+| 提交发布审核、下架、删除草稿 | 按原有流程核对，删除还需二次确认 | 开启该权限时明确提示风险，此后直接执行。送审仍要满足文章服务的发布条件 |
+| 用项目资料改稿 | 可先用「＋」添加资料，也可以在确认卡中补选 | 先用「＋」添加本次资料，未提供时提示补充，资料不足时保留原稿 |
+
+参照 [Codex 的权限与资源边界](https://learn.chatgpt.com/docs/sandboxing) 和[文件上下文用法](https://learn.chatgpt.com/docs/prompting)，作者可以持续使用同一种权限，文件则随当前输入提供。[Codex 开源输入框](https://github.com/openai/codex/blob/main/codex-rs/tui/src/bottom_pane/chat_composer.rs) 将附件关联到待发送内容。Chat Book 在浏览器中只读取作者选择的文件，权限切换不会授权浏览本地目录。这里使用框架自带的两种模式，无需配置另一位模型审查者。
+
+### 发送消息
+
+登录后调用 `GET /agent/writing-permissions`，从响应的 `data.approvalMode` 取得当前选择。只有主动切换才调用 `PUT /agent/writing-permissions`，例如提交 `{"approvalMode":"full-access"}`。切换成功后，发送消息时带上界面已经确认的选择。
+
+```json
+{
+  "type": "message.create",
+  "data": {
+    "sessionId": 101,
+    "requestId": "writer-101-42",
+    "approvalMode": "full-access",
+    "content": "把开头的‘次日’改为‘第二天’。"
+  }
+}
+```
+
+- 点选固定操作时，同一条消息可带 `"requestedTool":"review_draft"`。服务端核对允许的菜单项和稿件状态，省去判断意图的模型调用，工具本身仍可能调用模型。表单、回执和编辑请求不能指定菜单操作。
+- 用项目资料改稿时先向 `POST /agent/project-inputs` 提交 `{"sessionId":101,"files":[{"path":"notes.md","text":"项目访谈摘录"}]}`，把返回的 `data.projectInputId` 放在普通消息的 `data` 中。每次最多 20 个文件、合计 100 万个 UTF-16 代码单元，页面还限制总大小为 3 MB。[ProjectInputs](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/workspace/ProjectInputs.java) 按用户和会话暂存 10 分钟，原子取走一次。聊天帧只发送引用。人工待批时，所选内容随本次审批快照保存，页面只展示文件名。
+- 人工模式返回 `tool_approval`，确认仍走原来的审批接口。直接执行时，`message.activity` 显示进度，`message.completed` 的 `finalMessage.payload.operation` 只带 `tool` 和可选的 `articleId`。界面据此刷新发起操作的对话，保留画布中未保存的修改。拒绝与版本冲突只显示原因，不发送成功操作。
+
+### 选择的持续时间
+
+[WritingPermissions](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/workspace/WritingPermissions.java) 按认证账号保存，Redis 键不设置过期时间。新对话、刷新、换设备或重新登录时沿用上次选择，直到作者切换。持久性依赖 Redis 的数据保留策略，键缺失时回到人工确认。先部署后端再更新页面，旧客户端省略 `approvalMode` 时始终走人工确认。原写作偏好接口及历史数据保留，其值不会影响权限。
+
+[页面](../chat-book-ui-blog/src/store/writingPermissions.js) 在进入工作台和窗口重新获得焦点时同步权限。请求中的模式必须与服务端一致。旧页面带着过期选择发送时，请求会被拒绝，刷新权限后由用户重新发送。直接执行还会在派发前复查一次。切回人工确认会阻止尚未通过复查的自动操作，已经提交给业务服务的操作不会因此撤销。旧确认卡仍按原卡处理，卡片回执触发的自动续答沿用人工模式。
 
 ## 从请求到结果
 
-[ModelTaskExecutor](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/client/engine/ModelTaskExecutor.java) 执行一次模型调用，负责选渠道、排队、计量和解析。每个 [ModelTask](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/client/engine/ModelTask.java) 声明自己的输入与结果。需要多轮决策、工具授权、证据核验或角色交接时，由 `harness` 包组装 suiyi-harness。只有这个包引用 `online.putl.harness`。
+业务代码继续调用 [ChatAgent](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/harness/ChatAgent.java)。常规对话只需提供当前请求、工作区能力、输出和取消控制。例中 `mode` 已经通过账号校验，`actions` 只绑定当前登录用户与会话。
+
+```java
+var question = new ChatAgent.Request(history, summary, selection, mode, request.getRequestedTool());
+var turn = agent.respond(question, actions, progress, control);
+```
+
+[ModelTaskExecutor](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/client/engine/ModelTaskExecutor.java) 负责一次模型调用的渠道选择、排队、计量和解析。对话、项目取证、生成及评审各自组装适合自己的流程。只有 `harness` 包引用 `online.putl.harness`。
 
 ```mermaid
 flowchart TD
-    A[HTTP / SSE / WebSocket] --> B[ChatDelivery]
-    B --> C[ChatConversation]
-    C --> D[锁定会话轮次、取历史、预检资源]
-    D --> E[ChatAgent + WritingWorkspace]
-    E --> F[DiscussionChatTask]
-    F -->|请求一次内部读稿| G[核对绑定和版本、截取正文]
-    G --> F
-    F -->|文本或追问| H[保存回复、按需更新记事本]
-    F -->|申请操作| I[冻结参数、创建审批]
-    I -->|暂停并交回审批引用| H
-    H --> J[交付完成事件或同步结果]
-    I -->|后续请求确认| K[ToolExecutor 复核并执行]
-    K --> L[计划、首稿、修订或文章状态]
+    A[消息或菜单操作] --> B[校验账号权限、会话归属和当前版本]
+    B --> C[ChatAgent 打开本次工作区]
+    C --> D[本轮可用工具与权限说明]
+    D --> E{Harness 执行前决策}
+    E -->|内部读稿或检索| F[只读结果]
+    F --> D
+    E -->|等待确认| G[暂存私有命令并交回引用]
+    G --> H[核对 NEEDS_INPUT 与引用后创建确认卡]
+    H -->|作者确认| I[核对归属与版本并执行]
+    E -->|直接放行| J[重新校验账号权限和请求号]
+    J --> I
+    I --> K[保存业务结果并刷新对应工作区]
+    E -->|拒绝或冲突| L[提示原因并结束]
 ```
 
-1. [ChatDelivery](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/api/ChatDelivery.java) 处理同步回复和流式事件。[ActiveStreams](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/api/ActiveStreams.java) 按用户、会话和任务类型管理 WebSocket 请求，处理本地和跨实例取消。[ChatConversation](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/chat/ChatConversation.java) 取得会话归属，[ConversationTurns](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/chat/ConversationTurns.java) 管理尾轮替换及失败回退，[ChatTranscript](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/chat/ChatTranscript.java) 保存和加载实际进入模型的对话历史。
-2. [ChatAgent](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/harness/ChatAgent.java) 为每条消息创建一次执行上下文。同一条消息最多请求模型两次，共用首次选中的渠道。[WritingWorkspace](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/harness/WritingWorkspace.java) 根据[当前对话所属文章](article-workspaces.md)和计划注册本轮工具。[WritingTool](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/workspace/WritingTool.java) 统一定义 15 项审批操作的名称、说明和资源条件。
-3. 只有已关联稿件的会话才注册内部只读工具 `read_current_draft`。预检快照可复用，读取前后校验会话绑定，续答前复核 Harness 选入的版本和范围。摘录最多 12,000 个 UTF-16 代码单元，截断保留完整字符。显式展示稿件的 `read_article_draft` 仍需审批。
-4. [ToolExecutor](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/tool/ToolExecutor.java) 创建审批，[ApprovalArguments](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/tool/ApprovalArguments.java) 冻结服务端参数。首稿单独冻结写作素材和计划版本。`Decision.Use.withInput` 把结构化参数交给 `Tool.bound`，公开参数保持为空。工具通过 `Tool.Result.pause` 直接暂停，宿主核对 `pauseReference`、提案与会话绑定。审批号和私有参数不会回送给模型。普通追问使用 `Decision.Ask`。用户确认时复核权限和版本，保留 Redis 原子抢占、删除二次确认与指定操作的回执恢复。
-5. [ChatProgress](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/chat/ChatProgress.java) 分离预览、活动和最终正文。[ChatNotebook](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/chat/ChatNotebook.java) 只在交互回答或模型要求更新时刷新摘要。[ChatMetrics](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/chat/ChatMetrics.java) 记录读稿耗时及模型调用次数，客户端仅接收公开消息、上下文用量和预览回填标记。
+1. [ChatConversation](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/chat/ChatConversation.java) 组织消息、预检和服务端回执。[ConversationTurns](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/chat/ConversationTurns.java) 管理请求防重、尾轮替换和失败回退。普通讨论可直接结束，追问使用 `Decision.Ask`。
+2. [WritingModules](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/harness/WritingModules.java) 共享模块声明。每次 `open` 都使用独立的 [WritingWorkspace](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/harness/WritingWorkspace.java)，只绑定这次会话的目标、读取结果和可用能力。[WritingTool](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/workspace/WritingTool.java) 按计划、稿件、编辑器、文章管理声明 15 个操作。Harness 按轮生成目录、目标和权限说明，提示词无需重复判断审批策略。
+3. 用 `standardApprovals()` 注册标准模式，用 `newRun(...).approvalMode(mode)` 为本次运行选择模式。内部读稿和公开检索登记为 `LOW`，文章状态变更为 `HIGH`，其余显式操作为 `NORMAL`。人工模式下内部摘录可直读，显式展示全文的 `read_article_draft` 仍会出现确认卡。摘录最多 12,000 个 UTF-16 代码单元，截断保留完整字符。检索后只能续答。
+4. `Decision.Use.withInput` 将结构化参数交给 `Tool.bound`。需要人工确认时，`allowInputHandoff()` 允许 `Communication.deferTools` 在内存暂存单条命令。只有收到 `NEEDS_INPUT`，且引用、目标和版本仍匹配时，[ToolExecutor](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/tool/ToolExecutor.java) 才将快照写入 Redis。取消或引用不匹配时不会激活暂存命令。人工确认保留原子抢占、30 分钟审批有效期和支持的回执恢复。
+5. 直接放行时，[DirectTools](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/tool/DirectTools.java) 与人工流程共用参数绑定和业务执行器。独立操作号用于下游幂等，兼容原有 `approvalId` 字段，不会生成可确认的审批。请求号按用户和会话额外防重 24 小时，审稿结果按同一用户和会话保留 30 分钟供修复使用。`Tool.Result.complete` 直接交付业务回执，读稿再改稿最多两轮决策，无需第三轮模型复述。
+6. [ChatProgress](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/chat/ChatProgress.java) 分离预览、活动和最终正文。即使预览与最终结果相同，也会交付服务端操作回执。模型预览不能代替失败原因。若提交后连接中断，先核对会话与稿件状态，客户端不会自动重发写入。
 
 ## 其他写作流程
 
 | 入口 | 如何执行 | 完成条件 |
 | --- | --- | --- |
-| [首稿](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/draft/FirstDraftService.java) | 冻结已批准的素材或已确认的计划。[ManuscriptWriter](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/draft/ManuscriptWriter.java) 调用一次生成任务，[SectionalFirstDraft](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/draft/SectionalFirstDraft.java) 逐节生成和评审。[DraftDelivery](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/api/websocket/draft/DraftDelivery.java) 发布进度 | 保存前在会话锁内核对计划。已完成的小节可恢复，缺节或预览失败时不提交整篇 |
+| [首稿](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/draft/FirstDraftService.java) | 按授权结果冻结素材和计划版本。[ManuscriptWriter](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/draft/ManuscriptWriter.java) 调用一次生成任务，[SectionalFirstDraft](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/draft/SectionalFirstDraft.java) 逐节生成和评审。人工确认后由 [DraftDelivery](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/api/websocket/draft/DraftDelivery.java) 发布进度。完全访问在本次对话内生成，显示工具进度，成功后打开画布 | 保存前在会话锁内核对计划。已完成的小节可恢复，缺节或预览失败时不提交整篇 |
 | [改稿](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/draft/DraftRevisionService.java) | [DraftCandidates](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/draft/DraftCandidates.java) 选择单次润色或 [改写循环](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/draft/DraftRewriteLoop.java)。改写和按节生成共用 [DraftReviewStages](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/harness/DraftReviewStages.java) | 作者发布标题、摘要和正文，评审只读已发布副本。验收通过后用 `withValue` 交付候选稿。验收失败时带问题重试，最多两次，采用时由 Article 复核基准版本 |
-| [文章画布](../chat-book-ui-blog/src/views/creator/components/agent/DraftCanvas.vue) | 右侧编辑与对话共用文章工作区，通过对话提出 `precise_edit_draft` 等工具操作 | [稿件工具](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/tool/DraftTools.java) 核对已保存版本与原文，按批准的内容执行 |
+| [文章画布](../chat-book-ui-blog/src/views/creator/components/agent/DraftCanvas.vue) | 右侧编辑与对话共用文章工作区，通过对话提出 `precise_edit_draft` 等工具操作 | [稿件工具](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/tool/DraftTools.java) 核对已保存版本与原文，按本次授权的内容执行 |
 | [项目取证](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/harness/ProjectReadLoop.java) | [ProjectResourceReader](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/harness/ProjectResourceReader.java) 仅打开作者提交的快照。每轮可读取最多 3 处，每处最多 4,000 个 UTF-16 代码单元 | `ReadHistory` 核对角色、版本和范围，`CompletionChecks.shows` 要求完成时仍能看到证据。上传的规则文件只产生引用 |
 | [记事本摘要](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/client/task/NotebookSummaryTask.java)、[文章摘要](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/client/task/ArticleSummaryTask.java)、[证据审查](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/client/task/DraftEvidenceReviewTask.java)、[事实标注](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/client/task/DraftFactProposalTask.java)、[文章答疑](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/client/task/CommentReadingTask.java) | 各自构造专用输入，直接交给模型执行器 | 业务调用方校验结构化结果、出处和保存条件 |
 
@@ -49,11 +96,11 @@ flowchart TD
 
 例如，比较三份已知资料时，第一轮可一次读取三处，第二轮核对证据后结束。重复选区和超额批次都不会派发。取证完成后，生成和审稿共用有序摘录。审稿指纹仍按来源 ID 排序计算。
 
-对话中的内部读稿、联网检索和审批仍各自独占一轮。稿件审批前，服务端将预检或读稿时的稿件 ID、版本号与最新绑定结果核对。更新计划时也要校验已读取的计划版本。确认尚未创建审批且版本不符时返回 `Tool.Result.conflict`，结束本次对话操作并提示作者重新读取。实际写入仍由业务服务校验版本，提交结果未知时沿用原有回执核对流程。
+对话每轮至多调用一个工具，最多两轮，不自动重试冲突。服务端先将预检或读稿时的稿件 ID 和版本与最新绑定结果核对。更新计划还要校验已读版本。人工模式在创建审批时拒绝冲突，完全访问在工具执行中通过 `Tool.Result.conflict` 结束冲突请求。实际写入仍由业务服务复核版本。一个对话只绑定一篇稿件，批量读取多处资料不会扩大稿件范围。
 
 ## 流式输出和异常
 
-[HarnessRun](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/harness/HarnessRun.java) 打开和关闭会话，优先处理取消。工具流程启用 `stopOnToolFailure()`。宿主根据 `RunResult.failure()` 的来源恢复模型和工具的业务异常，对输出和运行时异常只返回通用提示。读稿后申请审批最多两轮决策。回复通过 `value` 交付，每次调用的用量随 `metadata` 汇总，上下文窗口和缓存取最后一次回执。
+[HarnessRun](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/harness/HarnessRun.java) 打开和关闭会话，优先处理取消。工具流程启用 `stopOnToolFailure()`。宿主根据 `RunResult.failure()` 的来源恢复模型和工具的业务异常，对输出和运行时异常只返回通用提示。回复通过 `value` 交付，每次调用的用量随 `metadata` 汇总，上下文窗口和缓存取最后一次回执。
 
 工作台用 16,384 个 UTF-16 代码单元选取上下文。聊天每轮在模型调用前由 `requestBudget` 检查组装后的请求。[RequestBudget](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/client/engine/request/RequestBudget.java) 估算包含模板、工具说明、历史、稿件和 JSON 转义的输入，按模型上限和任务配置预留输出。自动选模先按可用输入空间最大的候选预检，排队后按实际渠道复核。首轮可跳过窗口不足的候选，读稿续答沿用原渠道。超限返回 `MODEL_CONTEXT_LIMIT`，不裁剪证据。估算值可能与厂商分词结果不同，计量仍取渠道回执。
 
@@ -104,6 +151,6 @@ Agent 模块在每次 `package` 时重新生成应用 JAR。源码联调和正�
 
 ## Nexus 与 CI
 
-1. 受信主机在 Maven `settings.xml` 中配置可读的 Nexus 聚合仓库 `maven-public` 或包含 0.4.1 的正式版仓库。局域网构建脚本读取构建机的 `cache/maven/lan-settings.xml`。凭证不进入 POM。
+1. 受信主机在 Maven `settings.xml` 中配置可读的 Nexus 聚合仓库 `maven-public` 或包含 0.4.2 的正式版仓库。局域网构建脚本读取构建机的 `cache/maven/lan-settings.xml`。凭证不进入 POM。
 2. 托管 CI 的仓库变量已从 `SUIYI_SNAPSHOT_URL` 改为 `SUIYI_RELEASE_URL`。将新变量设为运行器可访问且允许向 PR 提供制品的只读 HTTPS 地址。原地址若只提供快照，请换成正式版或聚合仓库地址。[CI 配置](../.github/suiyi-releases.xml) 仅解析正式版并严格验证文件摘要。未设置新变量时沿用原 Maven 配置，全新运行器仍需有可用的制品来源。
 3. 仅限内网访问的 Nexus 需要另行提供受信构建通道。不要在地址中放密钥，也不要把内网写权限、发布令牌或私有凭证传给不受信的 PR。
