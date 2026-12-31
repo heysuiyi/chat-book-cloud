@@ -77,7 +77,7 @@ public class DraftTools {
             case REVIEW_DRAFT -> new Result(drafts.reviewDraft(args.review(), approvalId), null);
             case REVISE_DRAFT -> new Result(revise(sessionId, args), null);
             case PRECISE_EDIT_DRAFT -> new Result(preciseEdit(sessionId, args, approvalId), null);
-            case PROJECT_REVISION -> new Result(project(sessionId, args, files), null);
+            case PROJECT_REVISION -> new Result(project(sessionId, args, args.projectFiles() == null ? files : args.projectFiles()), null);
             case ANNOTATE_FACTS -> new Result(drafts.proposeFacts(
                     new ProposeDraftFactsRequest(sessionId, args.draftId(), args.draftVersion(), args.facts())), null);
             case REPAIR_FINDING -> new Result(repair(sessionId, args, approvalId, control), null);

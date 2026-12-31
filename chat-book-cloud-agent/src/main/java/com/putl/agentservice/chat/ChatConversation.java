@@ -8,12 +8,14 @@ import com.putl.agentservice.harness.ChatAgent;
 import com.putl.agentservice.mapper.entity.AgentMessageDO;
 import com.putl.agentservice.mapper.entity.AgentSessionDO;
 import com.putl.agentservice.model.dto.AgentChatRequest;
+import com.putl.agentservice.model.dto.ProjectFile;
 import com.putl.agentservice.model.vo.AgentAssistantMessage.DraftToolCall;
 import com.putl.agentservice.model.vo.AiInvocationResult;
 import com.putl.agentservice.model.vo.SceneDecision;
 import com.putl.agentservice.model.vo.WritingNotebook;
 import com.putl.agentservice.notebook.WritingPlanService;
 import com.putl.agentservice.tool.ToolExecutor;
+import com.putl.agentservice.workspace.ProjectInputs;
 import com.putl.agentservice.workspace.WritingTool;
 import com.putl.articleservice.api.ArticleClient;
 import com.putl.articleservice.api.dto.DraftDetailDTO;
@@ -22,6 +24,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
+import java.util.List;
 import java.util.function.Consumer;
 
 import static com.putl.agentservice.constants.AgentMessageTypeConstants.TEXT;
@@ -37,6 +40,7 @@ public class ChatConversation {
     private final ChatAgent agent;
     private final ToolExecutor tools;
     private final ArticleClient articles;
+    private final ProjectInputs projectInputs;
 
     public record Events(Consumer<String> delta, Consumer<ChatActivity.Change> activity) {
         public static final Events SILENT = new Events(ignored -> {}, ignored -> {});
@@ -48,6 +52,10 @@ public class ChatConversation {
     public Result respond(String user, AgentChatRequest request, StreamingControl control, Events events) {
         control.throwIfCancelled();
         if (request.getRequestedTool() != null) validateMenuSelection(request);
+        if (request.getProjectInputId() != null && (request.getToolResultApprovalId() != null
+                || request.getInteractionResponse() != null || request.getRequestedTool() != null)) {
+            throw new IllegalArgumentException("项目资料只能随写作消息发送");
+        }
         var turn = turns.begin(user, request);
         boolean completed = false;
         try {
@@ -65,6 +73,8 @@ public class ChatConversation {
         var metrics = new ChatMetrics();
         var session = plans.requireOwnedSession(request.getSessionId(), user);
         int id = session.getId();
+        var files = request.getProjectInputId() == null ? List.<ProjectFile>of()
+                : projectInputs.take(user, id, request.getProjectInputId());
         var receipt = StringUtils.hasText(request.getToolResultApprovalId())
                 ? tools.resultForModel(user, id, request.getToolResultApprovalId(), metrics.toolResult) : null;
         var writing = plans.snapshot(session);
@@ -90,9 +100,13 @@ public class ChatConversation {
                 return new Result(input.message(), saved.message(), state.scene(), writing, null, false, false, false);
             }
         }
+        boolean enabled = request.getInteractionResponse() == null;
         var actions = new ChatAgent.Actions(session::getTargetDraftId, () -> read(session, preflight.draft(), metrics),
-                preflight.resources(), input.message().getContent(), request.getInteractionResponse() != null ? null
-                        : (call, version) -> tools.propose(call, user, id, version, metrics.proposal));
+                preflight.resources(), input.message().getContent(),
+                enabled ? (call, version) -> files.isEmpty()
+                        ? tools.propose(call, user, id, version, metrics.proposal)
+                        : tools.propose(call, user, id, version, metrics.proposal, files) : null,
+                null, !files.isEmpty());
         var question = new ChatAgent.Request(input.history(), state.summary(), request.getModelSelection());
         var progress = new ChatProgress(control, events, metrics);
         ChatAgent.Turn turn;

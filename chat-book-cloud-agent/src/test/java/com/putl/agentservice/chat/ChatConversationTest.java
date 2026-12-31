@@ -45,6 +45,7 @@ import com.putl.agentservice.tool.PlanTools;
 import com.putl.agentservice.tool.ToolActivityUpdates;
 import com.putl.agentservice.tool.ToolApprovalService;
 import com.putl.agentservice.tool.ToolExecutor;
+import com.putl.agentservice.workspace.ProjectInputs;
 import com.putl.agentservice.tool.WebSearch;
 import com.putl.agentservice.tool.WorkspaceToolActions;
 import com.putl.agentservice.workspace.DraftProposal;
@@ -135,6 +136,8 @@ class ChatConversationTest {
     @Mock
     private ConversationTurns conversationTurns;
 
+    @Mock private ProjectInputs projectInputs;
+
     private ChatDelivery service;
 
     @BeforeEach
@@ -143,7 +146,7 @@ class ChatConversationTest {
         var transcript = new ChatTranscript(agentMessageMapper, agentSessionMapper, agentConversationWindowService);
         var notebooks = new ChatNotebook(notebookSummaryStore, agentSceneRouter, engine, summarize);
         var conversation = new ChatConversation(conversationTurns, writingPlans, transcript, notebooks,
-                new ChatAgent(engine, discussion, org.mockito.Mockito.mock(WebSearch.class)), tools, articleClient);
+                new ChatAgent(engine, discussion, org.mockito.Mockito.mock(WebSearch.class)), tools, articleClient, projectInputs);
         var streams = new ActiveStreams(directExecutor, org.mockito.Mockito.mock(DistributedRunCancellation.class));
         service = new ChatDelivery(conversation, agentChatProperties, streams, messagePublisher);
         lenient().when(conversationTurns.begin(org.mockito.ArgumentMatchers.nullable(String.class), any(AgentChatRequest.class)))
@@ -659,7 +662,7 @@ class ChatConversationTest {
                 any(LongConsumer.class))).thenAnswer(invocation -> {
             invocation.getArgument(4, LongConsumer.class).accept(3_000_000);
             return new DraftProposal("project-approval", call.name(), "使用项目资料改稿", 101, null,
-                    4, request.getContent(), null, 2, null, null, null, null, null, null, null);
+                    4, request.getContent(), null, 2, null, null, null, null, null, null, null, null);
         });
 
         service.chatByWebSocket(PEER, request);

@@ -26,6 +26,9 @@ public class AgentChatRequest implements RunRequest {
     @Schema(description = "消息内容")
     private String content;
 
+    @Schema(description = "仅本条消息可用的项目资料引用")
+    private String projectInputId;
+
     @Schema(description = "作者在菜单中明确选择的无参操作，仅申请确认，不能直接执行")
     private String requestedTool;
 

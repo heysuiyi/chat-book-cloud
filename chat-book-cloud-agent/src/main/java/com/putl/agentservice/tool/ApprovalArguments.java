@@ -2,6 +2,7 @@ package com.putl.agentservice.tool;
 
 import com.putl.agentservice.enums.DraftEditMode;
 import com.putl.agentservice.model.dto.PreciseDraftEdit;
+import com.putl.agentservice.model.dto.ProjectFile;
 import com.putl.agentservice.model.dto.ProposeDraftFactsRequest.Fact;
 import com.putl.agentservice.model.dto.RepairDraftRequest;
 import com.putl.agentservice.model.dto.ReviewDraftRequest;
@@ -14,12 +15,12 @@ import lombok.Builder;
 
 import java.util.List;
 
-/** Redis 审批快照。既有审批可跨版本确认，对外卡片只展示允许公开的字段。 */
-@Builder
+/** 绑定到服务端版本的命令。可立即提交，也可序列化为兼容既有记录的审批快照。 */
+@Builder(toBuilder = true)
 record ApprovalArguments(int planVersion, Integer draftId, Integer draftVersion, WritingPlan plan,
                          String instruction, DraftEditMode editMode, Integer candidateVersionNo,
                          List<Fact> facts, RepairDraftRequest repair, ReviewDraftRequest review, String markdown,
-                         ArticleTarget article, PreciseDraftEdit preciseEdit) {
+                         ArticleTarget article, PreciseDraftEdit preciseEdit, List<ProjectFile> projectFiles) {
 
     static ApprovalArguments forPlan(int version, String markdown) {
         return builder().planVersion(version).markdown(markdown).build();
@@ -32,6 +33,7 @@ record ApprovalArguments(int planVersion, Integer draftId, Integer draftVersion,
 
     DraftProposal proposal(String id, WritingTool tool, int sessionId) {
         return new DraftProposal(id, tool.id(), tool.title(), sessionId, plan, draftVersion, instruction,
-                candidateVersionNo, planVersion, editMode, facts, repair, review, markdown, article, preciseEdit);
+                candidateVersionNo, planVersion, editMode, facts, repair, review, markdown, article, preciseEdit,
+                projectFiles == null ? null : projectFiles.stream().map(ProjectFile::path).toList());
     }
 }

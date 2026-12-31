@@ -37,6 +37,8 @@ import org.springframework.context.annotation.AnnotationConfigApplicationContext
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import com.putl.agentservice.workspace.ProjectInputs;
+import com.putl.agentservice.workspace.WritingPermissions;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
@@ -109,6 +111,24 @@ class ToolApprovalRedisTest {
     private void createApproval(String tool, JsonNode arguments) {
         approvalId = first.request(USER, tool, SESSION, 4, arguments);
         key = "chatbook:tool-approval:v1:" + USER + ":" + approvalId;
+    }
+
+    @Test
+    void accountModeAndMessageInputsAreIndependentOfApprovalRecordsAndIsolatedAcrossInstances() {
+        var user = UUID.randomUUID().toString();
+        key = "chatbook:writing-permissions:v1:" + user;
+        var other = new StringRedisTemplate(secondConnection);
+        var mode = new WritingPermissions(redis);
+        mode.select(user, "full-access");
+        assertEquals("full-access", new WritingPermissions(other).current(user));
+        assertEquals(-1L, redis.getExpire(key));
+        var inputs = new ProjectInputs(redis);
+        var files = List.of(new com.putl.agentservice.model.dto.ProjectFile("notes.md", "测试内容"));
+        var id = inputs.stage(user, SESSION, files);
+        assertThrows(IllegalArgumentException.class, () -> inputs.take(USER, SESSION, id));
+        assertThrows(IllegalArgumentException.class, () -> inputs.take(user, SESSION + 1, id));
+        assertEquals(files, new ProjectInputs(other).take(user, SESSION, id));
+        assertThrows(IllegalArgumentException.class, () -> inputs.take(user, SESSION, id));
     }
 
     @AfterEach

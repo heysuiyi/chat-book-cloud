@@ -20,6 +20,10 @@ public class ProjectResourceReader {
 
     private static final List<String> RULE_NAMES = List.of("AGENTS.md", "CLAUDE.md");
 
+    public static void validateFiles(List<ProjectFile> files) {
+        index(files);
+    }
+
     /** 只读取本轮快照。项目路径是来源标识，不能访问宿主机文件系统。 */
     public ReadResult read(ReadRequest request) {
         return open(request.projectId(), request.files())

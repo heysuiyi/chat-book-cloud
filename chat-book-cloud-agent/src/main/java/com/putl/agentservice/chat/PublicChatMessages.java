@@ -54,7 +54,7 @@ public final class PublicChatMessages {
             copyFields(source, response, "instruction", "sessionId", "draftId", "baseVersionNo");
         } else if (AgentMessageTypeConstants.TOOL_APPROVAL.equals(type)) {
             copyFields(source, response, "approvalId", "tool", "title", "sessionId", "plan",
-                    "draftVersion", "instruction", "candidateVersionNo", "planVersion", "editMode", "markdown");
+                    "draftVersion", "instruction", "candidateVersionNo", "planVersion", "editMode", "markdown", "projectFileNames");
             copyPreview(source, response, "article", "articleId", "title");
             copyPreview(source, response, "preciseEdit", "originalText", "replacement");
             copyPreview(source, response, "review", "archiveForBook");

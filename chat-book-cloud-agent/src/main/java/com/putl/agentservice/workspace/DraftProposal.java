@@ -14,9 +14,9 @@ import java.util.List;
 public record DraftProposal(String approvalId, String tool, String title, Integer sessionId, WritingPlan plan,
                             Integer draftVersion, String instruction, Integer candidateVersionNo, Integer planVersion,
                             DraftEditMode editMode, List<Fact> facts, RepairDraftRequest repair, ReviewDraftRequest review,
-                            String markdown, ArticleTarget article, PreciseDraftEdit preciseEdit) {
+                            String markdown, ArticleTarget article, PreciseDraftEdit preciseEdit, List<String> projectFileNames) {
     public DraftProposal(String approvalId, String tool, String title, Integer sessionId, WritingPlan plan) {
-        this(approvalId, tool, title, sessionId, plan, null, null, null, null, null, null, null, null, null, null, null);
+        this(approvalId, tool, title, sessionId, plan, null, null, null, null, null, null, null, null, null, null, null, null);
     }
 
     public record ArticleTarget(Integer articleId, String title) {

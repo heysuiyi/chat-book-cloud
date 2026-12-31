@@ -35,22 +35,37 @@ public class ToolExecutor implements FirstDraftAuthorization {
 
     public DraftProposal propose(DraftToolCall call, String userId, Integer sessionId, DraftVersion expected,
                                  LongConsumer elapsedNanos) {
+        return propose(call, userId, sessionId, expected, elapsedNanos, List.of());
+    }
+
+    public DraftProposal propose(DraftToolCall call, String userId, Integer sessionId, DraftVersion expected,
+                                 LongConsumer elapsedNanos, List<ProjectFile> files) {
+        var tool = WritingTool.require(call.name());
+        var args = prepare(call, userId, sessionId, expected, elapsedNanos, files);
+        // 保持旧首稿审批的 Redis 格式，已发出的卡片可以跨版本确认。
+        Object snapshot = tool == WritingTool.START_ARTICLE_DRAFT ? args.plan() : args;
+        String id = approvals.request(userId, tool.id(), sessionId, args.planVersion(),
+                JsonUtil.getObjectMapper().valueToTree(snapshot));
+        return args.proposal(id, tool, sessionId);
+    }
+
+    ApprovalArguments prepare(DraftToolCall call, String userId, int sessionId, DraftVersion expected,
+                              LongConsumer elapsedNanos, List<ProjectFile> files) {
         var tool = WritingTool.require(call.name());
         if (tool == WritingTool.START_ARTICLE_DRAFT) {
             // 使用同一份文档快照冻结素材和来源版本。版本 0 表示直接使用对话里的素材。
             var document = workspace.currentPlan(sessionId, userId);
             String markdown = document.version() > 0 ? document.markdown() : call.markdown();
             WritingPlan plan = markdown == null ? null : PlanDocumentService.forWriting(markdown);
-            return proposeDraft(tool, userId, sessionId, document.version(), plan);
+            return prepareDraft(tool, userId, sessionId, document.version(), plan);
         }
         var args = workspace.bind(userId, sessionId, call, elapsedNanos);
         if (tool.resource() != WritingTool.Resource.PLAN_DOCUMENT
                 && !new DraftVersion(args.draftId(), args.draftVersion()).equals(expected)) {
             throw new ApprovalConflict("稿件或版本已变化，请重新读取后再发起操作。");
         }
-        String id = approvals.request(userId, tool.id(), sessionId, args.planVersion(),
-                JsonUtil.getObjectMapper().valueToTree(args));
-        return args.proposal(id, tool, sessionId);
+        return tool == WritingTool.PROJECT_REVISION && !files.isEmpty()
+                ? args.toBuilder().projectFiles(List.copyOf(files)).build() : args;
     }
 
     public WorkspaceToolActions.DraftPreflight preflight(String userId, AgentSessionDO session, DraftDetailDTO toolResultDraft,
@@ -58,7 +73,7 @@ public class ToolExecutor implements FirstDraftAuthorization {
         return workspace.preflight(userId, session, toolResultDraft, elapsedNanos);
     }
 
-    private DraftProposal proposeDraft(WritingTool tool, String userId, Integer sessionId, int planVersion, WritingPlan plan) {
+    private ApprovalArguments prepareDraft(WritingTool tool, String userId, Integer sessionId, int planVersion, WritingPlan plan) {
         var session = plans.requireOwnedSession(sessionId, userId);
         boolean hasArticle = session.getTargetArticleId() != null;
         var state = hasArticle || session.getTargetDraftId() != null
@@ -67,9 +82,7 @@ public class ToolExecutor implements FirstDraftAuthorization {
         if (plan == null || plan.goal().isBlank() || plan.outline().isEmpty()) {
             throw new IllegalArgumentException("当前会话无法生成首稿，请补充写作目标或重新发起创作");
         }
-        String id = approvals.request(userId, tool.id(), sessionId, planVersion,
-                JsonUtil.getObjectMapper().valueToTree(plan));
-        return ApprovalArguments.builder().planVersion(planVersion).plan(plan).build().proposal(id, tool, sessionId);
+        return ApprovalArguments.builder().planVersion(planVersion).plan(plan).build();
     }
 
     public AuthorizedDraftRun decideDraft(String userId, Integer sessionId, String id, boolean approved) {
