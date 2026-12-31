@@ -107,6 +107,39 @@ describe('Agent Studio conversation state', () => {
         }
     });
 
+    it('retains the message and attachments if the project text exceeds the server limit', async () => {
+        await store.hydrateSession(11);
+        store.messageDraft = '根据资料改稿';
+        store.setProjectFiles([{ name: 'notes.md', text: async () => 'a'.repeat(1_000_001) }]);
+        await store.submitMessageDraft();
+        expect(notify.error).toHaveBeenCalledWith('项目资料总长度不能超过 100 万字符');
+        expect(store.messageDraft).toBe('根据资料改稿');
+        expect(store.projectFiles).toHaveLength(1);
+        expect(request.post).not.toHaveBeenCalled();
+        expect(send).not.toHaveBeenCalled();
+    });
+
+    it('uploads only the files of this message and sends a single-use reference instead of file contents', async () => {
+        send.mockReturnValue(true);
+        await store.hydrateSession(11);
+        store.messageDraft = '根据资料改稿';
+        store.setProjectFiles([{ name: 'notes.md', text: async () => '私有资料' }]);
+        request.post.mockResolvedValueOnce({ projectInputId: 'one-use' });
+        await store.submitMessageDraft();
+        expect(request.post).toHaveBeenCalledWith('/agent/project-inputs', {
+            sessionId: 11, files: [{ path: 'notes.md', text: '私有资料' }]
+        });
+        const sent = send.mock.lastCall[1];
+        expect(sent).toMatchObject({ projectInputId: 'one-use', content: '根据资料改稿', approvalMode: 'manual' });
+        expect(JSON.stringify(sent)).not.toContain('私有资料');
+        expect(store.projectFiles).toEqual([]);
+        socketEvents.get('message.completed')({ sessionId: 11, requestId: sent.requestId,
+            finalMessage: { id: 12, role: 'ASSISTANT', messageType: 'text', content: '好了' } });
+        await store.sendMessage('接着说');
+        expect(send.mock.lastCall[1]).not.toHaveProperty('projectInputId');
+        expect(request.post).toHaveBeenCalledTimes(1);
+    });
+
     it('keeps unsaved canvas edits when the tool completed on its saved version', async () => {
         request.get.mockResolvedValueOnce({ session: { id: 11, articleId: 42 }, messages: [] });
         await store.hydrateSession(11);

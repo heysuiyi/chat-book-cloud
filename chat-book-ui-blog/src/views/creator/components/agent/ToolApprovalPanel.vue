@@ -28,6 +28,7 @@
             </details>
             <p v-if="proposal.editMode">{{ proposal.editMode === 'POLISH' ? '润色' : '改写并校验' }}</p>
             <p v-if="requiresFiles">使用所选资料生成并保存候选版本。</p>
+            <p v-if="proposal.projectFileNames?.length">本次改稿资料 · {{ proposal.projectFileNames.join('、') }}</p>
             <dl v-if="change" class="edit-comparison">
                 <div><dt>原文</dt><dd>{{ change.originalText }}</dd></div>
                 <div class="replacement"><dt>修改后</dt><dd>{{ change.replacement || '删除这段原文' }}</dd></div>
@@ -153,7 +154,7 @@ let unmounted = false;
 const isDraftGeneration = computed(() => props.proposal.tool === 'start_article_draft');
 const planDocument = computed(() => isDraftGeneration.value ? getWritingPlanMarkdown(props.proposal.plan) : '');
 const planHtml = computed(() => buildRichTextHtml(planDocument.value, 'markdown'));
-const requiresFiles = computed(() => props.proposal.tool === 'revise_with_project_files');
+const requiresFiles = computed(() => props.proposal.tool === 'revise_with_project_files' && !props.proposal.projectFileNames?.length);
 const blockedReason = computed(() => {
     if (checkError.value) return checkError.value;
     const { article, draftVersion, planVersion, tool } = props.proposal;

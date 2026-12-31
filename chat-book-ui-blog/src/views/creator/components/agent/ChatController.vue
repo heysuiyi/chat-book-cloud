@@ -117,6 +117,15 @@
                         :key="`${toolProposal.sessionId}:${toolProposal.approvalId}`"
                         ref="toolApprovalPanel" :proposal="toolProposal" :publication="publication"
                         @edit-publication="emit('edit-publication')" @discuss="continueDiscussion" />
+                    <input ref="filePicker" type="file" multiple hidden aria-label="选择项目资料"
+                        accept=".md,.txt,.vue,.js,.ts,.json,.csv,.html,.css" @change="attachFiles" />
+                    <div v-if="store.projectFiles?.length" class="project-files" aria-label="本次项目资料">
+                        <button v-for="file in store.projectFiles" :key="file.name" type="button"
+                            :title="file.name" :aria-label="'移除 ' + file.name" :disabled="store.sendingMessageDraft"
+                            @click="store.setProjectFiles(store.projectFiles.filter(item => item !== file))">
+                            <UiIcon><Paperclip /></UiIcon><span>{{ file.name }}</span> ×
+                        </button>
+                    </div>
                     <MessageComposer
                         :key="store.sessionId"
                         ref="messageComposer"
@@ -154,6 +163,11 @@
                                         >
                                             <span class="writing-starter-icon" aria-hidden="true"><UiIcon><component :is="starter.icon" /></UiIcon></span>
                                             <span>{{ starter.label }}</span>
+                                        </UiDropdownItem>
+                                        <UiDropdownItem command="project-files" class="writing-starter project-source"
+                                            role="menuitem" :disabled="inputDisabled || store.sendingMessageDraft">
+                                            <span class="writing-starter-icon"><UiIcon><Paperclip /></UiIcon></span>
+                                            添加项目资料
                                         </UiDropdownItem>
                                     </div>
                                 </template>
@@ -194,6 +208,7 @@
 
 <script setup>
 import WritingPermissionPicker from './WritingPermissionPicker.vue';
+import Paperclip from '@lucide/vue/dist/esm/icons/paperclip.mjs';
 import UiButton from '@/components/ui/UiButton.vue';
 import UiDropdown from '@/components/ui/UiDropdown.vue';
 import UiOverlay from '@/components/ui/UiOverlay.vue';
@@ -242,6 +257,7 @@ watch(() => [route?.fullPath, store.loadingSession, store.sessionId, store.visib
 }, { flush: 'post', immediate: true });
 const chatBodyRef = ref(null);
 const messageComposer = ref(null);
+const filePicker = ref(null);
 const messageList = ref(null);
 const toolApprovalPanel = ref(null);
 const editing = ref(null);
@@ -392,6 +408,7 @@ const buildStarterMessage = (instruction) => {
 };
 
 const applyWritingStarter = (instruction) => {
+    if (instruction === 'project-files') return filePicker.value?.click();
     const message = buildStarterMessage(instruction);
     if (inputDisabled.value || message.length > messageMaxLength) return;
     const selectTopic = !store.messageDraft.trim();
@@ -399,6 +416,18 @@ const applyWritingStarter = (instruction) => {
     const start = selectTopic ? message.indexOf(starterTopic) : message.length;
     messageComposer.value?.focusSelection(start, selectTopic ? start + starterTopic.length : start);
 };
+
+function attachFiles(event) {
+    const next = [...(store.projectFiles || []), ...event.target.files];
+    event.target.value = '';
+    if (inputDisabled.value || store.sendingMessageDraft) return;
+    if (new Set(next.map(file => file.name)).size !== next.length) return notify.warning('请移除同名资料后再添加');
+    if (next.length > 20 || next.reduce((n, file) => n + file.size, 0) > 3_000_000) {
+        return notify.warning('一次最多添加 20 份文本资料，总大小不超过 3 MB');
+    }
+    store.setProjectFiles(next);
+    focusComposer();
+}
 
 const handleInterrupt = async () => {
     if (store.chatting) return store.interruptChat();
@@ -764,6 +793,21 @@ onBeforeUnmount(() => {
 .composer-column :deep(.model-trigger) { max-width: min(100%, 18rem); color: var(--text-color-regular); }
 
 .writing-starters { flex: none; }
+.project-files { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; max-height: 96px; overflow: auto; }
+.project-files button {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    max-width: min(210px, 100%);
+    background: var(--bg-color-base);
+    border: 1px solid var(--border-color-base);
+    border-radius: 9px;
+    color: var(--text-color-regular);
+    padding: 6px 10px;
+    font-size: 13px;
+    cursor: pointer;
+}
+.project-files button span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .writing-starters-trigger {
     --control-hover-bg: var(--bg-color-base);
     --control-hover-border: transparent;

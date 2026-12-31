@@ -15,6 +15,7 @@ afterEach(() => vi.unstubAllGlobals());
 const mockStore = reactive({
     approvalMode: 'manual',
     selectPermission: vi.fn(),
+    setProjectFiles: vi.fn(),
     sessionHeading: '',
     currentSceneLabel: '讨论共创',
     nextSceneLabel: '首稿生成',
@@ -663,6 +664,7 @@ describe('ChatController', () => {
         expect(composer.get('.permission-trigger').text()).toContain('由我确认');
         await composer.get('.writing-starters-trigger').trigger('click');
         expect(document.querySelector('.writing-starters-menu').textContent).not.toContain('网页搜索');
+        expect(document.querySelector('.writing-starters-menu').textContent).toContain('添加项目资料');
         wrapper.getComponent(WritingPermissionPicker).vm.$emit('select', 'full-access');
         await flushPromises();
         expect(composer.get('textarea').element.value).toBe('帮我润色');
@@ -743,6 +745,18 @@ describe('ChatController', () => {
         await new Promise(requestAnimationFrame);
         expect(form.element.scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' });
         expect(body.scrollTop).toBe(0);
+    });
+
+    it('keeps file attachments separate from the message and its length limit', async () => {
+        mockStore.sessionId = 12;
+        mockStore.messageDraft = '文'.repeat(2000);
+        const wrapper = mount(ChatController);
+        const input = wrapper.get('input[type=file]');
+        const file = new File(['项目内容'], 'notes.md');
+        Object.defineProperty(input.element, 'files', { value: [file] });
+        await input.trigger('change');
+        expect(mockStore.messageDraft).toBe('文'.repeat(2000));
+        expect(mockStore.setProjectFiles).toHaveBeenCalledWith([file]);
     });
 
     it('copies the original question, shows its time and handles keyboard editing without submitting IME input', async () => {

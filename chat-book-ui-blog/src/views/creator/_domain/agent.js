@@ -1,4 +1,5 @@
 import request from '@/utils/http.js';
+import { sessionRevision } from '@/utils/token.js';
 
 export function getWritingPermissions() {
     return request.get('/agent/writing-permissions');
@@ -6,6 +7,19 @@ export function getWritingPermissions() {
 
 export function setWritingPermissions(approvalMode) {
     return request.put('/agent/writing-permissions', { approvalMode });
+}
+
+export async function stageProjectInputs(sessionId, attachments) {
+    if (!attachments?.length) return;
+    const account = sessionRevision();
+    const files = await Promise.all(attachments.map(async file => ({ path: file.name, text: await file.text() })));
+    if (account !== sessionRevision()) throw new Error('登录账号已变化');
+    if (files.reduce((n, file) => n + file.text.length, 0) > 1_000_000) {
+        throw new RangeError('项目资料总长度不能超过 100 万字符');
+    }
+    const result = await request.post('/agent/project-inputs', { sessionId, files });
+    if (!result?.projectInputId) throw new Error('项目资料上传失败');
+    return result.projectInputId;
 }
 
 export const AGENT_SCENE_TYPE = Object.freeze({

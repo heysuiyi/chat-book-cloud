@@ -30,7 +30,8 @@ import {
     normalizeAgentDraft,
     normalizeDraftReadiness,
     normalizeSceneType,
-    restoreAgentMessage
+    restoreAgentMessage,
+    stageProjectInputs
 } from '@/views/creator/_domain/agent.js';
 import {
     AGENT_MESSAGE_TYPE,
@@ -179,6 +180,13 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         return targetArticleId.value ? (space ?? '') + 'article-' + targetArticleId.value : space;
     });
     const activeMessageDraft = computed(() => messageDrafts.get(messageKey.value));
+    const projectFiles = computed(() => activeMessageDraft.value?.files ?? []);
+    function setProjectFiles(files) {
+        if (activeMessageDraft.value?.sending) return;
+        if (!activeMessageDraft.value) messageDrafts.set(messageKey.value, { text: '', sending: false });
+        activeMessageDraft.value.files = files;
+        if (files.length) activeMessageDraft.value.requestedTool = null;
+    }
     const messageDraft = computed({
         get: () => activeMessageDraft.value?.text ?? '',
         set(text) {
@@ -196,7 +204,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
     function stageToolRequest(text, toolId) {
         messageDraft.value = text;
         if (activeMessageDraft.value) activeMessageDraft.value.edit = null;
-        if (text && ['read_writing_plan', 'read_article_draft', 'review_draft', 'open_draft_editor', 'publish_article_draft'].includes(toolId)) {
+        if (text && !projectFiles.value.length && ['read_writing_plan', 'read_article_draft', 'review_draft', 'open_draft_editor', 'publish_article_draft'].includes(toolId)) {
             activeMessageDraft.value.requestedTool = toolId;
         }
     }
@@ -1508,7 +1516,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         await router.push({ name: 'AgentStudio' });
     };
 
-    const sendMessage = async (content, toolResultApprovalId, requestedTool) => {
+    const sendMessage = async (content, toolResultApprovalId, requestedTool, files) => {
         if (loadingSession.value || (!content && !toolResultApprovalId)
             || (deletingSessionId.value && deletingSessionId.value === sessionId.value)) return false;
         if (!toolResultApprovalId && hasPendingInteractiveForm.value) {
@@ -1523,7 +1531,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             const id = await ensureSession(content);
             if (!id || request !== sessionRequest || approvalMode !== permissions.approvalMode.value) return false;
             return sendConversationMessage(activeConversation.value, content, toolResultApprovalId,
-                () => request === sessionRequest, null, requestedTool);
+                () => request === sessionRequest, null, requestedTool, files);
         } catch (error) {
             if (request === sessionRequest) notify.error('发送失败，请稍后重试');
             return false;
@@ -1543,7 +1551,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         }
     };
 
-    const editAndResend = (messageId, content, originalRequestId = null) => {
+    const editAndResend = (messageId, content, originalRequestId = null, files) => {
         const tail = editableTail.value;
         const conversation = activeConversation.value;
         const text = String(content || '').trim();
@@ -1552,16 +1560,18 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         const reloaded = originalRequestId && !tail.replyId && !tail.requestId;
         if (tail.messageId !== messageId && !reloaded) return false;
         return sendConversationMessage(conversation, text, null,
-            () => activeConversation.value === conversation, reloaded ? { ...tail, requestId: originalRequestId } : tail);
+            () => activeConversation.value === conversation, reloaded ? { ...tail, requestId: originalRequestId } : tail, null, files);
     };
 
-    const sendConversationMessage = async (conversation, content, toolResultApprovalId, canSend = () => true, edit = null, requestedTool = null) => {
+    const sendConversationMessage = async (conversation, content, toolResultApprovalId, canSend = () => true,
+        edit = null, requestedTool = null, files = []) => {
         const id = conversation.id;
         const approvalMode = permissions.selection();
         if (!approvalMode) return false;
         let userMessageId;
         let assistantMessageId;
         try {
+            const projectInputId = files.length ? await stageProjectInputs(id, files) : null;
             const service = await ensureSocketReady();
             if (!canSend() || conversations.get(id) !== conversation || deletingSessionId.value === id
                 || approvalMode !== permissions.selection()
@@ -1603,6 +1613,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
                 requestId: assistantMessageId,
                 modelSelection: modelPreferences.requestSelection,
                 approvalMode,
+                ...(projectInputId ? { projectInputId } : {}),
                 ...(toolResultApprovalId ? { toolResultApprovalId } : { content }),
                 ...(requestedTool ? { requestedTool } : {}),
                 ...(edit?.requestId ? { replaceRequestId: edit.requestId }
@@ -1630,7 +1641,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
                 const index = findMessageIndex(userMessageId, conversation);
                 if (index >= 0) conversation.messages.value.splice(index, 1);
             }
-            notifyActiveConversation(conversation, '发送失败，请稍后重试');
+            notifyActiveConversation(conversation, error instanceof RangeError ? error.message : '发送失败，请稍后重试');
             return false;
         }
     };
@@ -1656,8 +1667,9 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         draft.sending = true;
         try {
             const sent = draft.edit
-                ? await editAndResend(draft.edit.messageId, content, draft.edit.requestId)
-                : await sendMessage(content, null, draft.requestedTool);
+                ? await editAndResend(draft.edit.messageId, content, draft.edit.requestId, draft.files)
+                : await sendMessage(content, null, draft.requestedTool, draft.files);
+            if (sent) draft.files = [];
             if (sent && draft.text === content) {
                 draft.text = '';
                 draft.requestedTool = null;
@@ -1903,6 +1915,8 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         session,
         sessionId,
         messageDraft,
+        projectFiles,
+        setProjectFiles,
         approvalMode: permissions.approvalMode,
         permissionsBusy: permissions.permissionsBusy,
         permissionsError: permissions.permissionsError,
