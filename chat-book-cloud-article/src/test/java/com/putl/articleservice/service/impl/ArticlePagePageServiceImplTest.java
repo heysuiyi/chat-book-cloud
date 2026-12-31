@@ -228,7 +228,7 @@ class ArticlePagePageServiceImplTest {
     @Test
     void getHotPageShouldKeepRedisRankOrderWithoutFillingLatestArticles() {
         stubRankedArticleMapping();
-        when(zSetOperations.zCard(HOT_ALL_KEY)).thenReturn(3L, 3L);
+        when(zSetOperations.zCard(HOT_ALL_KEY)).thenReturn(3L);
         when(zSetOperations.reverseRange(HOT_ALL_KEY, 0L, 14L)).thenReturn(linkedSet(13, 17, 25));
         when(articleMapper.selectBatchIds(anyList())).thenReturn(List.of(
             article(13, ArticleStatus.PUBLISHED),
@@ -241,6 +241,7 @@ class ArticlePagePageServiceImplTest {
         assertThat(result.getList()).extracting(ArticleListVO::getId)
             .containsExactly(13, 17, 25);
         assertThat(result.getTotal()).isEqualTo(3L);
+        verify(zSetOperations).zCard(HOT_ALL_KEY);
         verify(service, never()).toBean(eq(1), eq(5), any(Wrapper.class));
     }
 
@@ -258,9 +259,51 @@ class ArticlePagePageServiceImplTest {
     }
 
     @Test
+    void continuesFromTheFirstUnseenRankAfterRemovingAFullBatch() {
+        stubRankedArticleMapping();
+        when(zSetOperations.zCard(HOT_ALL_KEY)).thenReturn(4L);
+        when(zSetOperations.reverseRange(HOT_ALL_KEY, 0L, 2L))
+                .thenReturn(linkedSet(11, 12, 13), linkedSet(14));
+        when(articleMapper.selectBatchIds(anyList())).thenReturn(List.of(), List.of(article(14, ArticleStatus.PUBLISHED)));
+        when(zSetOperations.remove(HOT_ALL_KEY, 11, 12, 13)).thenReturn(3L);
+
+        var result = service.getHotPage(1, 1);
+
+        assertThat(result.getList()).extracting(ArticleListVO::getId).containsExactly(14);
+        assertThat(result.getTotal()).isEqualTo(1L);
+        verify(zSetOperations).remove(HOT_ALL_KEY, 11, 12, 13);
+    }
+
+    @Test
+    void doesNotSwitchToRecentArticlesBeyondTheEndOfTheRanking() {
+        when(zSetOperations.zCard(HOT_ALL_KEY)).thenReturn(1L);
+        when(zSetOperations.reverseRange(HOT_ALL_KEY, 0L, 5L)).thenReturn(linkedSet(13));
+        when(articleMapper.selectBatchIds(anyList())).thenReturn(List.of(article(13, ArticleStatus.PUBLISHED)));
+
+        var page = service.getHotPage(2, 1);
+
+        assertThat(page.getList()).isEmpty();
+        assertThat(page.getTotal()).isOne();
+        verify(service, never()).toBean(eq(2), eq(1), any(Wrapper.class));
+    }
+
+    @Test
+    void skipsDuplicateEncodingsButKeepsTheOriginalMemberWhenCleanupFails() {
+        stubRankedArticleMapping();
+        when(zSetOperations.zCard(HOT_ALL_KEY)).thenReturn(4L);
+        when(zSetOperations.reverseRange(HOT_ALL_KEY, 0L, 11L)).thenReturn(linkedSet("17", 17, "bad", 25));
+        when(articleMapper.selectBatchIds(List.of(17, 25))).thenReturn(List.of(
+                article(25, ArticleStatus.PUBLISHED), article(17, ArticleStatus.PUBLISHED)));
+        when(zSetOperations.remove(HOT_ALL_KEY, 17, "bad")).thenThrow(new RuntimeException("unavailable"));
+
+        assertThat(service.getHotPage(1, 4).getList()).extracting(ArticleListVO::getId).containsExactly(17, 25);
+    }
+
+    @Test
     void getHotPageShouldDropInvalidRankMembersInsteadOfMergingFallbackArticles() {
         stubRankedArticleMapping();
-        when(zSetOperations.zCard(HOT_ALL_KEY)).thenReturn(3L, 1L);
+        when(zSetOperations.zCard(HOT_ALL_KEY)).thenReturn(3L);
+        when(zSetOperations.remove(HOT_ALL_KEY, 13, 17)).thenReturn(2L);
         when(zSetOperations.reverseRange(HOT_ALL_KEY, 0L, 14L)).thenReturn(linkedSet(13, 17, 25));
         when(articleMapper.selectBatchIds(anyList())).thenReturn(List.of(
             article(13, ArticleStatus.DRAFT),
@@ -273,15 +316,14 @@ class ArticlePagePageServiceImplTest {
         assertThat(result.getList()).extracting(ArticleListVO::getId)
             .containsExactly(25);
         assertThat(result.getTotal()).isEqualTo(1L);
-        verify(zSetOperations).remove(HOT_ALL_KEY, 13);
-        verify(zSetOperations).remove(HOT_ALL_KEY, 17);
+        verify(zSetOperations).remove(HOT_ALL_KEY, 13, 17);
         verify(service, never()).toBean(eq(1), eq(5), any(Wrapper.class));
     }
 
     @Test
     void getHotPageShouldTriggerLazyInitializationWhenGlobalRankIsEmpty() {
         stubRankedArticleMapping();
-        when(zSetOperations.zCard(HOT_ALL_KEY)).thenReturn(0L, 2L, 2L);
+        when(zSetOperations.zCard(HOT_ALL_KEY)).thenReturn(0L, 2L);
         when(interactionClient.initializeAllHotRankIfAbsent()).thenReturn(CommonResult.success(2L));
         when(zSetOperations.reverseRange(HOT_ALL_KEY, 0L, 14L)).thenReturn(linkedSet(13, 17));
         when(articleMapper.selectBatchIds(anyList())).thenReturn(List.of(
@@ -300,8 +342,8 @@ class ArticlePagePageServiceImplTest {
     @Test
     void getTodayHotPageShouldPrioritizeDayRankAndFillFromOverallRank() {
         stubRankedArticleMapping();
-        when(zSetOperations.zCard(HOT_DAY_KEY)).thenReturn(2L, 2L);
-        when(zSetOperations.zCard(HOT_ALL_KEY)).thenReturn(5L, 5L);
+        when(zSetOperations.zCard(HOT_DAY_KEY)).thenReturn(2L);
+        when(zSetOperations.zCard(HOT_ALL_KEY)).thenReturn(5L);
         when(zSetOperations.reverseRange(HOT_DAY_KEY, 0L, 14L)).thenReturn(linkedSet(13, 17));
         when(zSetOperations.reverseRange(HOT_ALL_KEY, 0L, 14L)).thenReturn(linkedSet(17, 25, 24, 23));
         when(articleMapper.selectBatchIds(anyList())).thenReturn(
@@ -328,7 +370,7 @@ class ArticlePagePageServiceImplTest {
     @Test
     void getTodayHotPageShouldReturnDayRankWhenGlobalRankIsEmpty() {
         stubRankedArticleMapping();
-        when(zSetOperations.zCard(HOT_DAY_KEY)).thenReturn(7L, 7L);
+        when(zSetOperations.zCard(HOT_DAY_KEY)).thenReturn(7L);
         when(zSetOperations.reverseRange(HOT_DAY_KEY, 0L, 14L)).thenReturn(linkedSet(13, 17, 25, 24, 23, 26, 22));
         when(articleMapper.selectBatchIds(anyList())).thenReturn(List.of(
             article(13, ArticleStatus.PUBLISHED),
@@ -352,7 +394,7 @@ class ArticlePagePageServiceImplTest {
     @Test
     void getTodayHotPageShouldKeepDayRankWhenGlobalRankLookupFails() {
         stubRankedArticleMapping();
-        when(zSetOperations.zCard(HOT_DAY_KEY)).thenReturn(2L, 2L);
+        when(zSetOperations.zCard(HOT_DAY_KEY)).thenReturn(2L);
         when(zSetOperations.reverseRange(HOT_DAY_KEY, 0L, 14L)).thenReturn(linkedSet(13, 17));
         when(articleMapper.selectBatchIds(anyList())).thenReturn(List.of(
             article(13, ArticleStatus.PUBLISHED),

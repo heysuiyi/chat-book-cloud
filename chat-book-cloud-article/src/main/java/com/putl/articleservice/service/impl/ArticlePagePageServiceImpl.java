@@ -41,7 +41,6 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
-import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
@@ -110,290 +109,124 @@ public class ArticlePagePageServiceImpl extends BaseAbstractArticle implements A
                 .orderByDesc(ArticleDO::getCreateTime, ArticleDO::getId));
     }
 
-    /**
-     * 获取热门文章列表。
-     * 优先读取 Redis 全站热榜，Redis 不可用或数据不足时再降级到时间排序。
-     * <p>
-     * Redis 只存 articleId -> score，详情仍由数据库批量查询并按热榜顺序重排。
-     *
-     * @param pageNo   分页页码
-     * @param pageSize 每页大小
-     * @return 包含文章数据的分页结果
-     */
     @Override
     public PageResult<ArticleListVO> getHotPage(Integer pageNo, Integer pageSize) {
-        ensureAllHotRankReady();
-        return getRankedHotPage(
-                RedisKeyConstants.interactionHotAll(env),
-                pageNo,
-                pageSize,
-                this::getHotPageFallback
-        );
+        return hotPage(pageNo, pageSize, false);
     }
 
-    /**
-     * 获取今日热门文章列表。
-     * 优先读取 Redis 日榜，不足时用 Redis 全站总榜补齐。
-     * <p>
-     * 日榜使用 yyyyMMdd 维度独立存储，避免老文章长期霸榜；补齐时保持日榜顺序优先，
-     * 并对总榜结果去重，确保前端始终拿到稳定的热门列表。
-     *
-     * @param pageNo   分页页码
-     * @param pageSize 每页大小
-     * @return 包含文章数据的分页结果
-     */
     @Override
     public PageResult<ArticleListVO> getTodayHotPage(Integer pageNo, Integer pageSize) {
+        return hotPage(pageNo, pageSize, true);
+    }
+
+    private PageResult<ArticleListVO> hotPage(Integer pageNo, Integer pageSize, boolean today) {
         if (pageNo == null || pageNo < 1 || pageSize == null || pageSize < 1) {
             return PageResult.empty();
         }
 
-        HotFallbackRequest fallbackRequest = new HotFallbackRequest(pageNo, pageSize);
-        String dayRankKey = RedisKeyConstants.interactionHotDay(env, LocalDate.now().format(HOT_DAY_FORMATTER));
-        String allRankKey = RedisKeyConstants.interactionHotAll(env);
-        long start = (long) (pageNo - 1) * pageSize;
-        long requiredCount = start + pageSize;
-
-        Long dayRankTotal = getRankTotalSafely(dayRankKey);
-        Long allRankTotal = null;
-        LinkedHashMap<Integer, ArticleDO> orderedArticles = new LinkedHashMap<>();
-
-        appendRankedArticlesSafely(dayRankKey, requiredCount, orderedArticles);
-        if (orderedArticles.size() < requiredCount) {
-            ensureAllHotRankReady();
-            allRankTotal = getRankTotalSafely(allRankKey);
-            if (allRankTotal != null && allRankTotal > 0) {
-                appendRankedArticlesSafely(allRankKey, requiredCount, orderedArticles);
-            }
+        long target = (long) pageNo * pageSize;
+        var ranked = new LinkedHashMap<Integer, ArticleDO>();
+        long total = 0;
+        if (today) {
+            String dayKey = RedisKeyConstants.interactionHotDay(env, LocalDate.now().format(HOT_DAY_FORMATTER));
+            total = appendRank(dayKey, target, ranked, false);
+        }
+        if (ranked.size() < target) {
+            long global = appendRank(RedisKeyConstants.interactionHotAll(env), target, ranked, true);
+            total = Math.max(global, total);
         }
 
-        List<ArticleDO> rankedArticles = sliceRankedArticles(orderedArticles, start, pageSize);
-        if (rankedArticles.isEmpty()) {
-            if ((dayRankTotal == null || dayRankTotal == 0) && (allRankTotal == null || allRankTotal == 0)) {
-                return getTodayHotPageFallback(fallbackRequest);
-            }
-            if (!orderedArticles.isEmpty()) {
-                return PageResult.empty(resolveTodayHotTotal(dayRankTotal, allRankTotal, orderedArticles.size()));
-            }
-            log.warn("Today hot rank returned no articles after filtering, dayKey: {}, allKey: {}, pageNo: {}, pageSize: {}",
-                    dayRankKey, allRankKey, pageNo, pageSize);
-            return getTodayHotPageFallback(fallbackRequest);
+        if (ranked.isEmpty()) {
+            if (today) return getNewPage(pageNo, pageSize);
+            return toBean(pageNo, pageSize, Wrappers.<ArticleDO>lambdaQuery()
+                    .eq(ArticleDO::getStatus, ArticleStatus.PUBLISHED)
+                    .isNull(ArticleDO::getModerationId)
+                    .ge(ArticleDO::getCreateTime, LocalDateTime.now().minusDays(30))
+                    .orderByDesc(ArticleDO::getCreateTime, ArticleDO::getId));
         }
 
-        List<ArticleListVO> rankedList = new ArrayList<>(toBean(rankedArticles));
-        Long refreshedDayRankTotal = getRankTotalSafely(dayRankKey);
-        Long refreshedAllRankTotal = allRankTotal != null ? getRankTotalSafely(allRankKey) : allRankTotal;
-        long total = resolveTodayHotTotal(refreshedDayRankTotal, refreshedAllRankTotal, rankedList.size());
-        return new PageResult<>(rankedList, total);
+        long offset = target - pageSize;
+        total = Math.max(total, ranked.size());
+        if (offset >= ranked.size()) return PageResult.empty(total);
+        var page = ranked.values().stream().skip(offset).limit(pageSize).toList();
+        return new PageResult<>(toBean(page), total);
     }
 
-    private PageResult<ArticleListVO> getRankedHotPage(String rankKey,
-                                                       Integer pageNo,
-                                                       Integer pageSize,
-                                                       Function<HotFallbackRequest, PageResult<ArticleListVO>> fallbackSupplier) {
-        if (pageNo == null || pageNo < 1 || pageSize == null || pageSize < 1) {
-            return PageResult.empty();
-        }
-
-        HotFallbackRequest fallbackRequest = new HotFallbackRequest(pageNo, pageSize);
+    // 日榜和总榜分别降级。仅当总榜为空时触发惰性初始化。
+    private long appendRank(String key, long target, Map<Integer, ArticleDO> ranked, boolean global) {
         try {
-            Long rankTotal = redisTemplate.opsForZSet().zCard(rankKey);
-            if (rankTotal == null || rankTotal == 0) {
-                return fallbackSupplier.apply(fallbackRequest);
-            }
-
-            long start = (long) (pageNo - 1) * pageSize;
-            List<ArticleDO> rankedArticles = loadRankedArticles(rankKey, start, pageSize);
-            if (rankedArticles.isEmpty()) {
-                return fallbackSupplier.apply(fallbackRequest);
-            }
-
-            List<ArticleListVO> rankedList = new ArrayList<>(toBean(rankedArticles));
-            Long refreshedRankTotal = redisTemplate.opsForZSet().zCard(rankKey);
-            long total = refreshedRankTotal != null ? refreshedRankTotal : rankTotal;
-            return new PageResult<>(rankedList, total);
-        } catch (Exception e) {
-            log.warn("Failed to load ranked hot page from redis, key: {}, pageNo: {}, pageSize: {}", rankKey, pageNo, pageSize, e);
-            return fallbackSupplier.apply(fallbackRequest);
-        }
-    }
-
-    private List<ArticleDO> loadRankedArticles(String rankKey, long start, Integer pageSize) {
-        long requiredCount = start + pageSize;
-        LinkedHashMap<Integer, ArticleDO> orderedArticles = new LinkedHashMap<>();
-        appendRankedArticles(rankKey, requiredCount, orderedArticles);
-        return sliceRankedArticles(orderedArticles, start, pageSize);
-    }
-
-    private Long getRankTotalSafely(String rankKey) {
-        try {
-            return redisTemplate.opsForZSet().zCard(rankKey);
-        } catch (Exception e) {
-            log.warn("Failed to read hot rank total, key: {}", rankKey, e);
-            return null;
-        }
-    }
-
-    private void appendRankedArticlesSafely(String rankKey,
-                                            long targetCount,
-                                            LinkedHashMap<Integer, ArticleDO> orderedArticles) {
-        try {
-            appendRankedArticles(rankKey, targetCount, orderedArticles);
-        } catch (Exception e) {
-            log.warn("Failed to append ranked articles, key: {}, targetCount: {}", rankKey, targetCount, e);
-        }
-    }
-
-    private long resolveTodayHotTotal(Long dayRankTotal, Long allRankTotal, int currentSize) {
-        if (allRankTotal != null && allRankTotal > 0) {
-            return allRankTotal;
-        }
-        if (dayRankTotal != null && dayRankTotal > 0) {
-            return dayRankTotal;
-        }
-        return currentSize;
-    }
-
-    private void appendRankedArticles(String rankKey, long targetCount, LinkedHashMap<Integer, ArticleDO> orderedArticles) {
-        if (targetCount <= 0) {
-            return;
-        }
-
-        long cursor = 0;
-        int fetchSize = Math.max(Math.toIntExact(Math.min(targetCount * HOT_RANK_SCAN_MULTIPLIER, 200L)), 1);
-        Set<Integer> currentKeySeen = new HashSet<>();
-
-        while (orderedArticles.size() < targetCount) {
-            Set<Object> rankedMembers = redisTemplate.opsForZSet().reverseRange(rankKey, cursor, cursor + fetchSize - 1);
-            if (rankedMembers == null || rankedMembers.isEmpty()) {
-                break;
-            }
-
-            List<RankedArticleMember> articleMembers = parseRankedArticleMembers(rankedMembers);
-            if (!articleMembers.isEmpty()) {
-                List<Integer> articleIds = articleMembers.stream()
-                        .map(RankedArticleMember::articleId)
-                        .toList();
-                List<ArticleDO> articleDOS = articleMapper.selectBatchIds(articleIds);
-                Map<Integer, ArticleDO> articleMap = articleDOS.stream()
-                        .filter(Objects::nonNull)
-                        .collect(Collectors.toMap(ArticleDO::getId, Function.identity(), (left, right) -> left));
-
-                for (RankedArticleMember articleMember : articleMembers) {
-                    Integer articleId = articleMember.articleId();
-                    ArticleDO article = articleMap.get(articleId);
-                    if (article == null || article.getStatus() != ArticleStatus.PUBLISHED) {
-                        evictInvalidRankedMember(rankKey, articleMember, article);
-                        continue;
-                    }
-                    if (!article.isPubliclyVisible()) {
-                        continue;
-                    }
-                    if (!currentKeySeen.add(articleId)) {
-                        evictDuplicateRankedMember(rankKey, articleMember);
-                        continue;
-                    }
-                    if (orderedArticles.containsKey(articleId)) {
-                        continue;
-                    }
-                    orderedArticles.putIfAbsent(articleId, article);
-                    if (orderedArticles.size() >= targetCount) {
-                        break;
-                    }
+            var scores = redisTemplate.opsForZSet();
+            Long count = scores.zCard(key);
+            if (global && (count == null || count == 0)) {
+                CommonResult<Long> result = interactionClient.initializeAllHotRankIfAbsent();
+                if (result == null || !result.isSuccess()) {
+                    log.warn("Lazy initialization of global hot rank failed, response: {}", result);
                 }
+                count = scores.zCard(key);
             }
+            if (count == null || count == 0) return 0;
 
-            cursor += rankedMembers.size();
-            if (rankedMembers.size() < fetchSize) {
-                break;
+            int batchSize = target > 200 / HOT_RANK_SCAN_MULTIPLIER ? 200 : (int) target * HOT_RANK_SCAN_MULTIPLIER;
+            var seen = new HashMap<Integer, Object>();
+            long cursor = 0;
+            while (ranked.size() < target && cursor < count) {
+                var batch = scores.reverseRange(key, cursor, cursor + batchSize - 1);
+                if (batch == null || batch.isEmpty()) break;
+
+                var stale = collectVisible(batch, seen, ranked, target);
+                // ZREM 会让后面的成员前移。只扣掉 Redis 确认删除的数量。
+                long removed = removeStaleMembers(key, stale);
+                cursor += batch.size() - removed;
+                count -= removed;
+                if (batch.size() < batchSize) break;
             }
+            return count;
+        } catch (Exception e) {
+            log.warn("Failed to load hot rank, key: {}", key, e);
+            return 0;
         }
     }
 
-    private List<ArticleDO> sliceRankedArticles(LinkedHashMap<Integer, ArticleDO> orderedArticles,
-                                                long start,
-                                                Integer pageSize) {
-        if (orderedArticles.isEmpty()) {
-            return Collections.emptyList();
-        }
-        return orderedArticles.values().stream()
-                .skip(start)
-                .limit(pageSize)
-                .toList();
-    }
-
-    private List<RankedArticleMember> parseRankedArticleMembers(Set<Object> rankedMembers) {
-        List<RankedArticleMember> articleMembers = new ArrayList<>(rankedMembers.size());
-        for (Object rankedMember : rankedMembers) {
+    private List<Object> collectVisible(Set<Object> batch, Map<Integer, Object> seen,
+                                        Map<Integer, ArticleDO> ranked, long target) {
+        var members = new LinkedHashMap<Integer, Object>();
+        var stale = new ArrayList<Object>();
+        for (Object raw : batch) {
             try {
-                articleMembers.add(new RankedArticleMember(Integer.valueOf(String.valueOf(rankedMember)), rankedMember));
-            } catch (NumberFormatException e) {
-                log.warn("Invalid article id in redis hot rank, member: {}", rankedMember);
+                Integer id = Integer.valueOf(String.valueOf(raw));
+                Object previous = seen.putIfAbsent(id, raw);
+                if (previous == null) members.put(id, raw);
+                else if (!previous.equals(raw)) stale.add(raw);
+            } catch (NumberFormatException invalid) {
+                stale.add(raw);
             }
         }
-        return articleMembers;
+        if (!members.isEmpty()) {
+            var articles = new HashMap<Integer, ArticleDO>();
+            for (var article : articleMapper.selectBatchIds(new ArrayList<>(members.keySet()))) {
+                if (article != null) articles.put(article.getId(), article);
+            }
+            members.forEach((id, raw) -> {
+                var article = articles.get(id);
+                if (article == null || article.getStatus() != ArticleStatus.PUBLISHED) {
+                    stale.add(raw);
+                } else if (article.isPubliclyVisible() && ranked.size() < target) {
+                    ranked.putIfAbsent(id, article);
+                }
+            });
+        }
+        return stale;
     }
 
-    private void evictInvalidRankedMember(String rankKey, RankedArticleMember articleMember, ArticleDO article) {
+    private long removeStaleMembers(String key, List<Object> stale) {
+        if (stale.isEmpty()) return 0;
         try {
-            Long removed = redisTemplate.opsForZSet().remove(rankKey, articleMember.rawMember());
-            if (removed != null && removed > 0) {
-                String reason = article == null ? "missing" : "status=" + article.getStatus();
-                log.info("Removed invalid hot rank member, key: {}, articleId: {}, reason: {}", rankKey, articleMember.articleId(), reason);
-            }
+            Long removed = redisTemplate.opsForZSet().remove(key, stale.toArray());
+            return removed == null ? 0 : removed;
         } catch (Exception e) {
-            log.warn("Failed to evict invalid hot rank member, key: {}, articleId: {}", rankKey, articleMember.articleId(), e);
+            log.warn("Failed to evict stale hot rank members, key: {}", key, e);
+            return 0;
         }
-    }
-
-    private void evictDuplicateRankedMember(String rankKey, RankedArticleMember articleMember) {
-        try {
-            Long removed = redisTemplate.opsForZSet().remove(rankKey, articleMember.rawMember());
-            if (removed != null && removed > 0) {
-                log.info("Removed duplicate hot rank member, key: {}, articleId: {}", rankKey, articleMember.articleId());
-            }
-        } catch (Exception e) {
-            log.warn("Failed to evict duplicate hot rank member, key: {}, articleId: {}", rankKey, articleMember.articleId(), e);
-        }
-    }
-
-    private void ensureAllHotRankReady() {
-        String allRankKey = RedisKeyConstants.interactionHotAll(env);
-        try {
-            Long rankTotal = redisTemplate.opsForZSet().zCard(allRankKey);
-            if (rankTotal != null && rankTotal > 0) {
-                return;
-            }
-
-            CommonResult<Long> result = interactionClient.initializeAllHotRankIfAbsent();
-            if (result == null || !result.isSuccess()) {
-                log.warn("Lazy initialization of global hot rank failed, response: {}", result);
-            }
-        } catch (Exception e) {
-            log.warn("Failed to trigger lazy initialization of global hot rank, key: {}", allRankKey, e);
-        }
-    }
-
-    private PageResult<ArticleListVO> getHotPageFallback(HotFallbackRequest request) {
-        LocalDateTime thirtyDaysAgo = LocalDateTime.now().minusDays(30);
-        return toBean(request.pageNo(), request.pageSize(), Wrappers.<ArticleDO>lambdaQuery()
-                .eq(ArticleDO::getStatus, ArticleStatus.PUBLISHED)
-                .isNull(ArticleDO::getModerationId)
-                .ge(ArticleDO::getCreateTime, thirtyDaysAgo)
-                .orderByDesc(ArticleDO::getCreateTime, ArticleDO::getId));
-    }
-
-    private PageResult<ArticleListVO> getTodayHotPageFallback(HotFallbackRequest request) {
-        return toBean(request.pageNo(), request.pageSize(), Wrappers.<ArticleDO>lambdaQuery()
-                .eq(ArticleDO::getStatus, ArticleStatus.PUBLISHED)
-                .isNull(ArticleDO::getModerationId)
-                .orderByDesc(ArticleDO::getCreateTime, ArticleDO::getId));
-    }
-
-    private record HotFallbackRequest(Integer pageNo, Integer pageSize) {
-    }
-
-    private record RankedArticleMember(Integer articleId, Object rawMember) {
     }
 
     /**
