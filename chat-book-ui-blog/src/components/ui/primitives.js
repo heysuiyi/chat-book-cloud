@@ -1,4 +1,4 @@
-import { cloneVNode, defineComponent, h } from 'vue';
+import { defineComponent, h } from 'vue';
 
 export const UiIcon = defineComponent({
     props: { size: [Number, String] },
@@ -31,22 +31,5 @@ export const UiSkeleton = defineComponent({
     setup(props) {
         return () => h('div', { class: ['ui-skeleton', { 'is-animated': props.animated }], 'aria-hidden': 'true' },
             Array.from({ length: props.rows }, (_, index) => h('span', { key: index, class: 'ui-skeleton-item' })));
-    },
-});
-
-export const UiTooltip = defineComponent({
-    props: { content: String, placement: String },
-    setup(props, { slots }) {
-        return () => {
-            const children = slots.default?.();
-            const trigger = children?.[0];
-            if (trigger?.type === 'button' && !trigger.props?.['aria-label']) {
-                children[0] = cloneVNode(trigger, { 'aria-label': props.content });
-            }
-            return h('span', {
-                class: ['ui-tooltip', { 'ui-tooltip--bottom': props.placement === 'bottom' }],
-                'data-tooltip': props.content,
-            }, children);
-        };
     },
 });

@@ -70,12 +70,9 @@
     font-size: clamp(10px, calc(var(--avatar-size) * .4), 24px);
     vertical-align: middle;
 }
-.ui-avatar img, .ui-image img { width: 100%; height: 100%; object-fit: cover; }
+.ui-avatar img { width: 100%; height: 100%; object-fit: cover; }
 .ui-avatar--square { border-radius: var(--border-radius-base); }
 .ui-avatar svg { width: 1em; height: 1em; }
-.ui-image { position: relative; display: block; }
-.ui-image img { display: block; object-fit: var(--image-fit, cover); }
-.ui-image__placeholder { position: absolute; inset: 0; display: block; pointer-events: none; }
 
 .ui-input, .ui-select { width: 100%; min-width: 0; }
 .ui-input:has(.ui-input__append) { display: flex; gap: var(--space-1); }
@@ -171,15 +168,7 @@
 }
 .ui-close:hover { background: var(--bg-color-hover); }
 .ui-link { border: 0; background: transparent; color: var(--color-primary-active); font: inherit; }
-.ui-divider { border: 0; border-top: 1px solid var(--border-color-base); }
-.ui-divider--vertical { display: inline-block; height: 1em; border-top: 0; border-left: 1px solid var(--border-color-base); }
-.ui-text--truncate { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ui-text--large { font-size: var(--font-size-large); }
-.ui-empty { color: var(--text-color-secondary); text-align: center; }
 .ui-form-item { display: flex; flex-direction: column; gap: var(--space-2); margin-bottom: var(--space-4); }
-.ui-check-group { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); }
-.ui-check { display: inline-flex; align-items: center; gap: var(--space-1); cursor: pointer; }
-.ui-check input { accent-color: var(--color-primary); }
 .ui-upload { display: block; width: 100%; border: 0; background: transparent; color: inherit; font: inherit; }
 .ui-pagination,
 .ui-pagination__actions {
@@ -217,22 +206,6 @@
     text-align: start;
 }
 .ui-dropdown-item:hover { background: var(--bg-color-hover); }
-.ui-tooltip { position: relative; display: inline-flex; vertical-align: middle; }
-.ui-tooltip:is(:hover, :focus-within)::after {
-    content: attr(data-tooltip);
-    position: absolute;
-    z-index: var(--z-index-popover);
-    inset: auto auto calc(100% + var(--space-1)) 50%;
-    translate: -50%;
-    padding: var(--space-1) var(--space-2);
-    border-radius: var(--space-1);
-    background: var(--text-color-primary);
-    color: var(--bg-color-white);
-    font-size: var(--font-size-small);
-    white-space: nowrap;
-    pointer-events: none;
-}
-.ui-tooltip--bottom:is(:hover, :focus-within)::after { inset-block: calc(100% + var(--space-1)) auto; }
 .ui-tabs__list { display: flex; gap: var(--space-4); border-bottom: 1px solid var(--border-color-base); margin-bottom: var(--space-4); }
 .ui-tabs__list button {
     min-height: var(--control-height-large);

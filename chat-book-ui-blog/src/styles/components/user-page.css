@@ -3,55 +3,7 @@
     min-height: 100%;
 }
 
-.c-user-page--centered {
-    display: flex;
-    justify-content: center;
-}
-
 .c-user-page__container {
     width: 100%;
     margin: 0 auto;
-}
-
-.c-user-page__container--medium {
-    max-width: 900px;
-    padding: 32px 24px;
-}
-
-.c-user-history-list {
-    display: flex;
-    flex-direction: column;
-    gap: 20px;
-}
-
-.c-user-history-list__item {
-    animation: c-user-history-fade-up 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
-    animation-delay: var(--delay);
-}
-
-.c-user-history-list__card {
-    cursor: pointer;
-    transition: all 0.4s cubic-bezier(0.25, 0.8, 0.25, 1);
-}
-
-.c-user-history-list__card:hover {
-    transform: translateY(-4px);
-}
-
-.c-user-history-list__trigger {
-    width: 100%;
-    height: 1px;
-    opacity: 0;
-}
-
-@keyframes c-user-history-fade-up {
-    from {
-        opacity: 0;
-        transform: translateY(30px);
-    }
-
-    to {
-        opacity: 1;
-        transform: translateY(0);
-    }
 }

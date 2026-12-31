@@ -80,32 +80,8 @@
     background: var(--sidebar-panel-bg, var(--bg-color-white));
 }
 
-.c-sidebar-panel__header {
-    padding: var(--sidebar-panel-header-padding, 16px);
-    border-bottom: 1px solid var(--sidebar-panel-divider, var(--border-color-light));
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    background: var(--sidebar-panel-header-bg, var(--sidebar-panel-bg, var(--bg-color-white)));
-    flex-shrink: 0;
-}
-
-.c-sidebar-panel__section {
-    padding: var(--sidebar-panel-section-padding, 16px);
-    border-bottom: 1px solid var(--sidebar-panel-divider, var(--border-color-light));
-    background: var(--sidebar-panel-section-bg, var(--sidebar-panel-bg, var(--bg-color-white)));
-    flex-shrink: 0;
-}
-
 .c-sidebar-panel__body {
     flex: 1;
     min-height: 0;
     overflow-y: auto;
-}
-
-.c-sidebar-panel__footer {
-    padding: var(--sidebar-panel-footer-padding, 16px);
-    border-top: 1px solid var(--sidebar-panel-divider, var(--border-color-light));
-    background: var(--sidebar-panel-footer-bg, var(--sidebar-panel-bg, var(--bg-color-white)));
-    flex-shrink: 0;
 }
