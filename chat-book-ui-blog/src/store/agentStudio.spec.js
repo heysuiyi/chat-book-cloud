@@ -48,6 +48,27 @@ describe('Agent Studio conversation state', () => {
         vi.useRealTimers();
     });
 
+    it('reuses answered forms during streaming and rechecks them when their response changes', async () => {
+        vi.useFakeTimers();
+        send.mockReturnValue(true);
+        await store.hydrateSession(11);
+        store.messages.push(
+            { id: 1, role: 'assistant', messageType: 'interactive_form', payload: { formId: 'form' } },
+            { id: 2, role: 'user', messageType: 'text', payload: { interactionResponse: { formId: 'form' } } }
+        );
+        await store.sendMessage('继续');
+        const form = store.visibleMessages[0];
+        expect(form.interactionResponse.formId).toBe('form');
+        expect(store.visibleMessages).toHaveLength(3);
+        const requestId = send.mock.lastCall[1].requestId;
+        socketEvents.get('message.delta')({ sessionId: 11, requestId, delta: '回答' });
+        expect(store.visibleMessages.at(-1).content).toBe('回答');
+        expect(store.visibleMessages[0]).toBe(form);
+        store.messages[1].payload.interactionResponse = null;
+        expect(store.visibleMessages[0].interactionResponse).toBeNull();
+        expect(store.visibleMessages).toHaveLength(4);
+    });
+
     it('branches from an assistant answer without sending a model request', async () => {
         await store.hydrateSession(11);
         request.get.mockResolvedValue({ list: [] });

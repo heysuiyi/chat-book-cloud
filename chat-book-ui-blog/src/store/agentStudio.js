@@ -403,23 +403,31 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         return map;
     });
 
-    const visibleMessages = computed(() => messages.value
-        .filter((message) => message.messageType !== AGENT_MESSAGE_TYPE.TOOL_RESULT && !isInteractionResponseMessage(message))
-        .map((message) => {
-            const projectedMessage = projectVisibleMessage(message);
-            if (projectedMessage.role === 'assistant' && projectedMessage.messageType === AGENT_MESSAGE_TYPE.INTERACTIVE_FORM) {
-                const formId = projectedMessage.payload?.formId;
-                return {
-                    ...projectedMessage,
-                    interactionResponse: formId ? (interactionResponseMap.value.get(formId) ?? null) : null
-                };
-            }
-            return projectedMessage;
+    // 历史消息只在内容或表单响应变化时重新筛选，避免逐帧遍历整个会话。
+    const transcript = computed(() => messages.value
+        .filter(message => message.messageType !== AGENT_MESSAGE_TYPE.TOOL_RESULT && !isInteractionResponseMessage(message))
+        .map(message => {
+            if (message.role !== 'assistant' || message.messageType !== AGENT_MESSAGE_TYPE.INTERACTIVE_FORM) return message;
+            const formId = message.payload?.formId;
+            return { ...message, interactionResponse: interactionResponseMap.value.get(formId) ?? null };
         }));
+    const previewId = computed(() => chatRun.value.meta?.messageId);
+    const previewIndex = computed(() => {
+        const id = previewId.value;
+        return id ? transcript.value.findLastIndex(item => item.streaming && item.id === id) : -1;
+    });
+    const visibleMessages = computed(() => {
+        const index = previewIndex.value;
+        if (index < 0) return transcript.value;
+        const rows = transcript.value.slice();
+        const content = getStreamingPreviewText();
+        rows[index] = { ...rows[index], content, previewText: content, previewParts: chatRun.value.previewParts };
+        return rows;
+    });
 
-    const hasMessages = computed(() => visibleMessages.value.length > 0);
+    const hasMessages = computed(() => transcript.value.length > 0);
     const hasDraft = computed(() => Boolean(draft.value?.draftId));
-    const hasPendingInteractiveForm = computed(() => writingNotebook.value?.mode !== 'CHAT' && visibleMessages.value.some((message) =>
+    const hasPendingInteractiveForm = computed(() => writingNotebook.value?.mode !== 'CHAT' && transcript.value.some((message) =>
         message.role === 'assistant'
         && message.messageType === AGENT_MESSAGE_TYPE.INTERACTIVE_FORM
         && !message.interactionResponse
@@ -486,7 +494,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
     });
 
     // Message Utilities
-    const findMessageIndex = (messageId, conversation = activeConversation.value) => conversation.messages.value.findIndex((item) => item.id === messageId);
+    const findMessageIndex = (messageId, conversation = activeConversation.value) => conversation.messages.value.findLastIndex((item) => item.id === messageId);
 
     const cancelPreviewPlayback = (conversation) => {
         if (conversation.previewPlaybackTimer == null) {
@@ -686,18 +694,6 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
 
     const getStreamingAssistantMessageId = (conversation = activeConversation.value) => conversation.chatRun.value.meta?.messageId ?? null;
     const getStreamingPreviewText = (conversation = activeConversation.value) => String(conversation.chatRun.value.previewText || '');
-
-    const projectVisibleMessage = (message) => {
-        if (!message?.streaming || message.id !== getStreamingAssistantMessageId()) {
-            return message;
-        }
-        return {
-            ...message,
-            content: getStreamingPreviewText(),
-            previewText: getStreamingPreviewText(),
-            previewParts: chatRun.value.previewParts
-        };
-    };
 
     const beginStreamingAssistantMessage = (messageId, conversation) => {
         resetPreviewPlayback(conversation);
