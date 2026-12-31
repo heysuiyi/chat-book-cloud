@@ -1,10 +1,31 @@
 // @vitest-environment jsdom
 import { mount } from '@vue/test-utils';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import StreamingMessageRenderer from './StreamingMessageRenderer.vue';
 
 describe('StreamingMessageRenderer', () => {
+    it('highlights common aliases and additional languages while preserving the source', async () => {
+        const wrapper = mount(StreamingMessageRenderer, {
+            props: { content: '```js\nconst n = 1;\n```\n\n```haskell\nmodule Main where\n```', streaming: true }
+        });
+        await vi.waitFor(() => expect(wrapper.findAll('pre code .hljs-keyword').length).toBeGreaterThan(1));
+        const token = wrapper.get('code .hljs-keyword').element;
+        await wrapper.setProps({ content: wrapper.props('content') + '\n\n新段落' });
+        expect(wrapper.get('code .hljs-keyword').element).toBe(token);
+        expect(wrapper.get('code').element.textContent).toBe('const n = 1;\n');
+    });
+
+    it('keeps plain code readable when the language is unknown or the message changes', async () => {
+        const wrapper = mount(StreamingMessageRenderer, {
+            props: { content: '```unknownlang\n<plain>\n```' }
+        });
+        expect(wrapper.get('code').text()).toBe('<plain>');
+        await wrapper.setProps({ content: '已替换' });
+        await vi.dynamicImportSettled();
+        expect(wrapper.text()).toBe('已替换');
+    });
+
     it('sanitizes raw html while rendering streaming markdown', () => {
         const wrapper = mount(StreamingMessageRenderer, {
             props: {

@@ -1,6 +1,5 @@
 import createDOMPurify from 'dompurify';
 import MarkdownIt from 'markdown-it';
-import hljs from 'highlight.js';
 
 const CODE_LANGUAGE_RE = /(?:language|lang)-([\w+-]+)/i;
 const CODE_FENCE_LINE_RE = /^\s*```([\w+-]*)?\s*$/;
@@ -153,18 +152,6 @@ const cleanContent = html => {
 };
 
 export const sanitizeContentHtml = (html = '') => cleanContent(html)?.innerHTML ?? escapeHtml(html);
-
-const highlightCode = (code = '', lang = '') => {
-    if (lang && hljs.getLanguage(lang)) {
-        try {
-            return hljs.highlight(code, { language: lang, ignoreIllegals: true }).value;
-        } catch (error) {
-            console.warn('代码高亮失败:', error);
-        }
-    }
-
-    return escapeHtml(code);
-};
 
 const resolveCodeLanguage = (...elements) => {
     for (const element of elements) {
@@ -357,7 +344,8 @@ const enhanceCodeBlocks = (doc, root) => {
         const language = resolveCodeLanguage(code, pre) || 'text';
 
         if (language !== 'text') {
-            code.innerHTML = highlightCode(code.textContent || '', language);
+            if (code.firstElementChild) code.replaceChildren(code.textContent);
+            code.dataset.highlightLanguage = language;
             pre.classList.add('hljs');
         }
 

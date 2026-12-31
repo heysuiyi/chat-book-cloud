@@ -64,6 +64,9 @@ function patchNode(current, source, animate) {
         return;
     }
 
+    // Keep the highlighted spans when only the prose after a closed fence changes.
+    if (source.nodeName === 'CODE' && source.dataset.highlightLanguage
+        && source.textContent === current.textContent) return;
     patchChildren(current, source, animate);
 }
 
@@ -79,9 +82,25 @@ function patchChildren(current, source, animate) {
     existing.slice(source.childNodes.length).forEach(node => node.remove());
 }
 
-function update(element, { value, oldValue }) {
-    if (value.html === oldValue?.html && value.animate === oldValue.animate) return;
+async function highlightBlocks(element) {
+    const blocks = element.querySelectorAll('pre.hljs code[data-highlight-language]');
+    if (!blocks.length) return;
 
+    const { default: common } = await import('highlight.js/lib/common');
+    for (const code of blocks) {
+        if (code.firstElementChild || !element.contains(code)) continue;
+        const language = code.dataset.highlightLanguage;
+        try {
+            const hljs = common.getLanguage(language) ? common : (await import('highlight.js')).default;
+            if (!element.contains(code) || !hljs.getLanguage(language)) continue;
+            code.innerHTML = hljs.highlight(code.textContent, { language, ignoreIllegals: true }).value;
+        } catch (error) {
+            console.warn('代码高亮失败:', language, error);
+        }
+    }
+}
+
+function render(element, value, oldValue) {
     if (!value.animate && !oldValue?.animate) {
         element.innerHTML = value.html;
         return;
@@ -93,6 +112,14 @@ function update(element, { value, oldValue }) {
     const animate = value.animate
         && !element.ownerDocument.defaultView?.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     patchChildren(element, template.content, animate);
+}
+
+function update(element, { value, oldValue }) {
+    if (value.html === oldValue?.html && value.animate === oldValue?.animate) return;
+    render(element, value, oldValue);
+    if (value.html.includes('data-highlight-language')) {
+        highlightBlocks(element).catch(error => console.warn('代码高亮失败:', error));
+    }
 }
 
 export const vRichText = { mounted: update, updated: update };
