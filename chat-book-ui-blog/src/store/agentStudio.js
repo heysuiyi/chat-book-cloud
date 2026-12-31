@@ -1,4 +1,5 @@
 import { useAgentModelsStore } from '@/store/agentModels.js';
+import { useWritingPermissions } from './writingPermissions.js';
 import { createAgentHistory } from './agentHistory.js';
 import { watchAgentRun } from './agentRunWatch.js';
 import { defineStore } from 'pinia';
@@ -154,6 +155,7 @@ function createConversation(id = null, workspaceId = null) {
 
 export const useAgentStudioStore = defineStore('agentStudio', () => {
     const modelPreferences = useAgentModelsStore();
+    const permissions = useWritingPermissions();
     // Basic States
     const loadingSession = ref(false);
     const creatingSession = ref(false);
@@ -1014,6 +1016,8 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             conversation.interruptingChat.value = false;
             conversation.contextUsage.value = normalizeContextUsage(payload.contextUsage);
             applyWritingNotebook(payload.writingNotebook, conversation);
+            const operation = payload.finalMessage?.payload?.operation;
+            if (operation) applyCompletedOperation(conversation, operation);
             if (!payload.directReply) applyScenePayload(payload, null, conversation);
             if (hasPendingPreviewPlayback(conversation)) {
                 conversation.pendingCompletionPayload = payload;
@@ -1029,6 +1033,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         });
 
         onRunEvent(AGENT_RUNTIME_EVENT.MESSAGE_FAILED, AGENT_RUN_KIND.CHAT, (payload, conversation) => {
+            if (payload.message?.includes('账号权限已变化')) void permissions.loadPermissions();
             console.error('[Agent Studio] Message failed:', payload.message);
             conversation.interruptingChat.value = false;
             discardStreamingMessage(payload.message || '发送失败,请稍后重试', conversation);
@@ -1511,10 +1516,12 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             return false;
         }
 
+        const approvalMode = permissions.selection();
+        if (!approvalMode) return false;
         const request = sessionRequest;
         try {
             const id = await ensureSession(content);
-            if (!id || request !== sessionRequest) return false;
+            if (!id || request !== sessionRequest || approvalMode !== permissions.approvalMode.value) return false;
             return sendConversationMessage(activeConversation.value, content, toolResultApprovalId,
                 () => request === sessionRequest, null, requestedTool);
         } catch (error) {
@@ -1550,11 +1557,14 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
 
     const sendConversationMessage = async (conversation, content, toolResultApprovalId, canSend = () => true, edit = null, requestedTool = null) => {
         const id = conversation.id;
+        const approvalMode = permissions.selection();
+        if (!approvalMode) return false;
         let userMessageId;
         let assistantMessageId;
         try {
             const service = await ensureSocketReady();
             if (!canSend() || conversations.get(id) !== conversation || deletingSessionId.value === id
+                || approvalMode !== permissions.selection()
                 || isActiveRun(conversation.chatRun.value)
                 || (!toolResultApprovalId && conversation.sendingContinuation.value)) return false;
 
@@ -1592,6 +1602,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
                 sessionId: id,
                 requestId: assistantMessageId,
                 modelSelection: modelPreferences.requestSelection,
+                approvalMode,
                 ...(toolResultApprovalId ? { toolResultApprovalId } : { content }),
                 ...(requestedTool ? { requestedTool } : {}),
                 ...(edit?.requestId ? { replaceRequestId: edit.requestId }
@@ -1744,38 +1755,50 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         if (request !== sessionRequest || deletingSessionId.value === currentSessionId) return false;
         if (!approved) return true;
         if (result?.requiresSecondConfirmation) return result;
-        if (['save_writing_plan', 'read_writing_plan', 'update_writing_plan'].includes(proposal.tool)
-            && typeof result?.modelResult?.markdown === 'string') {
-            openPlanDocument.value = { ...result.modelResult, sessionId: currentSessionId };
-            openTab(workspace.value, 'outline');
-            if (!targetId && !workspace.value.article?.saved && proposal.tool !== 'read_writing_plan') {
-                suggestNextMessage(activeConversation.value, draftPrompt);
-            }
-        }
-        const panel = workspace.value;
-        if (proposal.tool === 'revise_with_project_files' && result?.modelResult?.saved === false) {
-            notify.warning(result.modelResult.reason || '本次未生成候选，稿件保持不变。');
-        } else if (result?.editorDraft?.articleId) {
-            if (result.editorDraft.articleId !== targetId) return false;
-            openWorkspaceArticle(result.editorDraft.articleId);
-        } else if (['revise_draft', 'precise_edit_draft', 'revise_with_project_files', 'repair_draft_finding'].includes(proposal.tool)
-            && targetId) {
-            showArticle(activeConversation.value, targetId, { refresh: true });
-        } else if (targetId && panel.article?.articleId === targetId && !panel.article.moderationId
-            && ['publish_article_draft', 'unpublish_article'].includes(proposal.tool)) {
-            showArticle(activeConversation.value, targetId, { refresh: true, reveal: false });
-        } else if (targetId && proposal.tool === 'delete_article_draft') {
-            if (draft.value?.articleId === targetId) draft.value = null;
-            if (panel.pending?.articleId === targetId) panel.pending = null;
-            if (panel.article?.articleId === targetId && !panel.article.dirty && !panel.article.saving) {
-                panel.article = null;
-                closeWorkspaceTab('article');
-            }
-        }
-        void refreshWorkspaceContext();
+        if (result?.editorDraft?.articleId && result.editorDraft.articleId !== targetId) return false;
+        applyCompletedOperation(activeConversation.value, { tool: proposal.tool, articleId: targetId }, result);
         await sendMessage('', proposal.approvalId);
         return true;
     };
+
+    // 手动确认回执与直接执行回执只改变发起操作的那段对话，不覆盖尚未保存的画布。
+    function applyCompletedOperation(conversation, { tool, articleId }, result) {
+        const panel = conversation.workspace.value;
+        const active = conversation === activeConversation.value;
+        const targetId = conversation.session.value?.articleId;
+        if (tool === 'start_article_draft' && articleId && conversation.session.value && !targetId) {
+            conversation.session.value.articleId = articleId;
+            applyWritingNotebook({ ...conversation.writingNotebook.value, mode: 'WRITING' }, conversation);
+            showArticle(conversation, articleId, { refresh: true });
+        } else if (articleId && targetId !== articleId) {
+            return;
+        } else if (['save_writing_plan', 'read_writing_plan', 'update_writing_plan'].includes(tool)) {
+            if (typeof result?.modelResult?.markdown === 'string') {
+                conversation.openPlanDocument.value = { ...result.modelResult, sessionId: conversation.id };
+            }
+            openTab(panel, 'outline');
+            if (!targetId && !panel.article?.saved && tool !== 'read_writing_plan') suggestNextMessage(conversation, draftPrompt);
+        } else if (tool === 'revise_with_project_files' && result?.modelResult?.saved === false) {
+            if (active) notify.warning(result.modelResult.reason || '本次未生成候选，稿件保持不变。');
+        } else if (tool === 'open_draft_editor' && targetId) {
+            showArticle(conversation, targetId);
+        } else if (['revise_draft', 'precise_edit_draft', 'revise_with_project_files', 'repair_draft_finding'].includes(tool)
+            && targetId) {
+            showArticle(conversation, targetId, { refresh: true });
+        } else if (targetId && panel.article?.articleId === targetId && !panel.article.moderationId
+            && ['publish_article_draft', 'unpublish_article'].includes(tool)) {
+            showArticle(conversation, targetId, { refresh: true, reveal: false });
+        } else if (targetId && tool === 'delete_article_draft') {
+            if (conversation.draft.value?.articleId === targetId) conversation.draft.value = null;
+            if (panel.pending?.articleId === targetId) panel.pending = null;
+            if (panel.article?.articleId === targetId && !panel.article.dirty && !panel.article.saving) {
+                panel.article = null;
+                if (active) closeWorkspaceTab('article');
+            }
+        }
+        if (active) void refreshWorkspaceContext();
+        else conversation.context.value = null;
+    }
 
     const approveDraftInConversation = async (conversation, command) => {
         if (conversation.decidingDraft.value || isActiveRun(conversation.draftRun.value)) return false;
@@ -1794,6 +1817,8 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
     };
 
     const submitInteractiveForm = async (message, answersMap = {}) => {
+        const approvalMode = permissions.selection();
+        if (!approvalMode) return;
         if (!message?.payload?.formId) {
             notify.error('当前问题卡片数据无效');
             return;
@@ -1815,7 +1840,8 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         const optimisticMessageId = `user-form-${Date.now()}`;
         try {
             const service = await ensureSocketReady();
-            if (request !== sessionRequest || chatting.value || conversation.sendingContinuation.value) return;
+            if (request !== sessionRequest || chatting.value || conversation.sendingContinuation.value
+                || approvalMode !== permissions.selection()) return;
     
             messages.value.push(normalizeMessage({
                 id: optimisticMessageId,
@@ -1842,6 +1868,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
                 sessionId: sessionId.value,
                 requestId: assistantMessageId,
                 modelSelection: modelPreferences.requestSelection,
+                approvalMode,
                 interactionResponse
             });
             console.log('[Agent Studio] Interactive form submitted:', sent);
@@ -1876,6 +1903,11 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         session,
         sessionId,
         messageDraft,
+        approvalMode: permissions.approvalMode,
+        permissionsBusy: permissions.permissionsBusy,
+        permissionsError: permissions.permissionsError,
+        loadPermissions: permissions.loadPermissions,
+        selectPermission: permissions.selectPermission,
         sendingMessageDraft,
         sessionTitle,
         sessionHeading,

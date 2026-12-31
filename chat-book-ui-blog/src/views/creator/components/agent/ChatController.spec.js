@@ -5,8 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { reactive } from 'vue';
 
 import ChatController from './ChatController.vue';
-import WritingMemoryPanel from './WritingMemoryPanel.vue';
-import { notify } from '@/utils/feedback.js';
+import WritingPermissionPicker from './WritingPermissionPicker.vue';
 import { isAgentToolAvailable } from '@/views/creator/_domain/agent.js';
 import { resolveCompletedStreamingMessage } from '@/views/creator/_domain/agent-message.js';
 
@@ -14,6 +13,8 @@ enableAutoUnmount(afterEach);
 afterEach(() => vi.unstubAllGlobals());
 
 const mockStore = reactive({
+    approvalMode: 'manual',
+    selectPermission: vi.fn(),
     sessionHeading: '',
     currentSceneLabel: '讨论共创',
     nextSceneLabel: '首稿生成',
@@ -659,13 +660,13 @@ describe('ChatController', () => {
         const wrapper = mount(ChatController, { attachTo: document.body });
         const composer = wrapper.get('.message-composer');
         expect(wrapper.find('.chat-footer details').exists()).toBe(false);
-        expect(composer.find('.memory-trigger').exists()).toBe(true);
+        expect(composer.get('.permission-trigger').text()).toContain('由我确认');
         await composer.get('.writing-starters-trigger').trigger('click');
         expect(document.querySelector('.writing-starters-menu').textContent).not.toContain('网页搜索');
-        wrapper.getComponent(WritingMemoryPanel).vm.$emit('apply', '本次文章写作偏好：简洁叙述');
+        wrapper.getComponent(WritingPermissionPicker).vm.$emit('select', 'full-access');
         await flushPromises();
-        expect(composer.get('textarea').element.value).toBe('帮我润色\n本次文章写作偏好：简洁叙述');
-        expect(document.activeElement).toBe(composer.get('textarea').element);
+        expect(composer.get('textarea').element.value).toBe('帮我润色');
+        expect(mockStore.selectPermission).toHaveBeenCalledWith('full-access');
         expect(mockStore.submitMessageDraft).not.toHaveBeenCalled();
     });
 
@@ -742,20 +743,6 @@ describe('ChatController', () => {
         await new Promise(requestAnimationFrame);
         expect(form.element.scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' });
         expect(body.scrollTop).toBe(0);
-    });
-
-    it('preserves the draft if the preference would exceed the message limit', () => {
-        mockStore.sessionId = 12;
-        mockStore.messageDraft = '文'.repeat(2000);
-        const error = vi.spyOn(notify, 'error').mockImplementation(() => {});
-        try {
-            const wrapper = mount(ChatController);
-            wrapper.getComponent(WritingMemoryPanel).vm.$emit('apply', '本次文章写作偏好：简洁叙述');
-            expect(mockStore.messageDraft).toBe('文'.repeat(2000));
-            expect(error).toHaveBeenCalledWith(expect.stringContaining('2000'));
-        } finally {
-            error.mockRestore();
-        }
     });
 
     it('copies the original question, shows its time and handles keyboard editing without submitting IME input', async () => {
@@ -862,7 +849,7 @@ describe('ChatController', () => {
     it('opens the writing menu from the keyboard and preserves draft text when applying a starter', async () => {
         mockStore.hasMessages = false;
         const wrapper = mount(ChatController, { attachTo: document.body });
-        expect(wrapper.find('.memory-trigger').exists()).toBe(false);
+        expect(wrapper.find('.permission-trigger').exists()).toBe(true);
         const input = wrapper.get('textarea');
         const trigger = wrapper.get('.writing-starters-trigger');
         await trigger.trigger('keydown', { key: 'ArrowDown' });

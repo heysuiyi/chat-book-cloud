@@ -1,5 +1,13 @@
 import request from '@/utils/http.js';
 
+export function getWritingPermissions() {
+    return request.get('/agent/writing-permissions');
+}
+
+export function setWritingPermissions(approvalMode) {
+    return request.put('/agent/writing-permissions', { approvalMode });
+}
+
 export const AGENT_SCENE_TYPE = Object.freeze({
     DISCUSS: 'DISCUSS',
     LEARN: 'LEARN',

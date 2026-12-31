@@ -126,7 +126,7 @@
                         label="创作消息"
                         :placeholder="inputPlaceholder"
                         :disabled="inputDisabled"
-                        :send-disabled="store.chatting || store.interruptingChat"
+                        :send-disabled="store.chatting || store.interruptingChat || store.permissionsBusy"
                         :sending="store.sendingMessageDraft"
                         @send="handleSend"
                     >
@@ -158,8 +158,9 @@
                                     </div>
                                 </template>
                             </UiDropdown>
-                            <WritingMemoryPanel v-if="store.sessionId" :session-id="store.sessionId"
-                                :disabled="inputDisabled" @apply="appendWritingPreference" />
+                            <WritingPermissionPicker :mode="store.approvalMode" :busy="store.permissionsBusy"
+                                :error="store.permissionsError" :disabled="store.sendingMessageDraft"
+                                @select="store.selectPermission" />
                         </template>
                         <template #trailing>
                             <div class="composer-model-controls">
@@ -192,7 +193,7 @@
 </template>
 
 <script setup>
-import WritingMemoryPanel from './WritingMemoryPanel.vue';
+import WritingPermissionPicker from './WritingPermissionPicker.vue';
 import UiButton from '@/components/ui/UiButton.vue';
 import UiDropdown from '@/components/ui/UiDropdown.vue';
 import UiOverlay from '@/components/ui/UiOverlay.vue';
@@ -397,18 +398,6 @@ const applyWritingStarter = (instruction) => {
     store.messageDraft = message;
     const start = selectTopic ? message.indexOf(starterTopic) : message.length;
     messageComposer.value?.focusSelection(start, selectTopic ? start + starterTopic.length : start);
-};
-
-const appendWritingPreference = (text) => {
-    if (inputDisabled.value) return;
-    const draft = store.messageDraft;
-    const message = draft ? `${draft}\n${text}` : text;
-    if (message.length > messageMaxLength) {
-        notify.error(`加入偏好后会超过 ${messageMaxLength} 字，请先精简消息。`);
-        return;
-    }
-    store.messageDraft = message;
-    messageComposer.value?.focusSelection(message.length, message.length);
 };
 
 const handleInterrupt = async () => {

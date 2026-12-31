@@ -88,6 +88,7 @@ describe('Agent Studio writing workspace', () => {
                 articleId: params.articleId ?? null, title: params.articleId ? '已有文章' : null, tools: []
             };
             if (url === '/agent/models/providers') return { providers: [] };
+            if (url === '/agent/writing-permissions') return { approvalMode: 'manual' };
             if (url === '/article/query') return {
                 id: params.id, status: 0, title: '已有文章', contentFormat: 'MARKDOWN', content: '## 第一节\n\n正文内容', currentVersionNo: 3
             };

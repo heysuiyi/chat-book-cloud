@@ -284,6 +284,8 @@ onMounted(() => {
     if (previous?.path === route.fullPath && !store.messageDraft) store.messageDraft = previous.text;
     // The section navigation and the route mount together. Wait for its target before teleporting.
     sidebarReady.value = true;
+    void store.loadPermissions();
+    window.addEventListener('focus', store.loadPermissions);
     modelPreferences.ensureProviders().then(() => {
         const providerId = modelPreferences.activeProvider?.id;
         if (providerId) modelPreferences.loadCatalog(providerId);
@@ -293,6 +295,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+    window.removeEventListener('focus', store.loadPermissions);
     full.value = false;
     canvasVisible.value = false;
     store.disconnectWebSocket();

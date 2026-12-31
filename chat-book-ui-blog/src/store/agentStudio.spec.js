@@ -13,7 +13,7 @@ import { useAgentStudioStore } from './agentStudio.js';
 const send = vi.hoisted(() => vi.fn());
 const socketEvents = vi.hoisted(() => new Map());
 vi.mock('@/router/index.js', () => ({ default: { push: vi.fn(), replace: vi.fn() } }));
-vi.mock('@/utils/http.js', () => ({ default: { get: vi.fn(), post: vi.fn() } }));
+vi.mock('@/utils/http.js', () => ({ default: { get: vi.fn(), post: vi.fn(), put: vi.fn() } }));
 vi.mock('@/utils/feedback.js', () => ({ notify: { error: vi.fn(), warning: vi.fn() } }));
 vi.mock('@/utils/websocket.js', () => ({
     formatWsUrl: () => 'ws://localhost',
@@ -46,6 +46,80 @@ describe('Agent Studio conversation state', () => {
     afterEach(() => {
         store.disconnectWebSocket();
         vi.useRealTimers();
+    });
+
+    it('loads the account selection, keeps it across chats and uses the server receipt to open the generated draft', async () => {
+        send.mockReturnValue(true);
+        request.get.mockResolvedValueOnce({ approvalMode: 'full-access' });
+        await store.loadPermissions();
+        await store.hydrateSession(11);
+        await store.hydrateSession(12);
+        expect(store.approvalMode).toBe('full-access');
+        await store.sendMessage('请按计划生成首稿');
+        const sent = send.mock.lastCall[1];
+        expect(sent).toMatchObject({ approvalMode: 'full-access', sessionId: 12 });
+        request.get.mockResolvedValueOnce({ articleId: 42, tools: [] });
+        socketEvents.get('message.completed')({ sessionId: 12, requestId: sent.requestId,
+            finalMessage: { id: 13, role: 'ASSISTANT', messageType: 'text', content: '首稿已保存为 v1。',
+                payload: { operation: { tool: 'start_article_draft', articleId: 42 } } } });
+        await flushPromises();
+        expect(store.workspace.article.articleId).toBe(42);
+        expect(store.session.articleId).toBe(42);
+        expect(store.visibleMessages.at(-1).content).toBe('首稿已保存为 v1。');
+        expect(store.editableTail).toBeFalsy();
+        expect(send).toHaveBeenCalledTimes(1);
+        expect(request.post).not.toHaveBeenCalled();
+        request.put.mockResolvedValueOnce({ approvalMode: 'manual' });
+        await store.selectPermission('manual');
+        expect(request.put).toHaveBeenCalledWith('/agent/writing-permissions', { approvalMode: 'manual' });
+        await store.sendMessage('请审稿', null, 'review_draft');
+        expect(send.mock.lastCall[1]).toMatchObject({ requestedTool: 'review_draft', approvalMode: 'manual' });
+    });
+
+    it('will not submit an uncertain account permission or replace it with a local grant', async () => {
+        await store.hydrateSession(11);
+        request.put.mockRejectedValueOnce(new Error('offline'));
+        await store.selectPermission('full-access');
+        expect(store.approvalMode).toBe('manual');
+        expect(store.permissionsError).toBe(true);
+        request.get.mockResolvedValueOnce({ approvalMode: 'manual' });
+        expect(await store.sendMessage('删除草稿')).toBe(false);
+        expect(send).not.toHaveBeenCalled();
+        await flushPromises();
+        expect(store.permissionsError).toBe(false);
+    });
+
+    it('discards an in-flight permission response on account change and loads the new selection', async () => {
+        let finishOld;
+        request.get.mockImplementationOnce(() => new Promise(resolve => { finishOld = resolve; }));
+        const old = store.loadPermissions();
+        localStorage.setItem('token', 'another-account');
+        try {
+            request.get.mockResolvedValueOnce({ approvalMode: 'manual' });
+            await store.loadPermissions();
+            finishOld({ approvalMode: 'full-access' });
+            await old;
+            expect(store.approvalMode).toBe('manual');
+            expect(store.permissionsBusy).toBe(false);
+            expect(request.get).toHaveBeenCalledTimes(2);
+        } finally {
+            localStorage.removeItem('token');
+        }
+    });
+
+    it('keeps unsaved canvas edits when the tool completed on its saved version', async () => {
+        request.get.mockResolvedValueOnce({ session: { id: 11, articleId: 42 }, messages: [] });
+        await store.hydrateSession(11);
+        store.openWorkspaceArticle(42);
+        store.workspace.article.dirty = true;
+        const before = store.workspace.article;
+        send.mockReturnValue(true);
+        await store.sendMessage('修改第一句');
+        socketEvents.get('message.completed')({ sessionId: 11, requestId: send.mock.lastCall[1].requestId,
+            finalMessage: { id: 22, role: 'ASSISTANT', messageType: 'text', content: '保存为 v3。',
+                payload: { operation: { tool: 'precise_edit_draft', articleId: 42 } } } });
+        expect(store.workspace.article).toBe(before);
+        expect(store.workspace.pending.articleId).toBe(42);
     });
 
     it('reuses answered forms during streaming and rechecks them when their response changes', async () => {
@@ -292,7 +366,10 @@ describe('Agent Studio conversation state', () => {
         router.replace.mockImplementation(location => studioRouter.replace(location));
         let resolveDetail;
         const detail = new Promise(resolve => { resolveDetail = resolve; });
-        request.get.mockImplementation(async (url) => url === '/agent/session/detail' ? detail : { providers: [] });
+        request.get.mockImplementation(async (url) => {
+            if (url === '/agent/writing-permissions') return { approvalMode: 'manual' };
+            return url === '/agent/session/detail' ? detail : { providers: [] };
+        });
         request.post.mockResolvedValueOnce({ sessionId: 13 });
         send.mockReturnValueOnce(true);
         const wrapper = mount(RouterView, {
