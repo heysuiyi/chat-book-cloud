@@ -95,17 +95,17 @@ public class ChatConversation {
             WritingTool.requireAvailable(request.getRequestedTool(), preflight.resources());
         }
         boolean enabled = request.getInteractionResponse() == null;
+        // 旧审批的自动续答没有新的用户指令。切换权限也不能让它自动执行下一次写入。
+        String runMode = receipt == null ? mode : WritingPermissions.MANUAL;
         var scope = new DirectTools.Input(user, id, submission.requestId(), request.getModelSelection(),
                 files, control, metrics.proposal);
         var actions = new ChatAgent.Actions(session::getTargetDraftId, () -> read(session, preflight.draft(), metrics),
                 preflight.resources(), input.message().getContent(),
-                enabled ? (call, version) -> files.isEmpty()
-                        ? tools.propose(call, user, id, version, metrics.proposal)
-                        : tools.propose(call, user, id, version, metrics.proposal, files) : null,
-                enabled && WritingPermissions.FULL_ACCESS.equals(mode)
+                enabled ? (call, version) -> tools.propose(call, user, id, version, metrics.proposal, files) : null,
+                enabled && WritingPermissions.FULL_ACCESS.equals(runMode)
                         ? (call, version) -> direct.execute(scope, call, version) : null, !files.isEmpty());
         var question = new ChatAgent.Request(input.history(), state.summary(), request.getModelSelection(),
-                mode, request.getRequestedTool());
+                runMode, request.getRequestedTool());
         var progress = new ChatProgress(control, events, metrics);
         ChatAgent.Turn turn;
         try (progress) {

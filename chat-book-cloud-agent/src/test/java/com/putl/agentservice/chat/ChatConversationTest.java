@@ -203,7 +203,7 @@ class ChatConversationTest {
         when(engine.execute(eq(discussion), any(DiscussionChatTask.Input.class), any(), any(StreamingControl.class)))
                 .thenReturn(new AiInvocationResult<>(reply, 1, 1, 1, "test"));
         var call = reply.getToolCall();
-        when(tools.propose(eq(call), eq("u-1"), eq(101), isNull(), any(LongConsumer.class))).thenReturn(
+        when(tools.propose(eq(call), eq("u-1"), eq(101), isNull(), any(LongConsumer.class), eq(List.of()))).thenReturn(
                 new DraftProposal("plan-approval", call.name(), "保存写作计划", 101, null));
         var request = new AgentChatRequest();
         request.setSessionId(101);
@@ -224,7 +224,7 @@ class ChatConversationTest {
                 new WorkspaceToolActions.DraftPreflight(new WritingResources(true,
                         WritingResources.DraftState.DRAFT, true, version), null, false));
         var call = new AgentAssistantMessage.DraftToolCall("review_draft", null);
-        when(tools.propose(eq(call), eq("u-1"), eq(101), eq(version), any(LongConsumer.class)))
+        when(tools.propose(eq(call), eq("u-1"), eq(101), eq(version), any(LongConsumer.class), eq(List.of())))
                 .thenReturn(new DraftProposal("review", call.name(), "审稿", 101, null));
         var request = new AgentChatRequest();
         request.setSessionId(101);
@@ -263,8 +263,32 @@ class ChatConversationTest {
         assertTrue(saved.getPayload().contains("operation"));
         assertFalse(saved.getPayload().contains("awaiting_approval"));
         assertFalse(saved.getPayload().contains("directReply"));
-        verify(tools, never()).propose(any(), any(), any(), any(), any());
+        verify(tools, never()).propose(any(), any(), any(), any(), any(), any());
         org.mockito.Mockito.verifyNoInteractions(engine);
+    }
+
+    @Test
+    void switchingToFullAccessCannotTurnAnOldCardReceiptIntoAnotherAutomaticWrite() {
+        when(permissions.verify("u-1", "full-access")).thenReturn("full-access");
+        when(tools.resultForModel(eq("u-1"), eq(101), eq("old-card"), any(LongConsumer.class)))
+                .thenReturn(new ToolExecutor.ToolResult("旧审批的结果", null, null));
+        var reply = new ModelResponseParser().parseConversation("""
+                <agent_final>{"messageType":"tool_call","toolCall":{"name":"save_writing_plan","markdown":"# 更新"}}</agent_final>
+                """);
+        when(engine.execute(eq(discussion), any(DiscussionChatTask.Input.class), any(), any(StreamingControl.class)))
+                .thenReturn(new AiInvocationResult<>(reply, 1, 1, 1, "test"));
+        var call = reply.getToolCall();
+        when(tools.propose(eq(call), eq("u-1"), eq(101), isNull(), any(LongConsumer.class), eq(List.of())))
+                .thenReturn(new DraftProposal("new-card", call.name(), "保存写作计划", 101, null));
+        var request = new AgentChatRequest();
+        request.setSessionId(101);
+        request.setApprovalMode("full-access");
+        request.setToolResultApprovalId("old-card");
+        service.chatByWebSocket(PEER, request);
+        var rows = ArgumentCaptor.forClass(AgentMessageDO.class);
+        verify(agentMessageMapper, times(2)).insert(rows.capture());
+        assertEquals(AgentMessageTypeConstants.TOOL_APPROVAL, rows.getValue().getMessageType());
+        org.mockito.Mockito.verifyNoInteractions(direct);
     }
 
     @Test
@@ -343,7 +367,7 @@ class ChatConversationTest {
                 """;
         when(engine.execute(eq(discussion), any(DiscussionChatTask.Input.class), any(), any(StreamingControl.class)))
                 .thenReturn(new AiInvocationResult<>(new ModelResponseParser().parseConversation(reply), 1, 1, 1, "test"));
-        when(tools.propose(eq(new AgentAssistantMessage.DraftToolCall(tool, null)), eq("u-1"), eq(101), isNull(), any(LongConsumer.class)))
+        when(tools.propose(eq(new AgentAssistantMessage.DraftToolCall(tool, null)), eq("u-1"), eq(101), isNull(), any(LongConsumer.class), eq(List.of())))
                 .thenReturn(new DraftProposal("server-approval", tool, "生成文章草稿", 101, plan));
         var request = new AgentChatRequest();
         request.setSessionId(101);
@@ -380,7 +404,7 @@ class ChatConversationTest {
             return new AiInvocationResult<>(new ModelResponseParser().parseConversation(reply), 1, 1, 1, "deepseek-flash");
         });
         var proposedCall = new AgentAssistantMessage.DraftToolCall("open_draft_editor", null);
-        when(tools.propose(eq(proposedCall), eq("u-1"), eq(101), eq(new WritingResources.DraftVersion(24, 4)), any(LongConsumer.class))).thenReturn(
+        when(tools.propose(eq(proposedCall), eq("u-1"), eq(101), eq(new WritingResources.DraftVersion(24, 4)), any(LongConsumer.class), eq(List.of()))).thenReturn(
                 new DraftProposal("editor-approval", proposedCall.name(), "在画布中打开文章", 101, null));
         var request = new AgentChatRequest();
         request.setSessionId(101);
@@ -639,7 +663,7 @@ class ChatConversationTest {
         request.setSessionId(101);
         request.setContent("用项目资料修订结论。");
         var response = service.chat(request);
-        verify(tools, never()).propose(any(), any(), any(), any(), any());
+        verify(tools, never()).propose(any(), any(), any(), any(), any(), any());
 
         assertEquals(AgentMessageTypeConstants.TEXT, response.getMessage().getMessageType());
         verify(notebookSummaryStore, never()).saveNotebook(anyInt(), any());
@@ -694,7 +718,7 @@ class ChatConversationTest {
         request.setContent("按项目资料重写结论，保留时延条件");
         var call = new AgentAssistantMessage.DraftToolCall(WritingTool.PROJECT_REVISION.id(), request.getContent());
         when(tools.propose(eq(call), eq("u-1"), eq(101), eq(new WritingResources.DraftVersion(24, 4)),
-                any(LongConsumer.class))).thenAnswer(invocation -> {
+                any(LongConsumer.class), eq(List.of()))).thenAnswer(invocation -> {
             invocation.getArgument(4, LongConsumer.class).accept(3_000_000);
             return new DraftProposal("project-approval", call.name(), "使用项目资料改稿", 101, null,
                     4, request.getContent(), null, 2, null, null, null, null, null, null, null, null);
@@ -729,7 +753,7 @@ class ChatConversationTest {
         request.setSessionId(101);
         request.setContent("按资料修订");
         var response = service.chat(request);
-        verify(tools, never()).propose(any(), any(), any(), any(), any());
+        verify(tools, never()).propose(any(), any(), any(), any(), any(), any());
 
         assertEquals(AgentMessageTypeConstants.TEXT, response.getMessage().getMessageType());
     }
