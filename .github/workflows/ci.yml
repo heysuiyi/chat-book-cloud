@@ -133,6 +133,10 @@ jobs:
         working-directory: ${{ matrix.app }}
         run: npm ci --prefer-offline --no-audit --fund=false
 
+      - name: Test frontend
+        working-directory: ${{ matrix.app }}
+        run: npm test
+
       - name: Build frontend
         working-directory: ${{ matrix.app }}
         run: npm run build
