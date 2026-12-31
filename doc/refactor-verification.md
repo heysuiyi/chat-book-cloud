@@ -50,7 +50,7 @@
 | 管理端 | 7 | 身份切换、过期重试、并发续期、退出和角色校验 |
 | MCP 服务 | 4 | 草稿回执及敏感字段处理 |
 
-后端测试从干净源码编译，使用本地隔离的 MySQL 8.0 和 Redis 7.4，零跳过。复查时先准备独立的测试数据库，设置各套件的 `*_MYSQL_URL`、`*_MYSQL_USER`、`*_MYSQL_PASSWORD` 和 `AGENT_TEST_REDIS_PORT`，再运行 `mvn -B -ntp test`，并检查各模块的跳过数。缺少环境变量时，部分集成测试会跳过。
+后端测试从干净源码编译，使用本地隔离的 MySQL 8.0 和 Redis 7.4，零跳过。复查时先准备独立的测试数据库，设置各套件的 `*_MYSQL_URL`、`*_MYSQL_USER`、`*_MYSQL_PASSWORD` 和 `AGENT_TEST_REDIS_PORT`，再运行 `mvn -B -ntp test`，并检查各模块的跳过数。缺少环境变量时，部分集成测试会跳过。[CI 初始化步骤](../.github/workflows/ci.yml) 为 14 套测试分别建库，其中 6 套预先导入应用表结构。新增需连接 MySQL 的套件时，同步更新该步骤。
 
 两个前端和 MCP 服务分别在各自目录用锁文件安装依赖，运行 `npm test` 和 `npm run build`。前端构建可加 `-- --manifest` 生成依赖清单。管理端另用模拟浏览器检查了登录跳转、返回路径和 12 个异步模块。
 
