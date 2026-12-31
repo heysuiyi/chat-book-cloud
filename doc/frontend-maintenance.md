@@ -66,8 +66,8 @@
 
 - 用户端[评论侧栏](../chat-book-ui-blog/src/views/article/article-sidebar/SidebarComment.vue)由独立滚动的评论列表和底部输入栏组成。楼中楼默认折叠，回复复用底部输入栏并保留未发表的主评论草稿。书稿检查支持粘贴清单或从本地 JSON 文件载入，载入后由用户主动发起检查。
 
-- 用户端在 `chat-book-ui-blog` 运行 `npm run build` 和 `npm exec -- vitest run`。
-- 管理后台在 `chat-book-ui-admin` 运行 `npm run build`，该命令包含 TypeScript 类型检查。
+- 在 `chat-book-ui-blog` 和 `chat-book-ui-admin` 各自目录运行 `npm test` 和 `npm run build`。管理后台构建包含 TypeScript 类型检查。CI 在两端构建前执行测试。
+- [重构验证记录](./refactor-verification.md)列出了源码规模、前端加载体积、操作耗时及测试环境。
 - 修改后台色阶时，用 Stylelint 检查涉及的工作区样式、组件变量和主题预设。切换默认及深色主题，检查表格的默认、悬停、选中和键盘焦点状态。
 - 检查布局时，从页面起点按 Tab，再按 Enter，确认焦点到达正文。后台窄屏再检查菜单展开、Escape 关闭和切换路由后的收起状态。
 - 发布前使用测试账号验证真实接口下的评论发布和回复、审核处理、书稿检查及模型目录保存。自动化测试和浏览器模拟数据用于检查前端行为，真实接口和辅助技术仍需单独验收。

@@ -81,6 +81,7 @@ Thumbs.db
 *.md
 !/doc/article-workspaces.md
 !/doc/agent-writing-live-check.md
+!/doc/refactor-verification.md
 
 ### Local Spring overrides ###
 application-local.yml
