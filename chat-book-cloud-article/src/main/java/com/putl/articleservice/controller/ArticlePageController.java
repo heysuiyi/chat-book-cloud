@@ -33,6 +33,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 import java.util.UUID;
+import java.util.function.IntFunction;
 
 @RestController
 @RequestMapping("/article")
@@ -92,36 +93,39 @@ public class ArticlePageController {
         return CommonResult.success(articlePageService.getPersonalRecommendPage(request.getPageNo(), request.getPageSize()));
     }
 
+    private CommonResult<PageResult<ArticleListVO>> currentUserPage(IntFunction<PageResult<ArticleListVO>> query) {
+        int userId;
+        try {
+            userId = Integer.parseInt(UserContext.getUserId());
+        } catch (NumberFormatException invalidSession) {
+            return CommonResult.error(ErrorType.ERROR_401);
+        }
+        return CommonResult.success(query.apply(userId));
+    }
+
     @Operation(summary = "获取用户历史阅读文章列表")
     @PostMapping("/userHistoryPage")
     public CommonResult<PageResult<ArticleListVO>> getUserHistoryPage(@Valid @RequestBody PageRequestDTO request) {
-        Integer userId = Integer.valueOf(UserContext.getUserId());
-        return CommonResult.success(articlePageService.getUserHistoryPage(request.getPageNo(), request.getPageSize(), userId));
+        return currentUserPage(id -> articlePageService.getUserHistoryPage(request.getPageNo(), request.getPageSize(), id));
     }
 
     @Operation(summary = "获取用户收藏文章列表")
     @PostMapping("/userCollectPage")
     public CommonResult<PageResult<ArticleListVO>> getUserCollectPage(@Valid @RequestBody PageRequestDTO request) {
-        String userId = UserContext.getUserId();
-        if (userId == null) {
-            return CommonResult.error(ErrorType.ERROR_401);
-        }
-        return CommonResult.success(articlePageService.getUserCollectPage(request.getPageNo(), request.getPageSize(), Integer.valueOf(userId)));
+        return currentUserPage(id -> articlePageService.getUserCollectPage(request.getPageNo(), request.getPageSize(), id));
     }
 
     @Operation(summary = "获取用户发布的文章列表")
     @PostMapping("/userArticlePage")
     public CommonResult<PageResult<ArticleListVO>> getUserArticlePage(@Valid @RequestBody PageRequestDTO request) {
-        Integer userId = Integer.valueOf(UserContext.getUserId());
-        return CommonResult.success(articlePageService.getUserArticlePage(request.getPageNo(), request.getPageSize(), userId));
+        return currentUserPage(id -> articlePageService.getUserArticlePage(request.getPageNo(), request.getPageSize(), id));
     }
 
     @Operation(summary = "按发布状态获取当前作者管理的文章")
     @PostMapping("/managedArticlePage")
     public CommonResult<PageResult<ArticleListVO>> getManagedArticlePage(@Valid @RequestBody PageRequestDTO request,
                                                                          @RequestParam(required = false) Integer status) {
-        Integer userId = Integer.valueOf(UserContext.getUserId());
-        return CommonResult.success(articlePageService.getManagedArticlePage(request.getPageNo(), request.getPageSize(), userId, status));
+        return currentUserPage(id -> articlePageService.getManagedArticlePage(request.getPageNo(), request.getPageSize(), id, status));
     }
 
     @Operation(summary = "获取作者已发布的文章")
@@ -134,8 +138,7 @@ public class ArticlePageController {
     @Operation(summary = "获取用户草稿箱文章列表")
     @PostMapping("/userDraftArticlePage")
     public CommonResult<PageResult<ArticleListVO>> getUserDraftArticlePage(@Valid @RequestBody PageRequestDTO request) {
-        Integer userId = Integer.valueOf(UserContext.getUserId());
-        return CommonResult.success(articlePageService.getUserDraftArticlePage(request.getPageNo(), request.getPageSize(), userId));
+        return currentUserPage(id -> articlePageService.getUserDraftArticlePage(request.getPageNo(), request.getPageSize(), id));
     }
 
     @Operation(summary = "获取管理员审核文章列表")

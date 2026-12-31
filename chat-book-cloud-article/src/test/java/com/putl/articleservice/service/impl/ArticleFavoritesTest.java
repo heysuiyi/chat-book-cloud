@@ -67,6 +67,18 @@ class ArticleFavoritesTest {
     }
 
     @Test
+    void personalListsRequireAValidUserId() {
+        UserContext.remove();
+        assertThat(controller.getUserHistoryPage(request).getCode()).isEqualTo(401);
+        assertThat(controller.getUserCollectPage(request).getCode()).isEqualTo(401);
+        assertThat(controller.getUserDraftArticlePage(request).getCode()).isEqualTo(401);
+        assertThat(controller.getManagedArticlePage(request, null).getCode()).isEqualTo(401);
+        assertThat(controller.getUserArticlePage(request).getCode()).isEqualTo(401);
+        UserContext.setUser(UserInfo.builder().userId("invalid").build());
+        assertThat(controller.getUserHistoryPage(request).getCode()).isEqualTo(401);
+    }
+
+    @Test
     void returnsCollectedPublishedArticlesIncludingOtherAuthors() {
         TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), ""), ArticleDO.class);
         when(interactionClient.getCollectedArticleIds(USER_ID, TOKEN)).thenReturn(CommonResult.success(List.of(81)));
