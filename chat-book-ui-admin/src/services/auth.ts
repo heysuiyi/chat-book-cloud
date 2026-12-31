@@ -45,64 +45,50 @@ function shouldRevokeSessionOnLogout() {
   return import.meta.env.VITE_AUTH_REVOKE_ON_LOGOUT?.trim() === "true";
 }
 
-/**
- * 读取 Access Token
- */
-export function readAccessToken(): string | null {
-  if (typeof window !== "undefined") {
-    return window.localStorage.getItem(ADMIN_TOKEN_KEY);
+export const readAccessToken = () => typeof window === "undefined" ? null : window.localStorage.getItem(ADMIN_TOKEN_KEY);
+export const readRefreshToken = () => typeof window === "undefined" ? null : window.localStorage.getItem(ADMIN_REFRESH_TOKEN_KEY);
+
+let revision = 0;
+let observedToken: string | null = null;
+
+// 登录、退出和其他标签页切换账号时更新版本，同一会话内的续期保留版本。
+export function sessionRevision() {
+  const token = readAccessToken();
+  if (token !== observedToken) {
+    observedToken = token;
+    revision++;
   }
-  return null;
+  return revision;
 }
 
-/**
- * 读取 Refresh Token
- */
-export function readRefreshToken(): string | null {
-  if (typeof window !== "undefined") {
-    return window.localStorage.getItem(ADMIN_REFRESH_TOKEN_KEY);
-  }
-  return null;
-}
-
-/**
- * 存储 Token（登录成功后调用）
- */
-export function saveAdminSession(loginVO: LoginVO) {
+export function saveAdminSession(loginVO: LoginVO, renewal = false) {
   const normalized = normalizeLoginVO(loginVO);
-  if (!normalized || typeof window === "undefined") {
-    return;
-  }
-
+  if (!normalized || typeof window === "undefined") return;
   window.localStorage.setItem(ADMIN_TOKEN_KEY, normalized.accessToken);
   window.localStorage.setItem(ADMIN_REFRESH_TOKEN_KEY, normalized.refreshToken);
+  observedToken = normalized.accessToken;
+  if (!renewal) revision++;
 }
 
-/**
- * 清除所有 Token
- */
 export function clearAdminSession() {
-  if (typeof window !== "undefined") {
-    window.localStorage.removeItem(ADMIN_TOKEN_KEY);
-    window.localStorage.removeItem(ADMIN_REFRESH_TOKEN_KEY);
-  }
+  if (typeof window === "undefined") return;
+  window.localStorage.removeItem(ADMIN_TOKEN_KEY);
+  window.localStorage.removeItem(ADMIN_REFRESH_TOKEN_KEY);
+  observedToken = null;
+  revision++;
 }
 
-/**
- * 调用后端撤销 Refresh Token，然后清除本地存储
- */
 export async function revokeAndClearSession(): Promise<void> {
   const refreshToken = readRefreshToken();
-  if (refreshToken && shouldRevokeSessionOnLogout()) {
-    try {
-      await fetch(`${getBrowserApiBaseUrl()}/user/account/logout`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ refreshToken }),
-      });
-    } catch (e) {
-      console.warn("Logout revoke failed:", e);
-    }
-  }
   clearAdminSession();
+  if (!refreshToken || !shouldRevokeSessionOnLogout()) return;
+  try {
+    await fetch(`${getBrowserApiBaseUrl()}/user/account/logout`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ refreshToken }),
+    });
+  } catch (error) {
+    console.warn("Logout revoke failed:", error);
+  }
 }

@@ -1,12 +1,12 @@
 import { defineStore } from "pinia";
-import { revokeAndClearSession, saveAdminSession, readAccessToken } from "@/services/auth";
-import type { LoginVO } from "@/services/auth";
+import { readAccessToken, revokeAndClearSession, saveAdminSession, sessionRevision } from "@/services/auth";
 import { BrowserApiError, getCurrentAdminUser, loginAdmin } from "@/services/admin-api";
 import type { CurrentAdminUser } from "@/types/admin";
 
 export const useAuthStore = defineStore("auth", {
   state: () => ({
-    token: "" as string,
+    token: "",
+    session: -1,
     user: null as CurrentAdminUser | null,
     initialized: false,
     loading: false,
@@ -17,78 +17,48 @@ export const useAuthStore = defineStore("auth", {
   },
   actions: {
     hydrateToken() {
+      const session = sessionRevision();
+      if (this.session !== session) {
+        this.user = null;
+        this.loading = false;
+        this.session = session;
+      }
       this.token = readAccessToken() ?? "";
+      this.initialized = !this.token || !!this.user;
     },
     async ensureSession(force = false) {
-      if (!force && this.user && this.token) {
-        return this.user;
-      }
-
       this.hydrateToken();
+      if (!this.token || (!force && this.user)) return this.user;
 
-      if (!this.token) {
-        this.user = null;
-        this.initialized = true;
-        return null;
-      }
-
+      const session = this.session;
       this.loading = true;
-
       try {
-        const user = await getCurrentAdminUser({
-          redirectOnUnauthorized: false,
-          refreshOnUnauthorized: true,
-        });
-
+        const user = await getCurrentAdminUser({ redirectOnUnauthorized: false });
+        if (sessionRevision() !== session) throw new BrowserApiError("登录会话已切换。", 401);
         if (user.role !== "admin") {
           throw new BrowserApiError("当前账号不是管理员，无法访问后台。", 403, 403);
         }
-
-        this.token = readAccessToken() ?? "";
         this.user = user;
-        this.initialized = true;
         return user;
       } catch (error) {
-        await revokeAndClearSession();
-        this.token = "";
-        this.user = null;
-        this.initialized = true;
+        if (sessionRevision() === session) await this.logout();
         throw error;
       } finally {
-        this.loading = false;
+        this.hydrateToken();
+        if (this.session === session) this.loading = false;
       }
     },
     async login(username: string, password: string) {
-      const loginVO: LoginVO = await loginAdmin(username, password);
-      saveAdminSession(loginVO);
-      this.token = loginVO.accessToken;
-
-      try {
-        const user = await getCurrentAdminUser({
-          redirectOnUnauthorized: false,
-          refreshOnUnauthorized: true,
-        });
-
-        if (user.role !== "admin") {
-          throw new BrowserApiError("当前账号不是管理员，无法访问后台。", 403, 403);
-        }
-
-        this.token = readAccessToken() ?? "";
-        this.user = user;
-        this.initialized = true;
-        return user;
-      } catch (error) {
-        await revokeAndClearSession();
-        this.token = "";
-        this.user = null;
-        throw error;
-      }
+      const session = sessionRevision();
+      const credentials = await loginAdmin(username, password);
+      if (sessionRevision() !== session) throw new BrowserApiError("登录会话已切换。", 401);
+      saveAdminSession(credentials);
+      return this.ensureSession();
     },
-    async logout() {
-      await revokeAndClearSession();
-      this.token = "";
-      this.user = null;
-      this.initialized = true;
+    logout() {
+      const pending = revokeAndClearSession();
+      this.hydrateToken();
+      return pending;
     },
   },
 });

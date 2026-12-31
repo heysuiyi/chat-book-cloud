@@ -5,6 +5,7 @@ import {
   readAccessToken,
   readRefreshToken,
   saveAdminSession,
+  sessionRevision,
 } from "@/services/auth";
 import type { LoginVO } from "@/services/auth";
 import type {
@@ -138,45 +139,31 @@ export class BrowserApiError extends Error {
   }
 }
 
-let refreshingPromise: Promise<boolean> | null = null;
+let refreshing: { session: number; result: Promise<boolean> } | undefined;
 
-/**
- * 尝试刷新 Token，成功返回 true
- */
-async function tryRefreshToken(): Promise<boolean> {
-  if (refreshingPromise) return refreshingPromise;
-
-  const refreshToken = readRefreshToken();
-  if (!refreshToken) {
+async function renew(session: number, refreshToken: string) {
+  try {
+    const result = await requestBrowser<LoginVO>(
+      "/user/account/refresh",
+      { method: "POST", body: JSON.stringify({ refreshToken }) },
+      { auth: false, redirectOnUnauthorized: false }
+    );
+    const login = normalizeLoginVO(result);
+    if (!login || sessionRevision() !== session || readRefreshToken() !== refreshToken) return false;
+    saveAdminSession(login, true);
+    return true;
+  } catch {
     return false;
+  } finally {
+    if (refreshing?.session === session) refreshing = undefined;
   }
+}
 
-  refreshingPromise = (async () => {
-    try {
-      const response = await fetch(
-        `${getBrowserApiBaseUrl()}/user/account/refresh`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ refreshToken }),
-        }
-      );
-      const body = await parseResponseBody<CommonApiResponse<LoginVO> | { msg?: string }>(response);
-      const data = body && typeof body === 'object' && 'data' in body ? (body as CommonApiResponse<LoginVO>).data : null;
-      const loginVO = normalizeLoginVO(data);
-      if (response.ok && loginVO && readRefreshToken() === refreshToken) {
-        saveAdminSession(loginVO);
-        return true;
-      }
-      return false;
-    } catch {
-      return false;
-    } finally {
-      refreshingPromise = null;
-    }
-  })();
-
-  return refreshingPromise;
+function tryRefreshToken(session: number) {
+  const token = readRefreshToken();
+  if (!token) return false;
+  if (refreshing?.session !== session) refreshing = { session, result: renew(session, token) };
+  return refreshing.result;
 }
 
 async function requestBrowser<T>(
@@ -193,6 +180,7 @@ async function requestBrowser<T>(
   const authEnabled = options?.auth ?? true;
   const redirectOnUnauthorized = options?.redirectOnUnauthorized ?? true;
   const refreshOnUnauthorized = options?.refreshOnUnauthorized ?? authEnabled;
+  const session = sessionRevision();
   const token = readAccessToken();
   const headers = new Headers(init?.headers);
 
@@ -211,6 +199,9 @@ async function requestBrowser<T>(
   });
 
   const body = await parseResponseBody<CommonApiResponse<T> | { msg?: string }>(response);
+  if (authEnabled && sessionRevision() !== session) {
+    throw new BrowserApiError("登录会话已切换，请重新操作。", 401);
+  }
   const result =
     body && typeof body === "object" && "code" in body
       ? (body as CommonApiResponse<T>)
@@ -219,7 +210,7 @@ async function requestBrowser<T>(
   if (!response.ok || (typeof result.code === "number" && result.code !== 200 && result.code !== 0)) {
     const error = new BrowserApiError(
       result.msg || `请求失败 (${response.status})`,
-      response.status,
+      response.ok ? result.code ?? response.status : response.status,
       result.code
     );
 
@@ -227,15 +218,15 @@ async function requestBrowser<T>(
       init?.signal?.throwIfAborted();
       if (refreshOnUnauthorized && (options?._retryCount ?? 0) === 0) {
         const currentToken = readAccessToken();
-        const refreshed = currentToken && currentToken !== token ? true : await tryRefreshToken();
+        const refreshed = (currentToken && currentToken !== token) || await tryRefreshToken(session);
         init?.signal?.throwIfAborted();
-        if (refreshed) {
+        if (refreshed && sessionRevision() === session) {
           return requestBrowser(path, init, { ...options, _retryCount: 1 });
         }
       }
 
       // 已失效的旧请求不能清除后来建立的会话。
-      if (readAccessToken() !== token) throw error;
+      if (sessionRevision() !== session || readAccessToken() !== token) throw error;
       clearAdminSession();
       if (redirectOnUnauthorized && typeof window !== "undefined" && window.location.pathname !== "/login") {
         const { pathname, search, hash } = window.location;
