@@ -2,29 +2,33 @@ package com.putl.interactionservice.api.dto;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
 import io.swagger.v3.oas.annotations.media.Schema;
+import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
+import lombok.NoArgsConstructor;
 
 import java.time.LocalDateTime;
 
 @Data
 @Builder
-@Schema(description = "Notification message")
+@NoArgsConstructor
+@AllArgsConstructor
+@Schema(description = "通知消息VO")
 public class NotificationVO {
-    @Schema(description = "Notification record ID")
+    @Schema(description = "通知记录ID")
     private Integer id;
-    @Schema(description = "Sender user ID")
+    @Schema(description = "触发通知的用户ID（操作人）")
     private Integer senderId;
 
-    @Schema(description = "Sender display name")
+    @Schema(description = "发送者昵称")
     private String senderName;
-    @Schema(description = "Action type: PRAISE/COLLECT/COMMENT/BROWSE")
+    @Schema(description = "操作类型：PRAISE=点赞 | COLLECT=收藏 | COMMENT=评论 | BROWSE=浏览")
     private String actionType;
-    @Schema(description = "Article ID")
+    @Schema(description = "被操作的文章ID")
     private Integer articleId;
-    @Schema(description = "Article title")
+    @Schema(description = "被操作的文章标题")
     private String articleTitle;
-    @Schema(description = "Create time")
+    @Schema(description = "通知发生时间")
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "GMT+8")
     private LocalDateTime createTime;
 }

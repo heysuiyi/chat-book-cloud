@@ -4,10 +4,10 @@ import com.putl.interactionservice.api.dto.HistoryIds;
 import com.baomidou.mybatisplus.extension.service.IService;
 import com.putl.articleservice.api.dto.ArticleListVO;
 import com.putl.interactionservice.entity.UserFootDO;
-import com.putl.interactionservice.controller.vo.NotificationVO;
+import com.putl.interactionservice.api.dto.NotificationVO;
 import com.putl.interactionservice.controller.vo.HistoryPageVO;
-import com.putl.interactionservice.controller.vo.UserFootListVO;
-import com.putl.interactionservice.controller.vo.UserFootVO;
+import com.putl.interactionservice.api.dto.UserFootListVO;
+import com.putl.interactionservice.api.dto.UserFootVO;
 import fun.amireux.chat.book.framework.common.pojo.CommonResult;
 
 import java.util.List;

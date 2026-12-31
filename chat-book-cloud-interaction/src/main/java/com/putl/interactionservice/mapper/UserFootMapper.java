@@ -1,7 +1,7 @@
 package com.putl.interactionservice.mapper;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
-import com.putl.interactionservice.controller.vo.NotificationVO;
+import com.putl.interactionservice.api.dto.NotificationVO;
 import com.putl.interactionservice.entity.UserFootDO;
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
