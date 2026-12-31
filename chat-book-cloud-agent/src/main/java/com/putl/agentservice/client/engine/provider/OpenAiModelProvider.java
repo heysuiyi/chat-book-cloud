@@ -1,5 +1,6 @@
 package com.putl.agentservice.client.engine.provider;
 
+import com.putl.agentservice.client.engine.dispatch.ModelDispatchException;
 import com.putl.agentservice.client.engine.request.ModelRequest;
 import com.putl.agentservice.client.engine.stream.StreamingCancelledException;
 import com.putl.agentservice.client.engine.stream.StreamingControl;
@@ -70,6 +71,8 @@ public class OpenAiModelProvider implements ModelProvider {
                     root.path("usage").path("output_tokens").asInt(0),
                     latencyMs,
                     root.path("model").asText(request.getModel()), null, cacheUsage(root.path("usage")));
+        } catch (ModelDispatchException ex) {
+            throw ex;
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("OpenAI Responses 调用被中断", ex);
@@ -150,7 +153,7 @@ public class OpenAiModelProvider implements ModelProvider {
             return new AiInvocationResult<>(content.toString(), usage.path("input_tokens").asInt(),
                     usage.path("output_tokens").asInt(), latencyMs, completed.path("model").asText(request.getModel()),
                     null, cacheUsage(usage));
-        } catch (StreamingCancelledException ex) {
+        } catch (StreamingCancelledException | ModelDispatchException ex) {
             throw ex;
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();

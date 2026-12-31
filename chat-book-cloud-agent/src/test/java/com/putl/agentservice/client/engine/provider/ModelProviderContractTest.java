@@ -71,8 +71,9 @@ class ModelProviderContractTest {
         server.stop(0);
     }
 
-    @Test
-    void exposesPaymentFailureWithoutUpstreamDetailsForVerificationAndChat() {
+    @ParameterizedTest
+    @ValueSource(strings = {"deepseek", "gemini", "openai"})
+    void exposesPaymentFailureWithoutUpstreamDetailsForVerificationAndChat(String id) {
         server.createContext("/unfunded", exchange -> {
             byte[] body = "private-upstream-details".getBytes(StandardCharsets.UTF_8);
             exchange.sendResponseHeaders(402, body.length);
@@ -80,9 +81,14 @@ class ModelProviderContractTest {
                 output.write(body);
             }
         });
-        var settings = properties.settings("deepseek");
+        var settings = properties.settings(id);
         settings.setBaseUrl(base + "/unfunded");
-        var provider = new DeepSeekModelProvider(properties, json);
+        ModelProvider provider = switch (id) {
+            case "deepseek" -> new DeepSeekModelProvider(properties, json);
+            case "gemini" -> new GeminiModelProvider(properties, json);
+            case "openai" -> new OpenAiModelProvider(properties, json);
+            default -> throw new AssertionError(id);
+        };
         var request = ModelRequest.builder().model("fixture-model").maxOutputTokens(64).addUserMessage("write").build();
         var verification = assertThrows(ModelDispatchException.class, () -> provider.verify(request, settings));
         var chat = assertThrows(ModelDispatchException.class,
