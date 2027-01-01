@@ -92,7 +92,7 @@
                                 <UiIcon aria-hidden="true"><component :is="copiedMessageId === msg.id ? Check : Copy" /></UiIcon>
                             </button>
                             <button v-if="msg.serverId" type="button" class="reply-branch" aria-label="新建分支"
-                                title="新建分支" :disabled="!!store.branchingMessageId" @click="store.branchFromAnswer(msg)">
+                                title="新建分支" :disabled="!!store.branchingMessageId || !!store.pendingApproval" @click="store.branchFromAnswer(msg)">
                                 <UiIcon><GitBranch /></UiIcon>
                             </button>
                             <button v-if="!readOnlyArticle" type="button" aria-label="追加到正文" title="追加到正文"
@@ -113,7 +113,10 @@
                     <InteractiveFormCard v-if="pendingForm" :key="pendingForm.id"
                         :message="pendingForm" :disabled="store.chatting || store.generatingDraft"
                         @submit="store.submitInteractiveForm(pendingForm, $event)" />
-                    <ToolApprovalPanel v-if="toolProposal"
+                    <button v-if="store.pendingApproval?.ready && !store.chatting && !store.generatingDraft"
+                        class="resume-reply" type="button" :disabled="store.loadingSession"
+                        @click="store.sendMessage('', store.pendingApproval.approvalId)">操作已完成，继续回复</button>
+                    <ToolApprovalPanel v-else-if="toolProposal"
                         :key="`${toolProposal.sessionId}:${toolProposal.approvalId}`"
                         ref="toolApprovalPanel" :proposal="toolProposal" :publication="publication"
                         @edit-publication="emit('edit-publication')" @discuss="continueDiscussion" />
@@ -344,7 +347,7 @@ const articleWelcome = computed(() => showWelcome.value && Boolean(store.targetA
 const deletingActiveSession = computed(() => Boolean(store.deletingSessionId && store.deletingSessionId === store.sessionId));
 const inputDisabled = computed(() => (
     store.loadingSession || store.creatingSession || store.generatingDraft || store.hasPendingInteractiveForm
-    || toolApprovalPanel.value?.busy || deletingActiveSession.value
+    || !!store.pendingApproval || toolApprovalPanel.value?.busy || deletingActiveSession.value
 ));
 const pendingForm = computed(() => !store.loadingSession && store.hasPendingInteractiveForm
     ? store.visibleMessages?.findLast(message => message.role === 'assistant'
@@ -352,7 +355,10 @@ const pendingForm = computed(() => !store.loadingSession && store.hasPendingInte
     : null);
 const toolProposal = computed(() => {
     if (store.loadingSession || !store.sessionId) return null;
-    const latest = store.visibleMessages?.at(-1);
+    if (store.pendingApproval?.ready) return null;
+    const latest = store.pendingApproval
+        ? store.visibleMessages?.findLast(item => item.payload?.approvalId === store.pendingApproval.approvalId)
+        : store.visibleMessages?.at(-1);
     if (latest?.role !== 'assistant' || latest.streaming || latest.messageType !== AGENT_MESSAGE_TYPE.TOOL_APPROVAL) return null;
     const proposal = latest.payload;
     if (!proposal?.tool || !proposal.title || proposal.sessionId !== store.sessionId || !proposal.approvalId) return null;
@@ -364,6 +370,7 @@ const focusToolApproval = (approvalId) => {
     if (toolProposal.value?.approvalId === approvalId) toolApprovalPanel.value?.focus?.();
 };
 const inputPlaceholder = computed(() => {
+    if (store.pendingApproval) return store.pendingApproval.ready ? '请先继续上次回复' : '请先确认或取消上方操作';
     if (store.hasPendingInteractiveForm) return '请先完成上方问题卡片';
     if (articleWelcome.value && store.targetArticleId) return '写下你的想法或修改建议…';
     return showWelcome.value ? '写下你想探讨的主题或问题…' : '继续你的讨论…';
@@ -513,6 +520,14 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+.resume-reply {
+    margin-bottom: 10px;
+    padding: 8px 14px;
+    border-radius: 10px;
+    background: var(--color-primary);
+    color: white;
+    cursor: pointer;
+}
 .chat-controller {
     --chat-column-width: 704px;
     --chat-ui-font-size: 0.875rem;

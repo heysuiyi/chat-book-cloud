@@ -111,8 +111,8 @@ function createConversation(id = null, workspaceId = null) {
         id,
         loaded: false,
         draftApprovalId: null,
+        pendingApproval: ref(null),
         decidingDraft: ref(false),
-        continuations: reactive([]),
         sendingContinuation: ref(false),
         session: ref(null),
         sessionTitle: ref(DEFAULT_SESSION_TITLE),
@@ -168,6 +168,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         set: (value) => { activeConversation.value[key].value = value; }
     });
     const session = activeField('session');
+    const pendingApproval = activeField('pendingApproval');
     const interruptingChat = activeField('interruptingChat');
     const sessionId = ref(null);
     let sessionRequest = 0;
@@ -728,7 +729,6 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
                 statusText: '回复已完成'
             });
             clearStreamingState({}, conversation);
-            void continueAfterDraft(conversation);
             return;
         }
 
@@ -764,7 +764,6 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             statusText: '回复已完成'
         });
         clearStreamingState({}, conversation);
-        void continueAfterDraft(conversation);
     };
 
     const rollbackEdit = (conversation, assistantIndex) => {
@@ -865,6 +864,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
     }
 
     function reconcileChat(conversation, detail) {
+        conversation.pendingApproval.value = detail?.pendingApproval ?? null;
         // 即使两个页面发送相同的问题，也只接受服务端按本次 requestId 匹配的结果。
         const saved = detail?.recoveredMessageId
             ? detail.messages?.find(item => item.id === detail.recoveredMessageId) : null;
@@ -877,7 +877,6 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             conversation.chatRun.value = completeMessageRun(conversation.chatRun.value, { statusText: '回复已同步' });
             clearStreamingState({}, conversation);
             syncSessionHistory(conversation);
-            void continueAfterDraft(conversation);
             return;
         }
         const reason = '未能确认回复结果，请检查对话记录后重试';
@@ -890,11 +889,11 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         }
         discardStreamingMessage(reason, conversation);
         if (persisted) restoreMessages(conversation, detail.messages);
-        conversation.continuations.length = 0;
         notifyActiveConversation(conversation, reason);
     }
 
     function reconcileDraft(conversation, detail) {
+        const approvalId = conversation.draftApprovalId;
         conversation.draftApprovalId = null;
         // 只更新已落库的审批状态，不覆盖并行中的聊天。
         const messagesById = new Map(conversation.messages.value.map(message => [message.serverId, message]));
@@ -912,6 +911,9 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             conversation.draftRun.value = completeArtifactRun(conversation.draftRun.value, {
                 finalArtifact: saved, statusText: '首稿已同步'
             });
+            if (approvalId && detail.pendingApproval?.ready && detail.pendingApproval.approvalId === approvalId) {
+                void continueAfterApproval(conversation, approvalId);
+            }
             syncSessionHistory(conversation);
         } else {
             const reason = '未能确认首稿生成结果，请检查工作区后重试';
@@ -1010,6 +1012,10 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
                 const message = conversation.messages.value.find(item => item.serverId === messageId);
                 if (message) {
                     message.activity = mergeMessageActivity(message.activity, payload.activity);
+                    const pending = conversation.pendingApproval.value;
+                    const step = pending && message.activity?.items?.find(item => item.approvalId === pending.approvalId);
+                    if (step?.status === 'rejected') conversation.pendingApproval.value = null;
+                    if (step?.status === 'completed') conversation.pendingApproval.value = { ...pending, ready: true };
                 } else if (!conversation.loaded || isActiveRun(conversation.chatRun.value)
                     || (conversation === activeConversation.value && loadingSession.value)) {
                     const previous = conversation.pendingActivities.get(messageId);
@@ -1038,6 +1044,9 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             conversation.chatWatch?.dispose();
             conversation.interruptingChat.value = false;
             conversation.contextUsage.value = normalizeContextUsage(payload.contextUsage);
+            const card = payload.finalMessage && normalizeMessage(payload.finalMessage);
+            conversation.pendingApproval.value = card?.messageType === AGENT_MESSAGE_TYPE.TOOL_APPROVAL && card.payload?.approvalId
+                ? { approvalId: card.payload.approvalId, ready: false } : null;
             applyWritingNotebook(payload.writingNotebook, conversation);
             const operation = payload.finalMessage?.payload?.operation;
             if (operation) applyCompletedOperation(conversation, operation);
@@ -1061,13 +1070,11 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             conversation.interruptingChat.value = false;
             discardStreamingMessage(payload.message || '发送失败,请稍后重试', conversation);
             notifyActiveConversation(conversation, payload.message || '发送失败,请稍后重试');
-            void continueAfterDraft(conversation);
         });
 
         onRunEvent(AGENT_RUNTIME_EVENT.MESSAGE_STOPPED, AGENT_RUN_KIND.CHAT, (payload, conversation) => {
             conversation.interruptingChat.value = false;
             stopStreamingMessage(payload.statusText || '已停止回复，你可以修改后重新发送', conversation);
-            void continueAfterDraft(conversation);
         });
 
         onRunEvent(AGENT_RUNTIME_EVENT.MESSAGE_STOP_FAILED, AGENT_RUN_KIND.CHAT, (payload, conversation) => {
@@ -1148,10 +1155,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
 
             const approvalId = conversation.draftApprovalId;
             conversation.draftApprovalId = null;
-            if (approvalId) {
-                conversation.continuations.push(approvalId);
-                void continueAfterDraft(conversation);
-            }
+            if (approvalId) void continueAfterApproval(conversation, approvalId);
         
             syncSessionHistory(conversation, {
                 sceneType: payload.currentScene ?? AGENT_SCENE_TYPE.DRAFT,
@@ -1245,7 +1249,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
     // Actions
     const isConversationRunning = (conversation) => !!conversation &&
         (isActiveRun(conversation.chatRun.value) || isActiveRun(conversation.draftRun.value)
-            || conversation.decidingDraft.value || conversation.sendingContinuation.value || conversation.continuations.length > 0);
+            || conversation.decidingDraft.value || conversation.sendingContinuation.value);
 
     const isSessionRunning = (id) => isConversationRunning(conversations.get(id));
 
@@ -1370,7 +1374,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
 
     const branchFromAnswer = async (message) => {
         const sourceId = sessionId.value;
-        if (loadingSession.value || creatingSession.value || branchingMessageId.value || !sourceId
+        if (pendingApproval.value || loadingSession.value || creatingSession.value || branchingMessageId.value || !sourceId
             || !message?.serverId || message.role !== 'assistant' || message.streaming
             || message.messageType !== AGENT_MESSAGE_TYPE.TEXT) return false;
 
@@ -1421,6 +1425,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             const detail = await getAgentSessionDetail(id);
             if (request !== sessionRequest) return;
             session.value = detail.session ? { ...detail.session, branchSource: detail.branchSource ?? null } : null;
+            pendingApproval.value = detail.pendingApproval ?? null;
             sessionTitle.value = detail.session?.title || DEFAULT_SESSION_TITLE;
             restoreMessages(conversation, Array.isArray(detail.messages) ? detail.messages : []);
             notebook.value = null;
@@ -1542,6 +1547,10 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
     const sendMessage = async (content, toolResultApprovalId, requestedTool, files) => {
         if (loadingSession.value || (!content && !toolResultApprovalId)
             || (deletingSessionId.value && deletingSessionId.value === sessionId.value)) return false;
+        if (pendingApproval.value && pendingApproval.value.approvalId !== toolResultApprovalId) {
+            notify.warning(pendingApproval.value.ready ? '请先继续上次回复' : '请先确认或取消上方操作');
+            return false;
+        }
         if (!toolResultApprovalId && hasPendingInteractiveForm.value) {
             notify.warning('请先完成当前问题卡片');
             return false;
@@ -1564,7 +1573,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
     const restoreEditedTail = async () => {
         const tail = editableTail.value;
         const id = sessionId.value;
-        if (!tail?.canRestore || !id) return false;
+        if (pendingApproval.value || !tail?.canRestore || !id) return false;
         try {
             await restoreAgentMessage({ sessionId: id, replaceMessageId: tail.messageId, expectedReplyId: tail.replyId });
             if (sessionId.value === id) await hydrateSession(id);
@@ -1589,6 +1598,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
     const sendConversationMessage = async (conversation, content, toolResultApprovalId, canSend = () => true,
         edit = null, requestedTool = null, files = []) => {
         const id = conversation.id;
+        if (conversation.pendingApproval.value && conversation.pendingApproval.value.approvalId !== toolResultApprovalId) return false;
         const approvalMode = permissions.selection();
         if (!approvalMode) return false;
         let userMessageId;
@@ -1669,14 +1679,13 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         }
     };
 
-    const continueAfterDraft = async (conversation) => {
-        if (!conversation.continuations.length || conversation.sendingContinuation.value
-            || isActiveRun(conversation.chatRun.value)) return;
+    // Harness 持有唯一恢复点。页面只交付一次已确认的编号，断线时仍可从会话详情重试。
+    const continueAfterApproval = async (conversation, approvalId) => {
+        conversation.pendingApproval.value = { approvalId, ready: true };
+        if (conversation.sendingContinuation.value || isActiveRun(conversation.chatRun.value)) return;
         conversation.sendingContinuation.value = true;
         try {
-            while (conversation.continuations.length && !isActiveRun(conversation.chatRun.value)) {
-                await sendConversationMessage(conversation, '', conversation.continuations.shift());
-            }
+            await sendConversationMessage(conversation, '', approvalId);
         } finally {
             conversation.sendingContinuation.value = false;
         }
@@ -1772,7 +1781,18 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         }
     };
 
+    const refreshPendingApproval = async (id, approvalId) => {
+        const conversation = conversations.get(id);
+        const pending = conversation?.pendingApproval.value;
+        if (pending?.approvalId !== approvalId || pending.ready) return;
+        const detail = await getAgentSessionDetail(id);
+        if (conversation.pendingApproval.value === pending && !isActiveRun(conversation.chatRun.value)) {
+            conversation.pendingApproval.value = detail.pendingApproval ?? null;
+        }
+    };
+
     const decideWorkspaceTool = async (proposal, approved, files, finalConfirmation = false) => {
+        if (pendingApproval.value && (pendingApproval.value.ready || proposal.approvalId !== pendingApproval.value.approvalId)) return false;
         const currentSessionId = sessionId.value;
         if (!currentSessionId || proposal.sessionId !== currentSessionId || loadingSession.value
             || deletingSessionId.value === currentSessionId) return false;
@@ -1784,14 +1804,17 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         if (approved && proposal.tool === 'start_article_draft') {
             return approveDraftInConversation(activeConversation.value, command);
         }
-        const request = sessionRequest;
+        const conversation = activeConversation.value;
         const result = await decideAgentTool(command);
-        if (request !== sessionRequest || deletingSessionId.value === currentSessionId) return false;
-        if (!approved) return true;
+        if (conversations.get(currentSessionId) !== conversation || deletingSessionId.value === currentSessionId) return false;
+        if (!approved) {
+            if (conversation.pendingApproval.value?.approvalId === proposal.approvalId) conversation.pendingApproval.value = null;
+            return true;
+        }
         if (result?.requiresSecondConfirmation) return result;
         if (result?.editorDraft?.articleId && result.editorDraft.articleId !== targetId) return false;
-        applyCompletedOperation(activeConversation.value, { tool: proposal.tool, articleId: targetId }, result);
-        await sendMessage('', proposal.approvalId);
+        applyCompletedOperation(conversation, { tool: proposal.tool, articleId: targetId }, result);
+        await continueAfterApproval(conversation, proposal.approvalId);
         return true;
     };
 
@@ -1851,6 +1874,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
     };
 
     const submitInteractiveForm = async (message, answersMap = {}) => {
+        if (pendingApproval.value) return;
         const approvalMode = permissions.selection();
         if (!approvalMode) return;
         if (!message?.payload?.formId) {
@@ -1983,6 +2007,8 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         hasMessages,
         hasDraft,
         hasPendingInteractiveForm,
+        pendingApproval,
+        refreshPendingApproval,
         chatPreviewSettled,
         latestUserEditableMessage,
         editableTail,

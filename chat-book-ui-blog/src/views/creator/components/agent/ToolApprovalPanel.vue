@@ -196,7 +196,11 @@ const additionalDetails = computed(() => [
 async function checkAvailability() {
     const { sessionId, approvalId } = props.proposal;
     try {
-        dismissed.value = !await isAgentToolAvailable({ sessionId, approvalId });
+        const available = await isAgentToolAvailable({ sessionId, approvalId });
+        if (!available && !unmounted && store.pendingApproval?.approvalId === approvalId) {
+            await store.refreshPendingApproval(sessionId, approvalId);
+        }
+        dismissed.value = !available && store.pendingApproval?.approvalId !== approvalId;
         checkError.value = '';
     } catch (failure) {
         checkError.value = failure?.message || '无法查询本次授权状态';
