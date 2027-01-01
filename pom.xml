@@ -11,6 +11,14 @@
     <name>chat-book-cloud</name>
     <description>大模型知识库</description>
 
+    <licenses>
+        <license>
+            <name>LicenseRef-MITNC-1.0</name>
+            <url>https://github.com/heysuiyi/chat-book-cloud/blob/master/LICENSE</url>
+            <distribution>repo</distribution>
+        </license>
+    </licenses>
+
     <modules>
         <module>chat-book-cloud-dependencies</module>
         <module>chat-book-cloud-framework</module>

@@ -4,6 +4,7 @@
 [![Spring Cloud](https://img.shields.io/badge/Spring%20Cloud-2023.0.1-blue)](https://spring.io/projects/spring-cloud)
 [![Spring Cloud Alibaba](https://img.shields.io/badge/Spring%20Cloud%20Alibaba-2023.0.1.0-orange)](https://github.com/alibaba/spring-cloud-alibaba)
 [![Vue](https://img.shields.io/badge/Vue-3.5-brightgreen)](https://vuejs.org/)
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red)](LICENSE)
 
 Chat Book Cloud 是一个以技术文章为主的内容社区。读者可以发现文章、参与讨论、关注作者，并与好友私聊。作者可以在 AI 创作工作台讨论选题、生成和修订稿件，再将文章送审。管理员在后台负责内容治理和 AI 模型接入。
 
@@ -104,3 +105,9 @@ Chat Book Cloud 是一个以技术文章为主的内容社区。读者可以发�
 「由我确认」允许内部读稿和检索，其他工作台操作会先出现确认卡。选择「完全访问」并确认风险后，助手可直接保存、改稿、提交发布审核、下架和删除草稿，直至作者主动切换。两种模式都核对文章归属和版本。
 
 点击输入框的「＋」选择「添加项目资料」。文件只供本条消息的项目改稿使用。人工模式也可在确认卡中补选。详见 [权限、文件范围与执行回执](doc/suiyi-harness.md)。
+
+## 许可证
+
+本仓库的原创代码、文档和提示词采用 [MIT + NO CLAUDE License（MITNC-1.0）](LICENSE)。这是一份源码可用许可证。第 2 条将 Anthropic、其关联方等主体排除在授权范围之外。其他个人和企业可按条款使用、修改、分发和商用，包括闭源运营收费服务。
+
+复制项目的全部或实质性部分时，须保留版权声明、许可声明和第 2 条。再分发、转授权和衍生作品须继续遵守第 2 条。第三方依赖和素材沿用各自的许可证。

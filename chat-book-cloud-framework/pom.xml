@@ -10,6 +10,14 @@
     <packaging>pom</packaging>
     <description>内部框架模块统一管理 (BOM)</description>
 
+    <licenses>
+        <license>
+            <name>LicenseRef-MITNC-1.0</name>
+            <url>https://github.com/heysuiyi/chat-book-cloud/blob/master/LICENSE</url>
+            <distribution>repo</distribution>
+        </license>
+    </licenses>
+
     <properties>
         <!-- Java 版本配置 -->
         <java.version>17</java.version>
