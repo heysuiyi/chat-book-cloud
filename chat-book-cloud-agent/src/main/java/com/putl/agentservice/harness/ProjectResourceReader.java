@@ -4,8 +4,6 @@ import com.putl.agentservice.model.dto.ProjectFile;
 import com.putl.agentservice.model.vo.ProjectReadTurn.Excerpt;
 import com.putl.agentservice.model.vo.ProjectReadTurn.ReadResult;
 import com.putl.agentservice.model.vo.ProjectReadTurn.ResourceType;
-import com.putl.agentservice.model.vo.ProjectReadTurn.RuleReference;
-import com.putl.agentservice.model.vo.ProjectReadTurn.Status;
 import online.putl.harness.runtime.workspace.TextSnapshot;
 import org.springframework.stereotype.Component;
 
@@ -56,10 +54,7 @@ public class ProjectResourceReader {
             }
             var part = read.excerpt();
             var excerpt = part == null ? null : new Excerpt(part.start(), part.end(), part.text());
-            var rules = read.rules().stream()
-                    .map(rule -> new RuleReference(rule.path(), rule.scope(), rule.version())).toList();
-            return new ReadResult(Status.valueOf(read.status().name()), projectId, path,
-                    resourceType(path), read.version(), excerpt, rules);
+            return new ReadResult(read.status(), projectId, path, resourceType(path), read.version(), excerpt, read.rules());
         }
     }
 

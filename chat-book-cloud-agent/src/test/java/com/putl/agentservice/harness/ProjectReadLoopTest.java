@@ -15,7 +15,7 @@ import com.putl.agentservice.model.vo.ProjectReadTurn.Decision;
 import com.putl.agentservice.model.vo.ProjectReadTurn.Feedback;
 import com.putl.agentservice.model.vo.ProjectReadTurn.ReadResult;
 import com.putl.agentservice.model.vo.ProjectReadTurn.Selection;
-import com.putl.agentservice.model.vo.ProjectReadTurn.Status;
+import online.putl.harness.runtime.workspace.TextSnapshot.Status;
 import fun.amireux.chat.book.framework.common.utils.JsonUtil;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;

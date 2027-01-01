@@ -3,9 +3,8 @@ package com.putl.agentservice.harness;
 import com.putl.agentservice.api.http.ProjectResourceController;
 import com.putl.agentservice.harness.ProjectResourceReader.ReadRequest;
 import com.putl.agentservice.model.dto.ProjectFile;
-import com.putl.agentservice.model.vo.ProjectReadTurn.RuleReference;
-import com.putl.agentservice.model.vo.ProjectReadTurn.Status;
 import fun.amireux.chat.book.framework.common.utils.JsonUtil;
+import online.putl.harness.runtime.workspace.TextSnapshot.Status;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -56,7 +55,7 @@ class ProjectResourceReaderTest {
                 .andExpect(jsonPath("$.data.rules[2].scope").value("web/"))
                 .andExpect(jsonPath("$.data.rules[3].scope").value(""));
 
-        RuleReference reference = reader.read(request).rules().get(0);
+        var reference = reader.read(request).rules().get(0);
         var rule = reader.read(new ReadRequest("demo", request.files(), reference.path(), reference.version(), null, null));
         assertEquals(Status.FOUND, rule.status());
         assertEquals("组件约定", rule.excerpt().text());
