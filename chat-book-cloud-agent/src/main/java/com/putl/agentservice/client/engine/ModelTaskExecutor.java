@@ -146,14 +146,7 @@ public class ModelTaskExecutor {
         } catch (RuntimeException ex) {
             throw new IllegalStateException("模型返回格式异常，请重试", ex);
         }
-        return new AiInvocationResult<>(
-                data,
-                raw.getTokenInput(),
-                raw.getTokenOutput(),
-                raw.getLatencyMs(),
-                raw.getModel(),
-                raw.getContextUsage(),
-                raw.getCacheUsage());
+        return raw.withData(data);
     }
 
     private ModelRequest applySelectedModel(ModelRequest request, AgentModelSelection selection,

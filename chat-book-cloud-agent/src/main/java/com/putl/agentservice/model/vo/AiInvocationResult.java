@@ -35,6 +35,11 @@ public class AiInvocationResult<T> {
         this(data, tokenInput, tokenOutput, latencyMs, model, contextUsage, null);
     }
 
+    /** 转换业务结果时保留本次模型调用的全部计量信息。 */
+    public <R> AiInvocationResult<R> withData(R value) {
+        return new AiInvocationResult<>(value, tokenInput, tokenOutput, latencyMs, model, contextUsage, cacheUsage);
+    }
+
     public record CacheUsage(Long readTokens, Long writeTokens) {
         public static CacheUsage fromJson(JsonNode read, JsonNode write) {
             return new CacheUsage(tokenCount(read), tokenCount(write));

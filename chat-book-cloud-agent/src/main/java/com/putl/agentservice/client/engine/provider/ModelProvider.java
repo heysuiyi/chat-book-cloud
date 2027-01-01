@@ -57,7 +57,6 @@ public interface ModelProvider {
         generate(request, snapshot, stream);
         var result = stream.result();
         if (result.getData().call() != null) throw new IllegalStateException("文本调用不能携带工具");
-        return new AiInvocationResult<>(result.getData().text(), result.getTokenInput(), result.getTokenOutput(),
-                result.getLatencyMs(), result.getModel(), result.getContextUsage(), result.getCacheUsage());
+        return result.withData(result.getData().text());
     }
 }
