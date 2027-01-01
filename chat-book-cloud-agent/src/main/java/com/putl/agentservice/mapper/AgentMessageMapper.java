@@ -13,6 +13,13 @@ import java.util.List;
 public interface AgentMessageMapper extends BaseMapper<AgentMessageDO> {
 
     @Select("""
+            SELECT id, role, message_type, content, payload FROM agent_message
+            WHERE session_id = #{session} AND archived_by IS NULL AND id > #{after}
+            ORDER BY id ASC
+            """)
+    List<AgentMessageDO> since(@Param("session") int session, @Param("after") int after);
+
+    @Select("""
             <script>
             SELECT id, session_id, role, message_type, content, payload, token_input, token_output, latency_ms, create_time
             FROM (

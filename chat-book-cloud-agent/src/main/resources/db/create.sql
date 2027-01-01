@@ -217,11 +217,20 @@ CREATE TABLE IF NOT EXISTS agent_session_branch (
     UNIQUE KEY uk_agent_branch_request (user_id, request_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+CREATE TABLE IF NOT EXISTS agent_harness_conversation (
+    session_id INT NOT NULL PRIMARY KEY,
+    version BIGINT NOT NULL,
+    snapshot LONGTEXT NOT NULL,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Harness 私有会话快照与审批恢复点';
+
 CREATE TABLE IF NOT EXISTS agent_conversation_turn (
     session_id INT NOT NULL,
     request_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
     edit_message_id INT NULL,
     active TINYINT NOT NULL,
+    writer_id CHAR(36) CHARACTER SET ascii NULL,
+    lease_until DATETIME NULL,
     PRIMARY KEY (session_id, request_id),
     KEY idx_agent_turn_active (session_id, active)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
