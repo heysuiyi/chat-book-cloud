@@ -550,6 +550,49 @@ describe('Agent Studio conversation state', () => {
         expect(send.mock.lastCall[1]).not.toHaveProperty('requestedTool');
     });
 
+    it('keeps a pending operation in its own conversation and resumes only from the server receipt', async () => {
+        await store.hydrateSession(11);
+        send.mockReturnValue(true);
+        await store.sendMessage('改开头，再检查标题');
+        const card = { sessionId: 11, approvalId: 'card-1', tool: 'save_writing_plan', title: '保存计划' };
+        socketEvents.get('message.completed')({ sessionId: 11, requestId: send.mock.lastCall[1].requestId,
+            finalMessage: { id: 12, role: 'ASSISTANT', messageType: 'tool_approval', payload: card } });
+        expect(store.pendingApproval).toEqual({ approvalId: 'card-1', ready: false });
+        expect(await store.sendMessage('另一个任务')).toBe(false);
+        expect(await store.branchFromAnswer({ serverId: 10, role: 'assistant', messageType: 'text' })).toBe(false);
+        request.post.mockResolvedValueOnce({ modelResult: { version: 1, markdown: '# 计划' } });
+        await store.decideWorkspaceTool(card, true);
+        expect(send.mock.lastCall[1]).toMatchObject({ sessionId: 11, toolResultApprovalId: 'card-1' });
+        expect(send.mock.lastCall[1]).not.toHaveProperty('content');
+        expect(store.pendingApproval.ready).toBe(true);
+        socketEvents.get('message.completed')({ sessionId: 11, requestId: send.mock.lastCall[1].requestId,
+            finalMessage: { id: 13, role: 'ASSISTANT', messageType: 'text', content: '已检查标题' } });
+        expect(store.pendingApproval).toBeNull();
+        expect(await store.sendMessage('另一个任务')).toBe(true);
+    });
+
+    it('restores approval after refresh and unlocks the composer on explicit cancellation', async () => {
+        const pendingApproval = { approvalId: 'card-2', ready: false };
+        request.get.mockResolvedValueOnce({ session: { id: 11 }, messages: [], pendingApproval });
+        await store.hydrateSession(11);
+        expect(store.pendingApproval).toEqual(pendingApproval);
+        request.post.mockResolvedValueOnce(null);
+        await store.decideWorkspaceTool({ sessionId: 11, approvalId: 'card-2', tool: 'revise_draft' }, false);
+        expect(store.pendingApproval).toBeNull();
+        expect(send).not.toHaveBeenCalled();
+    });
+
+    it('can retry the reply from a settled receipt after refresh without confirming the operation twice', async () => {
+        request.get.mockResolvedValueOnce({ session: { id: 11 }, messages: [],
+            pendingApproval: { approvalId: 'completed', ready: true } });
+        await store.hydrateSession(11);
+        send.mockReturnValue(true);
+        expect(await store.decideWorkspaceTool({ sessionId: 11, approvalId: 'completed', tool: 'revise_draft' }, true)).toBe(false);
+        expect(await store.sendMessage('', 'completed')).toBe(true);
+        expect(send.mock.lastCall[1]).toMatchObject({ sessionId: 11, toolResultApprovalId: 'completed' });
+        expect(request.post).not.toHaveBeenCalledWith('/agent/tools/decision', expect.anything(), expect.anything());
+    });
+
     it('keeps unsent input when a plan is approved and does not prefill on viewing a plan', async () => {
         await store.hydrateSession(11);
         store.messageDraft = '我想先调整读者定位';
@@ -673,6 +716,8 @@ describe('Agent Studio conversation state', () => {
         const initial = store.workspace.article;
         expect(initial.articleId).toBe(42);
         expect(store.workspace.visible).toBe(true);
+        socketEvents.get('message.completed')({ sessionId: 11, requestId: send.mock.lastCall[1].requestId,
+            finalMessage: { id: 12, role: 'ASSISTANT', messageType: 'text', content: '已打开文章' } });
         store.workspace.visible = false;
         const publish = articleId => store.decideWorkspaceTool({
             sessionId: 11, approvalId: 'publish', tool: 'publish_article_draft', article: { articleId }
