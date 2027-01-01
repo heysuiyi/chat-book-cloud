@@ -35,6 +35,7 @@ import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 
@@ -353,6 +354,76 @@ class ModelProviderContractTest {
                  {"type":"message","role":"assistant","content":"visible text"},
                  {"role":"user","content":"再说一句"}]
                 """), seen.get(2).body().path("input"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"minicpm5-15b-a2.5b", "a2.5b"})
+    void localResponsesStreamThinkingBeforeTheFirstAnswerDelta(String publicModelId) {
+        var local = new AgentModelProperties.Provider(base + "/llama", null);
+        local.setApiKey("fixture-local");
+        local.setPublicModelId(publicModelId);
+        var request = ModelRequest.builder().model("local-upstream").effort("high", "native")
+                .maxOutputTokens(512).addUserMessage("写一份贺辞吧").build();
+        streamOverride = """
+                data: {"type":"response.reasoning_text.delta","delta":"片段"}
+
+                """.repeat(64) + """
+                data: {"type":"response.reasoning_text.done","text":"整段内容不应再次追加"}
+
+                data: {"type":"response.output_text.delta","delta":"祝贺！"}
+
+                data: {"type":"response.completed","response":{"status":"completed"}}
+
+                """;
+        var events = new ArrayList<String>();
+        var control = new AgentRunControl("user", 1, "request");
+        control.observeReasoningState(active -> events.add(active ? "thinking" : "finished"));
+        control.observeReasoningContent(delta -> events.add("thinking:" + delta));
+        control.observeReasoningSummary((id, delta) -> events.add("summary:" + delta));
+
+        var result = new OpenAiModelProvider(properties, json).executeStream(request, events::add, control, local);
+
+        assertEquals("thinking", events.get(0));
+        assertEquals(Collections.nCopies(64, "thinking:片段"), events.subList(1, 65));
+        assertEquals(List.of("finished", "祝贺！"), events.subList(65, events.size()));
+        assertEquals("祝贺！", result.getData());
+    }
+
+    @Test
+    void localThinkingEndsOnAnswerWithoutDoneAndIsIsolatedByPublicModel() {
+        var provider = new OpenAiModelProvider(properties, json);
+        var request = ModelRequest.builder().model("a2.5b").effort("low", "native")
+                .maxOutputTokens(128).addUserMessage("继续").build();
+        streamOverride = """
+                data: {"type":"response.reasoning_text.delta","delta":""}
+
+                data: {"type":"response.reasoning_text.delta","delta":"片段"}
+
+                data: {"type":"response.output_text.delta","delta":"正文"}
+
+                data: {"type":"response.completed","response":{}}
+
+                """;
+        var events = new ArrayList<String>();
+        var control = new AgentRunControl("user", 1, "request");
+        control.observeReasoningState(active -> events.add(active ? "thinking" : "finished"));
+        control.observeReasoningContent(events::add);
+        var local = new AgentModelProperties.Provider(base + "/llama", null);
+        local.setApiKey("fixture-local");
+        local.setPublicModelId("minicpm5-15b-a2.5b");
+        provider.executeStream(request, events::add, control, local);
+        assertEquals(List.of("thinking", "片段", "finished", "正文"), events);
+
+        events.clear();
+        var disabled = request.withModel(request.getModel(), "none", "native", request.getMaxOutputTokens());
+        provider.executeStream(disabled, events::add, control, local);
+        assertEquals(List.of("正文"), events);
+
+        events.clear();
+        var other = properties.settings("openai");
+        other.setPublicModelId("other-model");
+        provider.executeStream(request, events::add, control, other);
+        assertEquals(List.of("正文"), events);
     }
 
     @Test

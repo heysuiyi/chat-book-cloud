@@ -36,7 +36,8 @@ public class DeepSeekModelProvider extends HttpModelProvider {
     }
 
     @Override
-    void readStream(ModelRequest request, BufferedReader reader, ModelStream output) throws IOException {
+    void readStream(ModelRequest request, AgentModelProperties.Provider settings,
+                    BufferedReader reader, ModelStream output) throws IOException {
         var response = new Completion(request.getModel());
         for (String line; (line = reader.readLine()) != null;) {
             output.control().throwIfCancelled();

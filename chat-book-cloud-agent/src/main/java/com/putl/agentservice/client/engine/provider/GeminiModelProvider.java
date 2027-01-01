@@ -34,7 +34,8 @@ public class GeminiModelProvider extends HttpModelProvider {
     }
 
     @Override
-    void readStream(ModelRequest request, BufferedReader reader, ModelStream output) throws IOException {
+    void readStream(ModelRequest request, AgentModelProperties.Provider settings,
+                    BufferedReader reader, ModelStream output) throws IOException {
         var response = new Generation(request.getModel());
         StringBuilder data = new StringBuilder();
         for (String line; (line = reader.readLine()) != null;) {

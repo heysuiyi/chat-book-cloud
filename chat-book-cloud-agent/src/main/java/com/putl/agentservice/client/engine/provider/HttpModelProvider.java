@@ -48,7 +48,7 @@ abstract class HttpModelProvider implements ModelProvider {
 
     abstract HttpRequest call(ModelRequest request, boolean stream, Provider settings) throws IOException;
     abstract void decode(ModelRequest request, JsonNode root, ModelStream output);
-    abstract void readStream(ModelRequest request, BufferedReader reader, ModelStream output) throws IOException;
+    abstract void readStream(ModelRequest request, Provider settings, BufferedReader reader, ModelStream output) throws IOException;
 
     @Override
     public final void generate(ModelRequest request, Provider snapshot, ModelStream output) {
@@ -74,7 +74,7 @@ abstract class HttpModelProvider implements ModelProvider {
                     UnsupportedFormatException.check(request, status, new String(body.readNBytes(4096), StandardCharsets.UTF_8));
                 }
                 requireSuccess(status);
-                readStream(request, reader, output);
+                readStream(request, settings, reader, output);
                 control.throwIfCancelled();
             }
         } catch (InterruptedException | IOException ex) {

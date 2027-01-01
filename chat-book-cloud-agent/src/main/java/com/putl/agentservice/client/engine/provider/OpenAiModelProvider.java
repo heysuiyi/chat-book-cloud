@@ -41,8 +41,12 @@ public class OpenAiModelProvider extends HttpModelProvider {
     }
 
     @Override
-    void readStream(ModelRequest request, BufferedReader reader, ModelStream output) throws IOException {
+    void readStream(ModelRequest request, AgentModelProperties.Provider settings,
+                    BufferedReader reader, ModelStream output) throws IOException {
         var call = new FunctionCall();
+        boolean localThinking = isLocalMiniCpm(settings.getPublicModelId())
+                && !"none".equals(reasoningEffort(request, settings));
+        boolean thinking = false;
         for (String line; (line = reader.readLine()) != null;) {
             output.control().throwIfCancelled();
             if (!line.startsWith("data:")) continue;
@@ -50,7 +54,20 @@ public class OpenAiModelProvider extends HttpModelProvider {
             if ("[DONE]".equals(data)) break;
             if (data.isEmpty()) continue;
             JsonNode event = events.readTree(data);
-            switch (event.path("type").asText()) {
+            String type = event.path("type").asText();
+            if (thinking && endsThinking(type)) {
+                output.accept(new ModelEvent.ReasoningState(false));
+                thinking = false;
+            }
+            switch (type) {
+                case "response.reasoning_text.delta" -> {
+                    if (!localThinking) continue;
+                    String delta = event.path("delta").asText("");
+                    if (delta.isEmpty()) continue;
+                    if (!thinking) output.accept(new ModelEvent.ReasoningState(true));
+                    thinking = true;
+                    output.accept(new ModelEvent.ReasoningDelta(null, delta));
+                }
                 case "response.reasoning_summary_text.delta" -> {
                     String id = event.path("item_id").asText() + ":" + event.path("summary_index").asInt();
                     output.accept(new ModelEvent.ReasoningDelta(id, event.path("delta").asText("")));
@@ -60,7 +77,7 @@ public class OpenAiModelProvider extends HttpModelProvider {
                     var item = event.path("item");
                     if ("function_call".equals(item.path("type").asText())) {
                         call.track(event, item.path("id").asText(""), item);
-                        if (event.path("type").asText().endsWith(".done")) {
+                        if (type.endsWith(".done")) {
                             if (call.done != null) throw new IllegalStateException("OpenAI 工具回执重复");
                             call.done = item;
                         }
@@ -81,6 +98,16 @@ public class OpenAiModelProvider extends HttpModelProvider {
             }
         }
         throw new IllegalStateException("OpenAI Responses 响应流提前结束");
+    }
+
+    // 部分本地流省略 reasoning_text.done，正文、工具或最终回执到达时也要结束思考。
+    private static boolean endsThinking(String type) {
+        return switch (type) {
+            case "response.reasoning_text.done", "response.output_item.done", "response.output_item.added",
+                 "response.output_text.delta", "response.function_call_arguments.delta",
+                 "response.function_call_arguments.done", "response.completed" -> true;
+            default -> false;
+        };
     }
 
     private void complete(ModelRequest request, JsonNode response, ModelStream output, FunctionCall call) {
@@ -226,10 +253,14 @@ public class OpenAiModelProvider extends HttpModelProvider {
         return request.getThinkingMode() == null ? settings.getReasoningEffort() : request.getEffort();
     }
 
-    private List<Map<String, String>> buildInput(ModelRequest request, String publicModelId) {
-        // 本地 MiniCPM 的 llama.cpp 要求显式标注历史回复。上游 ID 可被其他渠道复用。
-        boolean localMiniCpm = "minicpm5-15b-a2.5b".equalsIgnoreCase(publicModelId)
+    // 上游 ID 可被其他渠道复用，输入格式和思考事件都按本次路由的公开模型判断。
+    private static boolean isLocalMiniCpm(String publicModelId) {
+        return "minicpm5-15b-a2.5b".equalsIgnoreCase(publicModelId)
                 || "a2.5b".equalsIgnoreCase(publicModelId);
+    }
+
+    private List<Map<String, String>> buildInput(ModelRequest request, String publicModelId) {
+        boolean localMiniCpm = isLocalMiniCpm(publicModelId);
         return request.getMessages().stream().map(message -> {
             boolean assistant = message.getRole() == ModelRequest.Role.ASSISTANT;
             if (localMiniCpm && assistant) {

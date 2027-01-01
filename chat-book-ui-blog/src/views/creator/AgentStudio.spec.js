@@ -168,6 +168,32 @@ describe('Agent Studio writing workspace', () => {
         expect(page.get('.streaming-hint').text()).toBe('正在调用 小砚（本地）…');
     });
 
+    it('shows live thinking details before the assistant starts its answer', async () => {
+        await openStudio('/creative/agent/11');
+        await store.sendMessage('写一份贺辞吧');
+        const { sessionId, requestId } = send.mock.lastCall[1];
+        const item = { id: 'thinking:1', kind: 'thinking', title: '思考内容', status: 'running' };
+        const activity = change => events.get('message.activity')({ sessionId, requestId, change });
+        activity({ revision: 1, item: { ...item, title: '思考' } });
+        activity({ revision: 2, item, delta: '片段一' });
+        await flushPromises();
+        expect(page.find('.streaming-hint').exists()).toBe(false);
+        expect(page.get('.activity-summary').text()).toBe('正在思考…');
+        await page.get('.activity-summary').trigger('click');
+        expect(page.get('.message-activity').element.open).toBe(true);
+        expect(page.get('.reasoning .activity-detail').text()).toBe('片段一');
+        activity({ revision: 3, item, delta: '片段二' });
+        await flushPromises();
+        expect(page.get('.reasoning .activity-detail').text()).toBe('片段一片段二');
+        expect(page.find('.streaming-message-renderer').exists()).toBe(false);
+
+        activity({ revision: 4, item: { ...item, status: 'completed', detail: '片段一片段二' } });
+        events.get('message.delta')({ sessionId, requestId, delta: '祝贺' });
+        await flushPromises();
+        expect(page.get('.activity-summary').text()).toBe('已完成思考');
+        await vi.waitFor(() => expect(page.get('.streaming-message-renderer').text()).toBe('祝贺'));
+    });
+
     it('opens and focuses workspace search from the rail without invoking site search', async () => {
         await openStudio('/creative/agent');
         await byLabel('收起二级导航').trigger('click');
