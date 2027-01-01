@@ -10,7 +10,7 @@ import com.putl.agentservice.prompt.PromptTemplateLoader;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
-import static com.putl.agentservice.client.task.PromptText.text;
+import static com.putl.agentservice.client.task.PromptText.prettyJson;
 
 @Component
 @RequiredArgsConstructor
@@ -29,20 +29,12 @@ public class ArticleSummaryTask implements ModelTask<ArticleSummaryTask.Input, A
     @Override
     public ModelRequest createRequest(Input input) {
         return requests.optimize(0.1, templates.load(PromptTemplates.ARTICLE_SUMMARY))
-                .addUserMessage(buildSummaryPrompt(input))
+                .schema(TaskSchemas.summary()).addUserMessage(prettyJson(input))
                 .build();
     }
 
     @Override
     public ArticleSummaryResponse parseResponse(String rawText) {
         return parser.parseJsonObject(rawText, ArticleSummaryResponse.class);
-    }
-
-    private String buildSummaryPrompt(Input input) {
-        return "当前标题:\n"
-                + text(input.title())
-                + "\n\n当前正文:\n"
-                + text(input.content())
-                + "\n\n请输出文章摘要 JSON。";
     }
 }

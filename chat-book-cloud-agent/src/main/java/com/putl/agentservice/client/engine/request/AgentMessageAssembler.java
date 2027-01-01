@@ -25,22 +25,18 @@ public class AgentMessageAssembler {
                 .collect(Collectors.toList());
     }
 
-    /**
-     * 将消息列表转换为可读会话记录格式
-     *
-     * @param messages 消息列表
-     * @return 格式化的会话记录字符串
-     */
+    /** 记事本只读发言角色、类型和正文。正文中的换行或角色名不能伪造下一条消息。 */
     public String toTranscript(List<AgentMessageDO> messages) {
-        if (messages == null || messages.isEmpty()) {
-            return "(暂无会话记录)";
-        }
-        return messages.stream()
+        if (messages == null || messages.isEmpty()) return "[]";
+        return JsonUtil.toJsonString(messages.stream()
                 .filter(Objects::nonNull)
                 .filter(message -> StringUtils.hasText(message.getContent()))
-                .map(message -> resolveRoleName(message.getRole()) + ": " + message.getContent())
-                .collect(Collectors.joining("\n\n"));
+                .map(message -> new Entry(Objects.requireNonNullElse(message.getRole(), AgentMessageRole.USER),
+                        message.getMessageType(), message.getContent()))
+                .toList());
     }
+
+    private record Entry(AgentMessageRole role, String messageType, String content) {}
 
     private ModelRequest.Role toArticleRole(AgentMessageRole role) {
         if (role == AgentMessageRole.ASSISTANT) {
@@ -81,16 +77,6 @@ public class AgentMessageAssembler {
                 || !StringUtils.hasText(message.getPayload())) return false;
         var data = JsonUtil.parseTree(message.getPayload());
         return data != null && data.path("operation").path("tool").isTextual();
-    }
-
-    /**
-     * 解析角色名称
-     *
-     * @param role 消息角色
-     * @return 角色名称字符串
-     */
-    private String resolveRoleName(AgentMessageRole role) {
-        return role == null ? AgentMessageRole.USER.name() : role.name();
     }
 
     /**

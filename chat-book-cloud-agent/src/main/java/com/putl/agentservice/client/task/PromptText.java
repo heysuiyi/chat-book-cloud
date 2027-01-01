@@ -3,8 +3,6 @@ package com.putl.agentservice.client.task;
 import com.putl.agentservice.model.vo.NotebookSummary;
 import fun.amireux.chat.book.framework.common.utils.JsonUtil;
 
-import java.util.Objects;
-
 final class PromptText {
     private PromptText() {}
 
@@ -18,9 +16,5 @@ final class PromptText {
 
     static String notebookJson(NotebookSummary notebook) {
         return prettyJson(notebook == null ? new NotebookSummary() : notebook);
-    }
-
-    static String text(String value) {
-        return Objects.toString(value, "");
     }
 }

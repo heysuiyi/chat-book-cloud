@@ -33,9 +33,8 @@ public class NotebookSummaryTask implements ModelTask<NotebookSummaryTask.Input,
         @Override
         public String instructions() {
             return writing.mode() == NotebookMode.CHAT
-                    ? "本轮任务是记录写作讨论。outline 仅记录用户提出或明确认可的结构；"
-                        + "尚未讨论结构时保持为空。summary 记录已达成的共识和下一项待讨论的内容。"
-                    : "本轮任务是跟踪草稿编辑。更新 editingTargets 和 summary，记录最新修改要求与完成进度。";
+                    ? "讨论阶段侧重写作目标、读者和约束。尚未认可的提纲留在待确认事项中。"
+                    : "编辑阶段保留写作目标，更新 editingTargets 和 summary，区分待改要求和已保存改动。";
         }
     }
 
@@ -47,7 +46,7 @@ public class NotebookSummaryTask implements ModelTask<NotebookSummaryTask.Input,
     @Override
     public ModelRequest createRequest(Input input) {
         return requests.notebook(0.1, templates.load(PromptTemplates.NOTEBOOK_SUMMARY))
-                .addUserMessage(buildNotebookPrompt(input))
+                .schema(TaskSchemas.notebook()).addUserMessage(buildNotebookPrompt(input))
                 .build();
     }
 
@@ -57,13 +56,9 @@ public class NotebookSummaryTask implements ModelTask<NotebookSummaryTask.Input,
     }
 
     private String buildNotebookPrompt(Input input) {
-        String plan = input.writing().plan() == null ? "" :
-                "\n\n当前用户可编辑计划 JSON:\n" + prettyJson(input.writing().plan());
-        return "当前 notebook JSON:\n"
-                + notebookJson(input.notebook())
-                + plan
-                + "\n\n会话记录:\n"
-                + messages.toTranscript(input.messages())
-                + "\n\n请输出更新后的 notebook JSON。";
+        return """
+                {"notebook":%s,"plan":%s,"messages":%s}
+                """.formatted(notebookJson(input.notebook()), prettyJson(input.writing().plan()),
+                messages.toTranscript(input.messages()));
     }
 }
