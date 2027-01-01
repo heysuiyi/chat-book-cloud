@@ -87,14 +87,16 @@ export function matchesRunRequest(run, event) {
     return event.requestId != null && event.requestId === run.runId;
 }
 
-export function applyModelDispatch(run, event, providerLabel) {
+export function applyModelDispatch(run, event, providerLabel, modelLabel) {
     if (!isActiveRun(run) || !matchesRunRequest(run, event)) return run;
     const queued = event.phase === 'QUEUED';
+    let statusText = event.statusText || run.statusText;
+    if (queued && providerLabel) statusText = `正在等待 ${providerLabel} 的可用名额…`;
+    if (!queued && event.modelId) statusText = modelLabel ? `正在调用 ${modelLabel}…` : event.statusText || '正在调用模型…';
     return createRunRuntime({
         ...run,
         status: queued ? AGENT_RUN_STATUS.QUEUED : AGENT_RUN_STATUS.RUNNING,
-        statusText: queued && providerLabel ? `正在等待 ${providerLabel} 的可用名额…`
-            : event.modelId ? `正在调用 ${event.modelId}…` : event.statusText || run.statusText,
+        statusText,
         meta: { ...run.meta, providerId: event.providerId, modelId: event.modelId }
     });
 }

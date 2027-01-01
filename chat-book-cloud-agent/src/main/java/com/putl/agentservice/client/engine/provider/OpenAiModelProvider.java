@@ -196,7 +196,7 @@ public class OpenAiModelProvider extends HttpModelProvider {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("model", request.getModel());
         payload.put("instructions", request.getSystemPrompt());
-        payload.put("input", buildInput(request));
+        payload.put("input", buildInput(request, settings.getPublicModelId()));
         payload.put("max_output_tokens", request.getMaxOutputTokens());
 
         payload.put("store", Boolean.TRUE.equals(settings.getStore()));
@@ -226,10 +226,17 @@ public class OpenAiModelProvider extends HttpModelProvider {
         return request.getThinkingMode() == null ? settings.getReasoningEffort() : request.getEffort();
     }
 
-    private List<Map<String, String>> buildInput(ModelRequest request) {
-        return request.getMessages().stream().map(message -> Map.of(
-                "role", message.getRole() == ModelRequest.Role.ASSISTANT ? "assistant" : "user",
-                "content", message.getContent())).toList();
+    private List<Map<String, String>> buildInput(ModelRequest request, String publicModelId) {
+        // 本地 MiniCPM 的 llama.cpp 要求显式标注历史回复。上游 ID 可被其他渠道复用。
+        boolean localMiniCpm = "minicpm5-15b-a2.5b".equalsIgnoreCase(publicModelId)
+                || "a2.5b".equalsIgnoreCase(publicModelId);
+        return request.getMessages().stream().map(message -> {
+            boolean assistant = message.getRole() == ModelRequest.Role.ASSISTANT;
+            if (localMiniCpm && assistant) {
+                return Map.of("type", "message", "role", "assistant", "content", message.getContent());
+            }
+            return Map.of("role", assistant ? "assistant" : "user", "content", message.getContent());
+        }).toList();
     }
 
     private URI responsesUri(AgentModelProperties.Provider settings) {

@@ -62,6 +62,22 @@ describe('Agent Studio writing workspace', () => {
         return flushPromises();
     }
 
+    const localModel = { id: 'minicpm5-15b-a2.5b', label: '小砚（本地）', efforts: ['none', 'low', 'high'] };
+    function restoreModel(modelId, catalog) {
+        localStorage.setItem('chat-book.agent-models.v1', JSON.stringify({
+            selection: { providerId: 'openai', modelId }, effort: 'high', miniCpmEffort: 'low'
+        }));
+        const get = request.get.getMockImplementation();
+        request.get.mockImplementation(async (url, options) => {
+            if (url === '/agent/models/providers') return {
+                managed: true, defaultProviderId: 'openai',
+                providers: [{ id: 'openai', label: 'OpenAI', configured: true, defaultModel: null }]
+            };
+            if (url === '/agent/models' && options.params.providerId === 'openai') return catalog;
+            return get(url, options);
+        });
+    }
+
     beforeEach(() => {
         HTMLDialogElement.prototype.showModal = function () { this.open = true; };
         HTMLDialogElement.prototype.close = function () { this.open = false; };
@@ -121,6 +137,35 @@ describe('Agent Studio writing workspace', () => {
         expect(byLabel('写作画布').isVisible()).toBe(false);
         expect(page.findComponent(RichTextEditor).exists()).toBe(false);
         expect([...request.get.mock.calls, ...request.post.mock.calls].some(([url]) => url.startsWith('/article/'))).toBe(false);
+    });
+
+    it('waits for the published catalog before sending with a deleted browser preference', async () => {
+        const { promise, resolve } = Promise.withResolvers();
+        restoreModel('minicpm5-2b', promise);
+        await openStudio('/creative/agent/11');
+        const sending = store.sendMessage('你好');
+        await flushPromises();
+        expect(send).not.toHaveBeenCalled();
+        resolve({ source: 'managed', models: [localModel] });
+        await sending;
+
+        expect(page.get('.model-trigger-label').text()).toBe('自动选择');
+        expect(JSON.parse(localStorage.getItem('chat-book.agent-models.v1'))).toMatchObject({
+            selection: null, mode: 'AUTO', effort: 'high', miniCpmEffort: 'low'
+        });
+        expect(send.mock.lastCall[1].modelSelection).toEqual({ mode: 'AUTO', effort: 'high' });
+    });
+
+    it('uses the same published name in the picker and the running hint while sending the ID', async () => {
+        restoreModel(localModel.id, { source: 'managed', models: [localModel] });
+        await openStudio('/creative/agent/11');
+        expect(page.get('.model-trigger-label').text()).toBe(localModel.label);
+        await store.sendMessage('你好');
+        const { sessionId, requestId, modelSelection } = send.mock.lastCall[1];
+        expect(modelSelection).toEqual({ providerId: 'openai', modelId: localModel.id, effort: 'low' });
+        events.get('message.status')({ sessionId, requestId, phase: 'RUNNING', ...modelSelection, statusText: '正在调用模型…' });
+        await flushPromises();
+        expect(page.get('.streaming-hint').text()).toBe('正在调用 小砚（本地）…');
     });
 
     it('opens and focuses workspace search from the rail without invoking site search', async () => {

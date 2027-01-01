@@ -1,4 +1,4 @@
-import { useAgentModelsStore } from '@/store/agentModels.js';
+import { displayModelName, useAgentModelsStore } from '@/store/agentModels.js';
 import { useWritingPermissions } from './writingPermissions.js';
 import { createAgentHistory } from './agentHistory.js';
 import { watchAgentRun } from './agentRunWatch.js';
@@ -969,8 +969,23 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
                 apply(payload, conversation);
             });
         };
-        const providerLabel = (payload) => modelPreferences.providers.find(provider => provider.id === payload.providerId)?.label
-            || payload.providerId;
+        const updateModelDispatch = (run, payload) => {
+            const { providerId, modelId } = payload;
+            const providerLabel = modelPreferences.providers.find(provider => provider.id === providerId)?.label || providerId;
+            const apply = model => {
+                run.value = applyModelDispatch(run.value, payload, providerLabel, model && displayModelName(model));
+            };
+            const model = modelId && modelPreferences.modelsFor(providerId).find(item => item.id === modelId);
+            apply(model);
+            // 自动分流可能使用尚未加载的任务模型。目录迟到时不能覆盖后续进度。
+            if (providerId && modelId && !model && !modelPreferences.catalogs[providerId]) {
+                const dispatched = run.value;
+                void modelPreferences.loadCatalog(providerId).then(catalog => {
+                    const match = catalog?.models?.find(item => item.id === modelId);
+                    if (match && run.value === dispatched) apply(match);
+                });
+            }
+        };
 
         onRunEvent(AGENT_RUNTIME_EVENT.MESSAGE_STARTED, AGENT_RUN_KIND.CHAT, (payload, conversation) => {
             conversation.chatRun.value = startMessageRun(conversation.chatRun.value, {
@@ -983,7 +998,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
 
         onRunEvent(AGENT_RUNTIME_EVENT.MESSAGE_STATUS, AGENT_RUN_KIND.CHAT, (payload, conversation) => {
             if (conversation.interruptingChat.value) return;
-            conversation.chatRun.value = applyModelDispatch(conversation.chatRun.value, payload, providerLabel(payload));
+            updateModelDispatch(conversation.chatRun, payload);
         });
 
         socket.on(AGENT_RUNTIME_EVENT.MESSAGE_ACTIVITY, (payload = {}) => {
@@ -1074,7 +1089,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         onRunEvent(AGENT_RUNTIME_EVENT.ARTIFACT_STATUS, AGENT_RUN_KIND.DRAFT, (payload, conversation) => {
             if (conversation.interruptingDraft.value) return;
             if (payload.phase) {
-                conversation.draftRun.value = applyModelDispatch(conversation.draftRun.value, payload, providerLabel(payload));
+                updateModelDispatch(conversation.draftRun, payload);
                 return;
             }
             conversation.draftRun.value = updateArtifactStatus(
@@ -1200,6 +1215,14 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         if (!service.isConnected()) await service.whenOpen();
         if (service !== socketService || !service.isConnected()) throw new Error('Agent WebSocket 未连接');
         return service;
+    };
+
+    const prepareModelRequest = async () => {
+        const [service] = await Promise.all([
+            ensureSocketReady(),
+            modelPreferences.selection && modelPreferences.ensureActiveCatalog()
+        ]);
+        return { service, modelSelection: modelPreferences.requestSelection };
     };
 
     const disconnectWebSocket = () => {
@@ -1572,7 +1595,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         let assistantMessageId;
         try {
             const projectInputId = files.length ? await stageProjectInputs(id, files) : null;
-            const service = await ensureSocketReady();
+            const { service, modelSelection } = await prepareModelRequest();
             if (!canSend() || conversations.get(id) !== conversation || deletingSessionId.value === id
                 || approvalMode !== permissions.selection()
                 || isActiveRun(conversation.chatRun.value)
@@ -1611,7 +1634,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             const sent = service.send(AGENT_RUNTIME_COMMAND.MESSAGE_CREATE, {
                 sessionId: id,
                 requestId: assistantMessageId,
-                modelSelection: modelPreferences.requestSelection,
+                modelSelection,
                 approvalMode,
                 ...(projectInputId ? { projectInputId } : {}),
                 ...(toolResultApprovalId ? { toolResultApprovalId } : { content }),
@@ -1719,7 +1742,6 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         if (isActiveRun(conversation.draftRun.value) || conversations.get(targetSessionId) !== conversation
             || deletingSessionId.value === targetSessionId) return false;
         const requestId = createRequestId();
-        const modelSelection = modelPreferences.requestSelection;
         conversation.draftRun.value = startArtifactRun(conversation.draftRun.value, {
             runId: requestId,
             sessionId: targetSessionId,
@@ -1728,10 +1750,10 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         });
         conversation.draftApprovalId = request.approvalId ?? null;
         try {
-            const socket = await ensureSocketReady();
+            const { service, modelSelection } = await prepareModelRequest();
             if (conversations.get(targetSessionId) !== conversation || deletingSessionId.value === targetSessionId
                 || conversation.draftRun.value.runId !== requestId || !isActiveRun(conversation.draftRun.value)) return false;
-            if (!socket.send(AGENT_RUNTIME_COMMAND.ARTIFACT_GENERATE, { ...request, requestId, modelSelection })) {
+            if (!service.send(AGENT_RUNTIME_COMMAND.ARTIFACT_GENERATE, { ...request, requestId, modelSelection })) {
                 throw new Error('生成通道未连接，请重试');
             }
             monitorRun(conversation, AGENT_RUN_KIND.DRAFT);
@@ -1851,7 +1873,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
         const request = sessionRequest;
         const optimisticMessageId = `user-form-${Date.now()}`;
         try {
-            const service = await ensureSocketReady();
+            const { service, modelSelection } = await prepareModelRequest();
             if (request !== sessionRequest || chatting.value || conversation.sendingContinuation.value
                 || approvalMode !== permissions.selection()) return;
     
@@ -1879,7 +1901,7 @@ export const useAgentStudioStore = defineStore('agentStudio', () => {
             const sent = service.send(AGENT_RUNTIME_COMMAND.MESSAGE_CREATE, {
                 sessionId: sessionId.value,
                 requestId: assistantMessageId,
-                modelSelection: modelPreferences.requestSelection,
+                modelSelection,
                 approvalMode,
                 interactionResponse
             });

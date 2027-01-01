@@ -66,6 +66,8 @@ public class AgentModelProperties {
     public static class Provider {
         private Long channelId;
         private long connectionVersion;
+        /** 本次路由选中的公开模型 ID。实际请求使用绑定的上游 ID。 */
+        private String publicModelId;
         private List<Capability> capabilities = List.of();
 
         public boolean allowsFormat(String upstream, boolean tools) {

@@ -322,6 +322,61 @@ class ModelProviderContractTest {
                 """);
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"none", "low", "high"})
+    void localResponsesTypesOnlyAssistantHistoryAcrossTurns(String effort) throws IOException {
+        var provider = new OpenAiModelProvider(properties, json);
+        var local = new AgentModelProperties.Provider(base + "/llama/v1/", null);
+        local.setApiKey("fixture-local");
+        local.setPublicModelId("minicpm5-15b-a2.5b");
+        var conversation = ModelRequest.builder().model("a2.5b").effort(effort, "native")
+                .maxOutputTokens(128).addUserMessage("你好");
+        var first = provider.execute(conversation.build(), local);
+        var followUp = conversation.addAssistantMessage(first.getData()).addUserMessage("继续").build();
+        var control = new AgentRunControl("user", 1, "request");
+        control.observeReasoningSummary((id, delta) -> {});
+        var second = provider.executeStream(followUp, ignored -> {}, control, local);
+        assertEquals("visible text", second.getData());
+        provider.execute(conversation.addAssistantMessage(second.getData()).addUserMessage("再说一句").build(), local);
+
+        assertEquals(3, seen.size());
+        assertEquals(json.readTree("""
+                [{"role":"user","content":"你好"}]
+                """), seen.get(0).body().path("input"));
+        assertEquals(effort, seen.get(1).body().at("/reasoning/effort").asText());
+        assertEquals("a2.5b", seen.get(1).body().path("model").asText());
+        assertEquals("message", seen.get(1).body().at("/input/1/type").asText());
+        assertEquals(json.readTree("""
+                [{"role":"user","content":"你好"},
+                 {"type":"message","role":"assistant","content":"visible"},
+                 {"role":"user","content":"继续"},
+                 {"type":"message","role":"assistant","content":"visible text"},
+                 {"role":"user","content":"再说一句"}]
+                """), seen.get(2).body().path("input"));
+    }
+
+    @Test
+    void resumedLocalConversationDoesNotChangeOtherRoutesWithTheSameUpstreamId() throws IOException {
+        var provider = new OpenAiModelProvider(properties, json);
+        var local = new AgentModelProperties.Provider(base + "/llama", null);
+        local.setApiKey("fixture-local");
+        local.setPublicModelId("a2.5b");
+        var request = ModelRequest.builder().model("minicpm5-15b-a2.5b").maxOutputTokens(128)
+                .addUserMessage("你好").addAssistantMessage("上一条回复").addUserMessage("继续").build();
+        provider.execute(request, local);
+        var other = properties.settings("openai");
+        other.setPublicModelId("other-model");
+        provider.execute(request, other);
+
+        assertEquals(2, seen.size());
+        assertEquals("message", seen.get(0).body().at("/input/1/type").asText());
+        assertEquals(json.readTree("""
+                [{"role":"user","content":"你好"},
+                 {"role":"assistant","content":"上一条回复"},
+                 {"role":"user","content":"继续"}]
+                """), seen.get(1).body().path("input"));
+    }
+
     @Test
     void messagesRequiresMessageStopAndRejectsTokenTruncation() {
         var sdk = new MessagesProviderConfiguration();
@@ -471,6 +526,16 @@ class ModelProviderContractTest {
 
         boolean stream = body.path("stream").asBoolean() || path.contains(":streamGenerateContent?");
         String model = body.path("model").asText("test");
+        if (path.equals("/llama/v1/responses")) {
+            for (var item : body.path("input")) {
+                if ("assistant".equals(item.path("role").asText()) && !"message".equals(item.path("type").asText())) {
+                    exchange.sendResponseHeaders(400, -1);
+                    exchange.close();
+                    return;
+                }
+            }
+            path = "/openai/v1/responses";
+        }
         String result;
         if (stream && streamOverride != null) {
             result = streamOverride;

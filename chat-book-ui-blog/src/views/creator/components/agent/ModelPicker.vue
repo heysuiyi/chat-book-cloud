@@ -77,7 +77,7 @@ import Zap from '@lucide/vue/dist/esm/icons/zap.mjs';
 import RotateCcw from '@lucide/vue/dist/esm/icons/rotate-ccw.mjs';
 import ChevronLeft from '@lucide/vue/dist/esm/icons/chevron-left.mjs';
 import ChevronRight from '@lucide/vue/dist/esm/icons/chevron-right.mjs';
-import { useAgentModelsStore } from '@/store/agentModels.js';
+import { displayModelName, useAgentModelsStore } from '@/store/agentModels.js';
 
 const store = useAgentModelsStore();
 const open = ref(false);
@@ -111,15 +111,6 @@ const effortStatus = computed(() => {
 const loadingCatalogs = computed(() => Object.keys(store.loadingCatalogs).length > 0);
 const options = computed(() => store.providers.flatMap(provider =>
     store.modelsFor(provider.id).map(model => ({ provider, model }))));
-
-function displayModelName(model) {
-    const label = model?.label || model?.id || '模型';
-    const claude = /^claude-(sonnet|opus|haiku)-(\d+)-(\d+)$/.exec(label);
-    if (!claude) return label;
-
-    const [, family, major, minor] = claude;
-    return `Claude ${family[0].toUpperCase()}${family.slice(1)} ${major}.${minor}`;
-}
 
 function startEffortDrag(event) {
     if (!event.isPrimary || event.button !== 0 || effortDrag) return;
@@ -207,9 +198,7 @@ function toggle() {
 
     showingModels.value = false;
     positionPopover();
-    store.ensureProviders().then(() => {
-        if (store.activeProvider) store.loadCatalog(store.activeProvider.id);
-    });
+    void store.ensureActiveCatalog();
     focusEffort();
 }
 

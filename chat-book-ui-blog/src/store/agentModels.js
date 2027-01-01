@@ -12,6 +12,15 @@ const EFFORT_ALIASES = {
 };
 const AUTO_EFFORTS = ['low', 'medium', 'high'];
 
+export function displayModelName(model) {
+    const label = model?.label || model?.id || '模型';
+    const claude = /^claude-(sonnet|opus|haiku)-(\d+)-(\d+)$/.exec(label);
+    if (!claude) return label;
+
+    const [, family, major, minor] = claude;
+    return `Claude ${family[0].toUpperCase()}${family.slice(1)} ${major}.${minor}`;
+}
+
 function readPreference() {
     try {
         return JSON.parse(localStorage.getItem(KEY) || '{}') || {};
@@ -73,6 +82,10 @@ export const useAgentModelsStore = defineStore('agentModels', () => {
         return providerRequest;
     }
 
+    function isPublishedCatalog(catalog) {
+        return managedDirectory.value && Array.isArray(catalog?.models) && catalog.source !== 'fallback';
+    }
+
     function loadCatalog(providerId, refresh = false) {
         if (catalogRequests.has(providerId)) return catalogRequests.get(providerId);
         if (!refresh && catalogs.value[providerId]) return Promise.resolve(catalogs.value[providerId]);
@@ -80,6 +93,11 @@ export const useAgentModelsStore = defineStore('agentModels', () => {
         const pending = getAgentModels(providerId).then(data => {
             catalogs.value[providerId] = data;
             catalogError.value = '';
+            // 厂商列表只包含默认模型，等对应的已发布目录返回后才能判断固定选择是否失效。
+            if (selection.value?.providerId === providerId && isPublishedCatalog(data)
+                && !data.models.some(model => model.id === selection.value.modelId)) {
+                selectAuto();
+            }
             return data;
         }).catch(error => {
             catalogError.value = error?.message || '读取模型目录失败';
@@ -92,16 +110,25 @@ export const useAgentModelsStore = defineStore('agentModels', () => {
         return pending;
     }
 
+    async function ensureActiveCatalog(refresh = false) {
+        await ensureProviders(refresh);
+        const providerId = activeProvider.value?.id;
+        if (providerId) await loadCatalog(providerId, refresh && managedDirectory.value);
+    }
+
     async function loadSelectableCatalogs() {
         const available = await ensureProviders(true);
         await Promise.all(available.map(item => loadCatalog(item.id, managedDirectory.value)));
     }
 
     function modelsFor(providerId) {
-        const provider = providers.value.find(item => item.id === providerId);
+        const catalog = catalogs.value[providerId];
+        const defaultModel = providers.value.find(item => item.id === providerId)?.defaultModel;
         const models = new Map();
-        if (provider?.defaultModel) models.set(provider.defaultModel.id, provider.defaultModel);
-        for (const model of (catalogs.value[providerId]?.models || [])) models.set(model.id, model);
+        if (defaultModel && (!isPublishedCatalog(catalog) || catalog.models.some(model => model.id === defaultModel.id))) {
+            models.set(defaultModel.id, defaultModel);
+        }
+        for (const model of (catalog?.models || [])) models.set(model.id, model);
         if (managedDirectory.value) return [...models.values()];
         for (const id of (manualModels.value[providerId] || [])) {
             if (!models.has(id)) models.set(id, { id, label: id, efforts: [], manual: true });
@@ -113,10 +140,10 @@ export const useAgentModelsStore = defineStore('agentModels', () => {
         : providers.value.find(item => item.id === (selection.value?.providerId || defaultProviderId.value)));
     const activeModel = computed(() => {
         const provider = activeProvider.value;
-        if (!provider) return selection.value ? { id: selection.value.modelId, label: selection.value.modelId, efforts: [] } : null;
-        if (!selection.value?.modelId) return modelsFor(provider.id).find(model => model.id === provider.defaultModel?.id);
-        return modelsFor(provider.id).find(model => model.id === selection.value.modelId)
-            || { id: selection.value.modelId, label: selection.value.modelId, efforts: [] };
+        const id = selection.value?.modelId || provider?.defaultModel?.id;
+        if (!id) return null;
+        const model = provider && modelsFor(provider.id).find(item => item.id === id);
+        return model || (managedDirectory.value === false ? { id, label: id, efforts: [] } : null);
     });
     const modelEfforts = computed(() => activeModel.value?.efforts || []);
     const effortForRequest = computed(() => {
@@ -196,5 +223,5 @@ export const useAgentModelsStore = defineStore('agentModels', () => {
 
     return { providers, defaultProviderId, managedDirectory, catalogs, catalogError, manualModels, selection, canSelectAuto, auto, activeProvider, activeModel,
         activeEffort, defaultEffort, supportedEfforts, requestSelection, loadingProviders, loadingCatalogs, ensureProviders, loadCatalog,
-        loadSelectableCatalogs, modelsFor, select, selectAuto, selectEffort, addManualModel, removeManualModel };
+        ensureActiveCatalog, loadSelectableCatalogs, modelsFor, select, selectAuto, selectEffort, addManualModel, removeManualModel };
 });

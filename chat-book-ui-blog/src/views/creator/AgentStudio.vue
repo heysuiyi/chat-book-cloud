@@ -286,10 +286,7 @@ onMounted(() => {
     sidebarReady.value = true;
     void store.loadPermissions();
     window.addEventListener('focus', store.loadPermissions);
-    modelPreferences.ensureProviders().then(() => {
-        const providerId = modelPreferences.activeProvider?.id;
-        if (providerId) modelPreferences.loadCatalog(providerId);
-    });
+    void modelPreferences.ensureActiveCatalog(true);
     store.refreshSessionHistory();
     store.connectWebSocket();
 });

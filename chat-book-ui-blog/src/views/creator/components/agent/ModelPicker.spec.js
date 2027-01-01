@@ -208,6 +208,44 @@ describe('Agent model and thinking control', () => {
         expect(store.addManualModel('deepseek', 'unpublished-model')).toBe(false);
     });
 
+    it('clears a fixed model only when its own published catalog confirms removal', async () => {
+        const directory = await api.providers();
+        api.providers.mockResolvedValue({ ...directory, managed: true });
+        const store = useAgentModelsStore(createPinia());
+        await store.ensureProviders();
+        store.select('openai', 'custom-writing');
+        await store.loadCatalog('deepseek');
+        api.models.mockRejectedValueOnce(new Error('offline'));
+        await store.loadCatalog('openai');
+        expect(store.requestSelection.modelId).toBe('custom-writing');
+        api.models.mockResolvedValueOnce({ source: 'fallback', models: [alternate] });
+        await store.loadCatalog('openai');
+        expect(store.requestSelection.modelId).toBe('custom-writing');
+
+        api.models.mockResolvedValueOnce({ source: 'managed', models: [alternate, { id: 'custom-writing', label: '写作' }] });
+        await store.loadCatalog('openai', true);
+        expect(store.activeModel.label).toBe('写作');
+        api.models.mockResolvedValueOnce({ source: 'managed', models: [alternate] });
+        await store.loadCatalog('openai', true);
+        expect(store.auto).toBe(true);
+        expect(useAgentModelsStore(createPinia()).selection).toBeNull();
+    });
+
+    it('does not reinsert a stale provider default into a newer managed catalog', async () => {
+        const directory = await api.providers();
+        api.providers.mockResolvedValue({ ...directory, managed: true });
+        const store = useAgentModelsStore(createPinia());
+        store.select('openai', alternate.id);
+        await store.ensureProviders();
+        expect(store.activeModel.id).toBe(alternate.id);
+
+        const replacement = { id: 'writer', label: '写作', efforts: [] };
+        api.models.mockResolvedValueOnce({ source: 'managed', models: [replacement] });
+        await store.loadCatalog('openai');
+        expect(store.modelsFor('openai')).toEqual([replacement]);
+        expect(store.requestSelection).toEqual({ mode: 'AUTO', effort: 'medium' });
+    });
+
     it('defaults to Auto with a flat picker and keeps a saved fixed model across reloads', async () => {
         const store = useAgentModelsStore(createPinia());
         expect(store.requestSelection).toEqual({ mode: 'AUTO', effort: 'medium' });

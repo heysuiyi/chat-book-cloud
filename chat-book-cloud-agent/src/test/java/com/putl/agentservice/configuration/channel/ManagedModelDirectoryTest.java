@@ -89,6 +89,7 @@ class ManagedModelDirectoryTest {
             var context = new Input(FIXED);
 
             assertEquals("ok", executor.execute(task(), context).getData());
+            assertEquals("writer", settings.getPublicModelId());
             verify(provider).generate(argThat(request -> request.getModel().equals("writer-v2")
                     && request.getEffort().equals("low") && request.getMaxOutputTokens() == 512), eq(settings), any());
 

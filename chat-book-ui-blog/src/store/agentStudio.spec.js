@@ -562,6 +562,30 @@ describe('Agent Studio conversation state', () => {
         expect(store.messageDraft).toBe('');
     });
 
+    it('looks up the actual Auto draft model without letting a late catalog replace newer progress', async () => {
+        await store.hydrateSession(11);
+        send.mockReturnValue(true);
+        request.post.mockResolvedValueOnce({ sessionId: 11, approvalId: 'write' });
+        await store.decideWorkspaceTool({ sessionId: 11, approvalId: 'write', tool: 'start_article_draft' }, true);
+        const { sessionId, requestId, modelSelection } = send.mock.lastCall[1];
+        expect(modelSelection.mode).toBe('AUTO');
+        const status = socketEvents.get('artifact.status');
+        const running = { sessionId, requestId, phase: 'RUNNING', modelId: 'writer' };
+        const firstCatalog = Promise.withResolvers();
+        request.get.mockReturnValueOnce(firstCatalog.promise);
+        status({ ...running, providerId: 'deepseek' });
+        expect(store.draftStreamingStatusText).toBe('正在调用模型…');
+
+        request.get.mockResolvedValueOnce({ source: 'managed', models: [{ id: 'writer', label: '小砚（本地）' }] });
+        status({ ...running, providerId: 'openai' });
+        await flushPromises();
+        expect(store.draftStreamingStatusText).toBe('正在调用 小砚（本地）…');
+        status({ sessionId, requestId, statusText: '正在整理章节…' });
+        firstCatalog.resolve({ source: 'managed', models: [{ id: 'writer', label: '其他模型' }] });
+        await flushPromises();
+        expect(store.draftStreamingStatusText).toBe('正在整理章节…');
+    });
+
     it('can stop queued first-draft generation from the same request', async () => {
         await store.hydrateSession(11);
         store.openPlanDocument = { version: 1, markdown: '# 已保存的提纲' };

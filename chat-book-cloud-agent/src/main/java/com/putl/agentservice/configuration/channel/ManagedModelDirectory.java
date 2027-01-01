@@ -114,6 +114,7 @@ public class ManagedModelDirectory {
                     .flatMap(model -> directory.route(model, Instant.now())).orElseThrow(ManagedModelDirectory::unavailable);
             var settings = credentials.settings(route.channel(), route.provider().adapterCode(), null);
             if (repository.state().revision() == directory.state().revision()) {
+                settings.setPublicModelId(route.model().modelKey());
                 return new ResolvedModel(route.provider().adapterCode(), route.binding().upstreamModelId(),
                         route.publicModel(), settings, route.channel().id());
             }
