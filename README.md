@@ -1,4 +1,4 @@
-# Chat Book Cloud 
+# Chat Book Cloud
 
 [![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.2.4-green)](https://spring.io/projects/spring-boot)
 [![Spring Cloud](https://img.shields.io/badge/Spring%20Cloud-2023.0.1-blue)](https://spring.io/projects/spring-cloud)
@@ -6,9 +6,27 @@
 [![Vue](https://img.shields.io/badge/Vue-3.5-brightgreen)](https://vuejs.org/)
 [![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red)](LICENSE)
 
-Chat Book Cloud 是一个以技术文章为主的内容社区。读者可以发现文章、参与讨论、关注作者，并与好友私聊。作者可以在 AI 创作工作台讨论选题、生成和修订稿件，再将文章送审。管理员在后台负责内容治理和 AI 模型接入。
+> **自 2027 年 1 月 1 日起，Chat Book Cloud 停止维护。**
 
-> 项目目前暂停更新。
+## 写在最后一页
+
+2025 年 8 月 18 日，我在这个仓库里写下了第一条提交记录，叫「项目初始化01」。紧接着是「项目初始化02」，然后是「项目初始化03」。
+
+原来，光是开始，我就写了好几遍。
+
+Chat Book Cloud 是我的毕业设计重构而来。那时我还是个刚入门 Spring Boot 的菜鸟。第二天的提交里就有一句「解决无法转发问题」。那阵子，我一边配 Nacos、调网关，一边学着用 Spring Cloud 把几个服务连起来。微服务，就是这么认识的。
+
+现在想想，那条没能转发出去的请求，倒是带我走了挺远。
+
+后来，我给 Chat Book Cloud 添了一个 AI 写作助手。如今，我用 TypeScript 做 AI 应用。我的下一章，就这样从这份毕设的最后几页开始了。
+
+今天是新年的第一天。这本书，就写到这里吧。
+
+谢谢你翻到这一页。也祝你的「项目初始化01」有个好下文。
+
+## 项目介绍
+
+Chat Book Cloud 是一个以技术文章为主的内容社区。读者可以发现文章、参与讨论、关注作者，并与好友私聊。作者可以在 AI 创作工作台讨论选题、生成和修订稿件，再将文章送审。管理员在后台负责内容治理和 AI 模型接入。
 
 [Agent 创作](#agent-创作工作台) · [模型渠道](#模型渠道管理) · [聊天与消息](#聊天与消息) · [推荐系统](#推荐系统) · [内容发布](#内容阅读与发布) · [后台运营](#后台运营)
 
