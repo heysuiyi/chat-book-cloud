@@ -12,6 +12,21 @@
 
 按 Git 提交中路径包含 `/src/` 的源文件统计，排除 `/test/`、`.spec.` 和 `.test.`。统计 Java、JS、TS、CSS、MJS、Vue、SQL、XML、HTML 和 SCSS 文件的物理行数，包含注释和空行。文档、锁文件、安装目录及构建产物均未计入。
 
+## suiyi-harness 0.5.0 验证
+
+按[双仓校验流程](suiyi-harness.md)构建 `v0.5.0`（`9860eaa`），逐一比对标签构建和 Nexus 正式制品中的 331 个类文件，内容全部一致。工作区与隔离构建的 Agent 包均包含写作助手的 `AGENT.md` 和唯一一份 `suiyi-harness-0.5.0.jar`，内嵌依赖的 SHA-256 均与 Nexus 一致，为 `0dc9ddf6f9d2a2d326936da7bfafc8a06880680f395e6a2e5f14e1c58b826949`。
+
+| 范围 | 验证结果 |
+| --- | --- |
+| 框架标签源码 | 414 项通过。Windows 缺少创建符号链接的权限，`ProjectEnvironmentTest` 跳过 1 项 |
+| Agent 与标签源码联调 | 使用独立的 MySQL 和 Redis，Agent 535 项通过，零跳过 |
+| 正式制品与全部后端模块 | 在隔离源码副本中按 CI 分库初始化 MySQL 8.0.44 和 Redis 7.4.6，执行 `mvn -o -B -ntp -fae clean verify`。23 个模块构建成功，766 项测试通过，含 Agent 的 535 项，零跳过 |
+| 博客前端 | `npm --prefix chat-book-ui-blog test` 通过 47 个文件、387 项测试，覆盖审批后自动续答、切换会话与中断恢复。生产构建成功，Vite 提示部分代码块大于 500 kB |
+
+相对 `616b10c3`，Agent 的 `src/main/java` 中 40 个文件共删去 905 行、新增 1,055 行，净增 150 行。移除了自建 Redis 对话窗口、重复的工具描述与取消处理。新增代码主要用于保存 Harness 快照、关联页面消息与审批、恢复中断请求和保护并发写入。工作区与隔离构建的 Agent 包内 583 个类文件逐一相同。
+
+隔离 MySQL 验证了重复迁移、快照读写、过期写者接管、并发版本冲突和恢复原问答。[会话回归测试](../chat-book-cloud-agent/src/test/java/com/putl/agentservice/chat/WritingHistoryTest.java) 用模拟存储和模型验证跨请求续答、写入后断线重试、二次审批、拒绝或过期后继续提问、摘要与分支隔离。其他回归覆盖完全访问、重复确认和旧审批续答。同一稿件的两次操作不能互用审批引用，预览时取消后即使模型仍返回写入指令也不会执行。重复读取同一次 `RunCall` 的结果不会重复派发工具。协议回退后取消只会通知当前连接。并发请求分别使用对应的地址和密钥，默认凭证保持不变。工具参数测试覆盖嵌套证据、整数边界和请求预算。模型协议通过测试替身和本地模拟服务验证，未调用真实模型。
+
 ## suiyi-harness 0.4.2 验证
 
 按[双仓校验流程](suiyi-harness.md)构建 `v0.4.2`（`1df3f08`），并从 Nexus 独立下载正式制品。两份 JAR 的 194 个类文件逐一相同。用正式制品打包后，Agent 包内包含写作助手的 `AGENT.md` 和唯一一份 `suiyi-harness-0.4.2.jar`，依赖的 SHA-256 与 Nexus 一致，为 `fca3bcc24e93b2fd9e52948afb562113e003b7c59cbe4bb2ed33a385e4e2457c`。
