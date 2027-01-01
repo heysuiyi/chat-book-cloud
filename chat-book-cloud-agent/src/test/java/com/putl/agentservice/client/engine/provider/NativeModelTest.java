@@ -18,7 +18,9 @@ import com.putl.agentservice.client.engine.stream.StreamingControl;
 import com.putl.agentservice.client.task.ArticleSummaryTask;
 import com.putl.agentservice.client.task.DiscussionChatTask;
 import com.putl.agentservice.client.task.ToolDescription;
+import com.anthropic.client.AnthropicClient;
 import com.putl.agentservice.config.AgentModelProperties;
+import com.putl.agentservice.config.MessagesProviderConfiguration;
 import com.putl.agentservice.config.ModelDispatchProperties;
 import com.putl.agentservice.configuration.channel.ManagedModelDirectory;
 import com.putl.agentservice.harness.ChatAgent;
@@ -71,7 +73,7 @@ class NativeModelTest {
     private ModelTaskExecutor engine;
     private ModelCallScheduler scheduler;
     private HttpServer server;
-    private MessagesModelClient messages;
+    private AnthropicClient messages;
     private volatile String reply;
     private volatile String followUp;
     private volatile String rejection;
@@ -107,12 +109,13 @@ class NativeModelTest {
     }
 
     private void route(String adapter) {
+        var sdk = new MessagesProviderConfiguration();
         ModelProvider provider = switch (adapter) {
             case "openai" -> new OpenAiModelProvider(properties, json);
             case "deepseek" -> new DeepSeekModelProvider(properties, json);
             case "gemini" -> new GeminiModelProvider(properties, json);
-            case "anthropic" -> messages = new AnthropicModelProvider(null, new MessagesRequestFactory(settings));
-            case "minimax" -> messages = new MiniMaxModelProvider(null, new MessagesRequestFactory(settings));
+            case "anthropic" -> sdk.anthropicProvider(messages = sdk.anthropicClient(properties), properties);
+            case "minimax" -> sdk.miniMaxProvider(messages = sdk.miniMaxClient(properties), properties);
             default -> throw new AssertionError(adapter);
         };
         var target = new ModelTarget(adapter, "public-alias");

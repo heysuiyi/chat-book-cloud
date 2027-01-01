@@ -38,6 +38,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -645,6 +646,39 @@ class ModelProviderContractTest {
         assertEquals(2, seen.size());
         assertEquals("auto", seen.get(0).body().path("reasoning").path("summary").asText());
         assertFalse(seen.get(1).body().path("reasoning").has("summary"));
+    }
+
+    @Test
+    void concurrentMessagesRequestsKeepEndpointAndCredentialTogether() {
+        var sdk = new MessagesProviderConfiguration();
+        var client = sdk.anthropicClient(properties);
+        var provider = sdk.anthropicProvider(client, properties);
+        var request = ModelRequest.builder().model("fixture").maxOutputTokens(64).addUserMessage("write").build();
+        var headers = new CopyOnWriteArrayList<List<String>>();
+        server.createContext("/rotated/", exchange -> {
+            var incoming = exchange.getRequestHeaders();
+            headers.add(List.of(exchange.getRequestURI().getPath(), String.join(",", incoming.get("x-api-key")),
+                    String.join(",", incoming.get("anthropic-version"))));
+            respond(exchange);
+        });
+        try {
+            var futures = List.of("first", "second").stream().map(key -> CompletableFuture.runAsync(() -> {
+                var settings = new AgentModelProperties.Provider(base + "/rotated/" + key, "fixture");
+                settings.setChannelId(42L);
+                settings.setApiKey(key);
+                provider.verify(request, settings);
+            })).toList();
+            futures.forEach(CompletableFuture::join);
+            assertEquals(2, headers.size());
+            for (var key : List.of("first", "second")) {
+                assertTrue(headers.contains(List.of("/rotated/" + key + "/v1/messages", key, "2023-06-01")));
+            }
+            assertEquals("visible", provider.execute(request).getData());
+            assertEquals("/anthropic/v1/messages", seen.get(2).path());
+            assertEquals("fixture-credential-anthropic", seen.get(2).auth());
+        } finally {
+            client.close();
+        }
     }
 
     @Test
