@@ -38,6 +38,14 @@
 4. 重新开启「完全访问」。用「＋」添加测试资料并请求按资料改稿。核对聊天帧仅携带一次性引用，下一条消息不附带资料。未添加文件时再请求按项目资料改稿，应提示补充，稿件版本不变。
 5. 两个窗口使用同一账号。在一个窗口切回「由我确认」，另一个窗口恢复焦点后应同步显示。若旧窗口赶在同步前带着完全访问发出请求，服务端应拒绝，文章版本不变。
 
+## 核对 Responses 渠道的思考摘要
+
+以 GPT-6 Luna 为例，在 Agent 服务临时设置 `logging.level.com.putl.agentservice.client.engine.provider.OpenAiModelProvider=DEBUG`，观察一条正常的高档思考对话即可。按实例、线程、渠道和公开模型 ID 对照同一次调用的两条日志。一个会话可能调用多次模型。核对后恢复原日志级别。这两条日志不记录提示词、正文、思考文本或摘要原文。
+
+- `Responses stream request` 中的 `requestSummary=true` 表示发出了 `reasoning.summary=auto`。若为 `false`，检查思考是否关闭、调用方是否订阅摘要，以及渠道是否曾明确拒绝摘要参数。拒绝记录按渠道和上游模型缓存 10 分钟。
+- `Responses stream completed` 中的 `summarySources` 列出携带非空公开摘要的事件类型，`summaryParts` 是去重后的摘要段数。只有 `response.completed` 时，摘要会在回复结束时出现。展开消息活动，再刷新会话，核对摘要没有重复且正文独立。
+- `reasoningTextSeen=true` 只说明收到了 `response.reasoning_text.delta` 事件。当前仅本地小砚在开启思考时展示该内容。其他模型使用公开摘要。即使请求了摘要，模型也可能返回空数组或不返回推理项，详见 [OpenAI 思考摘要说明](https://developers.openai.com/api/docs/guides/reasoning#reasoning-summaries)。
+
 ## 从两端核对
 
 在管理端核对 `POST /api/article/adminArticlePage` 的列表和 `GET /api/article/admin/review/{articleId}/content` 的正文。仅在两个测试库位于同一个 MySQL 实例时使用下面的跨库查询，替换示例会话 ID。

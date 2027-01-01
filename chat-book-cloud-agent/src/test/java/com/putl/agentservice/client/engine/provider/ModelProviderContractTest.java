@@ -10,6 +10,7 @@ import com.putl.agentservice.client.engine.dispatch.ModelCallScheduler;
 import com.putl.agentservice.client.engine.dispatch.ModelDispatchException;
 import com.putl.agentservice.client.engine.dispatch.ModelTarget;
 import com.putl.agentservice.client.engine.request.ModelRequest;
+import com.putl.agentservice.client.engine.response.ModelStream;
 import com.putl.agentservice.client.engine.stream.AgentRunControl;
 import com.putl.agentservice.client.engine.stream.StreamingCancelledException;
 import com.putl.agentservice.client.engine.stream.StreamingControl;
@@ -517,6 +518,118 @@ class ModelProviderContractTest {
         assertEquals(List.of("visible", " ", "text"), chunks);
         assertEquals("visible text", response.getData());
         assertEquals("auto", seen.get(0).body().path("reasoning").path("summary").asText());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"gpt-6-luna", "gpt-5.4", "gpt-5.6-luna", "gpt-6.2-sol", "gpt-6.3-astra", "minicpm5-15b-a2.5b"})
+    void readsFinalSummariesEvenWhenTheAnswerAlreadyStreamed(String model) {
+        var summaries = streamSummaries(model, """
+                data: {"type":"response.output_text.delta","delta":"正文"}
+
+                data: {"type":"response.completed","response":{"output":[{"type":"reasoning","id":"rs_1","summary":[{"type":"summary_text","text":"摘要一"},{"type":"summary_text","text":"摘要二"}]},{"type":"message","content":[{"type":"output_text","text":"正文"}]}]}}
+
+                """);
+        assertEquals(List.of("rs_1:0=摘要一", "rs_1:1=摘要二"), summaries);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            """
+            {"type":"response.reasoning_summary_text.done","item_id":"rs_1","summary_index":0,"text":"摘要"}
+            """,
+            """
+            {"type":"response.reasoning_summary_part.done","item_id":"rs_1","summary_index":0,"part":{"type":"summary_text","text":"摘要"}}
+            """,
+            """
+            {"type":"response.output_item.done","output_index":0,"item":{"type":"reasoning","id":"rs_1","summary":[{"type":"summary_text","text":"摘要"}]}}
+            """
+    })
+    void lunaCanReturnASummaryOnlyInADoneEvent(String done) {
+        var summaries = streamSummaries("gpt-6-luna", "data: " + done + "\n" + """
+                data: {"type":"response.output_text.delta","delta":"正文"}
+
+                data: {"type":"response.completed","response":{}}
+
+                """);
+        assertEquals(List.of("rs_1:0=摘要"), summaries);
+    }
+
+    @Test
+    void repeatedSnapshotsAppendOnlyMissingSummarySuffixesAndKeepItemsSeparate() {
+        var summaries = streamSummaries("gpt-6-luna", """
+                data: {"type":"response.reasoning_summary_text.delta","item_id":"rs_1","summary_index":0,"delta":"分"}
+
+                data: {"type":"response.reasoning_summary_text.delta","item_id":"rs_1","summary_index":0,"delta":"析"}
+
+                data: {"type":"response.reasoning_summary_text.done","item_id":"rs_1","summary_index":0,"text":"分析完成"}
+
+                data: {"type":"response.reasoning_summary_part.done","item_id":"rs_1","summary_index":0,"part":{"type":"summary_text","text":"分析完成"}}
+
+                data: {"type":"response.output_item.done","output_index":0,"item":{"id":"rs_1","type":"reasoning","summary":[{"type":"summary_text","text":"分析完成"}]}}
+
+                data: {"type":"response.completed","response":{"output":[{"type":"reasoning","id":"rs_1","summary":[{"type":"summary_text","text":"分析完成。"}]},{"type":"reasoning","id":"rs_2","summary":[{"type":"summary_text","text":"分析完成。"}]},{"type":"message","content":[{"type":"output_text","text":"正文"}]}]}}
+
+                """);
+        assertEquals(List.of("rs_1:0=分", "rs_1:0=析", "rs_1:0=完成", "rs_1:0=。", "rs_2:0=分析完成。"), summaries);
+    }
+
+    @Test
+    void summaryWithoutAnItemIdUsesItsOutputIndexAcrossEvents() {
+        var summaries = streamSummaries("gpt-6-luna", """
+                data: {"type":"response.reasoning_summary_text.delta","output_index":0,"summary_index":0,"delta":"甲"}
+
+                data: {"type":"response.reasoning_summary_text.done","output_index":1,"summary_index":0,"text":"乙"}
+
+                data: {"type":"response.completed","response":{"output":[{"type":"reasoning","id":"rs_1","summary":[{"type":"summary_text","text":"甲一"}]},{"type":"reasoning","summary":[{"type":"summary_text","text":"乙"}]},{"type":"message","content":[{"type":"output_text","text":"正文"}]}]}}
+
+                """);
+        assertEquals(List.of("output-0:0=甲", "output-1:0=乙", "output-0:0=一"), summaries);
+    }
+
+    @Test
+    void emptySummaryOrPrivateFieldsNeverBecomeDisplayText() {
+        var summaries = streamSummaries("gpt-6-luna", """
+                data: {"type":"response.reasoning_text.delta","delta":"hidden"}
+
+                data: {"type":"response.reasoning_summary_text.done","item_id":"rs_1","summary_index":0,"text":""}
+
+                data: {"type":"response.completed","response":{"output":[{"type":"reasoning","id":"rs_1","summary":[],"content":[{"type":"reasoning_text","text":"hidden"}],"encrypted_content":"opaque"},{"type":"message","content":[{"type":"output_text","text":"正文"}]}]}}
+
+                """);
+        assertTrue(summaries.isEmpty());
+    }
+
+    private List<String> streamSummaries(String model, String stream) {
+        streamOverride = stream;
+        var settings = properties.settings("openai");
+        settings.setPublicModelId(model);
+        var summaries = new ArrayList<String>();
+        var chunks = new ArrayList<String>();
+        var control = new AgentRunControl("user", 1, "request");
+        control.observeReasoningSummary((id, delta) -> summaries.add(id + "=" + delta));
+        control.observeReasoningContent(delta -> summaries.add("raw=" + delta));
+        var request = ModelRequest.builder().model(model).effort("high", "native")
+                .maxOutputTokens(256).addUserMessage("write").build();
+        var response = new OpenAiModelProvider(properties, json).executeStream(request, chunks::add, control, settings);
+        assertEquals("auto", seen.get(0).body().at("/reasoning/summary").asText());
+        assertEquals(List.of("正文"), chunks);
+        assertEquals("正文", response.getData());
+        return summaries;
+    }
+
+    @Test
+    void readsPublicSummaryFromNonStreamingResponse() throws IOException {
+        var request = ModelRequest.builder().model("gpt-6-luna").addUserMessage("write").build();
+        var control = new AgentRunControl("user", 1, "request");
+        var summaries = new ArrayList<String>();
+        control.observeReasoningSummary((id, delta) -> summaries.add(id + "=" + delta));
+        var output = new ModelStream(request, null, control);
+        new OpenAiModelProvider(properties, json).decode(request, json.readTree("""
+                {"output":[{"type":"reasoning","id":"rs_1","summary":[{"type":"summary_text","text":"摘要"}]},
+                           {"type":"message","content":[{"type":"output_text","text":"正文"}]}]}
+                """), output);
+        assertEquals(List.of("rs_1:0=摘要"), summaries);
+        assertEquals("正文", output.result().getData().text());
     }
 
     @Test

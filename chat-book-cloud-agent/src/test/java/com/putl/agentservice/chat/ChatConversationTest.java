@@ -632,6 +632,34 @@ class ChatConversationTest {
                 completion.path("finalMessage").path("payload").path("contextUsage"));
     }
 
+    @Test
+    void savesAndPublishesASummaryReceivedAfterTheAnswer() {
+        when(engine.execute(eq(discussion), any(DiscussionChatTask.Input.class), any(), any(StreamingControl.class))).thenAnswer(call -> {
+            java.util.function.Consumer<String> chunks = call.getArgument(2);
+            StreamingControl control = call.getArgument(3);
+            assertTrue(control.wantsReasoningSummary());
+            chunks.accept("正文");
+            control.onReasoningSummary("rs_1:0", "最终摘要");
+            return new AiInvocationResult<>(AgentAssistantMessage.builder()
+                    .messageType(AgentMessageTypeConstants.TEXT).content("正文").build(), 1, 1, 1, "gpt-6-luna");
+        });
+        var request = new AgentChatRequest();
+        request.setSessionId(101);
+        request.setContent("写一段话");
+        service.chatByWebSocket(PEER, request);
+
+        var rows = ArgumentCaptor.forClass(AgentMessageDO.class);
+        verify(agentMessageMapper, times(2)).insert(rows.capture());
+        assertEquals("正文", rows.getValue().getContent());
+        var saved = JsonUtil.parseTree(rows.getValue().getPayload()).at("/activity/items/0");
+        assertEquals("reasoning", saved.path("kind").asText());
+        assertEquals("completed", saved.path("status").asText());
+        assertEquals("最终摘要", saved.path("detail").asText());
+        var events = ArgumentCaptor.forClass(Object.class);
+        verify(messagePublisher, times(5)).sendToSession(eq(PEER), events.capture());
+        assertEquals(saved, JsonUtil.parseTree(String.valueOf(events.getValue())).at("/data/finalMessage/payload/activity/items/0"));
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void publishesAndPersistsThinkingWithOrWithoutContent(boolean hasContent) {
