@@ -2,12 +2,12 @@ package com.putl.agentservice.harness;
 
 import com.putl.agentservice.client.engine.stream.StreamingControl;
 import com.putl.agentservice.model.vo.ArticleDraftResult;
+import online.putl.harness.AgentPlan.Stage;
 import online.putl.harness.ContextAssembler;
 import online.putl.harness.Harness;
-import online.putl.harness.HarnessRuntime.Stage;
 import online.putl.harness.Role;
 import online.putl.harness.client.Decision;
-import online.putl.harness.client.ModelRequest;
+import online.putl.harness.client.TurnRequest;
 import online.putl.harness.core.CompletionChecks;
 
 import java.util.List;
@@ -37,26 +37,23 @@ public final class DraftReviewStages<F> {
                                           Function<ArticleDraftResult, F> validate, Function<ArticleDraftResult, F> review,
                                           Predicate<F> accepted) {
         var state = new DraftReviewStages<F>();
-        var run = new HarnessRun(control, ignored -> {});
+        var run = new HarnessRun(control);
         var harness = Harness.builder().maxTurns(2)
                 // 交接已生成的全文，避免 65,536 个 UTF-16 单元的默认预算拒绝长稿。渠道仍负责模型窗口。
                 .contextBudget(Integer.MAX_VALUE)
-                .runtime((task, tools) -> List.of(
+                .plan((task, tools) -> List.of(
                         new Stage(AUTHOR, task, CompletionChecks.publishes("title", "content")),
                         new Stage(REVIEWER, "独立评审候选", (request, finish) -> accepted.test(state.feedback))))
                 .workspace(context -> {
                     context.communication(run);
-                    for (String name : FIELDS) {
-                        var field = ContextAssembler.artifact(name, 0, true);
-                        context.data((view, role, task) -> REVIEWER.equals(role)
-                                ? field.contribute(view, role, task) : List.of());
-                    }
+                    // 生成阶段尚无已发布字段，评审阶段按角色读取上个阶段提交的副本。
+                    FIELDS.forEach(name -> context.data(ContextAssembler.artifact(name, 0, false)));
                 })
-                .model(request -> AUTHOR.id().equals(request.context().roleId())
+                .decisions(request -> AUTHOR.id().equals(request.context().roleId())
                         ? state.publish(generate.get(), validate, accepted)
                         : state.review(request, review))
                 .build();
-        var result = HarnessRun.execute(harness, "生成候选");
+        var result = run.execute(harness.run("生成候选"));
         return switch (result.status()) {
             case COMPLETED -> new Outcome<>(result.value(ArticleDraftResult.class).orElseThrow(), state.feedback, true, true);
             case REJECTED -> new Outcome<>(state.candidate, state.feedback, state.reviewed, false);
@@ -70,7 +67,7 @@ public final class DraftReviewStages<F> {
         return new Decision.Finish("", accepted.test(feedback) ? fields() : Map.of());
     }
 
-    private Decision review(ModelRequest request, Function<ArticleDraftResult, F> review) {
+    private Decision review(TurnRequest request, Function<ArticleDraftResult, F> review) {
         // Harness 会同时提供轮次等运行信息。只有作者发布的字段可以构成评审稿。
         var published = request.messages().stream()
                 .filter(block -> FIELDS.contains(block.source()))

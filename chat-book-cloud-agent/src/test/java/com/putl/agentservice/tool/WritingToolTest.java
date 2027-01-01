@@ -3,8 +3,8 @@ package com.putl.agentservice.tool;
 import com.putl.agentservice.client.engine.ModelTaskExecutor;
 import com.putl.agentservice.client.engine.stream.StreamingControl;
 import com.putl.agentservice.client.task.DiscussionChatTask;
-import com.putl.agentservice.client.task.ToolDescription;
 import com.putl.agentservice.harness.ChatAgent;
+import online.putl.harness.ConversationStore;
 import com.putl.agentservice.model.vo.AgentAssistantMessage;
 import com.putl.agentservice.model.vo.AiInvocationResult;
 import com.putl.agentservice.model.vo.NotebookSummary;
@@ -95,12 +95,12 @@ class WritingToolTest {
         when(engine.execute(eq(task), any(), any(), any())).thenReturn(new AiInvocationResult<>(
                 AgentAssistantMessage.builder().messageType("text").content("ok").build(), 1, 1, 1, "test"));
         boolean linked = resources != null && resources.draftState() != DraftState.UNBOUND;
-        var request = new ChatAgent.Request(List.of(), new NotebookSummary(), null);
+        var request = new ChatAgent.Request(ConversationStore.memory(), "写作对话", null, new NotebookSummary(), null, "manual", null);
         var actions = new ChatAgent.Actions(() -> linked ? 7 : null, () -> null, resources, "测试",
                 (call, version) -> { throw new AssertionError(); });
         new ChatAgent(engine, task, mock(WebSearch.class)).respond(request, actions, () -> ignored -> {}, StreamingControl.noop());
         var context = ArgumentCaptor.forClass(DiscussionChatTask.Input.class);
         verify(engine).execute(eq(task), context.capture(), any(), any());
-        return context.getValue().view().tools().stream().map(ToolDescription::name).toList();
+        return context.getValue().view().tools().stream().map(tool -> tool.name()).toList();
     }
 }

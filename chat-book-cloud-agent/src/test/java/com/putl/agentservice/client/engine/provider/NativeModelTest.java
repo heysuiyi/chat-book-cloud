@@ -17,13 +17,13 @@ import com.putl.agentservice.client.engine.stream.StreamingCancelledException;
 import com.putl.agentservice.client.engine.stream.StreamingControl;
 import com.putl.agentservice.client.task.ArticleSummaryTask;
 import com.putl.agentservice.client.task.DiscussionChatTask;
-import com.putl.agentservice.client.task.ToolDescription;
 import com.anthropic.client.AnthropicClient;
 import com.putl.agentservice.config.AgentModelProperties;
 import com.putl.agentservice.config.MessagesProviderConfiguration;
 import com.putl.agentservice.config.ModelDispatchProperties;
 import com.putl.agentservice.configuration.channel.ManagedModelDirectory;
 import com.putl.agentservice.harness.ChatAgent;
+import online.putl.harness.ConversationStore;
 import com.putl.agentservice.operations.ModelUsageMetrics;
 import com.putl.agentservice.prompt.PromptTemplateLoader;
 import com.putl.agentservice.tool.WebSearch;
@@ -32,6 +32,7 @@ import com.putl.agentservice.workspace.WritingResources;
 import com.putl.agentservice.workspace.WritingTool;
 import com.putl.articleservice.api.dto.DraftDetailDTO;
 import com.sun.net.httpserver.HttpServer;
+import online.putl.harness.runtime.tool.Tool;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -128,8 +129,8 @@ class NativeModelTest {
     private DiscussionChatTask.Input question() {
         var tool = WritingTool.SAVE_WRITING_PLAN;
         var view = new DiscussionChatTask.View("本轮权限", List.of("本轮数据"),
-                List.of(new ToolDescription(tool.id(), tool.description(), Map.of())), null);
-        return new DiscussionChatTask.Input(List.of(), null, null, null, view);
+                List.of(new Tool.Spec(tool.id(), tool.description(), Map.of())), null);
+        return new DiscussionChatTask.Input(List.of(), null, null, view);
     }
 
     private String quote(String text) throws Exception { return json.writeValueAsString(text); }
@@ -383,7 +384,7 @@ class NativeModelTest {
                     return new DraftProposal("approval-id", call.name(), "精确修改", 1, null);
                 });
         var agent = new ChatAgent(engine, chat, mock(WebSearch.class));
-        var turn = agent.respond(new ChatAgent.Request(List.of(), null, null), actions, () -> chunks::add, StreamingControl.noop());
+        var turn = agent.respond(new ChatAgent.Request(ConversationStore.memory(), "写作对话", null, null, null, "manual", null), actions, () -> chunks::add, StreamingControl.noop());
         assertThat(reads.get()).isOne();
         assertThat(proposals.get()).isOne();
         assertThat(turn.proposal().approvalId()).isEqualTo("approval-id");

@@ -16,6 +16,7 @@ import com.putl.agentservice.model.vo.NotebookSummary;
 import com.putl.agentservice.prompt.PromptTemplateLoader;
 import com.putl.agentservice.workspace.WritingTool;
 import lombok.RequiredArgsConstructor;
+import online.putl.harness.runtime.tool.Tool;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
@@ -32,7 +33,7 @@ public class DiscussionChatTask implements ModelTask<DiscussionChatTask.Input, A
     private final PromptTemplateLoader templates;
     private final AgentMessageAssembler messages;
 
-    public record Input(List<AgentMessageDO> messages, NotebookSummary notebook, AgentModelSelection selection,
+    public record Input(List<AgentMessageDO> messages, AgentModelSelection selection,
                         AtomicReference<ModelTarget> affinity, View view) implements ModelTask.Options {
         @Override
         public String instructions() {
@@ -40,9 +41,9 @@ public class DiscussionChatTask implements ModelTask<DiscussionChatTask.Input, A
         }
     }
 
-    public record View(String instructions, List<String> facts, List<ToolDescription> tools,
-                       DraftReadObservation draft, ToolDescription internalRead, boolean hasPlan, boolean searched) {
-        public View(String instructions, List<String> facts, List<ToolDescription> tools, DraftReadObservation draft) {
+    public record View(String instructions, List<String> facts, List<Tool.Spec> tools,
+                       DraftReadObservation draft, Tool.Spec internalRead, boolean hasPlan, boolean searched) {
+        public View(String instructions, List<String> facts, List<Tool.Spec> tools, DraftReadObservation draft) {
             this(instructions, facts, tools, draft, null, false, false);
         }
 
@@ -51,6 +52,11 @@ public class DiscussionChatTask implements ModelTask<DiscussionChatTask.Input, A
                     || WritingTool.PRECISE_EDIT_DRAFT.matches(tool.name())
                     || WritingTool.PROJECT_REVISION.matches(tool.name()));
         }
+    }
+
+    public static String notebookFact(NotebookSummary notebook) {
+        var data = notebookData(notebook);
+        return data.isEmpty() ? "" : "当前记事本\n" + data;
     }
 
     public Integer outputTokens() {
@@ -72,8 +78,6 @@ public class DiscussionChatTask implements ModelTask<DiscussionChatTask.Input, A
         var view = input.view();
         var builder = requests.chat(0.2, responseFormat(view));
         ChatToolPrompt.configure(builder, view);
-        var notebook = notebookData(input.notebook());
-        if (!notebook.isEmpty()) builder.addUserMessage("当前记事本\n" + notebook);
         if (view.draft() != null) {
             builder.addUserMessage("本轮稿件摘录\n" + json(view.draft()));
         }

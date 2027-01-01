@@ -3,17 +3,17 @@ package com.putl.agentservice.session;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.putl.agentservice.chat.ConversationTurns;
 import com.putl.agentservice.chat.PublicChatMessages;
-import com.putl.agentservice.draft.DraftDetailRead;
 import com.putl.agentservice.constants.AgentMessageTypeConstants;
 import com.putl.agentservice.constants.PromptTemplates;
+import com.putl.agentservice.draft.DraftDetailRead;
 import com.putl.agentservice.enums.AgentMessageRole;
 import com.putl.agentservice.enums.AgentSceneType;
 import com.putl.agentservice.enums.AgentSessionStatus;
 import com.putl.agentservice.enums.NotebookMode;
 import com.putl.agentservice.mapper.AgentMessageMapper;
 import com.putl.agentservice.mapper.AgentSessionMapper;
-import com.putl.agentservice.mapper.ConversationTurnMapper;
 import com.putl.agentservice.mapper.PlanDocuments;
 import com.putl.agentservice.mapper.entity.AgentMessageDO;
 import com.putl.agentservice.mapper.entity.AgentSessionDO;
@@ -54,8 +54,8 @@ public class AgentSessionService {
     private final ArticleClient articleClient;
     private final WritingPlanService writingPlans;
     private final PlanDocuments documents;
-    private final ConversationTurnMapper turns;
     private final AgentWorkspaceService workspaces;
+    private final ConversationTurns conversations;
 
     private DraftDetailDTO requireArticle(int userId, Integer articleId) {
         if (articleId == null || articleId <= 0) throw new IllegalArgumentException("请选择文章");
@@ -134,9 +134,7 @@ public class AgentSessionService {
                 && !articleId.equals(session.getTargetArticleId()))) {
             throw new IllegalArgumentException("当前对话已有稿件，请新建对话编辑另一篇文章");
         }
-        if (turns.countConflictingTurns(sessionId, true) > 0) {
-            throw new IllegalArgumentException("请等待当前对话回复完成");
-        }
+        conversations.requireIdle(String.valueOf(userId), sessionId);
         var change = AgentSessionDO.builder().id(sessionId).targetArticleId(articleId)
                 .targetDraftId(article.getDraftId()).notebookMode(NotebookMode.WRITING)
                 .sceneType(AgentSceneType.EDIT).build();

@@ -13,9 +13,8 @@ public interface ConversationTurnMapper {
     @Select("""
             SELECT COUNT(*) FROM agent_conversation_turn
             WHERE session_id = #{sessionId} AND active = 1
-              AND (#{editing} = TRUE OR edit_message_id IS NOT NULL)
             """)
-    int countConflictingTurns(@Param("sessionId") int sessionId, @Param("editing") boolean editing);
+    int countConflictingTurns(@Param("sessionId") int sessionId);
 
     @Select("SELECT snapshot FROM agent_harness_conversation WHERE session_id = #{sessionId}")
     String history(int sessionId);
@@ -40,11 +39,11 @@ public interface ConversationTurnMapper {
     String findCompletedEdit(@Param("sessionId") int sessionId, @Param("messageId") int messageId);
 
     @Insert("""
-            INSERT INTO agent_conversation_turn(session_id, request_id, edit_message_id, active)
-            VALUES(#{sessionId}, #{requestId}, #{editMessageId}, 1)
+            INSERT INTO agent_conversation_turn(session_id, request_id, edit_message_id, active, writer_id, lease_until)
+            VALUES(#{sessionId}, #{requestId}, #{editMessageId}, 1, #{writer}, NOW() + INTERVAL 3 MINUTE)
             """)
     void start(@Param("sessionId") int sessionId, @Param("requestId") String requestId,
-               @Param("editMessageId") Integer editMessageId);
+               @Param("editMessageId") Integer editMessageId, @Param("writer") String writer);
 
     @Update("""
             UPDATE agent_conversation_turn SET lease_until = NOW() + INTERVAL 3 MINUTE

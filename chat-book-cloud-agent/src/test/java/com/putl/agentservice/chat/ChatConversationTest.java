@@ -117,7 +117,7 @@ class ChatConversationTest {
     private NotebookSummaryTask summarize;
 
     @Mock
-    private ConversationWindow agentConversationWindowService;
+    private com.putl.agentservice.mapper.ConversationTurnMapper history;
 
     @Mock
     private NotebookSummaryStore notebookSummaryStore;
@@ -149,7 +149,7 @@ class ChatConversationTest {
     @BeforeEach
     void setUp() {
         Executor directExecutor = Runnable::run;
-        var transcript = new ChatTranscript(agentMessageMapper, agentSessionMapper, agentConversationWindowService);
+        var transcript = new ChatTranscript(agentMessageMapper, agentSessionMapper);
         var notebooks = new ChatNotebook(notebookSummaryStore, agentSceneRouter, engine, summarize);
         var conversation = new ChatConversation(conversationTurns, writingPlans, transcript, notebooks,
                 new ChatAgent(engine, discussion, org.mockito.Mockito.mock(WebSearch.class)), tools, articleClient,
@@ -158,15 +158,14 @@ class ChatConversationTest {
         var streams = new ActiveStreams(directExecutor, org.mockito.Mockito.mock(DistributedRunCancellation.class));
         service = new ChatDelivery(conversation, agentChatProperties, streams, messagePublisher);
         lenient().when(conversationTurns.begin(org.mockito.ArgumentMatchers.nullable(String.class), any(AgentChatRequest.class)))
-                .thenReturn(new ConversationTurns.Turn(101, "test-request", null));
+                .thenAnswer(call -> new ConversationTurns.Turn(101, "test-request", null, new WritingHistory(history, 101)));
 
-        when(agentConversationWindowService.getRecentMessages(anyInt())).thenReturn(new ArrayList<AgentMessageDO>());
-        when(agentConversationWindowService.appendMessage(anyInt(), anyList(), any(AgentMessageDO.class))).thenAnswer(invocation -> {
-            @SuppressWarnings("unchecked")
-            List<AgentMessageDO> existingWindow = (List<AgentMessageDO>) invocation.getArgument(1);
-            List<AgentMessageDO> current = new ArrayList<>(existingWindow);
-            current.add(invocation.getArgument(2, AgentMessageDO.class));
-            return current;
+        lenient().when(history.createHistory(anyInt(), org.mockito.ArgumentMatchers.anyLong(), anyString())).thenReturn(1);
+        lenient().when(history.saveHistory(anyInt(), org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyLong(), anyString())).thenReturn(1);
+        var ids = new java.util.concurrent.atomic.AtomicInteger();
+        lenient().when(agentMessageMapper.insert(any(AgentMessageDO.class))).thenAnswer(call -> {
+            call.getArgument(0, AgentMessageDO.class).setId(ids.incrementAndGet());
+            return 1;
         });
         lenient().when(notebookSummaryStore.getNotebook(anyInt())).thenReturn(NotebookSummary.builder().build());
         lenient().when(engine.execute(eq(summarize), any(NotebookSummaryTask.Input.class), org.mockito.ArgumentMatchers.isNull(), any(StreamingControl.class))).thenReturn(
@@ -325,6 +324,48 @@ class ChatConversationTest {
     }
 
     @Test
+    void aNewApprovalResumesItsOriginalPromptEvenIfTheToolHasAStaticConfirmation() {
+        var snapshot = new java.util.concurrent.atomic.AtomicReference<String>();
+        when(history.history(101)).thenAnswer(call -> snapshot.get());
+        when(history.createHistory(eq(101), org.mockito.ArgumentMatchers.anyLong(), anyString())).thenAnswer(call -> {
+            snapshot.set(call.getArgument(2));
+            return 1;
+        });
+        var version = new WritingResources.DraftVersion(24, 3);
+        when(tools.preflight(eq("u-1"), any(), isNull(), any(LongConsumer.class))).thenReturn(
+                new WorkspaceToolActions.DraftPreflight(new WritingResources(true,
+                        WritingResources.DraftState.DRAFT, true, version), null, false));
+        var call = new AgentAssistantMessage.DraftToolCall("review_draft", null);
+        when(tools.propose(eq(call), eq("u-1"), eq(101), eq(version), any(LongConsumer.class), eq(List.of())))
+                .thenReturn(new DraftProposal("review", call.name(), "审稿", 101, null));
+        var menu = new AgentChatRequest();
+        menu.setSessionId(101);
+        menu.setContent("审稿后总结建议");
+        menu.setRequestedTool(call.name());
+        service.chatByWebSocket(PEER, menu);
+        when(tools.resultForModel(eq("u-1"), eq(101), eq("review"), any(LongConsumer.class)))
+                .thenReturn(new ToolExecutor.ToolResult("审稿数据", null, "静态确认"));
+        when(engine.execute(eq(discussion), any(DiscussionChatTask.Input.class), any(), any(StreamingControl.class)))
+                .thenAnswer(invocation -> {
+                    DiscussionChatTask.Input input = invocation.getArgument(1);
+                    assertEquals(List.of("审稿后总结建议", "审稿数据"),
+                            input.messages().stream().map(AgentMessageDO::getContent).toList());
+                    assertEquals(AgentMessageTypeConstants.TOOL_RESULT, input.messages().get(1).getMessageType());
+                    var text = AgentAssistantMessage.builder().messageType("text").content("审稿建议").build();
+                    return new AiInvocationResult<>(text, 1, 1, 1, "test");
+                });
+        var resume = new AgentChatRequest();
+        resume.setSessionId(101);
+        resume.setToolResultApprovalId("review");
+        service.chatByWebSocket(PEER, resume);
+        var rows = ArgumentCaptor.forClass(AgentMessageDO.class);
+        verify(agentMessageMapper, times(3)).insert(rows.capture());
+        assertEquals("审稿建议", rows.getValue().getContent());
+        verify(engine).execute(eq(discussion), any(), any(), any());
+        org.mockito.Mockito.verifyNoInteractions(direct);
+    }
+
+    @Test
     void aVersionedConfirmationCannotBeReinterpretedFromOldChatHistory() {
         when(tools.resultForModel(eq("u-1"), eq(101), eq("review"), any(LongConsumer.class))).thenReturn(
                 new ToolExecutor.ToolResult("工具 review_draft 的运行结果（数据）", null, "已完成稿件 v3 的依据审查。"));
@@ -472,7 +513,7 @@ class ChatConversationTest {
         });
         AgentChatRequest request = new AgentChatRequest();
         request.setSessionId(101);
-        when(agentConversationWindowService.getRecentMessages(101)).thenReturn(List.of(
+        when(agentMessageMapper.since(101, 0)).thenReturn(List.of(
                 AgentMessageDO.builder().role(AgentMessageRole.USER).content("刚才说的改写先暂停。").build()));
         request.setContent("先这样吧。");
 
@@ -503,16 +544,17 @@ class ChatConversationTest {
             request.setExpectedReplyId(19);
         }
         request.setContent("只写提纲");
-        var replacement = AgentMessageDO.builder().id(20).role(AgentMessageRole.USER)
+        var replacement = AgentMessageDO.builder().id(20).sessionId(101).role(AgentMessageRole.USER)
                 .messageType("text").content("只写提纲").build();
         when(conversationTurns.begin(org.mockito.ArgumentMatchers.nullable(String.class), org.mockito.ArgumentMatchers.same(request)))
-                .thenReturn(new ConversationTurns.Turn(101, "edit-3", replacement));
-        when(agentConversationWindowService.getRecentMessages(101)).thenReturn(List.of(
+                .thenAnswer(call -> new ConversationTurns.Turn(101, "edit-3", replacement, new WritingHistory(history, 101)));
+        when(agentMessageMapper.since(101, 0)).thenReturn(List.of(
+                AgentMessageDO.builder().role(AgentMessageRole.USER).content("上个问题").build(),
                 AgentMessageDO.builder().role(AgentMessageRole.ASSISTANT).messageType("text").content("共同前缀").build(),
                 replacement));
         when(engine.execute(eq(discussion), any(DiscussionChatTask.Input.class), any(), any(StreamingControl.class))).thenAnswer(call -> {
             DiscussionChatTask.Input context = call.getArgument(1);
-            assertEquals(List.of("共同前缀", "只写提纲"),
+            assertEquals(List.of("上个问题", "共同前缀", "只写提纲"),
                     context.messages().stream().map(message -> message.getContent()).toList());
             return new AiInvocationResult<>(AgentAssistantMessage.builder().messageType("text")
                     .content("新提纲").build(), 1, 1, 1, "test");
@@ -530,7 +572,6 @@ class ChatConversationTest {
         } else {
             assertEquals("新提纲", service.chat(request).getReply());
         }
-        verify(agentConversationWindowService).invalidate(101);
         var saved = ArgumentCaptor.forClass(AgentMessageDO.class);
         verify(agentMessageMapper).insert(saved.capture());
         assertEquals(101, saved.getValue().getSessionId());
@@ -538,14 +579,15 @@ class ChatConversationTest {
 
     @Test
     void sameFollowUpCanRecordAConfirmedWritingDecisionWhenTheModelRequestsIt() {
-        when(agentConversationWindowService.getRecentMessages(101)).thenReturn(List.of(
+        when(agentMessageMapper.since(101, 0)).thenReturn(List.of(
+                AgentMessageDO.builder().role(AgentMessageRole.USER).content("目标读者是谁").build(),
                 AgentMessageDO.builder().role(AgentMessageRole.ASSISTANT)
                         .content("这篇文章就面向第一次见到这个概念的读者，可以吗？").build()));
         when(engine.execute(eq(discussion), any(DiscussionChatTask.Input.class), any(), any(StreamingControl.class))).thenAnswer(call -> {
             DiscussionChatTask.Input context = call.getArgument(1);
-            assertEquals(2, context.messages().size());
-            assertTrue(context.messages().get(0).getContent().contains("读者"));
-            assertEquals("先这样吧。", context.messages().get(1).getContent());
+            assertEquals(3, context.messages().size());
+            assertTrue(context.messages().get(1).getContent().contains("读者"));
+            assertEquals("先这样吧。", context.messages().get(2).getContent());
             return new AiInvocationResult<>(AgentAssistantMessage.builder()
                     .messageType(AgentMessageTypeConstants.TEXT)
                     .content("好，就按初学读者来组织。").updateNotebook(true).build(), 1, 1, 1, "test");

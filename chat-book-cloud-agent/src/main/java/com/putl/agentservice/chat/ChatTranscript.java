@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.putl.agentservice.client.engine.stream.AgentRunControl;
 import com.putl.agentservice.client.engine.stream.StreamingControl;
 import com.putl.agentservice.enums.AgentMessageRole;
+import com.putl.agentservice.harness.ChatAgent;
 import com.putl.agentservice.mapper.AgentMessageMapper;
 import com.putl.agentservice.mapper.AgentSessionMapper;
 import com.putl.agentservice.mapper.entity.AgentMessageDO;
@@ -13,10 +14,10 @@ import com.putl.agentservice.model.vo.AiInvocationResult;
 import fun.amireux.chat.book.framework.common.utils.JsonUtil;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.lang.reflect.Array;
-import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.StringJoiner;
@@ -29,18 +30,20 @@ import static com.putl.agentservice.constants.AgentMessageTypeConstants.TOOL_RES
 public class ChatTranscript {
     private final AgentMessageMapper messages;
     private final AgentSessionMapper sessions;
-    private final ConversationWindow window;
 
-    record Entry(AgentMessageDO message, List<AgentMessageDO> history) {}
+    record Entry(AgentMessageDO message, WritingHistory history) {}
 
-    Entry begin(AgentChatRequest request, AgentMessageDO replacement, String receipt, StreamingControl control) {
-        Integer session = request.getSessionId();
-        if (replacement != null) window.invalidate(session);
-        var history = window.getRecentMessages(session);
+    Entry begin(AgentChatRequest request, ConversationTurns.Turn submission, String receipt, StreamingControl control) {
+        int session = submission.sessionId();
+        var history = submission.history();
+        var replacement = submission.replacement();
         control.throwIfCancelled();
-        // 编辑请求已由 ConversationTurns 在事务内替换尾部。只能使用落库后的内容。
+        if (history.load().continuation().isEmpty()) {
+            var rows = messages.since(session, history.lastReply()).stream()
+                    .filter(row -> replacement == null || !Objects.equals(row.getId(), replacement.getId())).toList();
+            history.begin(rows);
+        }
         if (replacement != null) return new Entry(replacement, history);
-
         var row = AgentMessageDO.builder().sessionId(session).tokenInput(0).tokenOutput(0).latencyMs(0);
         var form = request.getInteractionResponse();
         if (receipt != null) {
@@ -56,34 +59,37 @@ public class ChatTranscript {
                 row.payload(JsonUtil.toJsonString(Map.of("requestId", request.getRequestId())));
             }
         }
-        return append(row.build(), history);
+        var message = row.build();
+        // 新版工具回执只写入私有会话，断线重试不重复插入页面消息。
+        if (history.load().continuation().isEmpty()) messages.insert(message);
+        return new Entry(message, history);
     }
 
-    Entry recordAction(int session, Entry input, String type, String content, Object payload, StreamingControl control) {
+    @Transactional
+    public AgentMessageDO finish(Entry input, ChatProgress.Answer answer, ChatAgent.Turn turn, StreamingControl control) {
+        return save(input, answer.type(), answer.content(), answer.payload(), turn, control);
+    }
+
+    @Transactional
+    public AgentMessageDO confirmLegacy(Entry input, String confirmation, StreamingControl control) {
+        return save(input, TEXT, confirmation, null, null, control);
+    }
+
+    private AgentMessageDO save(Entry input, String type, String content, Object payload,
+                                ChatAgent.Turn turn, StreamingControl control) {
         control.throwIfCancelled();
-        return append(AgentMessageDO.builder().sessionId(session).role(AgentMessageRole.ASSISTANT)
-                .messageType(type).content(content).payload(replyPayload(payload, control))
-                .tokenInput(0).tokenOutput(0).latencyMs(0).build(), input.history());
-    }
-
-    Entry withToolContext(int session, Entry input, String context, StreamingControl control) {
-        if (context == null) return input;
-        control.throwIfCancelled();
-        var receipt = append(AgentMessageDO.builder().sessionId(session).role(AgentMessageRole.SYSTEM)
-                .messageType(TOOL_RESULT).content(context).tokenInput(0).tokenOutput(0).latencyMs(0).build(), input.history());
-        return new Entry(input.message(), receipt.history());
-    }
-
-    Entry finish(int session, Entry input, ChatProgress.Answer answer, AiInvocationResult<?> usage,
-                 StreamingControl control) {
+        int session = input.message().getSessionId();
+        var history = input.history();
+        var usage = turn == null ? new AiInvocationResult<>(null, 0, 0, 0, null) : turn.reply();
         var message = AgentMessageDO.builder().sessionId(session).role(AgentMessageRole.ASSISTANT)
-                .messageType(answer.type()).content(answer.content()).payload(replyPayload(answer.payload(), control))
+                .messageType(type).content(content).payload(replyPayload(payload, control))
                 .tokenInput(usage.getTokenInput()).tokenOutput(usage.getTokenOutput()).latencyMs(usage.getLatencyMs())
                 .build();
-        control.throwIfCancelled();
-        var entry = append(message, input.history());
+        messages.insert(message);
+        history.complete(input.message(), content, turn == null || turn.outcome() == null ? null : turn.outcome().modelContext());
+        history.finish(input.message().getId(), message.getId(), turn == null || turn.proposal() == null ? null : turn.proposal().approvalId());
         if (StringUtils.hasText(usage.getModel())) sessions.recordReplyModel(session, usage.getModel());
-        return entry;
+        return message;
     }
 
     // 请求编号仅供服务端恢复时比对，PublicChatMessages 不公开该字段。
@@ -95,11 +101,6 @@ public class ChatTranscript {
             return data.toString();
         }
         return payload == null ? null : JsonUtil.toJsonString(payload);
-    }
-
-    private Entry append(AgentMessageDO message, List<AgentMessageDO> history) {
-        messages.insert(message);
-        return new Entry(message, window.appendMessage(message.getSessionId(), history, message));
     }
 
     private static String render(InteractionResponseRequest form) {

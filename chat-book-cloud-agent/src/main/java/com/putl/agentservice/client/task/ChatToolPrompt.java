@@ -7,6 +7,7 @@ import com.putl.agentservice.client.engine.request.ModelTool;
 import com.putl.agentservice.client.task.DiscussionChatTask.View;
 import com.putl.agentservice.tool.WebSearch;
 import com.putl.agentservice.workspace.WritingTool;
+import online.putl.harness.runtime.tool.Tool;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -18,10 +19,16 @@ final class ChatToolPrompt {
     private ChatToolPrompt() {}
 
     static void configure(ModelRequest.Builder builder, View view) {
-        var visible = view.tools().stream().map(tool -> tool.definition(view.hasPlan())).toList();
+        var visible = view.tools().stream().map(tool -> definition(tool, view.hasPlan())).toList();
         var definitions = new ArrayList<>(visible);
-        if (view.internalRead() != null) definitions.add(view.internalRead().definition(view.hasPlan()));
+        if (view.internalRead() != null) definitions.add(definition(view.internalRead(), view.hasPlan()));
         builder.tools(definitions, definitions.isEmpty() ? "" : textTools(visible, view));
+    }
+
+    // 模型填写业务参数，执行时通过 Harness 的私有输入交付，避免工具观察记录稿件正文。
+    private static ModelTool definition(Tool.Spec spec, boolean hasPlan) {
+        var schema = TaskSchemas.tool(spec.name(), hasPlan);
+        return new ModelTool(spec.name(), spec.description(), schema);
     }
 
     private record Description(String name, String description,

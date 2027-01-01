@@ -28,6 +28,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -38,7 +39,12 @@ class ConversationTurnsTest {
     private final AgentSessionMapper sessions = mock(AgentSessionMapper.class);
     private final AgentMessageMapper messages = mock(AgentMessageMapper.class);
     private final ConversationTurnMapper turns = mock(ConversationTurnMapper.class);
-    private final ConversationTurns service = new ConversationTurns(sessions, messages, turns, mock(ConversationWindow.class));
+    private final ConversationTurns service = new ConversationTurns(sessions, messages, turns, mock(com.putl.agentservice.tool.ToolApprovalService.class));
+
+    @org.junit.jupiter.api.BeforeEach
+    void allowRenewal() {
+        when(turns.renew(eq(42), any())).thenReturn(1);
+    }
 
     @Test
     void archivesOnlyTheCompletedPlainTailAndKeepsThePrefix() {
@@ -54,7 +60,7 @@ class ConversationTurnsTest {
         var turn = service.begin("8", request());
         assertEquals(14, turn.replacement().getId());
         assertEquals("新的问题", turn.replacement().getContent());
-        verify(turns).start(42, "edit-1", 14);
+        verify(turns).start(eq(42), eq("edit-1"), eq(14), any());
         when(messages.selectRecentMessages(42, 1)).thenReturn(List.of(turn.replacement()));
         assertTrue(service.finish(turn, false));
         verify(messages).restoreTail(42, "edit-1");
@@ -76,7 +82,7 @@ class ConversationTurnsTest {
 
         var turn = service.begin("8", request);
         assertEquals("新的问题", turn.replacement().getContent());
-        verify(turns).start(42, "edit-1", 14);
+        verify(turns).start(eq(42), eq("edit-1"), eq(14), any());
         when(messages.selectRecentMessages(42, 1)).thenReturn(List.of(turn.replacement()));
         assertTrue(service.finish(turn, false));
         verify(messages).restoreTail(42, "edit-1");
@@ -100,7 +106,7 @@ class ConversationTurnsTest {
         });
 
         var turn = service.begin("8", request);
-        verify(turns).start(42, "edit-1", 14);
+        verify(turns).start(eq(42), eq("edit-1"), eq(14), any());
         service.finish(turn, true);
         verify(turns).completeEdit(42, "edit-1");
         verify(messages, never()).restoreTail(42, "edit-1");
@@ -165,7 +171,7 @@ class ConversationTurnsTest {
     @Test
     void activeOrRepeatedEditIsRejectedBeforeReadingTheTail() {
         when(sessions.selectOne(any())).thenReturn(AgentSessionDO.builder().id(42).build());
-        when(turns.countConflictingTurns(42, true)).thenReturn(1, 0);
+        when(turns.countConflictingTurns(42)).thenReturn(1, 0);
         when(turns.countRequest(42, "edit-1")).thenReturn(1);
 
         assertThrows(IllegalArgumentException.class, () -> service.begin("8", request()));
@@ -182,7 +188,7 @@ class ConversationTurnsTest {
         var stale = request();
         stale.setExpectedReplyId(11);
         assertThrows(IllegalArgumentException.class, () -> service.begin("8", stale));
-        verify(turns, never()).start(42, "edit-1", 12);
+        verify(turns, never()).start(eq(42), eq("edit-1"), eq(12), any());
     }
 
     @Test
@@ -190,7 +196,8 @@ class ConversationTurnsTest {
     void mysqlKeepsTheSamePrefixAndRestoresTheOriginalPair() throws Exception {
         var datasource = new DriverManagerDataSource(System.getenv("WRITING_CHECKPOINT_MYSQL_URL"),
                 System.getenv("WRITING_CHECKPOINT_MYSQL_USER"), System.getenv("WRITING_CHECKPOINT_MYSQL_PASSWORD"));
-        var migration = new ResourceDatabasePopulator(new ClassPathResource("db/migrate-agent-message-edit.sql"));
+        var migration = new ResourceDatabasePopulator(new ClassPathResource("db/migrate-agent-message-edit.sql"),
+                new ClassPathResource("db/migrate-harness-conversation.sql"));
         migration.execute(datasource);
         migration.execute(datasource);
         var factory = new MybatisSqlSessionFactoryBean();
@@ -212,7 +219,7 @@ class ConversationTurnsTest {
             context.register(Transactions.class);
             context.registerBean(DataSourceTransactionManager.class, () -> new DataSourceTransactionManager(datasource));
             context.registerBean(ConversationTurns.class, () -> new ConversationTurns(sessionMapper, messageMapper,
-                    template.getMapper(ConversationTurnMapper.class), mock(ConversationWindow.class)));
+                    template.getMapper(ConversationTurnMapper.class), mock(com.putl.agentservice.tool.ToolApprovalService.class)));
             context.refresh();
             var editing = context.getBean(ConversationTurns.class);
 
@@ -225,11 +232,26 @@ class ConversationTurnsTest {
                 message.setSessionId(sessionId);
                 messageMapper.insert(message);
             }
+            var mapper = template.getMapper(ConversationTurnMapper.class);
+            var original = new WritingHistory(mapper, sessionId);
+            original.begin(List.of(prefix));
+            try (var writer = original.acquire()) {
+                writer.commit(original.load().version(), online.putl.harness.ConversationStore.Change.append(List.of(
+                        online.putl.harness.model.message.UserMessage.text(previousUser.getContent()),
+                        online.putl.harness.model.message.AssistantMessage.text("原回答"))));
+            }
+            original.finish(previousUser.getId(), previousReply.getId(), null);
+            mapper.start(sessionId, "interrupted", null, "old-worker");
+            new JdbcTemplate(datasource).update("UPDATE agent_conversation_turn SET lease_until = NOW() - INTERVAL 1 SECOND WHERE session_id = ?", sessionId);
+            assertEquals(0, mapper.renew(sessionId, "old-worker"));
             var request = request();
             request.setSessionId(sessionId);
             request.setReplaceMessageId(previousUser.getId());
             request.setExpectedReplyId(previousReply.getId());
             var turn = editing.begin("8", request);
+            assertEquals(0, mapper.countRequest(sessionId, "interrupted"));
+            editing.watch(turn);
+            editing.renewWriters();
 
             assertEquals(List.of("共同前缀", "新的问题"), messageMapper.selectRecentMessages(sessionId, 5).stream()
                     .map(AgentMessageDO::getContent).toList());
@@ -238,16 +260,29 @@ class ConversationTurnsTest {
             newReply.setId(null);
             newReply.setSessionId(sessionId);
             messageMapper.insert(newReply);
+            var edited = turn.history();
+            edited.begin(List.of());
+            try (var writer = edited.acquire()) {
+                writer.commit(edited.load().version(), online.putl.harness.ConversationStore.Change.append(List.of(
+                        online.putl.harness.model.message.UserMessage.text("新的问题"),
+                        online.putl.harness.model.message.AssistantMessage.text("新回答"))));
+            }
+            edited.finish(turn.replacement().getId(), newReply.getId(), null);
+            assertEquals(edited.load(), new WritingHistory(mapper, sessionId).load());
+            assertThrows(IllegalStateException.class, () -> original.finish(previousUser.getId(), previousReply.getId(), null));
             editing.finish(turn, true);
             assertThrows(IllegalArgumentException.class, () -> editing.begin("8", request));
 
             request.setReplaceMessageId(turn.replacement().getId());
             request.setExpectedReplyId(newReply.getId());
             editing.restore("8", request);
+            assertEquals("原回答", ((online.putl.harness.model.message.AssistantMessage)
+                    new WritingHistory(mapper, sessionId).load().messages().get(2)).text());
             assertEquals(List.of(prefix.getId(), previousUser.getId(), previousReply.getId()),
                     messageMapper.selectRecentMessages(sessionId, 5).stream().map(AgentMessageDO::getId).toList());
         } finally {
             var sql = new JdbcTemplate(datasource);
+            sql.update("DELETE FROM agent_harness_conversation WHERE session_id = ?", sessionId);
             sql.update("DELETE FROM agent_conversation_turn WHERE session_id = ?", sessionId);
             sql.update("DELETE FROM agent_message WHERE session_id = ?", sessionId);
             sql.update("DELETE FROM agent_session WHERE id = ?", sessionId);

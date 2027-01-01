@@ -7,6 +7,7 @@ import com.putl.agentservice.client.engine.request.AgentMessageAssembler;
 import com.putl.agentservice.client.engine.request.ModelRequestFactory;
 import com.putl.agentservice.client.engine.request.RequestBudget;
 import com.putl.agentservice.client.engine.response.ModelResponseParser;
+import com.putl.agentservice.client.engine.stream.AgentRunControl;
 import com.putl.agentservice.client.engine.stream.StreamingCancelledException;
 import com.putl.agentservice.client.engine.stream.StreamingControl;
 import com.putl.agentservice.client.task.DiscussionChatTask;
@@ -25,6 +26,8 @@ import com.putl.agentservice.workspace.WritingResources;
 import com.putl.agentservice.workspace.WritingTool;
 import com.putl.articleservice.api.dto.DraftDetailDTO;
 import online.putl.harness.Harness;
+import online.putl.harness.ConversationStore;
+import online.putl.harness.model.ModelClient;
 import online.putl.harness.agent.AgentDefinition;
 import online.putl.harness.core.RunResult;
 import org.junit.jupiter.api.Test;
@@ -53,7 +56,7 @@ class ChatAgentContractTest {
     private final DiscussionChatTask discussion = mock(DiscussionChatTask.class);
     private final WebSearch webSearch = mock(WebSearch.class);
     private final ChatAgent agent = new ChatAgent(engine, discussion, webSearch);
-    private final ChatAgent.Request question = new ChatAgent.Request(List.of(), new NotebookSummary(), null);
+    private final ChatAgent.Request question = new ChatAgent.Request(ConversationStore.memory(), "写作对话", null, new NotebookSummary(), null, "manual", null);
     private final DraftDetailDTO draft = DraftDetailDTO.builder().draftId(42).content("原稿").build();
     private final List<StringBuilder> previews = new ArrayList<>();
 
@@ -74,7 +77,7 @@ class ChatAgentContractTest {
         var resources = new WritingResources(hasPlan, WritingResources.DraftState.UNBOUND, false);
         var actions = new ChatAgent.Actions(() -> null, () -> fail(), resources, "写一篇新手指南", (call, version) -> fail());
         var note = NotebookSummary.builder().summary(hasPlan ? "尚无计划" : "旧计划已保存").build();
-        var request = new ChatAgent.Request(List.of(), note, null);
+        var request = new ChatAgent.Request(ConversationStore.memory(), "写作对话", null, note, null, "manual", null);
         when(engine.execute(eq(task), any(), any(), any())).thenAnswer(invocation -> {
             DiscussionChatTask.Input input = invocation.getArgument(1);
             var prepared = task.prepare(input);
@@ -114,7 +117,7 @@ class ChatAgentContractTest {
                     .contains("<agent_final>").doesNotContain("<agent_preview>", "请确认");
             return input.view().draft() == null ? readRequest() : toolReply(edit);
         });
-        var request = new ChatAgent.Request(List.of(), null, null, "full-access", null);
+        var request = new ChatAgent.Request(ConversationStore.memory(), "写作对话", null, null, null, "full-access", null);
         var turn = new ChatAgent(engine, task, webSearch).respond(request, actions, () -> ignored -> {}, StreamingControl.noop());
         assertTrue(turn.draftRead());
         assertNull(turn.proposal());
@@ -128,7 +131,7 @@ class ChatAgentContractTest {
     @ParameterizedTest
     @ValueSource(strings = {"", "unknown", "FULL_ACCESS", " auto "})
     void invalidModeFailsBeforeTheModelAndDoesNotDemandUsageMetadata(String mode) {
-        var request = new ChatAgent.Request(List.of(), null, null, mode, null);
+        var request = new ChatAgent.Request(ConversationStore.memory(), "写作对话", null, null, null, mode, null);
         var actions = new ChatAgent.Actions(() -> null, () -> fail(), null, null, null);
         var error = assertThrows(IllegalStateException.class, () -> agent.respond(request, actions,
                 () -> fail(), StreamingControl.noop()));
@@ -155,7 +158,7 @@ class ChatAgentContractTest {
         when(engine.execute(eq(discussion), any(), any(), any())).thenReturn(
                 toolReply(new AgentAssistantMessage.DraftToolCall(tool.id(), "删除草稿")));
         for (String mode : List.of("manual", "full-access", "manual")) {
-            var request = new ChatAgent.Request(List.of(), null, null, mode, null);
+            var request = new ChatAgent.Request(ConversationStore.memory(), "写作对话", null, null, null, mode, null);
             var turn = agent.respond(request, actions, () -> ignored -> {}, StreamingControl.noop());
             assertEquals(mode.equals("manual"), turn.proposal() != null);
             assertEquals(mode.equals("full-access"), turn.outcome() != null);
@@ -170,15 +173,15 @@ class ChatAgentContractTest {
         draft.setStatus("DRAFT");
         var actions = new ChatAgent.Actions(() -> 42, () -> draft, WritingResources.forDraft(draft, false),
                 "审阅", (call, version) -> fail("只读工作区不应提交提案"));
-        var state = new WritingWorkspace(new HarnessRun(StreamingControl.noop(), ignored -> {}), actions, webSearch);
-        var readOnly = WritingModules.base().install(WritingModules.DRAFT).build();
-        var harness = Harness.builder().workspace(readOnly).model(turn -> {
+        var state = new WritingWorkspace(StreamingControl.noop(), actions, webSearch, "");
+        var harness = Harness.builder().standardApprovals().workspace(WritingModules.DRAFT).model(ModelClient.of(request -> {
+            var turn = state.current();
             assertEquals(List.of(READ_CURRENT_DRAFT), turn.tools().stream().map(tool -> tool.name()).toList());
-            return state.decide(turn, toolReply(new AgentAssistantMessage.DraftToolCall("review_draft", "审稿")).getData());
-        }).build();
-        var result = HarnessRun.execute(harness, "只读检查", state);
+            return state.respond(toolReply(new AgentAssistantMessage.DraftToolCall("review_draft", "审稿")).getData());
+        })).build();
+        var result = harness.run("只读检查", state).result();
         assertTrue(result.pauseReference().isEmpty());
-        assertEquals(TEXT, result.value(AgentAssistantMessage.class).orElseThrow().getMessageType());
+        assertEquals("当前会话的资源状态不支持此工具", result.message());
         verifyNoInteractions(webSearch);
     }
 
@@ -342,7 +345,7 @@ class ChatAgentContractTest {
                 chunks.accept("读稿");
                 return readRequest();
             }
-            channels.get(0).accept("迟到的预览");
+            assertThrows(IllegalStateException.class, () -> channels.get(0).accept("迟到的预览"));
             assertEquals(AgentDefinition.from(ChatAgent.class).prompt(), context.instructions());
             assertEquals(WritingWorkspace.excerpt(draft), context.view().draft());
             chunks.accept("<agent_preview>已读");
@@ -352,7 +355,7 @@ class ChatAgentContractTest {
                     3, 5, 7, "model");
         });
         var turn = chat(() -> { order.add("read"); return draft; }, StreamingControl.noop(), output);
-        channels.get(1).accept("迟到的正文");
+        assertThrows(IllegalStateException.class, () -> channels.get(1).accept("迟到的正文"));
         assertEquals(List.of("start", "读稿", "running/null", "read", "completed/标题", "start", "已读", "完"), order);
         assertEquals("最终建议", turn.reply().getData().getContent());
         assertEquals("tagged_preview", turn.previewMode());
@@ -550,13 +553,18 @@ class ChatAgentContractTest {
                     assertEquals(64_000, call.evidence().get(0).excerpt().length());
                     return approval;
                 });
-        var workspace = new WritingWorkspace(new HarnessRun(StreamingControl.noop(), ignored -> {}), actions, webSearch);
+        var workspace = new WritingWorkspace(StreamingControl.noop(), actions, webSearch, "");
         var harness = Harness.builder().standardApprovals().workspace(WritingModules.CHAT).maxTurns(2).contextBudget(16_384).stopOnToolFailure()
-                .model(turn -> workspace.decide(turn, turn.turn() == 1 ? readRequest().getData() : toolReply(review).getData()))
+                .model(ModelClient.of(request -> workspace.respond(workspace.current().turn() == 1 ? readRequest().getData() : toolReply(review).getData())))
                 .build();
 
-        var result = HarnessRun.execute(harness, "读稿并申请审稿", workspace);
+        var call = harness.run("读稿并申请审稿", workspace).approvalMode("manual");
+        var result = call.result();
 
+        assertSame(result, call.result());
+        assertThat(result.messages()).hasSize(4);
+        var intent = (online.putl.harness.model.message.AssistantMessage) result.messages().get(3);
+        assertTrue(intent.toolCalls().get(0).arguments().values().isEmpty(), "私有命令和取证内容不进入模型参数");
         assertEquals(RunResult.Status.NEEDS_INPUT, result.status());
         assertEquals(2, result.trace().size());
         assertEquals(1, result.observations().size(), "待确认操作没有执行，不产生成功观察");
@@ -565,6 +573,47 @@ class ChatAgentContractTest {
         assertThrows(IllegalStateException.class, () -> workspace.activate(result));
         assertFalse(result.toString().contains("私有证据"));
         assertFalse(result.toString().contains(approval.approvalId()));
+    }
+
+    @Test
+    void sameDraftAndOperationCannotExchangeApprovalReferencesAcrossSubmissions() {
+        draft.setStatus("DRAFT");
+        draft.setCurrentVersionNo(3);
+        var review = new AgentAssistantMessage.DraftToolCall(WritingTool.REVIEW_DRAFT.id(), null);
+        var actions = new ChatAgent.Actions(() -> 42, () -> draft, WritingResources.forDraft(draft, false),
+                "审稿", (command, version) -> fail("另一条消息的引用不能创建审批"));
+        var first = new WritingWorkspace(StreamingControl.noop(), actions, webSearch, "");
+        var second = new WritingWorkspace(StreamingControl.noop(), actions, webSearch, "");
+        var firstResult = pendingReview(first, review);
+        var secondResult = pendingReview(second, review);
+
+        assertNotEquals(firstResult.pauseReference().orElseThrow(), secondResult.pauseReference().orElseThrow());
+        assertThrows(IllegalStateException.class, () -> second.activate(firstResult));
+        assertThrows(IllegalStateException.class, () -> second.activate(secondResult));
+    }
+
+    private RunResult pendingReview(WritingWorkspace workspace, AgentAssistantMessage.DraftToolCall review) {
+        return Harness.builder().standardApprovals().workspace(WritingModules.CHAT)
+                .model(ModelClient.of(request -> workspace.respond(toolReply(review).getData())))
+                .build().run("审稿", workspace).result();
+    }
+
+    @Test
+    void cancellingFromThePreviewStopsTheRunEvenIfTheProviderReturnsAWriteCommand() {
+        var control = new AgentRunControl("author", 12, "write-1");
+        var edit = new AgentAssistantMessage.DraftToolCall(WritingTool.REVISE_DRAFT.id(), "改写");
+        var request = new ChatAgent.Request(ConversationStore.memory(), "写作对话", null, null, null, "full-access", null);
+        var actions = new ChatAgent.Actions(() -> 42, () -> draft,
+                new WritingResources(false, WritingResources.DraftState.DRAFT, true), "改写",
+                (call, version) -> fail("不应创建审批"), (call, version) -> fail("已取消的请求不能写入"), false);
+        when(engine.execute(eq(discussion), any(), any(), same(control))).thenAnswer(invocation -> {
+            Consumer<String> preview = invocation.getArgument(2);
+            assertThrows(CancellationException.class, () -> preview.accept("正在改写"));
+            return toolReply(edit);
+        });
+        assertThrows(StreamingCancelledException.class, () -> agent.respond(request, actions,
+                () -> ignored -> control.cancel("用户停止"), control));
+        verify(engine).execute(eq(discussion), any(), any(), same(control));
     }
 
     @Test

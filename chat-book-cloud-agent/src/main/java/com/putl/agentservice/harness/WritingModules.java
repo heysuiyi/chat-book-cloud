@@ -1,28 +1,24 @@
 package com.putl.agentservice.harness;
 
-import com.putl.agentservice.model.vo.AgentAssistantMessage.DraftToolCall;
 import com.putl.agentservice.tool.WebSearch;
 import com.putl.agentservice.workspace.WritingTool;
 import online.putl.harness.Workspace;
+import online.putl.harness.WorkspaceContext;
 import online.putl.harness.approval.ReviewSpec;
 import online.putl.harness.approval.RiskLevel;
-import online.putl.harness.module.WorkspaceModule;
 import online.putl.harness.runtime.tool.ExecutionMode;
 import online.putl.harness.runtime.tool.Tool;
 
-import java.util.Arrays;
 import java.util.Map;
 
 import static com.putl.agentservice.constants.AgentMessageTypeConstants.READ_CURRENT_DRAFT;
 
-/** 共享声明。每个模块只从本次 open 绑定已校验的会话，不捕获用户或稿件。 */
+/** 声明可共享，工具只绑定 run 传入的当前工作区。 */
 final class WritingModules {
     private WritingModules() {}
 
     static final Tool.Spec READ = new Tool.Spec(READ_CURRENT_DRAFT, "内部只读当前稿件摘录，供回答或定位原句。无参数。", Map.of());
-    static final Tool.Call READ_ONCE = new Tool.Call(READ.name(), READ.name(), Map.of());
     static final Tool.Spec SEARCH = new Tool.Spec(WebSearch.TOOL_NAME, "检索一次公开网页摘要，instruction 只填公开关键词。", Map.of());
-    static final Tool.Call SEARCH_ONCE = new Tool.Call(SEARCH.name(), SEARCH.name(), Map.of());
     private static final String SEARCH_INSTRUCTIONS = """
             问题确实依赖时效、公开出处或外部核实时，可调用一次 %s。闲聊、改写现有材料、资料已足够或用户要求离线时跳过。
             instruction 仅填 1 到 200 字的公开检索词。保留必要主题和日期，排除隐私、凭据、稿件原文、记事本和对话记录。
@@ -38,11 +34,12 @@ final class WritingModules {
             精确修改应逐字定位，不能拿历史示例或旧版摘录代替当前正文。读稿不授权写入，也不意味着已经改稿。
             """.formatted(READ.name());
 
-    static final WorkspaceModule DRAFT = builder -> builder.resource("draft", context -> {
-        var session = context.get(WritingWorkspace.class);
+    static final Workspace DRAFT = context -> {
+        var session = context.input(WritingWorkspace.class);
+        session.prepare(context);
         if (!session.linked()) return;
         context.tool(Tool.of(READ, invocation -> session.canInspect(),
-                (Tool.StreamingHandler) (invocation, progress) -> session.readDraft(progress)),
+                (Tool.StreamingHandler) (invocation, progress) -> session.readDraft(invocation.call(), progress)),
                 ExecutionMode.SINGLE, ReviewSpec.of(RiskLevel.LOW));
         context.contribute(view -> {
             if (!session.canInspect()) view.disable(READ.name());
@@ -51,13 +48,11 @@ final class WritingModules {
                 view.instruction("read-current-draft", READ_INSTRUCTIONS);
             }
         });
-    }, WritingWorkspace.class);
+    };
 
-    static final WorkspaceModule WEB = builder -> builder.resource("search", context -> {
-        var session = context.get(WritingWorkspace.class);
-        if (!session.searchConfigured()) return;
-        context.tool(Tool.bound(SEARCH, String.class, WebSearch::validQuery,
-                (invocation, query) -> session.canInspect(),
+    private static void search(WorkspaceContext context, WritingWorkspace session) {
+        context.tool(Tool.prepared(SEARCH, invocation -> session.canInspect(),
+                invocation -> session.command(SEARCH.name()).map(call -> call.instruction().strip()).filter(WebSearch::validQuery),
                 (invocation, query, progress) -> session.search(query)),
                 ExecutionMode.SINGLE, ReviewSpec.of(RiskLevel.LOW));
         context.contribute(view -> {
@@ -65,39 +60,24 @@ final class WritingModules {
             else view.disable(SEARCH.name());
             if (session.searched()) view.instruction("answer-from-search", SEARCH_ANSWER);
         });
-    }, WritingWorkspace.class);
+    }
 
-    static WorkspaceModule operations(WritingTool.Resource resource) {
-        var tools = Arrays.stream(WritingTool.values()).filter(tool -> tool.resource() == resource).toList();
-        return builder -> builder.resource(resource.name(), context -> {
-            var session = context.get(WritingWorkspace.class);
-            if (!session.hasOperations()) return;
-            for (var tool : tools) {
-                var spec = new Tool.Spec(tool.id(), tool.description(), Map.of());
-                var risk = resource == WritingTool.Resource.ARTICLE ? RiskLevel.HIGH : RiskLevel.NORMAL;
-                context.tool(Tool.bound(spec, DraftToolCall.class, call -> tool.matches(call.name()),
-                        (invocation, call) -> session.available(tool),
-                        (invocation, call, progress) -> session.execute(call)),
-                        ExecutionMode.SINGLE, ReviewSpec.of(risk).allowInputHandoff());
-            }
+    static final Workspace CHAT = context -> {
+        DRAFT.prepare(context);
+        var session = context.input(WritingWorkspace.class);
+        if (session.searchConfigured()) search(context, session);
+        if (!session.hasOperations()) return;
+        for (var tool : WritingTool.values()) {
+            var spec = new Tool.Spec(tool.id(), tool.description(), Map.of());
+            var risk = tool.resource() == WritingTool.Resource.ARTICLE ? RiskLevel.HIGH : RiskLevel.NORMAL;
+            context.tool(Tool.prepared(spec, invocation -> session.available(tool),
+                    invocation -> session.command(tool.id()),
+                    (invocation, call, progress) -> session.execute(call)),
+                    ExecutionMode.SINGLE, ReviewSpec.of(risk).allowInputHandoff());
             context.contribute(view -> {
-                for (var tool : tools) {
-                    if (session.available(tool)) view.target(tool.id(), session.targetKey());
-                    else view.disable(tool.id());
-                }
+                if (session.available(tool)) view.target(tool.id(), session.targetKey());
+                else view.disable(tool.id());
             });
-        }, WritingWorkspace.class);
-    }
-
-    static Workspace.Builder base() {
-        return Workspace.builder()
-                .resource(WritingWorkspace.class, context -> context.input(WritingWorkspace.class))
-                .resource("conversation", context -> context.get(WritingWorkspace.class).prepare(context), WritingWorkspace.class);
-    }
-
-    static final Workspace CHAT = base().install(DRAFT).install(WEB)
-            .install(operations(WritingTool.Resource.PLAN_DOCUMENT))
-            .install(operations(WritingTool.Resource.DRAFT))
-            .install(operations(WritingTool.Resource.EDITOR))
-            .install(operations(WritingTool.Resource.ARTICLE)).build();
+        }
+    };
 }

@@ -6,6 +6,7 @@ import com.putl.agentservice.client.engine.stream.StreamingControl;
 import com.putl.agentservice.client.task.DiscussionChatTask;
 import com.putl.agentservice.draft.FirstDraftAuthorization;
 import com.putl.agentservice.harness.ChatAgent;
+import online.putl.harness.ConversationStore;
 import com.putl.agentservice.mapper.entity.AgentSessionDO;
 import com.putl.agentservice.model.dto.GenerateDraftRequest;
 import com.putl.agentservice.model.vo.AgentAssistantMessage;
@@ -117,7 +118,7 @@ class ToolExecutorTest {
         var actions = new ChatAgent.Actions(() -> 24, () -> snapshot, WritingResources.forDraft(snapshot, false),
                 call.instruction(), (operation, version) -> tools.propose(operation, "8", 12, version, ignored -> {}));
 
-        var turn = chat.respond(new ChatAgent.Request(List.of(), null, null), actions,
+        var turn = chat.respond(new ChatAgent.Request(ConversationStore.memory(), "写作对话", null, null, null, "manual", null), actions,
                 () -> ignored -> {}, StreamingControl.noop());
 
         assertNull(turn.proposal());

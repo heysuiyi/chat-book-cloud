@@ -12,26 +12,39 @@ import com.putl.agentservice.mapper.ConversationTurnMapper;
 import com.putl.agentservice.mapper.entity.AgentMessageDO;
 import com.putl.agentservice.mapper.entity.AgentSessionDO;
 import com.putl.agentservice.model.dto.AgentChatRequest;
+import com.putl.agentservice.tool.ToolApprovalService;
 import fun.amireux.chat.book.framework.common.utils.JsonUtil;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 @Service
 public class ConversationTurns {
     private final AgentSessionMapper sessions;
     private final AgentMessageMapper messages;
     private final ConversationTurnMapper turns;
-    private final ConversationWindow window;
+    private final ToolApprovalService approvals;
+    private final Set<WritingHistory> running = ConcurrentHashMap.newKeySet();
 
-    public ConversationTurns(AgentSessionMapper sessions, AgentMessageMapper messages, ConversationTurnMapper turns, ConversationWindow window) {
+    @Scheduled(fixedDelay = 30_000)
+    public void renewWriters() {
+        for (var history : running) if (!history.renew()) running.remove(history);
+    }
+
+    public void watch(Turn turn) { running.add(turn.history()); }
+
+    public ConversationTurns(AgentSessionMapper sessions, AgentMessageMapper messages,
+                             ConversationTurnMapper turns, ToolApprovalService approvals) {
         this.sessions = sessions;
         this.messages = messages;
         this.turns = turns;
-        this.window = window;
+        this.approvals = approvals;
     }
 
     @Transactional
@@ -43,9 +56,7 @@ public class ConversationTurns {
                 || (originalRequest != null && (request.getReplaceMessageId() != null || originalRequest.isBlank()))) {
             throw new IllegalArgumentException("请指定要替换的原消息");
         }
-        if (turns.countConflictingTurns(session.getId(), editing) != 0) {
-            throw new IllegalArgumentException("请等待当前回复结束后再试");
-        }
+        var history = open(userId, session.getId(), request.getToolResultApprovalId());
         String requestId = request.getRequestId();
         if (requestId == null || requestId.isBlank()) requestId = UUID.randomUUID().toString();
         if (requestId.length() > 64 || !requestId.matches("[a-zA-Z0-9_-]+")) {
@@ -55,37 +66,41 @@ public class ConversationTurns {
             throw new IllegalArgumentException("此消息已提交，请刷新会话查看");
         }
         AgentMessageDO replacement = editing ? replaceTail(session, request, requestId) : null;
-        turns.start(session.getId(), requestId, replacement == null ? null : replacement.getId());
-        return new Turn(session.getId(), requestId, replacement);
+        if (editing) history.rewind(requestId, request.getExpectedReplyId());
+        turns.start(session.getId(), requestId, replacement == null ? null : replacement.getId(), history.claim());
+        return new Turn(session.getId(), requestId, replacement, history);
     }
 
     @Transactional
     public boolean finish(Turn turn, boolean completed) {
-        if (turn.replacement() == null) {
-            turns.completeChat(turn.sessionId(), turn.requestId());
+        running.remove(turn.history());
+        if (!turn.history().renew()) return false;
+        return close(turn.sessionId(), turn.requestId(), turn.replacement() == null ? null : turn.replacement().getId(), completed);
+    }
+
+    private boolean close(int session, String request, Integer replacement, boolean completed) {
+        if (replacement == null) {
+            turns.completeChat(session, request);
             return false;
         }
         boolean restored = false;
         if (!completed) {
             // 若模型未写回新回答，原尾轮仍可恢复。已有新回答时保留它，防止误撤销审批提议。
-            var latest = messages.selectRecentMessages(turn.sessionId(), 1);
-            if (latest.size() == 1 && Objects.equals(latest.get(0).getId(), turn.replacement().getId())) {
-                messages.restoreTail(turn.sessionId(), turn.requestId());
-                messages.archiveMessage(turn.sessionId(), turn.requestId(), turn.replacement().getId());
-                window.invalidate(turn.sessionId());
+            var latest = messages.selectRecentMessages(session, 1);
+            if (latest.size() == 1 && Objects.equals(latest.get(0).getId(), replacement)) {
+                messages.restoreTail(session, request);
+                messages.archiveMessage(session, request, replacement);
                 restored = true;
             }
         }
-        turns.completeEdit(turn.sessionId(), turn.requestId());
+        turns.completeEdit(session, request);
         return restored;
     }
 
     @Transactional
     public void restore(String userId, AgentChatRequest request) {
         var session = lockOwnedSession(userId, request.getSessionId());
-        if (turns.countConflictingTurns(session.getId(), true) != 0) {
-            throw new IllegalArgumentException("请等待当前回复结束后再试");
-        }
+        var history = open(userId, session.getId(), null);
         var tail = messages.selectRecentMessages(session.getId(), 2);
         if (request.getExpectedReplyId() == null || !matchesPlainTail(session, tail, request)) {
             throw new IllegalArgumentException("当前消息已变化，请刷新后重试");
@@ -95,8 +110,23 @@ public class ConversationTurns {
                 || messages.archiveTail(session.getId(), UUID.randomUUID().toString(), tail.get(0).getId(), tail.get(1).getId()) != 2) {
             throw new IllegalArgumentException("上一版消息无法恢复");
         }
-        // 新请求须先通过同一会话行锁，缓存需在释放锁之前失效。
-        window.invalidate(session.getId());
+        history.restore(editRequestId);
+    }
+
+    public void requireIdle(String userId, int sessionId) {
+        open(userId, sessionId, null);
+    }
+
+    private WritingHistory open(String userId, int sessionId, String approval) {
+        int active = turns.countConflictingTurns(sessionId);
+        if (active > 0) {
+            var expired = turns.expired(sessionId);
+            if (expired.size() != active) throw new IllegalArgumentException("请等待当前回复结束后再试");
+            for (var old : expired) close(sessionId, old.requestId(), old.editMessageId(), false);
+        }
+        var history = new WritingHistory(turns, sessionId);
+        history.requireReady(userId, approval, approvals);
+        return history;
     }
 
     private AgentMessageDO replaceTail(AgentSessionDO session, AgentChatRequest request, String requestId) {
@@ -169,6 +199,6 @@ public class ConversationTurns {
         return session;
     }
 
-    public record Turn(int sessionId, String requestId, AgentMessageDO replacement) {
+    public record Turn(int sessionId, String requestId, AgentMessageDO replacement, WritingHistory history) {
     }
 }

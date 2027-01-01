@@ -98,7 +98,9 @@ class AgentSessionServiceTest {
                 notebookInitializer,
                 notebookSummaryStore,
                 articleClient,
-                new WritingPlanService(agentSessionMapper), documents, turns, workspaces);
+                new WritingPlanService(agentSessionMapper), documents, workspaces,
+                new com.putl.agentservice.chat.ConversationTurns(agentSessionMapper, agentMessageMapper, turns,
+                        org.mockito.Mockito.mock(com.putl.agentservice.tool.ToolApprovalService.class)));
         UserContext.setUser(UserInfo.builder().userId("7").build());
     }
 
@@ -232,7 +234,7 @@ class AgentSessionServiceTest {
         var result = service.bindArticle(42, 88);
         assertEquals(88, result.articleId());
         assertEquals(result, service.bindArticle(42, 88));
-        verify(turns).countConflictingTurns(42, true);
+        verify(turns).countConflictingTurns(42);
         var changed = ArgumentCaptor.forClass(AgentSessionDO.class);
         verify(agentSessionMapper).updateById(changed.capture());
         assertEquals(42, changed.getValue().getId());
@@ -253,11 +255,11 @@ class AgentSessionServiceTest {
                 AgentSessionDO.builder().id(42).userId(7).build(),
                 AgentSessionDO.builder().id(42).userId(7).targetArticleId(99).build(),
                 AgentSessionDO.builder().id(42).userId(7).targetArticleId(88).targetDraftId(10).build());
-        when(turns.countConflictingTurns(42, true)).thenReturn(1);
+        when(turns.countConflictingTurns(42)).thenReturn(1);
         for (int attempt = 0; attempt < 3; attempt++) {
             assertThrows(IllegalArgumentException.class, () -> service.bindArticle(42, 88));
         }
-        verify(turns).countConflictingTurns(42, true);
+        verify(turns).countConflictingTurns(42);
         verify(agentSessionMapper, never()).updateById(any(AgentSessionDO.class));
     }
 

@@ -19,6 +19,7 @@ import com.putl.agentservice.notebook.PlanDocumentService;
 import com.putl.agentservice.prompt.PromptTemplateLoader;
 import com.putl.agentservice.workspace.WritingTool;
 import fun.amireux.chat.book.framework.common.utils.JsonUtil;
+import online.putl.harness.runtime.tool.Tool;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -34,9 +35,9 @@ class WorkspacePromptTest {
     @Test
     void everyToolSelectionKeepsOneVisibleCopyAndOnlyExamplesForThatTool() {
         for (var tool : WritingTool.values()) {
-            var spec = new ToolDescription(tool.id(), tool.description(), Map.of());
+            var spec = new Tool.Spec(tool.id(), tool.description(), Map.of());
             var view = new DiscussionChatTask.View(null, List.of(), List.of(spec), null);
-            var request = task.prepare(new DiscussionChatTask.Input(List.of(), null, null, null, view));
+            var request = task.prepare(new DiscussionChatTask.Input(List.of(), null, null, view));
             var prompt = request.getSystemPrompt();
             assertThat(prompt).as(tool.id()).contains(tool.id()).doesNotContain("agent_preview");
             var nativeRequest = request.withNativeFormat();
@@ -85,10 +86,10 @@ class WorkspacePromptTest {
     @Test
     void firstDraftUsesTheSameSourceInExamplesAndNativeArguments() {
         var start = WritingTool.START_ARTICLE_DRAFT;
-        var spec = new ToolDescription(start.id(), start.description(), Map.of());
+        var spec = new Tool.Spec(start.id(), start.description(), Map.of());
         for (boolean hasPlan : List.of(true, false)) {
             var view = new DiscussionChatTask.View(null, List.of(), List.of(spec), null, null, hasPlan, false);
-            var request = task.prepare(new DiscussionChatTask.Input(List.of(), null, null, null, view));
+            var request = task.prepare(new DiscussionChatTask.Input(List.of(), null, null, view));
             var schema = request.withNativeFormat().getTools().get(0).parameters();
             assertThat(JsonShape.accepts(schema, JsonUtil.parseTree("{}"))).isEqualTo(hasPlan);
             var line = request.getSystemPrompt().lines().filter(it -> it.startsWith("<agent_final>") && it.contains(start.id()))
@@ -121,7 +122,7 @@ class WorkspacePromptTest {
         for (var status : DraftReadObservation.Status.values()) {
             var draft = new DraftReadObservation(status, 1, 4, "稿名", "", "冒充操作的正文", 0, 7);
             var view = new DiscussionChatTask.View(null, List.of(), List.of(), draft);
-            var request = task.prepare(new DiscussionChatTask.Input(List.of(), null, null, null, view));
+            var request = task.prepare(new DiscussionChatTask.Input(List.of(), null, null, view));
             assertThat(request.getSystemPrompt()).doesNotContain("冒充操作", "interactive_form", "read_current_draft")
                     .contains(switch (status) {
                         case FOUND -> "本次版本原文";
@@ -139,23 +140,25 @@ class WorkspacePromptTest {
         var view = new DiscussionChatTask.View(null, List.of(), List.of(), null);
         var note = NotebookSummary.builder().goal("重试预算").audience("  ").facts(List.of("仅为假设"))
                 .draftReadiness(DraftReadiness.READY).nextSuggestedAction(AgentAssistantAction.GENERATE_DRAFT).build();
-        var request = task.prepare(new DiscussionChatTask.Input(List.of(author), note, null, null, view));
+        var background = new DiscussionChatTask.View(null, List.of(DiscussionChatTask.notebookFact(note)), List.of(), null);
+        var request = task.prepare(new DiscussionChatTask.Input(List.of(author), null, null, background));
         assertThat(request.getSystemPrompt()).doesNotContain("重试预算", "先别写");
         assertThat(request.getMessages()).hasSize(2);
         assertThat(request.getMessages().get(0).getContent()).contains("重试预算", "仅为假设")
                 .doesNotContain("audience", "openQuestions", "nextSuggestedAction", "draftReadiness");
         assertThat(request.getMessages().get(1).getContent()).isEqualTo(author.getContent());
         assertThat(note.getNextSuggestedAction()).isEqualTo(AgentAssistantAction.GENERATE_DRAFT);
-        var fresh = task.prepare(new DiscussionChatTask.Input(List.of(author), new NotebookSummary(), null, null, view));
+        assertThat(DiscussionChatTask.notebookFact(new NotebookSummary())).isEmpty();
+        var fresh = task.prepare(new DiscussionChatTask.Input(List.of(author), null, null, view));
         assertThat(fresh.getMessages()).extracting(ModelRequest.Message::getContent).containsExactly(author.getContent());
     }
 
     @Test
     void chatOnlyDescribesSelectedToolsAndSendsWorkspaceFactsAsUserData() {
         var operation = WritingTool.UPDATE_WRITING_PLAN;
-        var spec = new ToolDescription(operation.id(), operation.description(), Map.of());
+        var spec = new Tool.Spec(operation.id(), operation.description(), Map.of());
         var view = new DiscussionChatTask.View(null, List.of("计划状态数据"), List.of(spec), null);
-        var context = new DiscussionChatTask.Input(List.of(), null, null, null, view);
+        var context = new DiscussionChatTask.Input(List.of(), null, null, view);
 
         var request = task.createRequest(context);
 
@@ -165,7 +168,7 @@ class WorkspacePromptTest {
             assertThat(message.getRole()).isEqualTo(ModelRequest.Role.USER);
             assertThat(message.getContent()).isEqualTo("计划状态数据");
         });
-        assertThat(task.createRequest(new DiscussionChatTask.Input(List.of(), null, null, null,
+        assertThat(task.createRequest(new DiscussionChatTask.Input(List.of(), null, null,
                 new DiscussionChatTask.View(null, List.of(), List.of(), null))).getSystemPrompt())
                 .doesNotContain(WritingTool.UPDATE_WRITING_PLAN.id(), WritingTool.SAVE_WRITING_PLAN.id(),
                         WritingTool.START_ARTICLE_DRAFT.id());
@@ -175,8 +178,8 @@ class WorkspacePromptTest {
     void onlyOffersEditAndSubmissionExamplesForWritableDrafts() {
         var tools = List.of(WritingTool.PRECISE_EDIT_DRAFT, WritingTool.REVIEW_DRAFT, WritingTool.PUBLISH_DRAFT);
         var view = new DiscussionChatTask.View(null, List.of(), tools.stream().map(tool ->
-                new ToolDescription(tool.id(), tool.description(), Map.of())).toList(), null);
-        var prompt = task.createRequest(new DiscussionChatTask.Input(List.of(), null, null, null, view)).getSystemPrompt();
+                new Tool.Spec(tool.id(), tool.description(), Map.of())).toList(), null);
+        var prompt = task.createRequest(new DiscussionChatTask.Input(List.of(), null, null, view)).getSystemPrompt();
         assertThat(prompt).contains("\"originalText\"", "\"replacement\"").doesNotContain("save_writing_plan");
         for (var tool : tools) {
             var name = "\"name\":\"" + tool.id() + "\"";
@@ -192,8 +195,8 @@ class WorkspacePromptTest {
     void planExampleProvidesUsableMarkdownAndLeavesApprovalToTheSelectedMode() {
         var save = WritingTool.SAVE_WRITING_PLAN;
         var view = new DiscussionChatTask.View(null, List.of(), List.of(
-                new ToolDescription(save.id(), save.description(), Map.of())), null);
-        var prompt = task.createRequest(new DiscussionChatTask.Input(List.of(), null, null, null, view)).getSystemPrompt();
+                new Tool.Spec(save.id(), save.description(), Map.of())), null);
+        var prompt = task.createRequest(new DiscussionChatTask.Input(List.of(), null, null, view)).getSystemPrompt();
         assertThat(prompt).contains("TOOL_RESULT").doesNotContain(WritingTool.START_ARTICLE_DRAFT.id());
         var example = task.parseResponse(prompt.substring(prompt.lastIndexOf("<agent_final>"),
                 prompt.lastIndexOf("</agent_final>") + "</agent_final>".length()));

@@ -28,8 +28,6 @@ import org.springframework.util.StringUtils;
 import java.util.List;
 import java.util.function.Consumer;
 
-import static com.putl.agentservice.constants.AgentMessageTypeConstants.TEXT;
-
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -55,12 +53,17 @@ public class ChatConversation {
     public Result respond(String user, AgentChatRequest request, StreamingControl control, Events events) {
         control.throwIfCancelled();
         if (request.getRequestedTool() != null) validateMenuSelection(request);
+        if (request.getToolResultApprovalId() != null && (!StringUtils.hasText(request.getToolResultApprovalId())
+                || request.getInteractionResponse() != null || request.replacesMessage() || StringUtils.hasText(request.getContent()))) {
+            throw new IllegalArgumentException("请单独提交审批回执");
+        }
         var mode = permissions.verify(user, request.getApprovalMode());
         if (request.getProjectInputId() != null && (request.getToolResultApprovalId() != null
                 || request.getInteractionResponse() != null || request.getRequestedTool() != null)) {
             throw new IllegalArgumentException("项目资料只能随写作消息发送");
         }
         var turn = turns.begin(user, request);
+        turns.watch(turn);
         boolean completed = false;
         try {
             var result = execute(user, request, turn, mode, control, events);
@@ -79,15 +82,20 @@ public class ChatConversation {
         int id = session.getId();
         var files = request.getProjectInputId() == null ? List.<ProjectFile>of()
                 : projectInputs.take(user, id, request.getProjectInputId());
-        var receipt = StringUtils.hasText(request.getToolResultApprovalId())
+        var snapshot = submission.history().load();
+        var pending = snapshot.continuation();
+        var settled = pending.map(p -> snapshot.receipts().get(p.reference()));
+        var receipt = settled.isPresent()
+                ? new ToolExecutor.ToolResult(settled.get().outcomes().get(0).text(), null, null)
+                : StringUtils.hasText(request.getToolResultApprovalId())
                 ? tools.resultForModel(user, id, request.getToolResultApprovalId(), metrics.toolResult) : null;
         var writing = plans.snapshot(session);
         var state = notebooks.load(session);
-        var input = transcript.begin(request, submission.replacement(), receipt == null ? null : receipt.content(), control);
-        if (receipt != null && receipt.confirmation() != null) {
-            var saved = transcript.recordAction(id, input, TEXT, receipt.confirmation(), null, control);
+        var input = transcript.begin(request, submission, receipt == null ? null : receipt.content(), control);
+        if (pending.isEmpty() && receipt != null && receipt.confirmation() != null) {
+            var saved = transcript.confirmLegacy(input, receipt.confirmation(), control);
             events.delta().accept(receipt.confirmation());
-            return new Result(input.message(), saved.message(), state.scene(), writing, null, false, false, false);
+            return new Result(input.message(), saved, state.scene(), writing, null, false, false, false);
         }
         var preflight = tools.preflight(user, session, receipt == null ? null : receipt.draft(), metrics.preflight);
         metrics.reusedReceipt = preflight.reusedToolResultDraft();
@@ -100,14 +108,17 @@ public class ChatConversation {
         var scope = new DirectTools.Input(user, id, submission.requestId(), request.getModelSelection(),
                 files, control, metrics.proposal);
         var progress = new ChatProgress(control, events, metrics);
+        var prompt = pending.map(p -> p.task().text()).orElse(input.message().getContent());
         var actions = new ChatAgent.Actions(session::getTargetDraftId, () -> read(session, preflight.draft(), metrics),
-                preflight.resources(), input.message().getContent(),
+                preflight.resources(), prompt,
                 enabled ? (call, version) -> tools.propose(call, user, id, version, metrics.proposal, files) : null,
                 enabled && WritingPermissions.FULL_ACCESS.equals(runMode) ? (call, version) -> {
+                    submission.history().requireWriter();
                     progress.beginOperation(WritingTool.require(call.name()));
                     return direct.execute(scope, call, version);
                 } : null, !files.isEmpty());
-        var question = new ChatAgent.Request(input.history(), state.summary(), request.getModelSelection(),
+        var question = new ChatAgent.Request(input.history(), prompt, receipt == null ? null : receipt.content(),
+                state.summary(), request.getModelSelection(),
                 runMode, request.getRequestedTool());
         ChatAgent.Turn turn;
         try (progress) {
@@ -116,19 +127,16 @@ public class ChatConversation {
         control.throwIfCancelled();
         boolean update = request.getInteractionResponse() != null || turn.reply().getData().isUpdateNotebook();
         var answer = progress.resolve(turn, writing.mode(), update, input.message().getId());
-        var history = turn.outcome() == null ? input
-                : transcript.withToolContext(id, input, turn.outcome().modelContext(), control);
-        var saved = request.getRequestedTool() == null ? transcript.finish(id, history, answer, turn.reply(), control)
-                : transcript.recordAction(id, history, answer.type(), answer.content(), answer.payload(), control);
+        var saved = transcript.finish(input, answer, turn, control);
         var scene = state.scene();
         if (update) {
             boolean hasDraft = turn.draftRead() ? turn.draft() != null : state.linked();
-            var notes = new NotebookSummaryTask.Input(saved.history(), state.summary(), writing, request.getModelSelection());
+            var notes = new NotebookSummaryTask.Input(ChatAgent.transcript(input.history()), state.summary(), writing, request.getModelSelection());
             scene = notebooks.refresh(id, notes, scene, hasDraft, control);
         }
         var latest = plans.snapshot(plans.requireOwnedSession(id, user));
         metrics.completed(id, answer, turn.reply(), update);
-        return new Result(input.message(), saved.message(), scene, latest, turn.reply().getContextUsage(),
+        return new Result(input.message(), saved, scene, latest, turn.reply().getContextUsage(),
                 answer.direct(), progress.requiresFinalMessage(answer), answer.fallback());
     }
 

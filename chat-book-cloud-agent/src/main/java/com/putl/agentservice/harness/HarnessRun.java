@@ -3,58 +3,42 @@ package com.putl.agentservice.harness;
 import com.putl.agentservice.client.engine.dispatch.ModelDispatchException;
 import com.putl.agentservice.client.engine.stream.StreamingCancelledException;
 import com.putl.agentservice.client.engine.stream.StreamingControl;
-import com.putl.agentservice.client.task.ToolDescription;
 import online.putl.harness.Communication;
-import online.putl.harness.ContextAssembler;
-import online.putl.harness.Harness;
-import online.putl.harness.Role;
-import online.putl.harness.TaskRequest;
-import online.putl.harness.client.ModelRequest;
+import online.putl.harness.core.RunCall;
 import online.putl.harness.core.RunResult;
-import online.putl.harness.core.StreamDelta;
-import online.putl.harness.runtime.tool.Tool;
 
 import java.util.concurrent.CancellationException;
-import java.util.function.Consumer;
 
-/** 业务异常仅由宿主恢复。输出失败和运行时错误不能把底层异常带进回复。 */
-record HarnessRun(StreamingControl control, Consumer<StreamDelta> output) implements Communication {
+/** 一次提交的取消、进度和异常边界。 */
+record HarnessRun(StreamingControl control) implements Communication {
     @Override
     public boolean cancelled() {
         return control.isCancelled();
     }
 
-    @Override
-    public void progress(Role actor, StreamDelta delta) {
+    RunResult execute(RunCall call) {
+        control.throwIfCancelled();
+        // RunCall 在 result() 时才执行。仅在执行期间订阅，防止上一轮的取消回调留在长任务中。
+        try (var registration = control.subscribeCancellation(call::cancel)) {
+            var result = checked(call);
+            control.throwIfCancelled();
+            return result;
+        }
+    }
+
+    static RunResult checked(RunCall call) {
+        RunResult result;
         try {
-            output.accept(delta);
-        } catch (StreamingCancelledException cancelled) {
-            throw new CancellationException();
+            result = call.result();
+        } catch (CancellationException cancelled) {
+            throw new StreamingCancelledException();
+        } catch (IllegalStateException failure) {
+            // RunCall 将监听器异常包在调用异常中。业务异常另由下方的 RunResult.failure 恢复。
+            if (failure.getCause() instanceof StreamingCancelledException || failure.getCause() instanceof CancellationException) {
+                throw new StreamingCancelledException();
+            }
+            throw new IllegalStateException("任务执行失败，请重试");
         }
-    }
-
-    static ToolDescription describe(Tool.Spec spec) {
-        return new ToolDescription(spec.name(), spec.description(), spec.parameters());
-    }
-
-    static String instructions(ModelRequest request) {
-        return request.messages().stream().filter(block -> block.kind() == ContextAssembler.Kind.INSTRUCTION)
-                .map(ContextAssembler.Block::text).reduce((a, b) -> a + "\n\n" + b).orElse(null);
-    }
-
-    static RunResult execute(Harness harness, String task, Object... inputs) {
-        try (var session = harness.open(inputs)) {
-            return checked(session.run(task));
-        }
-    }
-
-    static RunResult chat(Harness harness, WritingWorkspace input, String mode) {
-        try (var session = harness.open(input)) {
-            return checked(session.newRun(new TaskRequest("写作对话")).approvalMode(mode).run());
-        }
-    }
-
-    private static RunResult checked(RunResult result) {
         if (result.status() == RunResult.Status.CANCELLED) throw new StreamingCancelledException();
         result.failure().ifPresent(HarnessRun::propagate);
         if (result.status() == RunResult.Status.CONTEXT_LIMIT) {
@@ -66,6 +50,8 @@ record HarnessRun(StreamingControl control, Consumer<StreamDelta> output) implem
     private static void propagate(RunResult.Failure failure) {
         switch (failure.source()) {
             case MODEL, TOOL_AUTHORIZATION, TOOL_EXECUTION -> {
+                if (failure.cause().orElse(null) instanceof online.putl.harness.model.ModelException model
+                        && model.getCause() instanceof RuntimeException business) throw business;
                 if (failure.cause().orElse(null) instanceof RuntimeException business) throw business;
                 throw new IllegalStateException("模型或工具执行失败，请稍后重试");
             }
