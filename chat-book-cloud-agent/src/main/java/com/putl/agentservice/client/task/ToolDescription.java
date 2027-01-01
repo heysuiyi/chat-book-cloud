@@ -9,7 +9,7 @@ public record ToolDescription(String name, String description, Map<String, Strin
         parameters = Map.copyOf(parameters);
     }
 
-    ModelTool definition() {
-        return new ModelTool(name, description, TaskSchemas.tool(name));
+    ModelTool definition(boolean hasPlan) {
+        return new ModelTool(name, description, TaskSchemas.tool(name, hasPlan));
     }
 }

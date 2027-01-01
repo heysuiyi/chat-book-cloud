@@ -744,7 +744,7 @@ class FirstDraftServiceTest {
         assertEquals(String.join("\n\n", expectedContent), content);
 
         var articleEvidenceTask = new DraftEvidenceReviewTask(new ModelRequestFactory(new AgentModelProperties()),
-                new ModelResponseParser());
+                new ModelResponseParser(), new PromptTemplateLoader());
         var assessments = IntStream.range(0, fixture.sections().size()).mapToObj(position -> {
             var source = fixture.evidence().get(position);
             return new ClaimAssessment(fixture.sections().get(position).claim(), SupportStatus.SUPPORTED,

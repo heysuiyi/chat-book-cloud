@@ -11,18 +11,18 @@ import static com.putl.agentservice.constants.AgentMessageTypeConstants.READ_CUR
 final class TaskSchemas {
     private TaskSchemas() {}
 
-    static JsonNode tool(String name) {
+    static JsonNode tool(String name, boolean hasPlan) {
         if (READ_CURRENT_DRAFT.equals(name)) return object();
         if (WebSearch.TOOL_NAME.equals(name)) return object(field("instruction", string()));
         return switch (WritingTool.require(name)) {
             case SAVE_WRITING_PLAN -> object(field("markdown", string()));
             case UPDATE_WRITING_PLAN -> object(field("markdown", string()), field("basePlanVersion", integer()));
-            case START_ARTICLE_DRAFT -> object(optional("markdown", string()));
+            case START_ARTICLE_DRAFT -> hasPlan ? object() : object(field("markdown", string()));
             case PRECISE_EDIT_DRAFT -> object(field("originalText", string()), field("replacement", string()));
             case REVISE_DRAFT -> object(field("instruction", string()), optional("editMode", choice("POLISH", "REWRITE")));
             case PROJECT_REVISION -> object(field("instruction", string()));
             case REVIEW_DRAFT -> object(optional("evidence", array(object(field("sourceId", string()),
-                    optional("version", string()), optional("locator", string()), field("excerpt", string())))),
+                    field("version", string()), optional("locator", string()), field("excerpt", string())))),
                     optional("archiveForBook", bool()));
             case ANNOTATE_FACTS -> object(field("facts", array(object(field("factId", string()), field("scope", string()),
                     field("unit", string()), field("description", string())))));
@@ -51,19 +51,21 @@ final class TaskSchemas {
                 field("unit", string()), field("value", string()), field("quote", string())))));
     }
 
-    static JsonNode evidence(boolean section) {
+    static JsonNode evidence(boolean section, boolean hasEvidence) {
         var quote = object(field("sourceId", string()), field("quote", string()));
+        var statuses = hasEvidence ? choice("SUPPORTED", "INSUFFICIENT", "MISSING") : choice("MISSING");
         var findings = field("findings", array(object(field("claim", string()),
-                field("status", choice("SUPPORTED", "INSUFFICIENT", "MISSING")),
+                field("status", statuses),
                 field("explanation", string()), field("evidence", array(quote)))));
         return section ? object(findings, field("objectiveCovered", bool()), field("objectiveExplanation", string()))
                 : object(findings);
     }
 
-    static JsonNode projectRead() {
+    static JsonNode projectRead(boolean canRead) {
         var selection = object(field("path", string()), field("expectedVersion", nullable(string())),
                 field("startOffset", nullable(integer())), field("endOffset", nullable(integer())));
-        return object(field("action", choice("READ", "FINISH", "INSUFFICIENT")),
+        var actions = canRead ? choice("READ", "FINISH", "INSUFFICIENT") : choice("FINISH", "INSUFFICIENT");
+        return object(field("action", actions),
                 field("read", nullable(selection)), field("reads", nullable(array(selection))));
     }
 

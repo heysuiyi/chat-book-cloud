@@ -4,6 +4,7 @@ import com.putl.agentservice.api.http.ProjectResourceController;
 import com.putl.agentservice.client.engine.ModelTaskExecutor;
 import com.putl.agentservice.client.engine.request.ModelRequestFactory;
 import com.putl.agentservice.client.engine.response.ModelResponseParser;
+import com.putl.agentservice.prompt.PromptTemplateLoader;
 import com.putl.agentservice.client.task.ProjectReadDecisionTask;
 import com.putl.agentservice.config.AgentModelProperties;
 import com.putl.agentservice.model.dto.ProjectFile;
@@ -43,7 +44,7 @@ class ProjectReadLoopTest {
     private final ProjectResourceReader reader = new ProjectResourceReader();
     private final ModelTaskExecutor engine = mock(ModelTaskExecutor.class);
     private final ProjectReadDecisionTask task = new ProjectReadDecisionTask(
-            new ModelRequestFactory(new AgentModelProperties()), new ModelResponseParser());
+            new ModelRequestFactory(new AgentModelProperties()), new ModelResponseParser(), new PromptTemplateLoader());
     private final ProjectReadLoop loop = new ProjectReadLoop(reader, engine, task);
 
     @Test

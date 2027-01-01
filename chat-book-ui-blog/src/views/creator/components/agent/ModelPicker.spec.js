@@ -100,6 +100,42 @@ describe('Agent model and thinking control', () => {
         expect(useAgentModelsStore(pinia).requestSelection.modelId).toBe('claude-sonnet-4-6');
     });
 
+    it('defaults only local MiniCPM5 15B to 普通 and remembers its independent effort', async () => {
+        const mini = { id: 'minicpm5-15b-a2.5b', label: 'MiniCPM5-15B-A2.5B', efforts: ['none', 'low', 'high'] };
+        const other = { ...mini, id: 'other', label: 'Other' };
+        api.models.mockResolvedValue({ source: 'dynamic', models: [alternate, mini, other] });
+        const pinia = createPinia();
+        const store = useAgentModelsStore(pinia);
+        await store.ensureProviders();
+        await store.loadCatalog('openai');
+        store.select('openai', other.id);
+        expect(store.defaultEffort).toBe('none');
+        store.select('openai', alternate.id);
+        store.selectEffort('high');
+        store.select('openai', mini.id);
+        const picker = mount(ModelPicker, { global: { plugins: [pinia], stubs: { Teleport: true } } });
+        await picker.get('.model-trigger').trigger('click');
+        await flushPromises();
+        const slider = () => picker.get('input[type="range"]');
+        expect(store.supportedEfforts).toEqual(['none', 'low', 'high']);
+        expect(slider().attributes('aria-valuetext')).toBe('普通');
+        expect(store.requestSelection.effort).toBe('low');
+        await slider().setValue('2');
+        expect(store.requestSelection.effort).toBe('high');
+        await picker.get('[aria-label="重置为普通强度"]').trigger('click');
+        expect(store.requestSelection.effort).toBe('low');
+        await slider().setValue('0');
+        expect(store.requestSelection.effort).toBe('none');
+        const restored = useAgentModelsStore(createPinia());
+        await restored.ensureProviders();
+        await restored.loadCatalog('openai');
+        expect(restored.requestSelection.effort).toBe('none');
+        restored.select('openai', alternate.id);
+        expect(restored.requestSelection.effort).toBe('high');
+        expect(restored.defaultEffort).toBe('medium');
+        picker.unmount();
+    });
+
     it('tracks between ticks while dragging and commits only on release', async () => {
         const pinia = createPinia();
         const store = useAgentModelsStore(pinia);

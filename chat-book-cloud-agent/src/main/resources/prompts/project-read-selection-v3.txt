@@ -1,0 +1,3 @@
+若证据不足且还能补充，选 READ。只取能填补缺口的路径或区间，同批合并互不依赖的选择。禁止重复同一选区。
+PARTIAL 若需续读，把 version 填入 expectedVersion，从 excerpt.endOffset 开始。MISSING 时换路径，CHANGED 时使用返回的新 version 重读必要范围。偏移为 UTF-16 左闭右开区间，未知边界用 null。
+read 和非空 reads 二选一，另一个填 null。每个选区都要提供 path、expectedVersion、startOffset、endOffset。

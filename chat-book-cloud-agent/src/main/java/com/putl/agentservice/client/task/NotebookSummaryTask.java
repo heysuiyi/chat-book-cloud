@@ -17,8 +17,8 @@ import org.springframework.stereotype.Component;
 
 import java.util.List;
 
-import static com.putl.agentservice.client.task.PromptText.notebookJson;
-import static com.putl.agentservice.client.task.PromptText.prettyJson;
+import static com.putl.agentservice.client.task.PromptText.json;
+import static com.putl.agentservice.client.task.PromptText.notebookData;
 
 @Component
 @RequiredArgsConstructor
@@ -33,8 +33,8 @@ public class NotebookSummaryTask implements ModelTask<NotebookSummaryTask.Input,
         @Override
         public String instructions() {
             return writing.mode() == NotebookMode.CHAT
-                    ? "讨论阶段侧重写作目标、读者和约束。尚未认可的提纲留在待确认事项中。"
-                    : "编辑阶段保留写作目标，更新 editingTargets 和 summary，区分待改要求和已保存改动。";
+                    ? "讨论阶段优先整理目标、读者与约束，尚未采纳的提纲留作待确认事项。"
+                    : "编辑阶段保留写作目标，用最新回执更新进度。未保存的候选仍是待改建议。";
         }
     }
 
@@ -58,7 +58,7 @@ public class NotebookSummaryTask implements ModelTask<NotebookSummaryTask.Input,
     private String buildNotebookPrompt(Input input) {
         return """
                 {"notebook":%s,"plan":%s,"messages":%s}
-                """.formatted(notebookJson(input.notebook()), prettyJson(input.writing().plan()),
+                """.formatted(notebookData(input.notebook()), json(input.writing().plan()),
                 messages.toTranscript(input.messages()));
     }
 }

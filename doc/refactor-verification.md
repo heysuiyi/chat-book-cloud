@@ -12,6 +12,20 @@
 
 按 Git 提交中路径包含 `/src/` 的源文件统计，排除 `/test/`、`.spec.` 和 `.test.`。统计 Java、JS、TS、CSS、MJS、Vue、SQL、XML、HTML 和 SCSS 文件的物理行数，包含注释和空行。文档、锁文件、安装目录及构建产物均未计入。
 
+## suiyi-harness 0.4.2 验证
+
+按[双仓校验流程](suiyi-harness.md)构建 `v0.4.2`（`1df3f08`），并从 Nexus 独立下载正式制品。两份 JAR 的 194 个类文件逐一相同。用正式制品打包后，Agent 包内包含写作助手的 `AGENT.md` 和唯一一份 `suiyi-harness-0.4.2.jar`，依赖的 SHA-256 与 Nexus 一致，为 `fca3bcc24e93b2fd9e52948afb562113e003b7c59cbe4bb2ed33a385e4e2457c`。
+
+| 范围 | 验证结果 |
+| --- | --- |
+| 框架标签源码 | 311 项通过，Windows 环境不支持创建符号链接，`ProjectEnvironmentTest` 跳过 1 项 |
+| Agent 与标签源码联调 | Agent 436 项通过，使用独立的 MySQL 和 Redis，零跳过 |
+| 正式制品与全部后端模块 | 在隔离源码副本中执行 `mvn -o -B -ntp -fae clean verify`，按 CI 分库初始化 MySQL 8.0 和 Redis 7.4。23 个模块构建成功，667 项测试通过，含 Agent 的 436 项，零跳过 |
+| 博客前端 | 47 个文件共 377 项测试通过，生产构建成功。Vite 提示部分压缩后的代码块大于 500 kB |
+| 浏览器检查 | 用模拟接口挂载实际对话组件，检查桌面及 320、390 像素宽度下的两档权限、风险提示、默认取消焦点、切回人工确认和附件名称 |
+
+回归覆盖人工审批与直接执行、权限撤回、旧审批续答、同一请求防重、过期版本、资料的一次性引用，以及未保存的改稿不会触发画布成功刷新。模型调用使用测试替身或本地模拟服务。没有向真实账号送审、下架或删除文章。真实模型与浏览器的联调步骤见[从计划到送审的联调](agent-writing-live-check.md)。
+
 ## suiyi-harness 0.4.1 验证
 
 [双仓校验](suiyi-harness.md)使用 `v0.4.1` 标签源码和隔离的 Maven 安装目录。Agent 包内只有一份 Harness，SHA-256 与本次构建产物一致。另用只读 Maven 镜像重新下载正式制品，170 个类文件与标签构建结果逐一相同。正式制品的 SHA-256 为 `fac4dbaa57dff9af37d20d3b574a07a42e85f59d1c71f4aca8be1389f2769b74`。

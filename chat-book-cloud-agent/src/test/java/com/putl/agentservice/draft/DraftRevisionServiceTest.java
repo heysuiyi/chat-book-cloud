@@ -4,6 +4,7 @@ import com.putl.agentservice.api.http.DraftWorkflowController;
 import com.putl.agentservice.client.engine.ModelTaskExecutor;
 import com.putl.agentservice.client.engine.request.ModelRequestFactory;
 import com.putl.agentservice.client.engine.response.ModelResponseParser;
+import com.putl.agentservice.prompt.PromptTemplateLoader;
 import com.putl.agentservice.client.engine.stream.AgentRunControl;
 import com.putl.agentservice.client.engine.stream.StreamingCancelledException;
 import com.putl.agentservice.client.task.ArticleSummaryTask;
@@ -91,9 +92,9 @@ class DraftRevisionServiceTest {
     private final DraftCandidates candidates = new DraftCandidates(tasks, polish, mock(ArticleSummaryTask.class), loop);
     private final ModelTaskExecutor reviewExecutor = mock(ModelTaskExecutor.class);
     private final DraftEvidenceReviewTask reviewTask = new DraftEvidenceReviewTask(new ModelRequestFactory(new AgentModelProperties()),
-                new ModelResponseParser());
+                new ModelResponseParser(), new PromptTemplateLoader());
     private final DraftFactProposalTask factTask = new DraftFactProposalTask(new ModelRequestFactory(new AgentModelProperties()),
-                new ModelResponseParser());
+                new ModelResponseParser(), new PromptTemplateLoader());
     private final DraftRevisionService service = new DraftRevisionService(candidates, plans, articles,
             new DraftEvidenceReview(reviewExecutor, reviewTask), new DraftFactProposals(reviewExecutor, factTask));
     private final ArticleDraftResult candidate = new ArticleDraftResult("新标题", "", "新正文");

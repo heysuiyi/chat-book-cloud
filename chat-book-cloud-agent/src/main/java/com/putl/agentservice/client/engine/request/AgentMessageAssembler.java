@@ -32,7 +32,8 @@ public class AgentMessageAssembler {
                 .filter(Objects::nonNull)
                 .filter(message -> StringUtils.hasText(message.getContent()))
                 .map(message -> new Entry(Objects.requireNonNullElse(message.getRole(), AgentMessageRole.USER),
-                        message.getMessageType(), message.getContent()))
+                        hasOperationReceipt(message) ? AgentMessageTypeConstants.TOOL_RESULT : message.getMessageType(),
+                        message.getContent()))
                 .toList());
     }
 

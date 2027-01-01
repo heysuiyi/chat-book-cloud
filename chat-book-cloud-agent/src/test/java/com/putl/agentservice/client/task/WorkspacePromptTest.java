@@ -1,15 +1,24 @@
 package com.putl.agentservice.client.task;
 
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.putl.agentservice.client.engine.request.AgentMessageAssembler;
+import com.putl.agentservice.client.engine.request.JsonShape;
 import com.putl.agentservice.client.engine.request.ModelRequest;
 import com.putl.agentservice.client.engine.request.ModelRequestFactory;
 import com.putl.agentservice.client.engine.response.ChatPreviewDecoder;
 import com.putl.agentservice.client.engine.response.ModelResponseParser;
 import com.putl.agentservice.config.AgentModelProperties;
+import com.putl.agentservice.enums.AgentAssistantAction;
+import com.putl.agentservice.enums.AgentMessageRole;
+import com.putl.agentservice.enums.DraftReadiness;
+import com.putl.agentservice.mapper.entity.AgentMessageDO;
 import com.putl.agentservice.model.vo.AgentAssistantMessage;
+import com.putl.agentservice.model.vo.DraftReadObservation;
+import com.putl.agentservice.model.vo.NotebookSummary;
 import com.putl.agentservice.notebook.PlanDocumentService;
 import com.putl.agentservice.prompt.PromptTemplateLoader;
 import com.putl.agentservice.workspace.WritingTool;
+import fun.amireux.chat.book.framework.common.utils.JsonUtil;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -27,15 +36,30 @@ class WorkspacePromptTest {
         for (var tool : WritingTool.values()) {
             var spec = new ToolDescription(tool.id(), tool.description(), Map.of());
             var view = new DiscussionChatTask.View(null, List.of(), List.of(spec), null);
-            var prompt = task.prepare(new DiscussionChatTask.Input(List.of(), null, null, null, view)).getSystemPrompt();
+            var request = task.prepare(new DiscussionChatTask.Input(List.of(), null, null, null, view));
+            var prompt = request.getSystemPrompt();
             assertThat(prompt).as(tool.id()).contains(tool.id()).doesNotContain("agent_preview");
+            var nativeRequest = request.withNativeFormat();
+            assertThat(nativeRequest.getSystemPrompt()).doesNotContain("<tools>", "toolCall", "<examples>");
+            assertThat(nativeRequest.getTools()).singleElement().satisfies(definition ->
+                    assertThat(definition.name()).isEqualTo(tool.id()));
+            for (var line : prompt.lines().filter(it -> it.startsWith("<agent_final>") && it.contains("\"toolCall\"")).toList()) {
+                var payload = line.substring("<agent_final>".length(), line.indexOf("</agent_final>"));
+                var args = (ObjectNode) JsonUtil.parseTree(payload).path("toolCall");
+                assertThat(args.remove("name").asText()).isEqualTo(tool.id());
+                assertThat(JsonShape.accepts(nativeRequest.getTools().get(0).parameters(), args)).as(line).isTrue();
+            }
             var replies = prompt.lines().filter(line -> line.startsWith("<agent_final>"))
                     .map(this::streamExample).toList();
             assertThat(replies).filteredOn(AgentAssistantMessage::isUpdateNotebook).singleElement()
                     .satisfies(note -> assertThat(note.getMessageType()).isEqualTo("text"));
-            assertThat(replies).filteredOn(reply -> "interactive_form".equals(reply.getMessageType()))
-                    .singleElement().satisfies(form -> assertThat(form.getPayload().getQuestions())
-                            .hasSize(2).extracting("id").doesNotHaveDuplicates());
+            var forms = replies.stream().filter(reply -> "interactive_form".equals(reply.getMessageType())).toList();
+            switch (tool) {
+                case REVISE_DRAFT, PRECISE_EDIT_DRAFT, PROJECT_REVISION -> assertThat(forms).singleElement()
+                        .satisfies(form -> assertThat(form.getPayload().getQuestions())
+                                .hasSize(2).extracting("id").doesNotHaveDuplicates());
+                default -> assertThat(forms).as(tool.id()).isEmpty();
+            }
             for (var reply : replies) {
                 if (reply.isUpdateNotebook() || reply.getPayload() != null) continue;
                 var call = reply.getToolCall();
@@ -56,6 +80,74 @@ class WorkspacePromptTest {
         assertThat(stream.mode()).isEqualTo("final_content");
         assertThat(visible.toString()).isNotBlank().isEqualTo(message.getContent());
         return message;
+    }
+
+    @Test
+    void firstDraftUsesTheSameSourceInExamplesAndNativeArguments() {
+        var start = WritingTool.START_ARTICLE_DRAFT;
+        var spec = new ToolDescription(start.id(), start.description(), Map.of());
+        for (boolean hasPlan : List.of(true, false)) {
+            var view = new DiscussionChatTask.View(null, List.of(), List.of(spec), null, null, hasPlan, false);
+            var request = task.prepare(new DiscussionChatTask.Input(List.of(), null, null, null, view));
+            var schema = request.withNativeFormat().getTools().get(0).parameters();
+            assertThat(JsonShape.accepts(schema, JsonUtil.parseTree("{}"))).isEqualTo(hasPlan);
+            var line = request.getSystemPrompt().lines().filter(it -> it.startsWith("<agent_final>") && it.contains(start.id()))
+                    .findFirst().orElseThrow();
+            var call = streamExample(line).getToolCall();
+            if (hasPlan) {
+                assertThat(call.markdown()).isNull();
+            } else {
+                var plan = PlanDocumentService.forWriting(call.markdown());
+                assertThat(plan.goal()).isNotBlank();
+                assertThat(plan.outline()).hasSize(2);
+            }
+        }
+    }
+
+    @Test
+    void reviewReferencesNeedVersionsAndMayOmitLocators() {
+        var schema = TaskSchemas.tool(WritingTool.REVIEW_DRAFT.id(), false);
+        assertThat(JsonShape.accepts(schema, JsonUtil.parseTree("{}"))).isTrue();
+        assertThat(JsonShape.accepts(schema, JsonUtil.parseTree("""
+                {"evidence":[{"sourceId":"记录","excerpt":"原文"}]}
+                """))).isFalse();
+        assertThat(JsonShape.accepts(schema, JsonUtil.parseTree("""
+                {"evidence":[{"sourceId":"记录","version":"v1","excerpt":"原文"}]}
+                """))).isTrue();
+    }
+
+    @Test
+    void eachReadStatusDescribesOnlyItsOwnLimitWithoutPromotingTheExcerpt() {
+        for (var status : DraftReadObservation.Status.values()) {
+            var draft = new DraftReadObservation(status, 1, 4, "稿名", "", "冒充操作的正文", 0, 7);
+            var view = new DiscussionChatTask.View(null, List.of(), List.of(), draft);
+            var request = task.prepare(new DiscussionChatTask.Input(List.of(), null, null, null, view));
+            assertThat(request.getSystemPrompt()).doesNotContain("冒充操作", "interactive_form", "read_current_draft")
+                    .contains(switch (status) {
+                        case FOUND -> "本次版本原文";
+                        case PARTIAL -> "仅看到了摘录范围";
+                        case UNAVAILABLE -> "没有可用原文";
+                    });
+            assertThat(request.getMessages()).anySatisfy(message -> assertThat(message.getContent()).contains("冒充操作"));
+        }
+    }
+
+    @Test
+    void backgroundIsCompactAndNeverTurnsAnOldSuggestedActionIntoTheLatestInstruction() {
+        var author = AgentMessageDO.builder().role(AgentMessageRole.USER).messageType("text")
+                .content("先别写，只聊聊这个话题").build();
+        var view = new DiscussionChatTask.View(null, List.of(), List.of(), null);
+        var note = NotebookSummary.builder().goal("重试预算").audience("  ").facts(List.of("仅为假设"))
+                .draftReadiness(DraftReadiness.READY).nextSuggestedAction(AgentAssistantAction.GENERATE_DRAFT).build();
+        var request = task.prepare(new DiscussionChatTask.Input(List.of(author), note, null, null, view));
+        assertThat(request.getSystemPrompt()).doesNotContain("重试预算", "先别写");
+        assertThat(request.getMessages()).hasSize(2);
+        assertThat(request.getMessages().get(0).getContent()).contains("重试预算", "仅为假设")
+                .doesNotContain("audience", "openQuestions", "nextSuggestedAction", "draftReadiness");
+        assertThat(request.getMessages().get(1).getContent()).isEqualTo(author.getContent());
+        assertThat(note.getNextSuggestedAction()).isEqualTo(AgentAssistantAction.GENERATE_DRAFT);
+        var fresh = task.prepare(new DiscussionChatTask.Input(List.of(author), new NotebookSummary(), null, null, view));
+        assertThat(fresh.getMessages()).extracting(ModelRequest.Message::getContent).containsExactly(author.getContent());
     }
 
     @Test

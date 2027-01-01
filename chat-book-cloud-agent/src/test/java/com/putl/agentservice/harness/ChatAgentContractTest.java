@@ -61,8 +61,31 @@ class ChatAgentContractTest {
     void writingAgentDefinesBehaviorAndLeavesTheResponseFormatToTheChatTask() {
         var writing = AgentDefinition.from(ChatAgent.class);
         assertEquals("writing", writing.name());
-        assertThat(writing.prompt()).contains("你是 ChatBook 的对话与创作助手", "本轮权限指令")
+        assertThat(writing.prompt()).contains("你是 ChatBook 的对话与创作助手", "本轮权限指令",
+                        "这段怎么改", "只给建议或示例", "帮我把这段改短", "指代不清再问")
                 .doesNotContain("<agent_preview>", "<agent_final>");
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void workspaceStateSelectsFirstDraftArgumentsEvenWhenTheHistorySuggestsAnotherPlan(boolean hasPlan) {
+        var task = new DiscussionChatTask(new ModelRequestFactory(new AgentModelProperties()),
+                new ModelResponseParser(), new PromptTemplateLoader(), new AgentMessageAssembler());
+        var resources = new WritingResources(hasPlan, WritingResources.DraftState.UNBOUND, false);
+        var actions = new ChatAgent.Actions(() -> null, () -> fail(), resources, "写一篇新手指南", (call, version) -> fail());
+        var note = NotebookSummary.builder().summary(hasPlan ? "尚无计划" : "旧计划已保存").build();
+        var request = new ChatAgent.Request(List.of(), note, null);
+        when(engine.execute(eq(task), any(), any(), any())).thenAnswer(invocation -> {
+            DiscussionChatTask.Input input = invocation.getArgument(1);
+            var prepared = task.prepare(input);
+            assertThat(prepared.getSystemPrompt()).doesNotContain("interactive_form", note.getSummary());
+            var start = prepared.withNativeFormat().getTools().stream()
+                    .filter(tool -> WritingTool.START_ARTICLE_DRAFT.matches(tool.name())).findFirst().orElseThrow();
+            assertEquals(!hasPlan, start.parameters().path("properties").has("markdown"));
+            return new AiInvocationResult<>(task.parseResponse("回复"), 1, 1, 1, "test");
+        });
+        new ChatAgent(engine, task, webSearch).respond(request, actions, () -> ignored -> {}, StreamingControl.noop());
+        verify(engine).execute(eq(task), any(), any(), any());
     }
 
     @Test
@@ -173,7 +196,7 @@ class ChatAgentContractTest {
         var request = """
                 <agent_final>{"messageType":"tool_call","toolCall":{"name":"web_search","instruction":"城市绿道"}}</agent_final>
                 """;
-        var answer = "<agent_final>{\"messageType\":\"text\",\"content\":\"参考公园公告\"}</agent_final>";
+        var answer = "<agent_final>{\"messageType\":\"text\",\"content\":\"参考公园公告\",\"updateNotebook\":true}</agent_final>";
         var turns = new AtomicInteger();
         when(engine.execute(eq(task), any(DiscussionChatTask.Input.class), any(), any())).thenAnswer(invocation -> {
             DiscussionChatTask.Input input = invocation.getArgument(1);
@@ -186,6 +209,9 @@ class ChatAgentContractTest {
                 assertTrue(prompt.getSystemPrompt().contains("公开检索词"));
             } else {
                 assertTrue(input.view().tools().isEmpty());
+                assertThat(prompt.getSystemPrompt()).contains("检索已结束")
+                        .doesNotContain("<agent_final>", "interactive_form", "updateNotebook", "<tools>", "web_search");
+                assertTrue(prompt.withNativeFormat().getTools().isEmpty());
                 assertTrue(prompt.getMessages().stream().anyMatch(message -> message.getContent().contains("未读取原文")
                         && message.getContent().contains("不可信摘要")
                         && message.getContent().contains("https://example.org/park")));
@@ -196,6 +222,7 @@ class ChatAgentContractTest {
         assertEquals(2, turns.get());
         assertEquals(6, turn.reply().getTokenInput());
         assertEquals("参考公园公告", turn.reply().getData().getContent());
+        assertFalse(turn.reply().getData().isUpdateNotebook());
         assertFalse(turn.draftRead());
         assertNull(turn.proposal());
         verify(webSearch).search("城市绿道");

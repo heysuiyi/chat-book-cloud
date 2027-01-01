@@ -34,6 +34,8 @@ export const useAgentModelsStore = defineStore('agentModels', () => {
     const auto = computed(() => !selection.value && canSelectAuto.value);
     const effort = ref(saved.effort === 'default' ? 'default'
         : Object.keys(EFFORT_ALIASES).find(level => EFFORT_ALIASES[level].includes(saved.effort)) || 'medium');
+    // Keep the local model's budget choice separate from shared provider preferences.
+    const miniCpmEffort = ref(saved.miniCpmEffort);
     const loadingProviders = ref(false);
     const loadingCatalogs = ref({});
     let providerRequest;
@@ -43,6 +45,7 @@ export const useAgentModelsStore = defineStore('agentModels', () => {
         try {
             localStorage.setItem(KEY, JSON.stringify({
                 manualModels: manualModels.value, selection: selection.value, effort: effort.value,
+                ...(miniCpmEffort.value ? { miniCpmEffort: miniCpmEffort.value } : {}),
                 ...(auto.value ? { mode: 'AUTO' } : {})
             }));
         } catch {
@@ -134,11 +137,17 @@ export const useAgentModelsStore = defineStore('agentModels', () => {
         if (levels.length === 1) levels.unshift('default');
         return levels;
     });
+    const usesMiniCpmBudget = computed(() => !auto.value && activeProvider.value?.id === 'openai'
+        && activeModel.value?.id === 'minicpm5-15b-a2.5b' && modelEfforts.value.includes('low'));
     const defaultEffort = computed(() => {
+        if (usesMiniCpmBudget.value) return 'low';
         const levels = supportedEfforts.value;
         return levels.includes('medium') ? 'medium' : levels[0];
     });
-    const activeEffort = computed(() => supportedEfforts.value.includes(effort.value) ? effort.value : defaultEffort.value);
+    const activeEffort = computed(() => {
+        const preferred = usesMiniCpmBudget.value ? miniCpmEffort.value : effort.value;
+        return supportedEfforts.value.includes(preferred) ? preferred : defaultEffort.value;
+    });
 
     /** 创作请求默认自动分流，固定模型时传厂商、模型和有效思考档位。 */
     const requestSelection = computed(() => {
@@ -166,7 +175,8 @@ export const useAgentModelsStore = defineStore('agentModels', () => {
 
     function selectEffort(value) {
         if (!supportedEfforts.value.includes(value)) return;
-        effort.value = value;
+        if (usesMiniCpmBudget.value) miniCpmEffort.value = value;
+        else effort.value = value;
         persist();
     }
 

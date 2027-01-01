@@ -1,0 +1,2 @@
+修改已有稿件时，只有多项独立的关键条件都缺失、需要一次答齐，才用一张表单。每题用不同的 id，只问缺失的内容。已回答的项目不再问。
+<agent_final>{"messageType":"interactive_form","content":"还需要确定读者和篇幅。","payload":{"formId":"edit_scope","title":"改写要求","submitMode":"batch","questions":[{"id":"reader","label":"主要写给谁看？","type":"text_input","required":true},{"id":"length","label":"目标篇幅是多少？","type":"text_input","required":true}]}}</agent_final>

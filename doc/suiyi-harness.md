@@ -54,7 +54,7 @@ var question = new ChatAgent.Request(history, summary, selection, mode, request.
 var turn = agent.respond(question, actions, progress, control);
 ```
 
-`ChatAgent` 用 `@Agent("writing")` 声明身份，类初始化时通过 `AgentDefinition.from(ChatAgent.class)` 加载 [AGENT.md](../chat-book-cloud-agent/src/main/resources/agents/writing/AGENT.md)。调整助手的对话和写作行为时修改这份文件。[discussion-chat-v2.txt](../chat-book-cloud-agent/src/main/resources/prompts/discussion-chat-v2.txt) 约定每轮只有一份正文。普通回答直接写正文。表单、记事本更新以及兼容模式下的工具请求使用一条带 `agent_final` 标签的 JSON。原生工具调用与正文分开传输。Harness 每轮提供基础指令和当轮可用的工具、权限说明。服务端仍可读取旧版预览和文本 JSON。独立读稿和检索指令必须完整且唯一。新会话的提示词版本取自 [PromptTemplates](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/constants/PromptTemplates.java)，旧会话记录保留原值，后续请求仍加载当前模板。
+`ChatAgent` 用 `@Agent("writing")` 声明身份，通过 `AgentDefinition.from(ChatAgent.class)` 加载 [AGENT.md](../chat-book-cloud-agent/src/main/resources/agents/writing/AGENT.md)。这份文件规定助手如何判断用户的意图、使用资料和区分操作状态。[discussion-chat-v3.txt](../chat-book-cloud-agent/src/main/resources/prompts/discussion-chat-v3.txt) 定义普通正文与记事本更新的输出方式。表单、读稿与兼容工具协议只在对应分支出现。新会话记录 [PromptTemplates](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/constants/PromptTemplates.java) 的 `v3` 版本，已有会话保留原标记，后续调用加载当前模板。旧版预览与回执仍由解析器兼容。
 
 提示词按[OpenAI 的编写建议](https://developers.openai.ac.cn/api/docs/guides/prompt-guidance)先说明交付结果、范围和完成条件，按[Claude 的提示词实践](https://platform.claude.com/docs/zh-CN/build-with-claude/prompt-engineering/claude-prompting-best-practices)区分指令、示例和资料。工作区只提供当前可用的操作示例。稿件、记事本、对话和外部摘录作为用户数据传入，模型输出仍须经过解析、权限和版本校验。
 
@@ -142,8 +142,49 @@ agent:
 
 [NativeModelTest](../chat-book-cloud-agent/src/test/java/com/putl/agentservice/client/engine/provider/NativeModelTest.java) 通过本地 HTTP 服务验证实际请求编码、SDK、增量、终止条件、回退和审批。实机接入时还需确认该渠道会识别工具参数、返回完整结束信号，并能通过结构校验。
 
+### V3 提示词如何组合
+
+业务代码选择任务并传入业务数据。例如同一份计划可以写整篇，也可以限定为只用项目摘录成稿。模型渠道、模板名、输出结构和示例由任务及引擎处理。
+
+```java
+var manuscript = engine.execute(generate, new FirstDraftTask.Manuscript(plan, selection));
+var project = engine.execute(generate, new FirstDraftTask.FromEvidence(plan, evidence));
+```
+
+上面两行各演示一次独立调用。工作台通过原有首稿或项目流程负责授权、取证和保存。项目没有可用摘录时，取证流程返回资料不足。即使绕过取证直接构造空输入，任务也会在调用模型前拒绝，避免把缺失的事实编进普通首稿。
+
+| 作者在当前会话说的话 | 助手应如何回应 | 可以核对的结果 |
+| --- | --- | --- |
+| 这段怎么改，先别保存 | 指出具体问题并给一版示例。需要原文时内部只读一次 | 不出现改稿操作，版本不变 |
+| 帮我把这段改短 | 目标明确时定位原句并精确替换。若仅指粘贴的文字，则在聊天中给改文 | 关联稿件按当前权限展示差异卡或执行，只有成功回执说明已保存 |
+| 再短点 | 上文只讨论示例时继续改示例。示例与稿件指代不明时问清目标 | 不把旧的工作台建议当成授权 |
+| 按计划生成首稿 | 已有计划时由服务端冻结版本。找不到指定计划时说明缺口。作者要求直接成稿时，传入明确的写作目标和素材 | 保存计划与生成稿件是独立操作，计划版本来自当前文档 |
+| 帮我查一下公开出处 | 仅使用公开关键词检索一次，依据返回的摘要和链接续答 | 无结果或服务不可用时说明缺口。续答不会触发工具、表单或偏好更新 |
+
+**对话。** [WritingWorkspace](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/harness/WritingWorkspace.java) 以当前会话状态、可用操作和本轮读取结果构建视图。[DiscussionChatTask](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/client/task/DiscussionChatTask.java) 选择响应格式，`prepare` 合并 Harness 提供的助手指令、权限与读稿或检索规则。只有本轮允许修改稿件时才提供批量表单示例。读稿后区分全文、部分摘录和无法读取，目标不在摘录内时请作者提供原文。检索续答只保留正文格式。
+
+[ChatToolPrompt](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/client/task/ChatToolPrompt.java) 从同一份工具定义生成原生参数和兼容目录。原生调用不带兼容目录或调用示例。兼容时用 `agent_final` 包裹唯一对象，内部读稿单独使用 `read_current_draft`。工具菜单和可直接展示的业务回执沿用服务端路径。语义判断由模型完成，真正的读写仍须通过权限、参数和版本检查。
+
+**独立任务。** [模板目录](../chat-book-cloud-agent/src/main/resources/prompts) 存放固定文案。[PromptTemplateLoader](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/prompt/PromptTemplateLoader.java) 只缓存静态资源。任务按输入补充本次范围与示例，[TaskSchemas](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/client/task/TaskSchemas.java) 声明模型输出结构。对话、稿件、搜索摘要和项目证据作为数据传递。除 `article_discuss` 外的十个业务任务按下表组合。
+
+| 任务 | 主要模板和条件 | 验收重点 |
+| --- | --- | --- |
+| `article_generate` | `first-draft`、`first-draft-section`、`first-draft-project` 三选一，共用 `article-output` | 整篇遵循计划，单节只交付指定目标且返工才带修复规则，项目事实须有摘录与出处 |
+| `article_optimize` | `draft-polish` 与 `article-output` | 完整返回原稿，局部润色不改指定范围以外的文字 |
+| `draft_edit_step` | `draft-rewrite-candidate` 与 `article-output` | 以原稿为事实基准，返工逐项处理上一次问题 |
+| `draft_edit_review` | `draft-rewrite-review` | 允许作者要求的删减与重排，只有满足要求且问题列表为空才通过 |
+| `draft_evidence_review` | `draft-evidence-review` 加整篇、定点、跨章或单节范围 | 无资料时事实只能标为缺证。引文逐字定位，定点复验须逐字引用修复后的断言，单节另判目标覆盖 |
+| `draft_fact_proposal` | `draft-fact-proposal` | 保留作者目录的口径与单位，原文数值不换算，目标、假设和其他负载不算实测 |
+| `project_read_decision` | `project-read-decision`，还能读取时加入 `project-read-selection` | 选区示例与剩余额度一致。最后一轮只结束，不能继续读。单项与批量读取互斥 |
+| `notebook_summarize` | `notebook-summary` 加讨论或编辑阶段 | 保留有效约束、区分提议和执行。场景、准备度和下一步由 `ChatSceneRouter` 计算 |
+| `article_summary` | `article-summary` | 给文章列表写一段保留事实条件的中文摘要，正文未给出的结果不能靠标题推断 |
+| `article_reading` | `comment-reading` | 评论区只引用提供的段落编号。证据不足返回空答案与空引用 |
+
+模型渠道的 `Reply OK.` 探活独立于业务任务，不加载作者资料和写作规则。提示词发布版本与业务审查规则、分节检查点版本分别管理。
+
 ### 提示词回归验证
 
+- 用 [WorkspacePromptTest](../chat-book-cloud-agent/src/test/java/com/putl/agentservice/client/task/WorkspacePromptTest.java) 检查原生工具参数和兼容示例是否一致。用 [ChatAgentContractTest](../chat-book-cloud-agent/src/test/java/com/putl/agentservice/harness/ChatAgentContractTest.java) 检查计划状态、读稿与检索续答。模拟回包可以验证组装和执行路径，真实模型的意图识别和写作质量需要单独验收。
 - 用“这句怎么改，先别保存”和“把这句改成口语并保存”对照测试。前者只给建议，后者根据权限给出审批卡或实际执行回执。带有工具示例的说明文字、截断或重复的动作均不应触发写入。
 - 检查证据为空、只支持部分结论、口径冲突和单节复验。核对引文能否在来源中定位、编号是否真实、缺证据时能否明确保留疑问。用[任务测试](../chat-book-cloud-agent/src/test/java/com/putl/agentservice/client/task/TaskPromptContractTest.java)检查实际请求和示例解析。
 - 实机对比时固定渠道、上游模型、历史长度和并发，分别统计普通回答、读稿续答和记事本更新。记录首字、输出用量、解析失败和超时。日志中的 `afterLastDeltaMs` 从服务端最后一次正文增量计至整轮完成前的统计点，包含后续工具、记事本和持久化耗时。无增量时为 `null`，不包含浏览器显示耗时。结合 `chatModelCalls`、`notebookSummaryCalls` 和 `turnLatencyMs` 判断等待发生在哪里。

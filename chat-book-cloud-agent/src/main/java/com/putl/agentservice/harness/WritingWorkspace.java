@@ -82,8 +82,11 @@ final class WritingWorkspace implements Communication {
             facts.add(Block.data("draft-state", state, 0, true));
         }
         if (resources != null) {
-            String plan = resources.hasPlan() ? "当前会话已有写作计划，可在工具调用中沿用。" : "当前会话尚无已保存的写作计划。";
+            String plan = resources.hasPlan() ? "当前会话已保存写作计划。" : "当前会话尚无已保存的写作计划。";
             facts.add(Block.data("plan-state", plan, 0, true));
+            if (resources.draftState() != WritingResources.DraftState.UNBOUND) {
+                facts.add(Block.data("article-status", "当前文章状态为 " + resources.draftState() + "。", 0, true));
+            }
         }
         return facts;
     }
@@ -149,6 +152,7 @@ final class WritingWorkspace implements Communication {
         var facts = new ArrayList<String>();
         for (var block : request.messages()) {
             if ("plan-state".equals(block.source()) || "project-files".equals(block.source())
+                    || "article-status".equals(block.source())
                     || ("draft-state".equals(block.source()) && read == null)) {
                 facts.add(block.text());
             }
@@ -160,12 +164,16 @@ final class WritingWorkspace implements Communication {
             if (item.call().equals(READ_ONCE)) selected = checkedRead(item);
             if (item.call().equals(SEARCH_ONCE)) facts.add("网页搜索摘要（未读取原文）：\n" + item.text());
         }
-        return new DiscussionChatTask.View(HarnessRun.instructions(request), List.copyOf(facts), tools, selected, internalRead);
+        return new DiscussionChatTask.View(HarnessRun.instructions(request), List.copyOf(facts), tools, selected,
+                internalRead, resources != null && resources.hasPlan(), searched);
     }
 
     Decision decide(ModelRequest request, AgentAssistantMessage message) {
-        if (searched && !TEXT.equals(message.getMessageType())) {
-            return rejection("本轮检索后未能形成有效回答，请重试。");
+        if (searched) {
+            if (!TEXT.equals(message.getMessageType())) return rejection("本轮检索后未能形成有效回答，请重试。");
+            // 检索续答只交付正文，网页摘要不能触发会话偏好更新。
+            return new Decision.Finish("").withValue(AgentAssistantMessage.builder()
+                    .messageType(TEXT).content(message.getContent()).build());
         }
         if (READ_CURRENT_DRAFT.equals(message.getMessageType())) return new Decision.Use(READ_ONCE);
         if (INTERACTIVE_FORM.equals(message.getMessageType())) {

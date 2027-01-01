@@ -10,7 +10,7 @@ import com.putl.agentservice.prompt.PromptTemplateLoader;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
-import static com.putl.agentservice.client.task.PromptText.prettyJson;
+import static com.putl.agentservice.client.task.PromptText.json;
 
 @Component
 @RequiredArgsConstructor
@@ -28,8 +28,8 @@ public class DraftPolishTask implements ModelTask<DraftPolishTask.Input, Article
 
     @Override
     public ModelRequest createRequest(Input input) {
-        return requests.optimize(0.2, templates.load(PromptTemplates.DRAFT_POLISH))
-                .schema(TaskSchemas.article()).addUserMessage(prettyJson(input))
+        return requests.optimize(0.2, templates.article(PromptTemplates.DRAFT_POLISH))
+                .schema(TaskSchemas.article()).addUserMessage(json(input))
                 .build();
     }
 
