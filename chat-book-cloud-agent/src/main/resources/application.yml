@@ -67,8 +67,6 @@ agent:
     renewal-ms: ${AGENT_MODEL_LEASE_RENEWAL_MS:5000}
     capacity-poll-ms: ${AGENT_MODEL_CAPACITY_POLL_MS:100}
   chat:
-    recent-window-size: ${AGENT_CHAT_RECENT_WINDOW_SIZE:12}
-    recent-window-ttl-minutes: ${AGENT_CHAT_RECENT_WINDOW_TTL_MINUTES:30}
     notebook-ttl-minutes: ${AGENT_CHAT_NOTEBOOK_TTL_MINUTES:120}
     stream-timeout-ms: ${AGENT_CHAT_STREAM_TIMEOUT_MS:60000}
     stream-executor-core-pool-size: ${AGENT_CHAT_STREAM_EXECUTOR_CORE_POOL_SIZE:64}
