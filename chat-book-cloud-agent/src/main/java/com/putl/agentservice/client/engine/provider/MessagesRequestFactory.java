@@ -25,7 +25,7 @@ final class MessagesRequestFactory {
                 .forEach(builder::addMessage);
         if (!request.getTools().isEmpty()) {
             builder.putAdditionalBodyProperty("tools", JsonValue.from(request.getTools().stream().map(tool ->
-                    Map.of("name", tool.name(), "description", tool.description(), "input_schema", tool.parameters())).toList()));
+                    Map.of("name", tool.name(), "description", tool.description(), "input_schema", tool.parameters().values())).toList()));
             builder.putAdditionalBodyProperty("tool_choice", JsonValue.from(Map.of("type", "auto", "disable_parallel_tool_use", true)));
         }
         var output = new java.util.LinkedHashMap<String, Object>();

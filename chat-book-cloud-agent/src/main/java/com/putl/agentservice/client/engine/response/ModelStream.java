@@ -67,7 +67,7 @@ public final class ModelStream implements Consumer<ModelEvent> {
             if (call != null) throw new IllegalStateException("一轮只能请求一次工具操作");
             var spec = request.getTools().stream().filter(t -> t.name().equals(tool.name())).findFirst()
                     .orElseThrow(() -> new IllegalStateException("本轮不可用的工具"));
-            if (!JsonShape.accepts(spec.parameters(), tool.arguments())) throw new IllegalStateException("工具参数与定义不符");
+            if (!JsonShape.accepts(spec, tool.arguments())) throw new IllegalStateException("工具参数与定义不符");
             call = tool;
         } else if (event instanceof ModelEvent.Completed done) {
             completed = done;

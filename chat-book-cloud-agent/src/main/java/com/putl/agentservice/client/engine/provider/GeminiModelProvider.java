@@ -67,7 +67,7 @@ public class GeminiModelProvider extends HttpModelProvider {
         if (!request.getTools().isEmpty()) {
             var declarations = body.putArray("tools").addObject().putArray("functionDeclarations");
             request.getTools().forEach(tool -> declarations.addObject().put("name", tool.name())
-                    .put("description", tool.description()).set("parametersJsonSchema", tool.parameters()));
+                    .put("description", tool.description()).set("parametersJsonSchema", json.valueToTree(tool.parameters().values())));
         }
         if (request.getMaxOutputTokens() != null || request.getTemperature() != null || request.getResponseSchema() != null) {
             ObjectNode config = body.putObject("generationConfig");

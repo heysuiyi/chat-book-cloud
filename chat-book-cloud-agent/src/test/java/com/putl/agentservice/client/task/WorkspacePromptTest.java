@@ -48,7 +48,7 @@ class WorkspacePromptTest {
                 var payload = line.substring("<agent_final>".length(), line.indexOf("</agent_final>"));
                 var args = (ObjectNode) JsonUtil.parseTree(payload).path("toolCall");
                 assertThat(args.remove("name").asText()).isEqualTo(tool.id());
-                assertThat(JsonShape.accepts(nativeRequest.getTools().get(0).parameters(), args)).as(line).isTrue();
+                assertThat(JsonShape.accepts(nativeRequest.getTools().get(0), args)).as(line).isTrue();
             }
             var replies = prompt.lines().filter(line -> line.startsWith("<agent_final>"))
                     .map(this::streamExample).toList();
@@ -90,7 +90,7 @@ class WorkspacePromptTest {
         for (boolean hasPlan : List.of(true, false)) {
             var view = new DiscussionChatTask.View(null, List.of(), List.of(spec), null, null, hasPlan, false);
             var request = task.prepare(new DiscussionChatTask.Input(List.of(), null, null, view));
-            var schema = request.withNativeFormat().getTools().get(0).parameters();
+            var schema = request.withNativeFormat().getTools().get(0);
             assertThat(JsonShape.accepts(schema, JsonUtil.parseTree("{}"))).isEqualTo(hasPlan);
             var line = request.getSystemPrompt().lines().filter(it -> it.startsWith("<agent_final>") && it.contains(start.id()))
                     .findFirst().orElseThrow();
@@ -106,8 +106,24 @@ class WorkspacePromptTest {
     }
 
     @Test
+    void nativeArgumentsKeepIntegerBoundsAndTheWholeDefinitionInTheWindowEstimate() {
+        var update = WritingTool.UPDATE_WRITING_PLAN;
+        var view = new DiscussionChatTask.View(null, List.of(),
+                List.of(new Tool.Spec(update.id(), update.description(), Map.of())), null);
+        var request = task.prepare(new DiscussionChatTask.Input(List.of(), null, null, view)).withNativeFormat();
+        var spec = request.getTools().get(0);
+        var budget = JsonUtil.parseTree(JsonUtil.toJsonString(request));
+        assertThat(budget.at("/tools/0/parameters/properties/basePlanVersion/type").asText()).isEqualTo("integer");
+        for (var number : List.of("1.0", "1e1", "2147483648", "-2147483649")) {
+            var args = JsonUtil.parseTree("{\"markdown\":\"正文\",\"basePlanVersion\":" + number + "}");
+            assertThat(JsonShape.accepts(spec, args)).as(number).isFalse();
+        }
+    }
+
+    @Test
     void reviewReferencesNeedVersionsAndMayOmitLocators() {
-        var schema = TaskSchemas.tool(WritingTool.REVIEW_DRAFT.id(), false);
+        var review = WritingTool.REVIEW_DRAFT;
+        var schema = new Tool.Spec(review.id(), review.description(), JsonShape.snapshot(TaskSchemas.tool(review.id(), false)));
         assertThat(JsonShape.accepts(schema, JsonUtil.parseTree("{}"))).isTrue();
         assertThat(JsonShape.accepts(schema, JsonUtil.parseTree("""
                 {"evidence":[{"sourceId":"记录","excerpt":"原文"}]}

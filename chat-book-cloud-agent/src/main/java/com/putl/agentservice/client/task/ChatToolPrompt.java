@@ -1,9 +1,8 @@
 package com.putl.agentservice.client.task;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
-import com.fasterxml.jackson.databind.JsonNode;
+import com.putl.agentservice.client.engine.request.JsonShape;
 import com.putl.agentservice.client.engine.request.ModelRequest;
-import com.putl.agentservice.client.engine.request.ModelTool;
 import com.putl.agentservice.client.task.DiscussionChatTask.View;
 import com.putl.agentservice.tool.WebSearch;
 import com.putl.agentservice.workspace.WritingTool;
@@ -26,18 +25,18 @@ final class ChatToolPrompt {
     }
 
     // 模型填写业务参数，执行时通过 Harness 的私有输入交付，避免工具观察记录稿件正文。
-    private static ModelTool definition(Tool.Spec spec, boolean hasPlan) {
+    private static Tool.Spec definition(Tool.Spec spec, boolean hasPlan) {
         var schema = TaskSchemas.tool(spec.name(), hasPlan);
-        return new ModelTool(spec.name(), spec.description(), schema);
+        return new Tool.Spec(spec.name(), spec.description(), JsonShape.snapshot(schema));
     }
 
     private record Description(String name, String description,
-                               @JsonInclude(JsonInclude.Include.NON_EMPTY) JsonNode required) {}
+                               @JsonInclude(JsonInclude.Include.NON_EMPTY) Object required) {}
 
-    private static String textTools(List<ModelTool> visible, View view) {
+    private static String textTools(List<Tool.Spec> visible, View view) {
         if (visible.isEmpty()) return examples(view);
         var tools = visible.stream().map(tool ->
-                new Description(tool.name(), tool.description(), tool.parameters().path("required"))).toList();
+                new Description(tool.name(), tool.description(), tool.parameters().get("required"))).toList();
         return """
                 调用目录中的工具时，使用 agent_final 格式。messageType 用 tool_call，toolCall.name 用目录名称。
                 实参直接放在 toolCall 内，填全 required 列出的字段。示例仅演示格式，参数取自本轮。

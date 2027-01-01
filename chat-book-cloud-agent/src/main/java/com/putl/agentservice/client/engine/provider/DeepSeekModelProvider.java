@@ -134,9 +134,8 @@ public class DeepSeekModelProvider extends HttpModelProvider {
         body.put("model", request.getModel());
         body.put("messages", messages);
         if (!request.getTools().isEmpty()) {
-            body.put("tools", request.getTools().stream().map(tool -> Map.of("type", "function",
-                    "function", Map.of("name", tool.name(), "description", tool.description(),
-                            "parameters", tool.parameters()))).toList());
+            body.put("tools", request.toolDefinitions().stream()
+                    .map(tool -> Map.of("type", "function", "function", tool)).toList());
         }
         body.put("max_tokens", request.getMaxOutputTokens());
         body.put("stream", stream);

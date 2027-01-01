@@ -1,5 +1,6 @@
 package com.putl.agentservice.client.engine.request;
 
+import com.fasterxml.jackson.annotation.JsonGetter;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -8,9 +9,11 @@ import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import lombok.Setter;
 import lombok.experimental.Accessors;
+import online.putl.harness.runtime.tool.Tool;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 /**
@@ -31,7 +34,7 @@ public final class ModelRequest {
     @JsonIgnore private final boolean nativeFormat;
 
     /** 预算只统计当前实际发送的格式。准备阶段使用兼容文本，路由选定后再决定是否切换。 */
-    public record Format(List<ModelTool> tools, String fallback, JsonNode schema) {
+    public record Format(List<Tool.Spec> tools, String fallback, JsonNode schema) {
         public Format {
             tools = List.copyOf(tools);
         }
@@ -42,9 +45,17 @@ public final class ModelRequest {
         return systemPrompt + "\n" + format.fallback();
     }
 
-    @JsonInclude(JsonInclude.Include.NON_EMPTY)
-    public List<ModelTool> getTools() {
+    @JsonIgnore
+    public List<Tool.Spec> getTools() {
         return nativeFormat ? format.tools() : List.of();
+    }
+
+    /** JsonObject 不会直接序列化其内容。让窗口估算与实际发送使用同一份完整参数定义。 */
+    @JsonGetter("tools")
+    @JsonInclude(JsonInclude.Include.NON_EMPTY)
+    public List<Map<String, Object>> toolDefinitions() {
+        return getTools().stream().map(tool -> Map.<String, Object>of("name", tool.name(),
+                "description", tool.description(), "parameters", tool.parameters().values())).toList();
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -102,7 +113,7 @@ public final class ModelRequest {
         private final List<Message> messages = new ArrayList<>();
         private Format format;
 
-        public Builder tools(List<ModelTool> tools, String fallback) {
+        public Builder tools(List<Tool.Spec> tools, String fallback) {
             format = new Format(tools, tools.isEmpty() ? "" : fallback, null);
             return this;
         }

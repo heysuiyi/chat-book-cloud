@@ -36,6 +36,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -84,7 +85,7 @@ class ChatAgentContractTest {
             assertThat(prepared.getSystemPrompt()).doesNotContain("interactive_form", note.getSummary());
             var start = prepared.withNativeFormat().getTools().stream()
                     .filter(tool -> WritingTool.START_ARTICLE_DRAFT.matches(tool.name())).findFirst().orElseThrow();
-            assertEquals(!hasPlan, start.parameters().path("properties").has("markdown"));
+            assertEquals(!hasPlan, ((Map<?, ?>) start.parameters().get("properties")).containsKey("markdown"));
             return new AiInvocationResult<>(task.parseResponse("回复"), 1, 1, 1, "test");
         });
         new ChatAgent(engine, task, webSearch).respond(request, actions, () -> ignored -> {}, StreamingControl.noop());

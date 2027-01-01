@@ -299,7 +299,7 @@ public class OpenAiModelProvider extends HttpModelProvider {
         if (!request.getTools().isEmpty()) {
             payload.put("tools", request.getTools().stream().map(tool -> Map.of(
                     "type", "function", "name", tool.name(), "description", tool.description(),
-                    "parameters", tool.parameters(), "strict", false)).toList());
+                    "parameters", tool.parameters().values(), "strict", false)).toList());
             payload.put("parallel_tool_calls", false);
         }
         if (request.getResponseSchema() != null) {
