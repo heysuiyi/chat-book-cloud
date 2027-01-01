@@ -10,7 +10,7 @@ public final class PromptTemplates {
     }
 
     public static final String VERSION = "v2";
-    public static final String DISCUSSION_CHAT = "discussion-chat-v1.txt";
+    public static final String DISCUSSION_CHAT = "discussion-chat-" + VERSION + ".txt";
     public static final String FIRST_DRAFT = "first-draft-" + VERSION + ".txt";
     public static final String DRAFT_POLISH = "draft-polish-" + VERSION + ".txt";
     public static final String NOTEBOOK_SUMMARY = "notebook-summary-" + VERSION + ".txt";

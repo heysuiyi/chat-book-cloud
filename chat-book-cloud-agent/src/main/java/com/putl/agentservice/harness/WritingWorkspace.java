@@ -154,12 +154,13 @@ final class WritingWorkspace implements Communication {
             }
         }
         var tools = request.tools().stream().filter(spec -> !READ.equals(spec)).map(HarnessRun::describe).toList();
+        var internalRead = request.tools().contains(READ) ? HarnessRun.describe(READ) : null;
         DraftReadObservation selected = null;
         for (var item : request.observations()) {
             if (item.call().equals(READ_ONCE)) selected = checkedRead(item);
             if (item.call().equals(SEARCH_ONCE)) facts.add("网页搜索摘要（未读取原文）：\n" + item.text());
         }
-        return new DiscussionChatTask.View(HarnessRun.instructions(request), List.copyOf(facts), tools, selected);
+        return new DiscussionChatTask.View(HarnessRun.instructions(request), List.copyOf(facts), tools, selected, internalRead);
     }
 
     Decision decide(ModelRequest request, AgentAssistantMessage message) {

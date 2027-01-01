@@ -88,7 +88,7 @@ class ChatAgentContractTest {
             assertThat(prompt).containsOnlyOnce(instructions)
                     .containsOnlyOnce("你是 ChatBook 的对话与创作助手")
                     .containsOnlyOnce("本轮可用工具均无需逐次确认。")
-                    .contains("<agent_preview>", "<agent_final>").doesNotContain("请确认");
+                    .contains("<agent_final>").doesNotContain("<agent_preview>", "请确认");
             return input.view().draft() == null ? readRequest() : toolReply(edit);
         });
         var request = new ChatAgent.Request(List.of(), null, null, "full-access", null);

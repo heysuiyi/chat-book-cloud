@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.putl.agentservice.constants.PromptTemplates;
 import com.putl.agentservice.enums.AgentMessageRole;
 import com.putl.agentservice.enums.AgentSceneType;
 import com.putl.agentservice.enums.AgentSessionStatus;
@@ -120,6 +121,7 @@ class AgentSessionServiceTest {
         assertEquals("", rows.get(0).getModel());
         assertEquals(NotebookMode.CHAT, rows.get(0).getNotebookMode());
         assertEquals(AgentSceneType.DISCUSS, rows.get(0).getSceneType());
+        assertEquals(PromptTemplates.VERSION, rows.get(0).getPromptVersion());
         assertNull(rows.get(0).getTargetDraftId());
         verifyNoInteractions(articleClient);
 

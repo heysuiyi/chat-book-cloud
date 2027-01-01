@@ -54,7 +54,9 @@ var question = new ChatAgent.Request(history, summary, selection, mode, request.
 var turn = agent.respond(question, actions, progress, control);
 ```
 
-`ChatAgent` 用 `@Agent("writing")` 声明身份，类初始化时通过 `AgentDefinition.from(ChatAgent.class)` 加载 [AGENT.md](../chat-book-cloud-agent/src/main/resources/agents/writing/AGENT.md)。调整助手的对话和写作行为时修改这份文件。预览标签、JSON 格式和工具调用协议保留在 [discussion-chat-v1.txt](../chat-book-cloud-agent/src/main/resources/prompts/discussion-chat-v1.txt)。Harness 每轮提供基础指令和当轮可用的工具、权限说明，协议模板无需重复声明身份。
+`ChatAgent` 用 `@Agent("writing")` 声明身份，类初始化时通过 `AgentDefinition.from(ChatAgent.class)` 加载 [AGENT.md](../chat-book-cloud-agent/src/main/resources/agents/writing/AGENT.md)。调整助手的对话和写作行为时修改这份文件。[discussion-chat-v2.txt](../chat-book-cloud-agent/src/main/resources/prompts/discussion-chat-v2.txt) 约定每轮只有一份正文。普通回答直接写正文。表单、记事本更新以及兼容模式下的工具请求使用一条带 `agent_final` 标签的 JSON。原生工具调用与正文分开传输。Harness 每轮提供基础指令和当轮可用的工具、权限说明。服务端仍可读取旧版预览和文本 JSON。独立读稿和检索指令必须完整且唯一。新会话的提示词版本取自 [PromptTemplates](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/constants/PromptTemplates.java)，旧会话记录保留原值，后续请求仍加载当前模板。
+
+提示词按[OpenAI 的编写建议](https://developers.openai.ac.cn/api/docs/guides/prompt-guidance)先说明交付结果、范围和完成条件，按[Claude 的提示词实践](https://platform.claude.com/docs/zh-CN/build-with-claude/prompt-engineering/claude-prompting-best-practices)区分指令、示例和资料。工作区只提供当前可用的操作示例。稿件、记事本、对话和外部摘录作为用户数据传入，模型输出仍须经过解析、权限和版本校验。
 
 [ModelTaskExecutor](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/client/engine/ModelTaskExecutor.java) 负责一次模型调用的渠道选择、排队、计量和解析。对话、项目取证、生成及评审各自组装适合自己的流程。只有 `harness` 包引用 `online.putl.harness`。
 
@@ -106,7 +108,45 @@ flowchart TD
 
 工作台用 16,384 个 UTF-16 代码单元选取上下文。聊天每轮在模型调用前由 `requestBudget` 检查组装后的请求。[RequestBudget](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/client/engine/request/RequestBudget.java) 估算包含模板、工具说明、历史、稿件和 JSON 转义的输入，按模型上限和任务配置预留输出。自动选模先按可用输入空间最大的候选预检，排队后按实际渠道复核。首轮可跳过窗口不足的候选，读稿续答沿用原渠道。超限返回 `MODEL_CONTEXT_LIMIT`，不裁剪证据。估算值可能与厂商分词结果不同，计量仍取渠道回执。
 
-[ChatPreviewDecoder](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/client/engine/response/ChatPreviewDecoder.java) 为每次模型调用独立解码预览标签、顶层 `content` 或普通文本。工具参数和回执不进入正文增量。渠道报告截断、提前断流、取消或输出交付失败时，停止后续派发，禁止将部分预览写成完整回复或首稿。
+[ChatPreviewDecoder](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/client/engine/response/ChatPreviewDecoder.java) 为每次模型调用独立解码普通文本、顶层 `content` 和旧版预览标签。工具参数和回执不进入正文增量。渠道报告截断、提前断流、取消或输出交付失败时，停止后续派发，禁止将部分预览写成完整回复或首稿。
+
+### 模型引擎如何选择协议
+
+业务仍用上面的 `agent.respond`。例如作者要求“把第一句改成雨停了”，工作区可先开放内部读稿。取到当前版本后，下一次请求重新生成可用工具列表。模型提交精确修改，手动模式只创建一张审批卡。审批、目标绑定和版本检查始终由原工作区负责。
+
+[ModelTaskExecutor](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/client/engine/ModelTaskExecutor.java) 先取得调度许可和最新渠道快照。[ModelFormats](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/client/engine/provider/ModelFormats.java) 根据适配器能力、渠道 ID 和上游模型 ID 选择格式。发送前检查实际格式的输入预算。原生工具定义超出窗口时可以选用能放下的文本格式，两种格式都放不下时沿用原路由策略。
+
+| 适配器 | 工具传输 | 独立结构化任务 |
+|---|---|---|
+| [OpenAI Responses](https://developers.openai.com/api/docs/guides/function-calling) | `function_call`，用完成事件核对分片 | [text.format](https://developers.openai.com/api/docs/guides/structured-outputs) |
+| [Anthropic Messages](https://platform.claude.com/docs/en/build-with-claude/streaming) | `tool_use`，按内容块合并参数 | [output_config.format](https://platform.claude.com/docs/en/build-with-claude/structured-outputs) |
+| [MiniMax Messages](https://platform.minimax.io/docs/api-reference/text-anthropic-api) | 与 Anthropic 共用内容块处理 | 任务提示词与结果解析 |
+| [DeepSeek Chat Completions](https://api-docs.deepseek.com/guides/tool_calls) | 按调用索引合并 `tool_calls` | 任务提示词与结果解析 |
+| [Gemini](https://ai.google.dev/api/generate-content) | `functionDeclarations` 和 `functionCall` | `responseJsonSchema` |
+
+[ModelStream](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/client/engine/response/ModelStream.java) 将正文和思考事件分别投递。原生工具参数须符合[本轮定义](../chat-book-cloud-agent/src/main/java/com/putl/agentservice/client/task/TaskSchemas.java)，整轮只接受一个调用，收到正常完成事件后才交付。模型正文中的工具示例不能触发原生动作。独立结构化任务和对话工具调用分别选择协议。
+
+渠道在生成前以 HTTP 400 或 422 明确拒绝工具或结构化格式时，引擎在同一渠道、同一调度许可内复核预算并回退一次。OpenAI 兼容渠道若单独拒绝可选的思考摘要，只移除摘要请求，保留工具。节点按渠道、连接版本、端点、上游模型和能力缓存拒绝结果 10 分钟。断流、取消、认证失败、限流、模型输出不合法或已收到模型事件时，不重放本次生成。
+
+如果某个兼容端点会静默忽略参数，可在服务端显式关闭对应能力。下面仅为配置示例，使用实际渠道编号和上游标识。未配置的组合默认按适配器能力协商。
+
+```yaml
+agent:
+  ai:
+    capabilities:
+      - channel-id: 42
+        upstream-model-id: "example-model"
+        native-tools: false
+        json-schema: false
+```
+
+[NativeModelTest](../chat-book-cloud-agent/src/test/java/com/putl/agentservice/client/engine/provider/NativeModelTest.java) 通过本地 HTTP 服务验证实际请求编码、SDK、增量、终止条件、回退和审批。实机接入时还需确认该渠道会识别工具参数、返回完整结束信号，并能通过结构校验。
+
+### 提示词回归验证
+
+- 用“这句怎么改，先别保存”和“把这句改成口语并保存”对照测试。前者只给建议，后者根据权限给出审批卡或实际执行回执。带有工具示例的说明文字、截断或重复的动作均不应触发写入。
+- 检查证据为空、只支持部分结论、口径冲突和单节复验。核对引文能否在来源中定位、编号是否真实、缺证据时能否明确保留疑问。用[任务测试](../chat-book-cloud-agent/src/test/java/com/putl/agentservice/client/task/TaskPromptContractTest.java)检查实际请求和示例解析。
+- 实机对比时固定渠道、上游模型、历史长度和并发，分别统计普通回答、读稿续答和记事本更新。记录首字、输出用量、解析失败和超时。日志中的 `afterLastDeltaMs` 从服务端最后一次正文增量计至整轮完成前的统计点，包含后续工具、记事本和持久化耗时。无增量时为 `null`，不包含浏览器显示耗时。结合 `chatModelCalls`、`notebookSummaryCalls` 和 `turnLatencyMs` 判断等待发生在哪里。
 
 批量取证、版本变化及审批流程的回归用例见 [ProjectReadLoopTest](../chat-book-cloud-agent/src/test/java/com/putl/agentservice/harness/ProjectReadLoopTest.java)、[ProjectArticleCandidateTest](../chat-book-cloud-agent/src/test/java/com/putl/agentservice/draft/ProjectArticleCandidateTest.java) 和 [ToolExecutorTest](../chat-book-cloud-agent/src/test/java/com/putl/agentservice/tool/ToolExecutorTest.java)。
 

@@ -905,7 +905,7 @@ class ChatConversationTest {
     }
 
     @Test
-    void chatByWebSocketShouldStreamRawTextWhenEnvelopeIsMissing() {
+    void ordinaryChatStreamsAndSavesTheSameTextWithoutASecondModelCall() {
         AgentChatRequest request = new AgentChatRequest();
         request.setSessionId(101);
         request.setContent("帮我整理一个选题");
@@ -915,15 +915,8 @@ class ChatConversationTest {
             java.util.function.Consumer<String> consumer = invocation.getArgument(2, java.util.function.Consumer.class);
             consumer.accept("先");
             consumer.accept("看受众");
-            return new AiInvocationResult<>(
-                    AgentAssistantMessage.builder()
-                            .messageType(AgentMessageTypeConstants.TEXT)
-                            .content("先看受众")
-                            .build(),
-                    10,
-                    20,
-                    30,
-                    "claude-test");
+            return new AiInvocationResult<>(new ModelResponseParser().parseConversation("先看受众"),
+                    10, 20, 30, "claude-test");
         }).when(engine).execute(eq(discussion), any(DiscussionChatTask.Input.class), any(), any(StreamingControl.class));
 
         ArgumentCaptor<Object> payloadCaptor = ArgumentCaptor.forClass(Object.class);
@@ -937,6 +930,12 @@ class ChatConversationTest {
         Assertions.assertTrue(payloads.get(1).contains("\"delta\":\"先\""));
         Assertions.assertTrue(payloads.get(2).contains("\"delta\":\"看受众\""));
         Assertions.assertFalse(payloads.get(3).contains("\"previewText\""));
+        var completion = JsonUtil.parseTree(payloads.get(3)).path("data");
+        assertTrue(completion.path("directReply").asBoolean());
+        assertEquals("先看受众", completion.at("/finalMessage/content").asText());
+        verify(engine).execute(eq(discussion), any(DiscussionChatTask.Input.class), any(), any(StreamingControl.class));
+        verify(engine, never()).execute(eq(summarize), any(NotebookSummaryTask.Input.class),
+                org.mockito.ArgumentMatchers.isNull(), any(StreamingControl.class));
     }
 
     @Test

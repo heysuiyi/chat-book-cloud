@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.putl.agentservice.chat.PublicChatMessages;
 import com.putl.agentservice.draft.DraftDetailRead;
 import com.putl.agentservice.constants.AgentMessageTypeConstants;
+import com.putl.agentservice.constants.PromptTemplates;
 import com.putl.agentservice.enums.AgentMessageRole;
 import com.putl.agentservice.enums.AgentSceneType;
 import com.putl.agentservice.enums.AgentSessionStatus;
@@ -172,7 +173,7 @@ public class AgentSessionService {
                 .planVersion(0)
                 .notebookSummary(JsonUtil.toJsonString(notebook))
                 .model("")
-                .promptVersion("v1")
+                .promptVersion(PromptTemplates.VERSION)
                 .build();
         agentSessionMapper.insert(session);
         if (cacheNotebook) notebookSummaryStore.cacheNotebook(session.getId(), notebook);
