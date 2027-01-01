@@ -2,6 +2,7 @@ package com.putl.agentservice.client.engine;
 
 import com.putl.agentservice.client.engine.dispatch.ModelTarget;
 import com.putl.agentservice.client.engine.request.ModelRequest;
+import com.putl.agentservice.client.engine.response.ModelOutput;
 import com.putl.agentservice.model.dto.AgentModelSelection;
 
 import java.util.concurrent.atomic.AtomicReference;
@@ -19,6 +20,11 @@ public interface ModelTask<I, O> {
     }
 
     O parseResponse(String rawText);
+
+    default O parseOutput(ModelOutput output) {
+        if (output.call() != null) throw new IllegalStateException("当前任务不接受工具调用");
+        return parseResponse(output.text());
+    }
 
     default boolean supportsStreaming() {
         return false;

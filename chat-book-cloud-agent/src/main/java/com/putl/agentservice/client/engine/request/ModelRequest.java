@@ -1,5 +1,8 @@
 package com.putl.agentservice.client.engine.request;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.databind.JsonNode;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
@@ -24,19 +27,51 @@ public final class ModelRequest {
     private final Double temperature;
     private final String systemPrompt;
     private final List<Message> messages;
+    @JsonIgnore private final Format format;
+    @JsonIgnore private final boolean nativeFormat;
+
+    /** 预算只统计当前实际发送的格式。准备阶段使用兼容文本，路由选定后再决定是否切换。 */
+    public record Format(List<ModelTool> tools, String fallback, JsonNode schema) {
+        public Format {
+            tools = List.copyOf(tools);
+        }
+    }
+
+    public String getSystemPrompt() {
+        if (nativeFormat || format == null || format.fallback() == null || format.fallback().isEmpty()) return systemPrompt;
+        return systemPrompt + "\n" + format.fallback();
+    }
+
+    @JsonInclude(JsonInclude.Include.NON_EMPTY)
+    public List<ModelTool> getTools() {
+        return nativeFormat ? format.tools() : List.of();
+    }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public JsonNode getResponseSchema() {
+        return nativeFormat ? format.schema() : null;
+    }
+
+    @JsonIgnore
+    public boolean isConversation() { return format != null && format.fallback() != null; }
+
+    public ModelRequest withNativeFormat() {
+        if (format == null || nativeFormat) return this;
+        return new ModelRequest(model, effort, thinkingMode, maxOutputTokens, temperature, systemPrompt, messages, format, true);
+    }
 
     public ModelRequest withInstructions(String instructions) {
         if (instructions == null || instructions.isBlank()) return this;
         String prompt = systemPrompt == null || systemPrompt.isBlank()
                 ? instructions : systemPrompt + "\n\n" + instructions;
-        return new ModelRequest(model, effort, thinkingMode, maxOutputTokens, temperature, prompt, messages);
+        return new ModelRequest(model, effort, thinkingMode, maxOutputTokens, temperature, prompt, messages, format, nativeFormat);
     }
 
     /**
      * 复制请求并应用已验证的模型及思考档位。提示词和消息保持原顺序。
      */
     public ModelRequest withModel(String model, String effort, String thinkingMode, Integer outputLimit) {
-        return new ModelRequest(model, effort, thinkingMode, outputLimit, temperature, systemPrompt, messages);
+        return new ModelRequest(model, effort, thinkingMode, outputLimit, temperature, systemPrompt, messages, format, nativeFormat);
     }
 
     public static Builder builder() {
@@ -65,6 +100,17 @@ public final class ModelRequest {
         private String effort;
         private String thinkingMode;
         private final List<Message> messages = new ArrayList<>();
+        private Format format;
+
+        public Builder tools(List<ModelTool> tools, String fallback) {
+            format = new Format(tools, tools.isEmpty() ? "" : fallback, null);
+            return this;
+        }
+
+        public Builder schema(JsonNode schema) {
+            format = new Format(List.of(), null, schema);
+            return this;
+        }
 
         public Builder effort(String effort, String thinkingMode) {
             this.effort = effort;
@@ -97,7 +143,7 @@ public final class ModelRequest {
         public ModelRequest build() {
             // 只在构建时冻结历史。路由或指令变化后仍可安全共享同一份消息。
             return new ModelRequest(model, effort, thinkingMode, maxOutputTokens, temperature, systemPrompt,
-                    List.copyOf(messages));
+                    List.copyOf(messages), format, false);
         }
     }
 }

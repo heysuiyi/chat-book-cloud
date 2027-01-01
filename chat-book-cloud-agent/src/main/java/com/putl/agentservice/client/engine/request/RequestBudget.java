@@ -16,11 +16,18 @@ public record RequestBudget(int window, int reservedOutput) {
     }
 
     public boolean fits(ModelRequest request) {
-        return estimate(request) <= available();
+        return estimateFormat(request) <= available();
     }
 
-    /** 包含 JSON 转义、角色、提示词和历史。跨厂商近似值，实际用量以渠道回执为准。 */
+    /** 排队前只淘汰两种格式均超限的任务，真正发送前按选中的格式复核。 */
     public static long estimate(ModelRequest request) {
+        long text = estimateFormat(request);
+        if (!request.isConversation() || request.getFormat().tools().isEmpty()) return text;
+        return Math.min(text, estimateFormat(request.withNativeFormat()));
+    }
+
+    /** 包含 JSON 转义、角色、提示词、工具定义和历史。实际用量以渠道回执为准。 */
+    private static long estimateFormat(ModelRequest request) {
         String json = JsonUtil.toJsonString(request);
         long tokens = 0;
         int letters = 0;
