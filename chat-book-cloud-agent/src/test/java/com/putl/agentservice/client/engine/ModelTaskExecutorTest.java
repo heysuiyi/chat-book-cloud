@@ -6,6 +6,8 @@ import com.putl.agentservice.client.engine.dispatch.ModelCallScheduler;
 import com.putl.agentservice.client.engine.dispatch.ModelDispatchException;
 import com.putl.agentservice.client.engine.dispatch.ModelTarget;
 import com.putl.agentservice.client.engine.provider.ModelProvider;
+import com.putl.agentservice.client.engine.response.ModelStream;
+import com.putl.agentservice.client.engine.response.ModelEvent;
 import com.putl.agentservice.client.engine.provider.ModelProviderRegistry;
 import com.putl.agentservice.client.engine.request.ModelRequest;
 import com.putl.agentservice.client.engine.stream.StreamingCancelledException;
@@ -86,12 +88,15 @@ class ModelTaskExecutorTest {
         List<String> chunks = new ArrayList<>();
         Consumer<String> consumer = chunks::add;
 
-        when(openai.executeStream(any(), eq(consumer), any(), eq(settings))).thenAnswer(invocation -> {
+        org.mockito.Mockito.doAnswer(invocation -> {
             assertEquals("configured-model", invocation.getArgument(0, ModelRequest.class).getModel());
-            consumer.accept("4");
-            consumer.accept("2");
-            return new AiInvocationResult<>("42", 10, 2, 200, "configured-model");
-        });
+            ModelStream stream = invocation.getArgument(2);
+            org.junit.jupiter.api.Assertions.assertTrue(stream.streaming());
+            stream.accept(new ModelEvent.TextDelta("4"));
+            stream.accept(new ModelEvent.TextDelta("2"));
+            stream.accept(new ModelEvent.Completed("configured-model", 10, 2, null));
+            return null;
+        }).when(openai).generate(any(), eq(settings), any());
 
         AiInvocationResult<Integer> result = engine.execute(task, context, consumer, control);
 
@@ -99,7 +104,7 @@ class ModelTaskExecutorTest {
         assertEquals(42, result.getData());
         assertEquals(10, result.getTokenInput());
         assertEquals(2, result.getTokenOutput());
-        assertEquals(200, result.getLatencyMs());
+        org.junit.jupiter.api.Assertions.assertTrue(result.getLatencyMs() >= 0);
         assertEquals("configured-model", result.getModel());
         assertEquals(new AiInvocationResult.ContextUsage("configured-model", 10, null), result.getContextUsage());
         verify(usage).record(eq("openai"), eq("configured-model"), eq(12L),
@@ -111,12 +116,15 @@ class ModelTaskExecutorTest {
     void combinesTaskPromptWithRuntimeInstructionsBeforeCallingProvider() {
         configureRoute("anthropic", "test");
         ModelRequest request = ModelRequest.builder().systemPrompt("静态任务格式").addUserMessage("计划数据").build();
-        when(anthropic.execute(any(ModelRequest.class), eq(settings))).thenAnswer(invocation -> {
+        org.mockito.Mockito.doAnswer(invocation -> {
             ModelRequest sent = invocation.getArgument(0);
             assertEquals("静态任务格式\n\n写作状态：生成首稿", sent.getSystemPrompt());
             assertEquals("计划数据", sent.getMessages().get(0).getContent());
-            return new AiInvocationResult<>("42", 1, 1, 1, "test");
-        });
+            ModelStream stream = invocation.getArgument(2);
+            stream.accept(new ModelEvent.TextDelta("42"));
+            stream.accept(new ModelEvent.Completed("test", 1, 1, null));
+            return null;
+        }).when(anthropic).generate(any(), eq(settings), any());
 
         assertEquals(42, engine.execute(numberTask(request),
                 new Input("写作状态：生成首稿")).getData());
@@ -136,18 +144,21 @@ class ModelTaskExecutorTest {
     @Test
     void usesManagedDefaultAndStopsBeforeCallingAnUnavailableProvider() {
         var target = configureRoute("openai", "managed-model");
-        when(openai.execute(any(), eq(settings))).thenAnswer(call -> {
+        org.mockito.Mockito.doAnswer(call -> {
             ModelRequest sent = call.getArgument(0);
             assertEquals("managed-model", sent.getModel());
-            return new AiInvocationResult<>("42", 1, 1, 1, "managed-model");
-        });
+            ModelStream stream = call.getArgument(2);
+            stream.accept(new ModelEvent.TextDelta("42"));
+            stream.accept(new ModelEvent.Completed("managed-model", 1, 1, null));
+            return null;
+        }).when(openai).generate(any(), eq(settings), any());
         var task = numberTask(ModelRequest.builder().model("deployment-default").maxOutputTokens(3000).build());
         var context = new Input(null);
 
         assertEquals(42, engine.execute(task, context).getData());
         when(directory.resolveTarget(target)).thenThrow(new ModelDispatchException(ModelDispatchException.Code.MODEL_ROUTE_UNAVAILABLE));
         assertThrows(ModelDispatchException.class, () -> engine.execute(task, context));
-        org.mockito.Mockito.verify(openai).execute(any(), eq(settings));
+        org.mockito.Mockito.verify(openai).generate(any(), eq(settings), any());
         verifyNoInteractions(anthropic);
     }
 
@@ -171,12 +182,15 @@ class ModelTaskExecutorTest {
         when(directory.targets(any(), eq("number-test"))).thenReturn(List.of(target));
         var task = numberTask(ModelRequest.builder().build());
         var efforts = new ArrayList<String>();
-        when(openai.execute(any(), eq(settings))).thenAnswer(call -> {
+        org.mockito.Mockito.doAnswer(call -> {
             ModelRequest sent = call.getArgument(0);
             efforts.add(sent.getEffort());
             assertEquals(sent.getEffort() == null ? null : "native", sent.getThinkingMode());
-            return new AiInvocationResult<>("42", 1, 1, 1, "writing");
-        });
+            ModelStream stream = call.getArgument(2);
+            stream.accept(new ModelEvent.TextDelta("42"));
+            stream.accept(new ModelEvent.Completed("writing", 1, 1, null));
+            return null;
+        }).when(openai).generate(any(), eq(settings), any());
         for (List<String> levels : List.of(List.of("low", "medium", "high"), List.of("none", "low", "high", "max"),
                 List.of("minimal", "medium", "xhigh"), List.<String>of())) {
             var model = new ModelCatalogService.Model("writing", "writing", levels, "native", null);
@@ -223,10 +237,13 @@ class ModelTaskExecutorTest {
                 "anthropic", "small", small, settings, 1L));
         when(directory.resolveTarget(second)).thenReturn(new ManagedModelDirectory.ResolvedModel(
                 "openai", "large", large, settings, 2L));
-        when(openai.execute(any(), eq(settings))).thenAnswer(call -> {
+        org.mockito.Mockito.doAnswer(call -> {
             assertEquals(200, call.getArgument(0, ModelRequest.class).getMaxOutputTokens());
-            return new AiInvocationResult<>("42", 1, 1, 1, "large");
-        });
+            ModelStream stream = call.getArgument(2);
+            stream.accept(new ModelEvent.TextDelta("42"));
+            stream.accept(new ModelEvent.Completed("large", 1, 1, null));
+            return null;
+        }).when(openai).generate(any(), eq(settings), any());
         var context = new Input(null, auto, new AtomicReference<>());
         var request = ModelRequest.builder().maxOutputTokens(3000).addUserMessage("文".repeat(1500)).build();
 
@@ -238,7 +255,7 @@ class ModelTaskExecutorTest {
 
         assertEquals(ModelDispatchException.Code.MODEL_CONTEXT_LIMIT, failure.code());
         verify(directory).targets(auto, "number-test");
-        verify(openai).execute(any(), eq(settings));
+        verify(openai).generate(any(), eq(settings), any());
         verifyNoInteractions(anthropic);
     }
 

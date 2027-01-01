@@ -4,7 +4,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.putl.agentservice.client.engine.request.ModelRequest;
-import com.putl.agentservice.client.engine.stream.StreamingControl;
+import com.putl.agentservice.client.engine.response.ModelEvent;
+import com.putl.agentservice.client.engine.response.ModelStream;
 import com.putl.agentservice.config.AgentModelProperties;
 import com.putl.agentservice.config.ModelVendor;
 import com.putl.agentservice.model.vo.AiInvocationResult;
@@ -14,9 +15,6 @@ import org.springframework.util.StringUtils;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.net.http.HttpRequest;
-import java.time.Duration;
-import java.time.Instant;
-import java.util.function.Consumer;
 
 @Component
 public class GeminiModelProvider extends HttpModelProvider {
@@ -26,42 +24,32 @@ public class GeminiModelProvider extends HttpModelProvider {
     }
 
     @Override
-    AiInvocationResult<String> decode(ModelRequest request, JsonNode root, Instant start) {
-        var output = new Generation(request.getModel());
-        output.append(root, chunk -> {});
-        return output.result(start);
+    public boolean supportsJsonSchema() { return true; }
+
+    @Override
+    void decode(ModelRequest request, JsonNode root, ModelStream output) {
+        var response = new Generation(request.getModel());
+        response.append(root, output);
+        response.complete(output);
     }
 
     @Override
-    AiInvocationResult<String> readStream(ModelRequest request, BufferedReader reader, Consumer<String> consumer,
-                                          StreamingControl control, Instant start) throws IOException {
-        var output = new Generation(request.getModel());
-        readEvents(reader, output, consumer, control);
-        control.throwIfCancelled();
-        return output.result(start);
-    }
-
-    private void readEvents(BufferedReader reader, Generation output, Consumer<String> consumer,
-                            StreamingControl control) throws IOException {
+    void readStream(ModelRequest request, BufferedReader reader, ModelStream output) throws IOException {
+        var response = new Generation(request.getModel());
         StringBuilder data = new StringBuilder();
-        for (String line; (line = reader.readLine()) != null; ) {
-            control.throwIfCancelled();
+        for (String line; (line = reader.readLine()) != null;) {
+            output.control().throwIfCancelled();
             if (line.startsWith("data:")) {
                 if (!data.isEmpty()) data.append('\n');
                 data.append(line.substring(5).stripLeading());
             } else if (line.isEmpty() && !data.isEmpty()) {
-                if ("[DONE]".contentEquals(data)) return;
-                output.append(json.readTree(data.toString()), consumer);
-                if ("MAX_TOKENS".equals(output.finishReason)) {
-                    throw new IllegalStateException("Gemini 流式正文超过输出上限");
-                }
+                if ("[DONE]".contentEquals(data)) break;
+                response.append(events.readTree(data.toString()), output);
                 data.setLength(0);
             }
         }
-        if (output.finishReason == null) {
-            control.throwIfCancelled();
-            throw new IllegalStateException("Gemini 响应流提前结束");
-        }
+        if (!data.isEmpty() && !"[DONE]".contentEquals(data)) response.append(events.readTree(data.toString()), output);
+        response.complete(output);
     }
 
     @Override
@@ -75,16 +63,24 @@ public class GeminiModelProvider extends HttpModelProvider {
         if (StringUtils.hasText(request.getSystemPrompt())) {
             body.putObject("systemInstruction").putArray("parts").addObject().put("text", request.getSystemPrompt());
         }
-        if (request.getMaxOutputTokens() != null || request.getTemperature() != null) {
+        if (!request.getTools().isEmpty()) {
+            var declarations = body.putArray("tools").addObject().putArray("functionDeclarations");
+            request.getTools().forEach(tool -> declarations.addObject().put("name", tool.name())
+                    .put("description", tool.description()).set("parametersJsonSchema", tool.parameters()));
+        }
+        if (request.getMaxOutputTokens() != null || request.getTemperature() != null || request.getResponseSchema() != null) {
             ObjectNode config = body.putObject("generationConfig");
             if (request.getMaxOutputTokens() != null) config.put("maxOutputTokens", request.getMaxOutputTokens());
             if (request.getTemperature() != null) config.put("temperature", request.getTemperature());
+            if (request.getResponseSchema() != null) {
+                config.put("responseMimeType", "application/json").set("responseJsonSchema", request.getResponseSchema());
+            }
         }
         return post(GeminiApi.generate(snapshot, request.getModel(), stream), snapshot, stream, body, null);
     }
 
     private static final class Generation {
-        private final StringBuilder text = new StringBuilder();
+        private boolean thinking;
         private String model;
         private int promptTokens;
         private int completionTokens;
@@ -95,12 +91,15 @@ public class GeminiModelProvider extends HttpModelProvider {
             this.model = model;
         }
 
-        private void append(JsonNode event, Consumer<String> consumer) {
-            if (event == null || !event.isObject() || event.hasNonNull("error")
+        private void append(JsonNode event, ModelStream output) {
+            if (event == null || !event.isObject() || event.hasNonNull("error") || event.path("candidates").size() > 1
                     || StringUtils.hasText(event.path("promptFeedback").path("blockReason").asText())) {
                 throw new IllegalStateException("Gemini 未返回有效响应");
             }
             JsonNode candidate = event.path("candidates").path(0);
+            if (!candidate.isMissingNode() && (this.finishReason != null || candidate.path("index").asInt(0) != 0)) {
+                throw new IllegalStateException("Gemini 返回重复结果");
+            }
             String finishReason = candidate.path("finishReason").asText();
             if (StringUtils.hasText(finishReason) && !"FINISH_REASON_UNSPECIFIED".equals(finishReason)) {
                 if (!"STOP".equals(finishReason) && !"MAX_TOKENS".equals(finishReason)) {
@@ -109,11 +108,18 @@ public class GeminiModelProvider extends HttpModelProvider {
                 this.finishReason = finishReason;
             }
             for (JsonNode part : candidate.path("content").path("parts")) {
-                String chunk = part.path("text").asText("");
-                if (!part.path("thought").asBoolean() && !chunk.isEmpty()) {
-                    text.append(chunk);
-                    consumer.accept(chunk);
+                boolean thought = part.path("thought").asBoolean();
+                if (thought != thinking) {
+                    output.accept(new ModelEvent.ReasoningState(thought));
+                    thinking = thought;
                 }
+                if (thought) continue;
+                if (part.has("functionCall")) {
+                    var call = part.path("functionCall");
+                    var args = call.has("args") ? call.path("args") : com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
+                    output.accept(new ModelEvent.ToolCall(call.path("name").asText(), args));
+                }
+                if (part.hasNonNull("text")) output.accept(new ModelEvent.TextDelta(part.path("text").asText()));
             }
             JsonNode usage = event.path("usageMetadata");
             promptTokens = usage.path("promptTokenCount").asInt(promptTokens);
@@ -125,10 +131,10 @@ public class GeminiModelProvider extends HttpModelProvider {
             model = event.path("modelVersion").asText(model);
         }
 
-        private AiInvocationResult<String> result(Instant start) {
-            if (!StringUtils.hasText(text)) throw new IllegalStateException("Gemini 未返回可见正文");
-            return new AiInvocationResult<>(text.toString(), promptTokens, completionTokens,
-                    (int) Duration.between(start, Instant.now()).toMillis(), model, null, cacheUsage);
+        private void complete(ModelStream output) {
+            if (thinking) output.accept(new ModelEvent.ReasoningState(false));
+            if (!"STOP".equals(finishReason)) throw new IllegalStateException("Gemini 响应未正常结束");
+            output.accept(new ModelEvent.Completed(model, promptTokens, completionTokens, cacheUsage));
         }
     }
 }

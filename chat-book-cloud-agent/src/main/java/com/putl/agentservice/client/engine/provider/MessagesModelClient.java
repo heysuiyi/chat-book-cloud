@@ -1,34 +1,28 @@
 package com.putl.agentservice.client.engine.provider;
 
 import com.putl.agentservice.client.engine.request.ModelRequest;
-import com.putl.agentservice.client.engine.stream.StreamingCancelledException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.putl.agentservice.client.engine.response.ModelEvent;
+import com.putl.agentservice.client.engine.response.ModelStream;
 import com.putl.agentservice.client.engine.stream.StreamingControl;
 import com.anthropic.client.AnthropicClient;
 import com.anthropic.client.okhttp.AnthropicOkHttpClient;
-import java.util.Objects;
 import com.anthropic.core.http.StreamResponse;
 import com.anthropic.errors.AnthropicServiceException;
-import com.anthropic.models.messages.ContentBlock;
+import com.anthropic.models.messages.ToolUseBlock;
 import com.anthropic.models.messages.Message;
 import com.anthropic.models.messages.MessageCreateParams;
-import com.anthropic.models.messages.MessageDeltaUsage;
-import com.anthropic.models.messages.RawContentBlockDelta;
 import com.anthropic.models.messages.RawMessageStreamEvent;
 import com.anthropic.models.messages.StopReason;
 import com.putl.agentservice.config.ModelVendor;
 import com.putl.agentservice.config.AgentModelProperties;
 import com.putl.agentservice.model.vo.AiInvocationResult;
-import org.springframework.util.StringUtils;
 
 import java.time.Duration;
-import java.time.Instant;
-import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicReference;
-import java.util.function.Consumer;
-import java.util.stream.Collectors;
+import java.util.Objects;
 
 /** Anthropic 和 MiniMax 共用的 Messages 请求及流式响应处理。 */
-abstract class MessagesModelClient implements AutoCloseable {
+abstract class MessagesModelClient implements ModelProvider, AutoCloseable {
 
     private final ModelVendor vendor;
     private final AnthropicClient anthropicClient;
@@ -48,64 +42,58 @@ abstract class MessagesModelClient implements AutoCloseable {
         this.requestFactory = requestFactory;
     }
 
-    /**
-     * 执行非流式 AI 调用
-     *
-     * @param request 请求参数
-     * @return AI 调用结果，包含响应文本、token 消耗和延迟
-     */
-    public AiInvocationResult<String> execute(ModelRequest request) {
-        return execute(anthropicClient, requestFactory.toParams(request));
-    }
-
-    public AiInvocationResult<String> execute(ModelRequest request, AgentModelProperties.Provider snapshot) {
-        MessageCreateParams params = new MessagesRequestFactory(snapshot).toParams(request);
+    @Override
+    public void generate(ModelRequest request, AgentModelProperties.Provider snapshot, ModelStream output) {
+        output.control().throwIfCancelled();
+        if (snapshot == null) {
+            generate(anthropicClient, requestFactory, request, output);
+            return;
+        }
         try (ClientLease lease = borrow(snapshot)) {
-            return execute(lease.entry.client, params);
+            generate(lease.entry.client, new MessagesRequestFactory(snapshot), request, output);
         }
     }
 
+    @Override
     public void verify(ModelRequest request, AgentModelProperties.Provider snapshot) {
         var client = newClient(snapshot);
         try {
-            execute(client, new MessagesRequestFactory(snapshot).toParams(request));
+            var output = new ModelStream(request, null, StreamingControl.noop());
+            generate(client, new MessagesRequestFactory(snapshot), request, output);
+            output.result();
         } finally {
             client.close();
         }
     }
 
-    private AiInvocationResult<String> execute(AnthropicClient client, MessageCreateParams params) {
-        Instant startedAt = Instant.now();
-        Message response;
+    private void generate(AnthropicClient client, MessagesRequestFactory factory, ModelRequest request, ModelStream output) {
+        var params = factory.toParams(request);
         try {
-            response = client.messages().create(params);
+            if (output.streaming()) stream(client, params, output);
+            else decode(client.messages().create(params), output);
         } catch (AnthropicServiceException ex) {
-            throw providerError(ex);
+            output.control().throwIfCancelled();
+            if (ex.statusCode() == 400 || ex.statusCode() == 422) {
+                UnsupportedFormatException.check(request, ex.statusCode(), ex.body().toString());
+            }
+            throw ModelProvider.httpError(vendor.displayName(), ex.statusCode());
+        } catch (RuntimeException ex) {
+            output.control().throwIfCancelled();
+            throw ex;
         }
-        int latencyMs = toInt(Duration.between(startedAt, Instant.now()).toMillis());
-        return new AiInvocationResult<>(
-                extractText(response),
-                toInt(response.usage().inputTokens() + response.usage().cacheCreationInputTokens().orElse(0L)
-                        + response.usage().cacheReadInputTokens().orElse(0L)),
-                toInt(response.usage().outputTokens()),
-                latencyMs,
-                response.model().asString(), null, new AiInvocationResult.CacheUsage(
-                        response.usage().cacheReadInputTokens().orElse(null),
-                        response.usage().cacheCreationInputTokens().orElse(null)));
     }
 
-    public AiInvocationResult<String> executeStream(ModelRequest request,
-                                                    Consumer<String> chunkConsumer,
-                                                    StreamingControl streamingControl) {
-        return stream(anthropicClient, requestFactory.toParams(request), chunkConsumer, streamingControl);
-    }
-
-    public AiInvocationResult<String> executeStream(ModelRequest request, Consumer<String> chunkConsumer,
-                                                    StreamingControl streamingControl, AgentModelProperties.Provider snapshot) {
-        MessageCreateParams params = new MessagesRequestFactory(snapshot).toParams(request);
-        try (ClientLease lease = borrow(snapshot)) {
-            return stream(lease.entry.client, params, chunkConsumer, streamingControl);
+    private void decode(Message message, ModelStream output) {
+        for (var part : message.content()) {
+            if (part.isText()) output.accept(new ModelEvent.TextDelta(part.asText().text()));
+            if (part.isToolUse()) {
+                var tool = part.asToolUse();
+                output.accept(new ModelEvent.ToolCall(tool.name(), tool._input().convert(JsonNode.class)));
+            }
         }
+        var usage = message.usage();
+        complete(output, message.stopReason().orElse(null), message.model().asString(), usage.inputTokens(),
+                usage.outputTokens(), usage.cacheReadInputTokens().orElse(null), usage.cacheCreationInputTokens().orElse(null));
     }
 
     /** Reuse matching SDK clients and let in-flight calls finish before releasing replaced clients. */
@@ -125,7 +113,7 @@ abstract class MessagesModelClient implements AutoCloseable {
 
     private AnthropicClient newClient(AgentModelProperties.Provider settings) {
         Integer timeout = settings.getTimeoutMs();
-        return AnthropicOkHttpClient.builder().baseUrl(settings.getBaseUrl()).apiKey(settings.getApiKey())
+        return AnthropicOkHttpClient.builder().maxRetries(0).baseUrl(settings.getBaseUrl()).apiKey(settings.getApiKey())
                 .timeout(Duration.ofMillis(Math.max(1000, timeout == null ? 300000 : timeout))).build();
     }
 
@@ -175,111 +163,89 @@ abstract class MessagesModelClient implements AutoCloseable {
         }
     }
 
-    private AiInvocationResult<String> stream(AnthropicClient client, MessageCreateParams params,
-                                             Consumer<String> chunkConsumer, StreamingControl streamingControl) {
-        Instant startedAt = Instant.now();
-        StringBuilder content = new StringBuilder();
-        long tokenInput = 0;
-        Long cacheCreationInput = null;
-        Long cacheReadInput = null;
-        AtomicInteger tokenOutput = new AtomicInteger(0);
-        AtomicReference<String> model = new AtomicReference<>(params.model().asString());
-        Consumer<String> safeChunkConsumer = chunkConsumer == null ? ignored -> { } : chunkConsumer;
-        StreamingControl safeStreamingControl = streamingControl == null ? StreamingControl.noop() : streamingControl;
-        safeStreamingControl.throwIfCancelled();
-        boolean completed = false;
-        try (StreamResponse<RawMessageStreamEvent> streamResponse = client.messages().createStreaming(params);
-             var registration = safeStreamingControl.subscribeCancellation(streamResponse::close)) {
-            var eventIterator = streamResponse.stream().iterator();
-            while (eventIterator.hasNext()) {
-                safeStreamingControl.throwIfCancelled();
-                RawMessageStreamEvent event = eventIterator.next();
-                safeStreamingControl.throwIfCancelled();
-                if (event.isMessageStop()) {
-                    completed = true;
-                    break;
-                }
+    private void stream(AnthropicClient client, MessageCreateParams params, ModelStream output) {
+        var control = output.control();
+        long input = 0;
+        long tokens = 0;
+        Long creation = null;
+        Long read = null;
+        String model = params.model().asString();
+        StopReason reason = null;
+        ToolUseBlock tool = null;
+        long toolIndex = -1;
+        StringBuilder arguments = new StringBuilder();
+        boolean thinking = false;
+        control.throwIfCancelled();
+        try (StreamResponse<RawMessageStreamEvent> response = client.messages().createStreaming(params);
+             var registration = control.subscribeCancellation(response::close)) {
+            var iterator = response.stream().iterator();
+            while (iterator.hasNext()) {
+                control.throwIfCancelled();
+                var event = iterator.next();
                 if (event.isMessageStart()) {
-                    Message message = event.asMessageStart().message();
-                    tokenInput = message.usage().inputTokens();
-                    cacheCreationInput = message.usage().cacheCreationInputTokens().orElse(null);
-                    cacheReadInput = message.usage().cacheReadInputTokens().orElse(null);
-                    tokenOutput.set(toInt(message.usage().outputTokens()));
-                    model.set(message.model().asString());
-                    continue;
-                }
-                if (event.isMessageDelta()) {
-                    var update = event.asMessageDelta();
-                    var reason = update.delta().stopReason().orElse(null);
-                    if (reason != null && !StopReason.END_TURN.equals(reason) && !StopReason.STOP_SEQUENCE.equals(reason)) {
-                        throw new IllegalStateException(vendor.displayName() + " 未能完成正文生成");
+                    var message = event.asMessageStart().message();
+                    var usage = message.usage();
+                    input = usage.inputTokens();
+                    tokens = usage.outputTokens();
+                    creation = usage.cacheCreationInputTokens().orElse(null);
+                    read = usage.cacheReadInputTokens().orElse(null);
+                    model = message.model().asString();
+                } else if (event.isContentBlockStart()) {
+                    var start = event.asContentBlockStart();
+                    if (start.contentBlock().isToolUse()) {
+                        if (tool != null || output.hasCall()) throw new IllegalStateException("一次只能调用一个工具");
+                        tool = start.contentBlock().asToolUse();
+                        toolIndex = start.index();
                     }
-                    MessageDeltaUsage usage = update.usage();
-                    tokenOutput.set(toInt(usage.outputTokens()));
-                    tokenInput = usage.inputTokens().orElse(tokenInput);
-                    cacheCreationInput = usage.cacheCreationInputTokens().orElse(cacheCreationInput);
-                    cacheReadInput = usage.cacheReadInputTokens().orElse(cacheReadInput);
-                    continue;
+                } else if (event.isContentBlockDelta()) {
+                    var block = event.asContentBlockDelta();
+                    var delta = block.delta();
+                    if (thinking != delta.isThinking()) {
+                        thinking = delta.isThinking();
+                        output.accept(new ModelEvent.ReasoningState(thinking));
+                    }
+                    if (delta.isInputJson()) {
+                        if (tool == null || block.index() != toolIndex) throw new IllegalStateException("工具参数缺少对应调用");
+                        arguments.append(delta.asInputJson().partialJson());
+                    } else if (delta.isText()) {
+                        output.accept(new ModelEvent.TextDelta(delta.asText().text()));
+                    }
+                } else if (event.isContentBlockStop() && tool != null && event.asContentBlockStop().index() == toolIndex) {
+                    var initial = tool._input().convert(JsonNode.class);
+                    if (arguments.isEmpty()) output.accept(new ModelEvent.ToolCall(tool.name(), initial));
+                    else {
+                        if (!initial.isObject() || !initial.isEmpty()) throw new IllegalStateException("工具参数重复");
+                        output.tool(tool.name(), arguments.toString());
+                    }
+                    tool = null;
+                } else if (event.isMessageDelta()) {
+                    var update = event.asMessageDelta();
+                    var next = update.delta().stopReason().orElse(reason);
+                    if (reason != null && !reason.equals(next)) throw new IllegalStateException("模型返回冲突的结束状态");
+                    reason = next;
+                    var usage = update.usage();
+                    tokens = usage.outputTokens();
+                    input = usage.inputTokens().orElse(input);
+                    creation = usage.cacheCreationInputTokens().orElse(creation);
+                    read = usage.cacheReadInputTokens().orElse(read);
+                } else if (event.isMessageStop()) {
+                    if (tool != null) throw new IllegalStateException("工具调用尚未闭合");
+                    if (thinking) output.accept(new ModelEvent.ReasoningState(false));
+                    complete(output, reason, model, input, tokens, read, creation);
+                    return;
                 }
-                if (!event.isContentBlockDelta()) {
-                    continue;
-                }
-                RawContentBlockDelta delta = event.asContentBlockDelta().delta();
-                if (!delta.isText()) {
-                    continue;
-                }
-                String chunk = delta.asText().text();
-                if (chunk.isEmpty()) {
-                    continue;
-                }
-                content.append(chunk);
-                safeChunkConsumer.accept(chunk);
             }
-        } catch (StreamingCancelledException ex) {
-            throw ex;
-        } catch (AnthropicServiceException ex) {
-            safeStreamingControl.throwIfCancelled();
-            throw providerError(ex);
-        } catch (Exception ex) {
-            if (safeStreamingControl.isCancelled()) {
-                throw new StreamingCancelledException();
-            }
-            throw ex;
         }
-        safeStreamingControl.throwIfCancelled();
-        if (!completed) throw new IllegalStateException(vendor.displayName() + " 响应流提前结束");
-        int latencyMs = toInt(Duration.between(startedAt, Instant.now()).toMillis());
-        if (!StringUtils.hasText(content.toString())) {
-            throw new IllegalStateException(vendor.displayName() + " 流式响应未返回可解析的文本内容");
-        }
-        long totalInput = tokenInput + (cacheCreationInput == null ? 0 : cacheCreationInput)
-                + (cacheReadInput == null ? 0 : cacheReadInput);
-        return new AiInvocationResult<>(content.toString(), toInt(totalInput),
-                tokenOutput.get(), latencyMs, model.get(), null,
-                new AiInvocationResult.CacheUsage(cacheReadInput, cacheCreationInput));
+        control.throwIfCancelled();
+        throw new IllegalStateException(vendor.displayName() + " 响应流提前结束");
     }
 
-    private IllegalStateException providerError(AnthropicServiceException ex) {
-        return ModelProvider.httpError(vendor.displayName(), ex.statusCode());
-    }
-
-    /**
-     * 从响应消息中提取文本内容
-     *
-     * @param response Anthropic 消息响应
-     * @return 提取的文本内容
-     */
-    private String extractText(Message response) {
-        String text = response.content().stream()
-                .filter(ContentBlock::isText)
-                .map(ContentBlock::asText)
-                .map(block -> block.text().trim())
-                .filter(StringUtils::hasText)
-                .collect(Collectors.joining("\n"));
-        if (!StringUtils.hasText(text)) {
-            throw new IllegalStateException(vendor.displayName() + " 未返回可解析的文本内容");
-        }
-        return text;
+    private void complete(ModelStream output, StopReason reason, String model, long input, long tokens, Long read, Long creation) {
+        boolean finished = output.hasCall() ? StopReason.TOOL_USE.equals(reason)
+                : StopReason.END_TURN.equals(reason) || StopReason.STOP_SEQUENCE.equals(reason);
+        if (!finished) throw new IllegalStateException(vendor.displayName() + " 未能完成生成");
+        long total = input + (read == null ? 0 : read) + (creation == null ? 0 : creation);
+        output.accept(new ModelEvent.Completed(model, toInt(total), toInt(tokens), new AiInvocationResult.CacheUsage(read, creation)));
     }
 
     /**

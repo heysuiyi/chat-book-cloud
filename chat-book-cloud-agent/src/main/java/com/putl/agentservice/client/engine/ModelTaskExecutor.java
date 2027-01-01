@@ -5,6 +5,8 @@ import com.putl.agentservice.client.engine.dispatch.ModelCallScheduler;
 import com.putl.agentservice.client.engine.dispatch.ModelDispatchException;
 import com.putl.agentservice.client.engine.dispatch.ModelTarget;
 import com.putl.agentservice.client.engine.provider.ModelProviderRegistry;
+import com.putl.agentservice.client.engine.provider.ModelFormats;
+import com.putl.agentservice.client.engine.response.ModelOutput;
 import com.putl.agentservice.client.engine.request.ModelRequest;
 import com.putl.agentservice.client.engine.request.RequestBudget;
 import com.putl.agentservice.client.engine.stream.StreamingCancelledException;
@@ -36,6 +38,7 @@ public class ModelTaskExecutor {
     private final ManagedModelDirectory directory;
     private final ModelCallScheduler scheduler;
     private final ModelUsageMetrics usage;
+    private final ModelFormats formats = new ModelFormats();
 
     /** 自动选择时先用可用输入空间最大的渠道预检，排队后仍需核对实际路由。 */
     public Optional<RequestBudget> budget(AgentModelSelection selection, String taskCode, Integer requested) {
@@ -86,7 +89,7 @@ public class ModelTaskExecutor {
         }
     }
 
-    private AiInvocationResult<String> invokeManaged(ModelTarget target, AgentModelSelection selection, ModelRequest request,
+    private AiInvocationResult<ModelOutput> invokeManaged(ModelTarget target, AgentModelSelection selection, ModelRequest request,
                                                        Consumer<String> chunks, StreamingControl control,
                                                        AtomicReference<ModelTarget> affinity) {
         ManagedModelDirectory.ResolvedModel route;
@@ -98,16 +101,17 @@ public class ModelTaskExecutor {
         }
         var routed = applySelectedModel(request, selection, route.metadata(), route.upstreamModelId());
         control.throwIfCancelled();
-        if (route.metadata().contextWindowTokens() != null
-                && !RequestBudget.forModel(route.metadata(), routed.getMaxOutputTokens()).fits(routed)) {
+        var provider = providerRegistry.resolve(route.adapterCode());
+        var budget = route.metadata().contextWindowTokens() == null ? null
+                : RequestBudget.forModel(route.metadata(), routed.getMaxOutputTokens());
+        var selected = formats.select(provider, route.settings(), routed, budget);
+        if (budget != null && !budget.fits(selected)) {
             throw new SkipRoute(target.providerId(), new ModelDispatchException(ModelDispatchException.Code.MODEL_CONTEXT_LIMIT));
         }
-        var provider = providerRegistry.resolve(route.adapterCode());
         if (affinity != null) affinity.compareAndSet(null, target);
-        AiInvocationResult<String> result;
+        AiInvocationResult<ModelOutput> result;
         try {
-            result = chunks == null ? provider.execute(routed, route.settings())
-                    : provider.executeStream(routed, chunks, control, route.settings());
+            result = formats.generate(provider, route.settings(), selected, routed, budget, chunks, control);
         } catch (StreamingCancelledException | ModelDispatchException ex) {
             throw ex;
         } catch (RuntimeException ex) {
@@ -134,11 +138,11 @@ public class ModelTaskExecutor {
         }
     }
 
-    private <T> AiInvocationResult<T> parse(ModelTask<?, T> task, StreamingControl control, AiInvocationResult<String> raw) {
+    private <T> AiInvocationResult<T> parse(ModelTask<?, T> task, StreamingControl control, AiInvocationResult<ModelOutput> raw) {
         control.throwIfCancelled();
         T data;
         try {
-            data = task.parseResponse(raw.getData());
+            data = task.parseOutput(raw.getData());
         } catch (RuntimeException ex) {
             throw new IllegalStateException("模型返回格式异常，请重试", ex);
         }

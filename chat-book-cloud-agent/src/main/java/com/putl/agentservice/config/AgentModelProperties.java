@@ -5,12 +5,18 @@ import lombok.ToString;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.util.StringUtils;
 
+import java.util.List;
+
 /** 服务端的厂商配置。凭证与端点只从服务端配置读取，客户端只提交厂商和模型标识。 */
 @Data
 @ConfigurationProperties(prefix = "agent.ai")
 public class AgentModelProperties {
 
     private String provider = "anthropic";
+    private List<Capability> capabilities = List.of();
+
+    /** 按实际渠道与上游标识覆盖协议能力。未指定的能力由适配器协商。 */
+    public record Capability(long channelId, String upstreamModelId, Boolean nativeTools, Boolean jsonSchema) {}
     private Provider anthropic = new Provider("https://api.anthropic.com", "claude-sonnet-4-6");
     private Provider minimax = new Provider("https://api.minimax.io/anthropic", "MiniMax-M3.1-Flash");
     private Provider deepseek = new Provider("https://api.deepseek.com", "deepseek-flash");
@@ -59,6 +65,17 @@ public class AgentModelProperties {
     @Data
     public static class Provider {
         private Long channelId;
+        private long connectionVersion;
+        private List<Capability> capabilities = List.of();
+
+        public boolean allowsFormat(String upstream, boolean tools) {
+            for (var entry : capabilities) {
+                if (channelId != null && entry.channelId() == channelId && upstream.equals(entry.upstreamModelId())) {
+                    return !Boolean.FALSE.equals(tools ? entry.nativeTools() : entry.jsonSchema());
+                }
+            }
+            return true;
+        }
         @ToString.Exclude
         private String apiKey;
         private String baseUrl;

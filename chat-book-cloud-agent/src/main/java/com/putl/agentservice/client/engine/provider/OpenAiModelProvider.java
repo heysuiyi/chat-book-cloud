@@ -1,6 +1,8 @@
 package com.putl.agentservice.client.engine.provider;
 
 import com.putl.agentservice.client.engine.request.ModelRequest;
+import com.putl.agentservice.client.engine.response.ModelEvent;
+import com.putl.agentservice.client.engine.response.ModelStream;
 import com.putl.agentservice.client.engine.stream.StreamingControl;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -17,101 +19,161 @@ import java.net.URI;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
-import java.time.Duration;
-import java.time.Instant;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.function.Consumer;
 
 @Component
 public class OpenAiModelProvider extends HttpModelProvider {
+    private final FormatRejections summaries = new FormatRejections();
 
     public OpenAiModelProvider(AgentModelProperties properties, ObjectMapper json) {
         super(ModelVendor.OPENAI, properties, json);
     }
 
     @Override
-    AiInvocationResult<String> decode(ModelRequest request, JsonNode root, Instant start) {
-        return result(request, extractText(root), root, start);
+    public boolean supportsJsonSchema() { return true; }
+
+    @Override
+    void decode(ModelRequest request, JsonNode root, ModelStream output) {
+        complete(request, root, output, new FunctionCall());
     }
 
     @Override
-    AiInvocationResult<String> readStream(ModelRequest request, BufferedReader reader, Consumer<String> consumer,
-                                          StreamingControl control, Instant start) throws IOException {
-        StringBuilder content = new StringBuilder();
-        JsonNode completed = null;
-        for (String line; (line = reader.readLine()) != null; ) {
-            control.throwIfCancelled();
+    void readStream(ModelRequest request, BufferedReader reader, ModelStream output) throws IOException {
+        var call = new FunctionCall();
+        for (String line; (line = reader.readLine()) != null;) {
+            output.control().throwIfCancelled();
             if (!line.startsWith("data:")) continue;
-            String data = line.substring("data:".length()).trim();
+            String data = line.substring(5).strip();
             if ("[DONE]".equals(data)) break;
-            if (data.isBlank()) continue;
-            JsonNode event = json.readTree(data);
-            String type = event.path("type").asText();
-            if ("response.reasoning_summary_text.delta".equals(type)) {
-                String itemId = event.path("item_id").asText() + ":" + event.path("summary_index").asInt();
-                control.onReasoningSummary(itemId, event.path("delta").asText(""));
-                continue;
-            }
-            if ("response.output_text.delta".equals(type)) {
-                String delta = event.path("delta").asText("");
-                if (!delta.isEmpty()) {
-                    content.append(delta);
-                    consumer.accept(delta);
+            if (data.isEmpty()) continue;
+            JsonNode event = events.readTree(data);
+            switch (event.path("type").asText()) {
+                case "response.reasoning_summary_text.delta" -> {
+                    String id = event.path("item_id").asText() + ":" + event.path("summary_index").asInt();
+                    output.accept(new ModelEvent.ReasoningDelta(id, event.path("delta").asText("")));
                 }
-                continue;
-            }
-            if ("response.completed".equals(type)) {
-                completed = event.path("response");
-                if (!completed.isObject() || completed.hasNonNull("error")
-                        || !"completed".equals(completed.path("status").asText("completed"))) {
-                    throw new IllegalStateException("OpenAI Responses 未能完成正文生成");
+                case "response.output_text.delta" -> output.accept(new ModelEvent.TextDelta(event.path("delta").asText("")));
+                case "response.output_item.added", "response.output_item.done" -> {
+                    var item = event.path("item");
+                    if ("function_call".equals(item.path("type").asText())) {
+                        call.track(event, item.path("id").asText(""), item);
+                        if (event.path("type").asText().endsWith(".done")) {
+                            if (call.done != null) throw new IllegalStateException("OpenAI 工具回执重复");
+                            call.done = item;
+                        }
+                    }
                 }
-                break;
-            }
-            if ("error".equals(type) || "response.failed".equals(type)
-                    || "response.incomplete".equals(type) || "response.cancelled".equals(type)) {
-                throw new IllegalStateException("OpenAI 返回流式错误");
+                case "response.function_call_arguments.delta", "response.function_call_arguments.done" -> {
+                    call.track(event, event.path("item_id").asText(""), event);
+                    if (call.arguments != null) throw new IllegalStateException("OpenAI 工具参数已经结束");
+                    if (event.has("delta")) call.fragments.append(event.path("delta").asText());
+                    if (event.has("arguments")) call.arguments = event.path("arguments").asText();
+                }
+                case "response.completed" -> {
+                    complete(request, event.path("response"), output, call);
+                    return;
+                }
+                case "error", "response.failed", "response.incomplete", "response.cancelled" ->
+                        throw new IllegalStateException("OpenAI 返回流式错误");
             }
         }
-        control.throwIfCancelled();
-        if (completed == null) throw new IllegalStateException("OpenAI Responses 响应流提前结束");
-        if (!StringUtils.hasText(content)) throw new IllegalStateException("OpenAI Responses 流式响应未返回可解析的文本内容");
-        return result(request, content.toString(), completed, start);
+        throw new IllegalStateException("OpenAI Responses 响应流提前结束");
     }
 
-    private AiInvocationResult<String> result(ModelRequest request, String text, JsonNode response, Instant start) {
-        JsonNode usage = response.path("usage");
-        JsonNode details = usage.path("input_tokens_details");
+    private void complete(ModelRequest request, JsonNode response, ModelStream output, FunctionCall call) {
+        if (!response.isObject() || response.hasNonNull("error")
+                || !"completed".equals(response.path("status").asText("completed"))) {
+            throw new IllegalStateException("OpenAI Responses 未能完成生成");
+        }
+        boolean needsText = !output.hasText();
+        for (var item : response.path("output")) {
+            if ("function_call".equals(item.path("type").asText())) {
+                call.publish(item, output);
+            } else if (needsText) {
+                for (var part : item.path("content")) {
+                    if ("output_text".equals(part.path("type").asText())) {
+                        output.accept(new ModelEvent.TextDelta(part.path("text").asText("")));
+                    }
+                }
+            }
+        }
+        if (!output.hasCall() && call.done != null && !response.has("output")) call.publish(call.done, output);
+        if (call.index != null && !output.hasCall()) throw new IllegalStateException("OpenAI 工具调用未完成");
+        var usage = response.path("usage");
+        var details = usage.path("input_tokens_details");
         var cache = AiInvocationResult.CacheUsage.fromJson(details.path("cached_tokens"), details.path("cache_write_tokens"));
-        int latency = toInt(Duration.between(start, Instant.now()).toMillis());
-        return new AiInvocationResult<>(text, usage.path("input_tokens").asInt(), usage.path("output_tokens").asInt(),
-                latency, response.path("model").asText(request.getModel()), null, cache);
+        output.accept(new ModelEvent.Completed(response.path("model").asText(request.getModel()),
+                usage.path("input_tokens").asInt(), usage.path("output_tokens").asInt(), cache));
+    }
+
+    /** 增量、item.done 和 response.completed 是同一调用的不同视图，只提交一次。 */
+    private static final class FunctionCall {
+        private Integer index;
+        private String id = "";
+        private String name;
+        private String callId;
+        private String arguments;
+        private final StringBuilder fragments = new StringBuilder();
+        private JsonNode done;
+
+        void track(JsonNode event, String itemId, JsonNode item) {
+            int current = event.path("output_index").asInt(0);
+            if (index != null && index != current || !id.isEmpty() && !itemId.isEmpty() && !id.equals(itemId)) {
+                throw new IllegalStateException("OpenAI 返回多个工具调用");
+            }
+            index = current;
+            if (!itemId.isEmpty()) id = itemId;
+            checkIdentity(item);
+        }
+
+        private void checkIdentity(JsonNode item) {
+            String nextName = item.path("name").asText(name);
+            String nextCallId = item.path("call_id").asText(callId);
+            if (name != null && !name.equals(nextName) || callId != null && !callId.equals(nextCallId)) {
+                throw new IllegalStateException("OpenAI 工具调用标识变化");
+            }
+            name = nextName;
+            callId = nextCallId;
+        }
+
+        void publish(JsonNode item, ModelStream output) {
+            checkIdentity(item);
+            String args = item.path("arguments").asText("");
+            if (!"completed".equals(item.path("status").asText("completed"))
+                    || !id.isEmpty() && !id.equals(item.path("id").asText())
+                    || !fragments.isEmpty() && !args.contentEquals(fragments)
+                    || arguments != null && !args.equals(arguments)
+                    || done != null && !done.path("arguments").equals(item.path("arguments"))) {
+                throw new IllegalStateException("OpenAI 工具回执不完整或不一致");
+            }
+            output.tool(item.path("name").asText(), args);
+        }
     }
 
     @Override
     HttpResponse<InputStream> openStream(ModelRequest request, AgentModelProperties.Provider settings,
                                          StreamingControl control) throws IOException, InterruptedException {
-        boolean summary = control.wantsReasoningSummary()
-                && request.getModel().matches("(gpt-5|o[34]).*")
-                && !request.getModel().matches(".*(chat|search).*")
-                && !"none".equals(reasoningEffort(request, settings));
+        String effort = reasoningEffort(request, settings);
+        boolean summary = control.wantsReasoningSummary() && !"none".equals(effort)
+                && !summaries.contains(settings, request);
         if (!summary) return super.openStream(request, settings, control);
         var response = sendStream(httpRequest(request, true, settings, true));
         int status = response.statusCode();
-        if (status != 400 && status != 403 && status != 422) return response;
+        if (status != 400 && status != 422) return response;
 
         try (InputStream body = response.body();
              var registration = control.subscribeCancellation(() -> closeQuietly(body))) {
             String error = new String(body.readNBytes(4096), StandardCharsets.UTF_8).toLowerCase(Locale.ROOT);
-            if (!error.contains("reasoning.summary") && !error.contains("reasoning summar")) {
-                requireSuccess(status);
-            }
+            UnsupportedFormatException.check(request, status, error);
+            boolean rejected = error.contains("reasoning.summary") || error.contains("reasoning summar")
+                    || !StringUtils.hasText(effort) && error.contains("reasoning");
+            if (!rejected || !UnsupportedFormatException.rejectsParameter(error)) requireSuccess(status);
         }
         control.throwIfCancelled();
+        summaries.remember(settings, request);
         return super.openStream(request, settings, control);
     }
 
@@ -139,6 +201,16 @@ public class OpenAiModelProvider extends HttpModelProvider {
 
         payload.put("store", Boolean.TRUE.equals(settings.getStore()));
         payload.put("stream", stream);
+        if (!request.getTools().isEmpty()) {
+            payload.put("tools", request.getTools().stream().map(tool -> Map.of(
+                    "type", "function", "name", tool.name(), "description", tool.description(),
+                    "parameters", tool.parameters(), "strict", false)).toList());
+            payload.put("parallel_tool_calls", false);
+        }
+        if (request.getResponseSchema() != null) {
+            payload.put("text", Map.of("format", Map.of("type", "json_schema", "name", "result",
+                    "schema", request.getResponseSchema(), "strict", true)));
+        }
         if (stream) {
             payload.put("stream_options", Map.of("include_obfuscation", false));
         }
@@ -160,24 +232,6 @@ public class OpenAiModelProvider extends HttpModelProvider {
                 "content", message.getContent())).toList();
     }
 
-    private String extractText(JsonNode root) {
-        List<String> chunks = new ArrayList<>();
-        for (JsonNode item : root.path("output")) {
-            JsonNode content = item.path("content");
-            if (!content.isArray()) continue;
-            for (JsonNode part : content) {
-                if (!"output_text".equals(part.path("type").asText())) continue;
-                String text = part.path("text").asText("");
-                if (StringUtils.hasText(text)) chunks.add(text.trim());
-            }
-        }
-        String text = String.join("\n", chunks);
-        if (!StringUtils.hasText(text)) {
-            throw new IllegalStateException("OpenAI Responses 未返回可解析的文本内容");
-        }
-        return text;
-    }
-
     private URI responsesUri(AgentModelProperties.Provider settings) {
         String baseUrl = settings.getBaseUrl();
         String normalized = StringUtils.hasText(baseUrl) ? baseUrl.stripTrailing() : "https://api.openai.com";
@@ -188,10 +242,4 @@ public class OpenAiModelProvider extends HttpModelProvider {
         return URI.create(normalized + path);
     }
 
-    private int toInt(long value) {
-        if (value <= 0) {
-            return 0;
-        }
-        return (int) Math.min(value, Integer.MAX_VALUE);
-    }
 }

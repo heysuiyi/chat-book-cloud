@@ -11,6 +11,9 @@ public class AnthropicModelProvider extends MessagesModelClient implements Model
     }
 
     @Override
+    public boolean supportsJsonSchema() { return true; }
+
+    @Override
     public String id() {
         return ModelVendor.ANTHROPIC.id();
     }

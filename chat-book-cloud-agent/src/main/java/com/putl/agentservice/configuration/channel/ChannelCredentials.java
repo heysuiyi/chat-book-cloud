@@ -29,6 +29,8 @@ class ChannelCredentials {
         var defaults = deployment.settings(adapter);
         var settings = new AgentModelProperties.Provider();
         settings.setChannelId(channel.id());
+        settings.setConnectionVersion(channel.connectionVersion());
+        settings.setCapabilities(deployment.getCapabilities());
         settings.setBaseUrl(endpoint(adapter, channel.endpointRef(), channel.baseUrl()));
         String key = overrideKey == null ? readKey(channel.id()) : overrideKey;
         validateKey(key);

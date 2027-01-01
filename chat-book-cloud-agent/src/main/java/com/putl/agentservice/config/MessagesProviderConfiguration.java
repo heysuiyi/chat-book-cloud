@@ -43,6 +43,7 @@ public class MessagesProviderConfiguration {
     private AnthropicClient client(AgentModelProperties.Provider settings) {
         Integer timeout = settings.getTimeoutMs();
         return AnthropicOkHttpClient.builder()
+                .maxRetries(0)
                 .baseUrl(settings.getBaseUrl())
                 .timeout(Duration.ofMillis(Math.max(1000, timeout == null ? 300000 : timeout)))
                 .apiKey(StringUtils.hasText(settings.getApiKey()) ? settings.getApiKey() : "unconfigured")

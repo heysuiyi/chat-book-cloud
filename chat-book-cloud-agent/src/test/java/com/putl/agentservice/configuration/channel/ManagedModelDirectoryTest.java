@@ -9,18 +9,22 @@ import com.putl.agentservice.client.engine.dispatch.ModelCallScheduler;
 import com.putl.agentservice.client.engine.dispatch.ModelDispatchException;
 import com.putl.agentservice.client.engine.dispatch.ModelTarget;
 import com.putl.agentservice.client.engine.provider.ModelProvider;
+import com.putl.agentservice.client.engine.response.ModelStream;
+import com.putl.agentservice.client.engine.response.ModelEvent;
 import com.putl.agentservice.client.engine.provider.ModelProviderRegistry;
 import com.putl.agentservice.client.engine.request.ModelRequest;
 import com.putl.agentservice.config.AgentModelProperties;
 import com.putl.agentservice.config.ModelDispatchProperties;
 import com.putl.agentservice.model.dto.AgentModelSelection;
-import com.putl.agentservice.model.vo.AiInvocationResult;
 import com.putl.agentservice.operations.ModelUsageMetrics;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static com.putl.agentservice.configuration.channel.ModelDirectory.*;
@@ -45,6 +49,23 @@ class ManagedModelDirectoryTest {
     }
 
     @Test
+    void deploymentOverridesApplyOnlyToTheConfiguredChannelModelAndCapability() {
+        var source = new MapConfigurationPropertySource(Map.of(
+                "agent.ai.capabilities[0].channel-id", "42",
+                "agent.ai.capabilities[0].upstream-model-id", "Qwen3.5-4B",
+                "agent.ai.capabilities[0].native-tools", "false"));
+        var deployment = new Binder(source).bind("agent.ai", AgentModelProperties.class).get();
+        var resolver = new ChannelCredentials(null, null, deployment, new ChannelManagementProperties());
+        var channel = new Channel(42L, "openai", "test", "test", ChannelCredentials.PROVIDER_DEFAULT,
+                "http://127.0.0.1:1234", true, 7L, true, null);
+        var resolved = resolver.settings(channel, "openai", "test-only");
+        assertEquals(7L, resolved.getConnectionVersion());
+        assertFalse(resolved.allowsFormat("Qwen3.5-4B", true));
+        assertTrue(resolved.allowsFormat("Qwen3.5-4B", false));
+        assertTrue(resolved.allowsFormat("another-model", true));
+    }
+
+    @Test
     void usesTheSamePublishedDirectoryForWebAndExecutionAndRejectsAfterAnotherNodeUpdates() {
         published.set(directory(1L, true, true, 1L));
         var webNode = new ManagedModelDirectory(repository, credentials);
@@ -56,20 +77,25 @@ class ManagedModelDirectoryTest {
 
         var provider = mock(ModelProvider.class);
         when(provider.id()).thenReturn("openai");
-        when(provider.execute(any(), eq(settings))).thenReturn(new AiInvocationResult<>("ok", 1, 1, 1, "writer-v2"));
+        org.mockito.Mockito.doAnswer(call -> {
+            ModelStream stream = call.getArgument(2);
+            stream.accept(new ModelEvent.TextDelta("ok"));
+            stream.accept(new ModelEvent.Completed("writer-v2", 1, 1, null));
+            return null;
+        }).when(provider).generate(any(), eq(settings), any());
         var limits = new ModelDispatchProperties();
         try (var scheduler = new ModelCallScheduler(limits, new InMemoryProviderPermits(limits))) {
             var executor = new ModelTaskExecutor(new ModelProviderRegistry(List.of(provider)), workerNode, scheduler, mock(ModelUsageMetrics.class));
             var context = new Input(FIXED);
 
             assertEquals("ok", executor.execute(task(), context).getData());
-            verify(provider).execute(argThat(request -> request.getModel().equals("writer-v2")
-                    && request.getEffort().equals("low") && request.getMaxOutputTokens() == 512), eq(settings));
+            verify(provider).generate(argThat(request -> request.getModel().equals("writer-v2")
+                    && request.getEffort().equals("low") && request.getMaxOutputTokens() == 512), eq(settings), any());
 
             published.set(directory(2L, true, false, 1L));
             assertThrows(ModelDispatchException.class, () -> executor.execute(task(), context));
             assertThrows(ResponseStatusException.class, () -> web.models("openai"));
-            verify(provider, times(1)).execute(any(), eq(settings));
+            verify(provider, times(1)).generate(any(), eq(settings), any());
         }
     }
 
@@ -130,13 +156,18 @@ class ManagedModelDirectoryTest {
                 .thenReturn(new ManagedModelDirectory.ResolvedModel("deepseek", "writer-alias", metadata, settings, 12L));
         var provider = mock(ModelProvider.class);
         when(provider.id()).thenReturn("deepseek");
-        when(provider.execute(any(), eq(settings))).thenReturn(new AiInvocationResult<>("ok", 1, 1, 1, "writer-alias"));
+        org.mockito.Mockito.doAnswer(call -> {
+            ModelStream stream = call.getArgument(2);
+            stream.accept(new ModelEvent.TextDelta("ok"));
+            stream.accept(new ModelEvent.Completed("writer-alias", 1, 1, null));
+            return null;
+        }).when(provider).generate(any(), eq(settings), any());
 
         var limits = new ModelDispatchProperties();
         try (var scheduler = new ModelCallScheduler(limits, new InMemoryProviderPermits(limits))) {
             var executor = new ModelTaskExecutor(new ModelProviderRegistry(List.of(provider)), directory, scheduler, mock(ModelUsageMetrics.class));
             assertEquals("ok", executor.execute(task(), new Input(auto)).getData());
-            verify(provider).execute(argThat(request -> request.getModel().equals("writer-alias")), eq(settings));
+            verify(provider).generate(argThat(request -> request.getModel().equals("writer-alias")), eq(settings), any());
         }
     }
 

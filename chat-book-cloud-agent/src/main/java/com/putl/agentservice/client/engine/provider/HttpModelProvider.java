@@ -7,7 +7,10 @@ import com.putl.agentservice.client.engine.stream.StreamingControl;
 import com.putl.agentservice.config.AgentModelProperties;
 import com.putl.agentservice.config.AgentModelProperties.Provider;
 import com.putl.agentservice.config.ModelVendor;
-import com.putl.agentservice.model.vo.AiInvocationResult;
+import com.putl.agentservice.client.engine.response.ModelStream;
+import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.ObjectReader;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -19,8 +22,6 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.time.Instant;
-import java.util.function.Consumer;
 
 /** 统一 HTTP 传输和取消处理。请求编码、事件边界和完成条件由各厂商决定。 */
 abstract class HttpModelProvider implements ModelProvider {
@@ -28,11 +29,14 @@ abstract class HttpModelProvider implements ModelProvider {
     private final Provider defaults;
     private final HttpClient http;
     final ObjectMapper json;
+    final ObjectReader events;
 
     HttpModelProvider(ModelVendor vendor, AgentModelProperties properties, ObjectMapper json) {
         this.vendor = vendor;
         this.defaults = properties.settings(vendor.id());
         this.json = json;
+        this.events = json.reader().with(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
+                .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
         var connectTimeout = vendor == ModelVendor.OPENAI ? timeout(defaults) : Duration.ofSeconds(10);
         http = HttpClient.newBuilder().connectTimeout(connectTimeout).build();
     }
@@ -43,48 +47,35 @@ abstract class HttpModelProvider implements ModelProvider {
     }
 
     abstract HttpRequest call(ModelRequest request, boolean stream, Provider settings) throws IOException;
-    abstract AiInvocationResult<String> decode(ModelRequest request, JsonNode root, Instant start);
-    abstract AiInvocationResult<String> readStream(ModelRequest request, BufferedReader reader, Consumer<String> consumer,
-                                                   StreamingControl control, Instant start) throws IOException;
+    abstract void decode(ModelRequest request, JsonNode root, ModelStream output);
+    abstract void readStream(ModelRequest request, BufferedReader reader, ModelStream output) throws IOException;
 
     @Override
-    public AiInvocationResult<String> execute(ModelRequest request) {
-        return execute(request, defaults);
-    }
-
-    @Override
-    public AiInvocationResult<String> execute(ModelRequest request, Provider snapshot) {
-        Instant start = Instant.now();
-        try {
-            var response = http.send(call(request, false, snapshot), HttpResponse.BodyHandlers.ofString());
-            requireSuccess(response.statusCode());
-            return decode(request, json.readTree(response.body()), start);
-        } catch (InterruptedException | IOException ex) {
-            throw failure(ex, StreamingControl.noop());
-        }
-    }
-
-    @Override
-    public AiInvocationResult<String> executeStream(ModelRequest request, Consumer<String> consumer, StreamingControl control) {
-        return executeStream(request, consumer, control, defaults);
-    }
-
-    @Override
-    public AiInvocationResult<String> executeStream(ModelRequest request, Consumer<String> consumer,
-                                                    StreamingControl control, Provider snapshot) {
-        Instant start = Instant.now();
-        if (control == null) control = StreamingControl.noop();
+    public final void generate(ModelRequest request, Provider snapshot, ModelStream output) {
+        Provider settings = snapshot == null ? defaults : snapshot;
+        var control = output.control();
         control.throwIfCancelled();
         try {
-            var response = openStream(request, snapshot, control);
+            if (!output.streaming()) {
+                var response = http.send(call(request, false, settings), HttpResponse.BodyHandlers.ofString());
+                control.throwIfCancelled();
+                UnsupportedFormatException.check(request, response.statusCode(), response.body());
+                requireSuccess(response.statusCode());
+                decode(request, events.readTree(response.body()), output);
+                return;
+            }
+            var response = openStream(request, settings, control);
             try (var body = response.body();
                  var registration = control.subscribeCancellation(() -> closeQuietly(body));
                  var reader = new BufferedReader(new InputStreamReader(body, StandardCharsets.UTF_8))) {
                 control.throwIfCancelled();
-                requireSuccess(response.statusCode());
-                var result = readStream(request, reader, consumer == null ? ignored -> {} : consumer, control, start);
+                int status = response.statusCode();
+                if (status == 400 || status == 422) {
+                    UnsupportedFormatException.check(request, status, new String(body.readNBytes(4096), StandardCharsets.UTF_8));
+                }
+                requireSuccess(status);
+                readStream(request, reader, output);
                 control.throwIfCancelled();
-                return result;
             }
         } catch (InterruptedException | IOException ex) {
             throw failure(ex, control);
