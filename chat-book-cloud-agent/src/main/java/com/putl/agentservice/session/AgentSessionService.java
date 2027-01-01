@@ -213,12 +213,13 @@ public class AgentSessionService {
                 || anchor.getArchivedBy() != null || anchor.getRole() != AgentMessageRole.ASSISTANT || !isBranchText(anchor)) {
             throw new IllegalArgumentException("请选择已完成的助手回答");
         }
-        var prefix = agentMessageMapper.selectList(Wrappers.<AgentMessageDO>lambdaQuery()
+        var visible = agentMessageMapper.selectList(Wrappers.<AgentMessageDO>lambdaQuery()
                 .eq(AgentMessageDO::getSessionId, source.getId())
                 .le(AgentMessageDO::getId, anchor.getId())
                 .isNull(AgentMessageDO::getArchivedBy)
                 .in(AgentMessageDO::getRole, AgentMessageRole.USER, AgentMessageRole.ASSISTANT)
-                .orderByAsc(AgentMessageDO::getId));
+                .orderByAsc(AgentMessageDO::getId)).stream().filter(this::isBranchText).toList();
+        var prefix = conversations.branchPrefix(String.valueOf(userId), source.getId(), anchor.getId(), visible);
         var creation = new CreateAgentSessionRequest();
         if (source.getTargetArticleId() == null && source.getTargetDraftId() != null) {
             throw new IllegalArgumentException("原会话缺少文章关联，暂时无法创建分支");
@@ -229,12 +230,11 @@ public class AgentSessionService {
         creation.setTitle("分支 · " + title.substring(0, Math.min(title.length(), 120)));
         var branch = createSession(creation, false);
         // 复制可读文本。表单、审批、内部工具回执和私有摘要不进入新会话。
-        for (var entry : prefix) {
-            if (!isBranchText(entry)) continue;
-            agentMessageMapper.insert(AgentMessageDO.builder().sessionId(branch.getSessionId())
-                    .role(entry.getRole()).messageType(AgentMessageTypeConstants.TEXT).content(entry.getContent())
-                    .createTime(entry.getCreateTime()).build());
-        }
+        var copied = prefix.stream().map(entry -> AgentMessageDO.builder().sessionId(branch.getSessionId())
+                .role(entry.getRole()).messageType(AgentMessageTypeConstants.TEXT).content(entry.getContent())
+                .createTime(entry.getCreateTime()).build()).toList();
+        copied.forEach(agentMessageMapper::insert);
+        conversations.seedBranch(branch.getSessionId(), copied);
         agentSessionMapper.insertBranch(branch.getSessionId(), source.getId(), anchor.getId(), userId, request.requestId());
         return branch;
     }
@@ -273,6 +273,7 @@ public class AgentSessionService {
         }
         var source = agentSessionMapper.findBranchSource(sessionId);
         return AgentSessionDetailResponse.builder()
+                .pendingApproval(conversations.pending(session))
                 .branchSource(source == null ? null : new AgentSessionDetailResponse.BranchSource(
                         source.sourceSessionId(), source.anchorMessageId()))
                 .session(sessionInfo)

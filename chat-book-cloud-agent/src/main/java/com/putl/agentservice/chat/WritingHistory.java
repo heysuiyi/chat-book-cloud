@@ -182,6 +182,29 @@ final class WritingHistory implements ConversationStore {
         return last("reply").map(item -> (Integer) item.data().get("id")).orElse(0);
     }
 
+    // 在当前请求的快照上切到选中回答。源会话不提交此次移动，子会话只导入该路径的可见文本。
+    List<AgentMessageDO> branch(int anchor, List<AgentMessageDO> visible) {
+        var entries = state.entries();
+        var point = entries.stream().filter(entry -> entry.content() instanceof Custom item
+                && "reply".equals(item.type()) && Objects.equals(item.data().get("id"), anchor)).findFirst();
+        if (point.isEmpty()) return visible; // 旧版回答只有数据库中的活动路径
+        if (!state.branch().contains(point.get())) throw new IllegalArgumentException("所选回答已不在当前对话中");
+        select(point.get().id());
+        var excluded = pageIds(entries);
+        excluded.removeAll(pageIds(state.branch()));
+        return visible.stream().filter(row -> !excluded.contains(row.getId())).toList();
+    }
+
+    private static Set<Integer> pageIds(List<ConversationEntry> entries) {
+        var ids = new HashSet<Integer>();
+        for (var entry : entries) {
+            if (!(entry.content() instanceof Custom item) || !"reply".equals(item.type())) continue;
+            ids.add((Integer) item.data().get("id"));
+            if (item.data().get("question") instanceof Integer question) ids.add(question);
+        }
+        return ids;
+    }
+
     void rewind(String requestId, Integer reply) {
         if (reply == null || lastReply() != reply) return;
         var old = state.leafId().orElseThrow();

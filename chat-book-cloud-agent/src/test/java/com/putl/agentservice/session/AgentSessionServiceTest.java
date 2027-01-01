@@ -326,6 +326,8 @@ class AgentSessionServiceTest {
             return 1;
         });
 
+        when(turns.createHistory(org.mockito.ArgumentMatchers.eq(57), org.mockito.ArgumentMatchers.anyLong(),
+                org.mockito.ArgumentMatchers.anyString())).thenReturn(1);
         var response = service.branchSession(new BranchAgentSessionRequest(42, 12, "req"));
         assertEquals(57, response.getSessionId());
         assertEquals(8, response.getWorkspaceId());

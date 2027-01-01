@@ -16,6 +16,12 @@ import java.util.List;
 @Schema(description = "会话详情响应")
 public class AgentSessionDetailResponse {
 
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @Schema(description = "等待处理或恢复的审批卡片编号")
+    private PendingApproval pendingApproval;
+
+    public record PendingApproval(String approvalId, boolean ready) {}
+
     @Schema(description = "会话信息")
     private AgentSessionListItemResponse session;
 

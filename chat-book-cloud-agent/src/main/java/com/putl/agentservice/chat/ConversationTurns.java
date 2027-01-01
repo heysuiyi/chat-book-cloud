@@ -12,7 +12,9 @@ import com.putl.agentservice.mapper.ConversationTurnMapper;
 import com.putl.agentservice.mapper.entity.AgentMessageDO;
 import com.putl.agentservice.mapper.entity.AgentSessionDO;
 import com.putl.agentservice.model.dto.AgentChatRequest;
+import com.putl.agentservice.model.vo.AgentSessionDetailResponse.PendingApproval;
 import com.putl.agentservice.tool.ToolApprovalService;
+import com.putl.agentservice.workspace.WritingTool;
 import fun.amireux.chat.book.framework.common.utils.JsonUtil;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -111,6 +113,34 @@ public class ConversationTurns {
             throw new IllegalArgumentException("上一版消息无法恢复");
         }
         history.restore(editRequestId);
+    }
+
+    public PendingApproval pending(AgentSessionDO session) {
+        var history = new WritingHistory(turns, session.getId());
+        String id = history.pending();
+        if (id == null) return null;
+        if (history.load().continuation().orElseThrow().turn().calls().isEmpty()) return new PendingApproval(id, true);
+        try {
+            var record = approvals.read(session.getUserId().toString(), session.getId(), id);
+            if (record.status() == ToolApprovalService.Status.DECLINED) return null;
+            boolean ready = record.status() == ToolApprovalService.Status.COMPLETED
+                    || (record.status() == ToolApprovalService.Status.APPROVED && session.getTargetDraftId() != null
+                    && WritingTool.START_ARTICLE_DRAFT.matches(record.tool()));
+            return new PendingApproval(id, ready);
+        } catch (IllegalArgumentException expired) {
+            return null;
+        }
+    }
+
+    // 调用者已在事务内持有本人会话行锁。跨进程的生成互斥范围包括恢复和编辑。
+    public List<AgentMessageDO> branchPrefix(String userId, int sessionId, int anchor, List<AgentMessageDO> visible) {
+        return open(userId, sessionId, null).branch(anchor, visible);
+    }
+
+    public void seedBranch(int sessionId, List<AgentMessageDO> copied) {
+        var history = new WritingHistory(turns, sessionId);
+        history.importMessages(copied);
+        history.save();
     }
 
     public void requireIdle(String userId, int sessionId) {
