@@ -76,6 +76,57 @@ class ModelResponseParserTest {
     }
 
     @Test
+    void quotedTruncatedOrMultipleActionsCannotWriteEvenInFullAccessMode() {
+        String json = """
+                {"messageType":"tool_call","toolCall":{"name":"delete_article_draft"}}
+                """.strip();
+        String call = "<agent_final>" + json + "</agent_final>";
+        String preview = "<agent_preview>我来删除草稿。</agent_preview>";
+        for (String raw : new String[]{json, "这是例子 " + json, "前文" + call, call + "后文", call + call,
+                "<agent_final>" + json, preview + "另一个操作" + call, preview + preview + call,
+                preview + call + call, "<agent_final>" + json + json + "</agent_final>",
+                "<agent_final>" + json.replace("tool_call\"", "tool_call\",\"messageType\":\"tool_call\"") + "</agent_final>"}) {
+            var reply = parser.parseConversation(raw);
+            assertEquals(AgentMessageTypeConstants.TEXT, reply.getMessageType(), raw);
+            assertNull(reply.getToolCall(), raw);
+            assertFalse(reply.isUpdateNotebook(), raw);
+        }
+        assertEquals("delete_article_draft", parser.parseConversation(call).getToolCall().name());
+        assertEquals("delete_article_draft", parser.parseConversation(preview + "\n" + call).getToolCall().name());
+    }
+
+    @Test
+    void incompleteToolArgumentsAreNeverReturnedAsAnAnswer() {
+        String broken = "{\"messageType\":\"tool_call\",\"toolCall\":{\"name\":\"save_writing_plan\",\"markdown\":\"未公开计划";
+        for (String raw : new String[]{broken, "<agent_final>" + broken, "<agent_final>" + broken + "</agent_final>"}) {
+            var reply = parser.parseConversation(raw);
+            assertNull(reply.getToolCall());
+            assertFalse(reply.getContent().contains("未公开计划"));
+        }
+        String mixed = """
+                <agent_final>{"messageType":"tool_call","updateNotebook":true,"toolCall":{"name":"publish_article_draft"}}</agent_final>
+                """;
+        var reply = parser.parseConversation(mixed);
+        assertNull(reply.getToolCall());
+        assertFalse(reply.isUpdateNotebook());
+    }
+
+    @Test
+    void anExampleInProseNeverBecomesAnInstructionOrReplacesTheAnswer() {
+        String note = "{\"messageType\":\"text\",\"content\":\"示例\",\"updateNotebook\":true}";
+        String explanation = "这个对象中的 content 表示正文。\n" + note;
+        assertEquals(explanation, parser.parseConversation(explanation).getContent());
+        assertFalse(parser.parseConversation(explanation).isUpdateNotebook());
+        assertFalse(parser.parseConversation(note).isUpdateNotebook());
+        assertEquals("示例", parser.parseConversation(note).getContent());
+        assertEquals("text", parser.parseConversation(
+                "{\"messageType\":\"project_candidate\",\"content\":\"请选择资料。\"}").getMessageType());
+        assertEquals("text", parser.parseConversation(
+                "{\"messageType\":\"interactive_form\",\"payload\":{\"questions\":[{\"type\":\"text_input\",\"label\":\"姓名\"}]}}")
+                .getMessageType());
+    }
+
+    @Test
     void onlyConversationAcceptsACompleteDraftReadControlEnvelope() {
         String action = "<agent_final>{\"messageType\":\"read_current_draft\"}</agent_final>";
 

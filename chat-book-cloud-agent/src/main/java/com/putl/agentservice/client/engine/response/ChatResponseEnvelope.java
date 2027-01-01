@@ -10,6 +10,28 @@ public final class ChatResponseEnvelope {
     private ChatResponseEnvelope() {
     }
 
+    /** 旧版渠道可能给回复 JSON 加上 Markdown 围栏，其他语言的代码示例仍是正文。 */
+    static boolean isJsonFence(String text) {
+        int line = text.indexOf('\n');
+        if (line < 0) return false;
+        String language = text.substring(3, line).strip();
+        return language.isEmpty() || "json".equalsIgnoreCase(language);
+    }
+
+    /** 只有独占整条回复的控制块可执行。原有的双段格式仅允许一段完整预览。 */
+    static boolean isStandaloneFinal(String text) {
+        return text.startsWith(FINAL_OPEN_TAG) && text.endsWith(FINAL_CLOSE_TAG)
+                && text.lastIndexOf(FINAL_OPEN_TAG) == 0
+                && text.indexOf(FINAL_CLOSE_TAG) == text.length() - FINAL_CLOSE_TAG.length();
+    }
+
+    static boolean isLegacyPair(String text) {
+        if (!text.startsWith(PREVIEW_OPEN_TAG)) return false;
+        int end = text.indexOf(PREVIEW_CLOSE_TAG);
+        return end >= 0 && text.lastIndexOf(PREVIEW_OPEN_TAG) == 0 && text.indexOf(FINAL_OPEN_TAG) > end
+                && isStandaloneFinal(text.substring(end + PREVIEW_CLOSE_TAG.length()).stripLeading());
+    }
+
     public static String extractPreview(String rawText) {
         if (rawText == null || !rawText.stripLeading().startsWith(PREVIEW_OPEN_TAG)) return "";
         // 缺少预览闭合标签时也不能把下一段控制回执当成正文。

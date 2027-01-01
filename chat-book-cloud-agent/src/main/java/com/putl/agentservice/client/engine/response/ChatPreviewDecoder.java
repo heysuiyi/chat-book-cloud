@@ -46,8 +46,18 @@ public final class ChatPreviewDecoder implements Consumer<String> {
             publish(content(input), "json_content");
         } else if (input.startsWith("```")) {
             int line = input.indexOf('\n');
-            if (line >= 0) publish(content(input.substring(line + 1)), "json_content");
-        } else if (!input.startsWith("[") && !input.startsWith("<") && !"```".startsWith(input)) {
+            if (line < 0) return;
+            String body = input.substring(line + 1).stripLeading();
+            if (isJsonFence(input) && (body.isEmpty() || body.startsWith("{"))) {
+                publish(content(body), "json_content");
+            } else {
+                publish(beforeEnvelope(raw), "raw_text");
+            }
+        } else if (!input.startsWith("<") && !"```".startsWith(input)) {
+            if (input.startsWith("[")) {
+                String item = input.substring(1).stripLeading();
+                if (item.isEmpty() || item.startsWith("{")) return;
+            }
             publish(beforeEnvelope(raw), "raw_text");
         }
     }

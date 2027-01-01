@@ -12,6 +12,20 @@ class ChatPreviewDecoderTest {
     private final ChatPreviewDecoder decoder = new ChatPreviewDecoder(deltas::add);
 
     @Test
+    void streamsMarkdownLinksAndSourceCodeWithoutWaitingForCompletion() {
+        var parser = new ModelResponseParser();
+        for (String markdown : List.of("[参考资料](https://example.org)\n下一行",
+                "```js\n{\"content\":\"示例\"}\n```", "```\n一段文字\n```")) {
+            var stream = new StringBuilder();
+            var preview = new ChatPreviewDecoder(stream::append);
+            markdown.chars().forEach(value -> preview.accept(String.valueOf((char) value)));
+            assertEquals(markdown, stream.toString());
+            assertEquals("raw_text", preview.mode());
+            assertEquals(markdown, parser.parseConversation(markdown).getContent());
+        }
+    }
+
+    @Test
     void splitsTagsAndKeepsWhitespaceWithoutReplayingFinalContent() {
         decoder.accept("<agent_pre");
         decoder.accept("view>先");
