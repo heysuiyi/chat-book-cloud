@@ -121,6 +121,36 @@ class ModelCallSchedulerTest {
     }
 
     @Test
+    void cancellingTheFallbackOnlyClosesTheActiveTransport() throws Exception {
+        try (var scheduler = scheduler(1, 1, 0, 3000)) {
+            var active = new AgentRunControl("user", 1, "fallback");
+            var fallbackStarted = new CountDownLatch(1);
+            var closed = new CountDownLatch(1);
+            var original = new AtomicInteger();
+            var invocation = callers.submit(() -> scheduler.execute(List.of(candidate("openai", control -> {
+                try (var ignored = control.subscribeCancellation(original::incrementAndGet)) {
+                    control.throwIfCancelled();
+                }
+                control.onCancel(() -> { throw new IllegalStateException("关闭失败"); });
+                control.onCancel(closed::countDown);
+                fallbackStarted.countDown();
+                try {
+                    closed.await();
+                } catch (InterruptedException ignored) {
+                    Thread.currentThread().interrupt();
+                }
+                return "late";
+            })), false, "user", active));
+            await(fallbackStarted);
+            active.cancel("stop");
+            await(closed);
+            assertEquals(0, original.get());
+            assertInstanceOf(StreamingCancelledException.class,
+                    assertThrows(ExecutionException.class, () -> invocation.get(3, TimeUnit.SECONDS)).getCause());
+        }
+    }
+
+    @Test
     void aBurstOfThreeHundredRequestsRespectsBothConcurrencyLimits() throws Exception {
         try (var scheduler = scheduler(6, 4, 40, 3000)) {
             var openai = new AtomicInteger();

@@ -4,17 +4,21 @@ import com.putl.agentservice.client.engine.stream.StreamingCancelledException;
 import com.putl.agentservice.client.engine.stream.StreamingControl;
 import com.putl.agentservice.config.ModelDispatchProperties;
 import jakarta.annotation.PreDestroy;
+import online.putl.harness.call.AbstractCall;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayDeque;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ThreadPoolExecutor;
@@ -72,7 +76,7 @@ public class ModelCallScheduler implements AutoCloseable {
                 owner, deadline, control);
         try (var registration = control.subscribeCancellation(() -> cancel(call))) {
             Admission<T> granted = awaitAdmission(call, control);
-            return executeGranted(call, granted, control);
+            return executeGranted(call, granted);
         }
     }
 
@@ -101,7 +105,7 @@ public class ModelCallScheduler implements AutoCloseable {
     private <T> boolean admit(WaitingCall<T> call) {
         synchronized (lock) {
             if (closed) throw new ModelDispatchException(MODEL_EXECUTOR_UNAVAILABLE);
-            call.cancellation.throwIfCancelled();
+            call.checkActive();
             if (call.deadlineNanos - System.nanoTime() <= 0) throw new ModelDispatchException(MODEL_QUEUE_TIMEOUT);
             drain();
             if (tryGrant(call, new HashSet<>())) return false;
@@ -149,7 +153,7 @@ public class ModelCallScheduler implements AutoCloseable {
     }
 
     private <T> boolean tryGrant(WaitingCall<T> call, Set<String> fullProviders) {
-        call.cancellation.throwIfCancelled();
+        call.checkActive();
         if (admitted.size() >= limits.getWorkers()) return false;
         var providers = call.candidates.stream().map(Candidate::providerId).distinct()
                 .filter(provider -> !fullProviders.contains(provider)).toList();
@@ -167,14 +171,24 @@ public class ModelCallScheduler implements AutoCloseable {
         return true;
     }
 
-    private <T> T executeGranted(WaitingCall<T> call, Admission<T> granted, StreamingControl control) {
+    private <T> T executeGranted(WaitingCall<T> call, Admission<T> granted) {
         if (call.deadlineNanos - System.nanoTime() <= 0) {
             release(call, granted);
             throw new ModelDispatchException(MODEL_QUEUE_TIMEOUT);
         }
-        var result = new CompletableFuture<T>();
+        Future<T> result;
         try {
-            workers.execute(() -> run(call, granted, control, result));
+            result = workers.submit(() -> {
+                try {
+                    return call.result().orElse(null);
+                } catch (CancellationException cancelled) {
+                    throw new StreamingCancelledException();
+                } finally {
+                    // 收到取消后仍须等传输层退出，才能把名额交给下一位作者。
+                    Thread.interrupted();
+                    release(call, granted);
+                }
+            });
         } catch (RejectedExecutionException ex) {
             release(call, granted);
             throw new ModelDispatchException(MODEL_EXECUTOR_UNAVAILABLE);
@@ -190,29 +204,8 @@ public class ModelCallScheduler implements AutoCloseable {
         }
     }
 
-    private <T> void run(WaitingCall<T> call, Admission<T> granted, StreamingControl parent, CompletableFuture<T> result) {
-        T value = null;
-        Throwable failure = null;
-        try {
-            if (!granted.lease().isUsable() || call.permitLost) throw new ModelDispatchException(MODEL_EXECUTOR_UNAVAILABLE);
-            call.cancellation.attachWorker();
-            parent.throwIfCancelled();
-            value = granted.candidate().invoke(call.cancellation, parent);
-            call.cancellation.throwIfCancelled();
-        } catch (Throwable ex) {
-            failure = call.permitLost ? new ModelDispatchException(MODEL_EXECUTOR_UNAVAILABLE)
-                    : call.cancellation.isCancelled() ? new StreamingCancelledException() : ex;
-        } finally {
-            call.cancellation.detachWorker();
-            Thread.interrupted();
-            release(call, granted);
-        }
-        if (failure == null) result.complete(value);
-        else result.completeExceptionally(failure);
-    }
-
     private void cancel(WaitingCall<?> call) {
-        call.cancellation.cancel();
+        call.cancel();
         synchronized (lock) {
             if (queue.remove(call)) call.admission.completeExceptionally(new StreamingCancelledException());
         }
@@ -249,7 +242,7 @@ public class ModelCallScheduler implements AutoCloseable {
             failQueue(new ModelDispatchException(MODEL_EXECUTOR_UNAVAILABLE));
             inFlight = List.copyOf(admitted);
         }
-        inFlight.forEach(call -> call.cancellation.cancel());
+        inFlight.forEach(WaitingCall::cancel);
         workers.shutdown();
     }
 
@@ -268,15 +261,18 @@ public class ModelCallScheduler implements AutoCloseable {
 
     private record Admission<T>(Candidate<T> candidate, ProviderPermits.Lease lease) {}
 
-    private static final class WaitingCall<T> {
+    private enum Completion { SUCCEEDED, FAILED }
+
+    /** 一次调度独享取消与清理回调。排队和租约属于应用，调用的终态由 Harness 决定。 */
+    private static final class WaitingCall<T> extends AbstractCall<Completion, Optional<T>> {
         private final List<Candidate<T>> candidates;
         private final String fixedProvider;
         private final String owner;
-        private final InvocationCancellation cancellation;
+        private final StreamingControl parent;
         private final CompletableFuture<Admission<T>> admission = new CompletableFuture<>();
         private final long deadlineNanos;
         private final String cancellationKey;
-        private volatile boolean permitLost;
+        private Thread worker;
 
         private WaitingCall(List<Candidate<T>> candidates, String fixedProvider, String owner,
                             long deadlineNanos, StreamingControl control) {
@@ -285,12 +281,57 @@ public class ModelCallScheduler implements AutoCloseable {
             this.owner = owner;
             this.deadlineNanos = deadlineNanos;
             this.cancellationKey = control.remoteCancellationKey();
-            this.cancellation = new InvocationCancellation(control);
+            this.parent = control;
         }
 
         private void losePermit() {
-            permitLost = true;
-            cancellation.cancel();
+            abort(new ModelDispatchException(MODEL_EXECUTOR_UNAVAILABLE));
         }
+
+        private void checkActive() {
+            if (abortedByFailure()) throw new ModelDispatchException(MODEL_EXECUTOR_UNAVAILABLE);
+            if (isCancelled()) throw new StreamingCancelledException();
+        }
+
+        @Override
+        protected Optional<T> execute() {
+            var granted = admission.join();
+            if (!granted.lease().isUsable()) throw new ModelDispatchException(MODEL_EXECUTOR_UNAVAILABLE);
+            synchronized (this) { worker = Thread.currentThread(); }
+            onCancel(this::interruptWorker);
+            try {
+                checkActive();
+                parent.throwIfCancelled();
+                return Optional.ofNullable(granted.candidate().invoke(transport, parent));
+            } finally {
+                synchronized (this) { worker = null; }
+            }
+        }
+
+        // 取消回调可能已取走，解绑后也不能中断线程池里的下一次调用。
+        private synchronized void interruptWorker() {
+            if (worker != null) worker.interrupt();
+        }
+
+        @Override protected Completion completed(Optional<T> result) { return Completion.SUCCEEDED; }
+        @Override protected Completion failed(RuntimeException error) { return Completion.FAILED; }
+
+        private final StreamingControl transport = new StreamingControl() {
+            @Override public boolean isCancelled() { return WaitingCall.this.isCancelled(); }
+            @Override public void onCancel(Runnable action) { WaitingCall.this.onCancel(action); }
+            @Override public CancellationRegistration subscribeCancellation(Runnable action) {
+                return WaitingCall.this.onCancel(action)::close;
+            }
+            @Override public boolean wantsReasoningSummary() { return parent.wantsReasoningSummary(); }
+            @Override public void onReasoningSummary(String id, String delta) {
+                if (!isCancelled()) parent.onReasoningSummary(id, delta);
+            }
+            @Override public void onReasoningState(boolean active) {
+                if (!isCancelled()) parent.onReasoningState(active);
+            }
+            @Override public void onReasoningContent(String delta) {
+                if (!isCancelled()) parent.onReasoningContent(delta);
+            }
+        };
     }
 }
